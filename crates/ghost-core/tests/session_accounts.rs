@@ -190,6 +190,59 @@ fn prompt_text(command: &LoggedCommand) -> String {
 
 const CONTINUATION: &str = "Your usage limit stopped the last turn";
 
+#[tokio::test(start_paused = true)]
+async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping() {
+    let h = Harness::with(vec![], options());
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    let other = h.chat_with("claude").await;
+    h.manager
+        .switch_chat_claude_account(&chat.id, Some(work.clone()))
+        .await
+        .expect("choose");
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        Some(work.clone())
+    );
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&other.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
+    assert_eq!(
+        h.manager.agent_accounts("claude").await.unwrap().active,
+        None
+    );
+    h.manager
+        .switch_chat_claude_account(&chat.id, None)
+        .await
+        .expect("own sign-in");
+    vault.tokens().remove(&work);
+    let error = h
+        .manager
+        .switch_chat_claude_account(&chat.id, Some(work))
+        .await
+        .unwrap_err();
+    assert!(!error.to_string().contains(TOKEN));
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
+    assert!(h.factory.setups().is_empty());
+}
+
 /// The limit holds the failed prompt, lists it and keeps the process. Continue on another account
 /// starts the agent again on that account's token, resuming the same session, and sends a short
 /// continuation in the prompt's place (the resumed session holds the prompt): nothing is typed and
@@ -1065,6 +1118,20 @@ async fn a_crash_that_ends_the_turn_ends_the_wait_for_the_switch() {
         matches!(event, GhostEvent::PermissionRequested(_))
     })
     .await;
+    assert!(
+        h.manager
+            .switch_chat_claude_account(&chat.id, Some(work.clone()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
     h.manager
         .switch_chat_account(&chat.id, "claude", Some(work.clone()))
         .await

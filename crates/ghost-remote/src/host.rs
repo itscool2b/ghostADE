@@ -131,6 +131,8 @@ struct Shared {
     link: Mutex<RemoteLink>,
     /// Sessions open per device.
     connected: Mutex<HashMap<String, usize>>,
+    /// Short-lived acknowledgements survive a device changing sockets.
+    receipts: Mutex<session::Receipts>,
     /// Browsers whose place in a full chat was given to a newer one, and when ([`SETTLE`]).
     let_go: Mutex<HashMap<String, Instant>>,
     /// When each link's bot last heard how a chat stands from one of its own calls, by link and
@@ -193,6 +195,7 @@ impl Service {
             }),
             registry: Mutex::new(registry),
             connected: Mutex::new(HashMap::new()),
+            receipts: Mutex::new(session::Receipts::default()),
             let_go: Mutex::new(HashMap::new()),
             heard: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
@@ -250,6 +253,7 @@ impl Service {
                     created_at: device.created_at,
                     last_seen_at: device.last_seen_at,
                     connected: connected.get(&device.id).is_some_and(|count| *count > 0),
+                    account_switching: device.account_switching,
                     kind: device.kind,
                     app_version: device.app_version.clone(),
                     notifications: device.push.is_some(),
@@ -404,6 +408,13 @@ impl Service {
         notify::forget(&self.shared, id);
         self.refresh();
         Ok(())
+    }
+
+    /// Only a local Settings action grants this. Existing sessions check it on every request.
+    pub fn set_account_switching(&self, id: &str, enabled: bool) -> Result<bool, RegistryError> {
+        let found = lock(&self.shared.registry).set_account_switching(id, enabled)?;
+        (self.shared.config.changed)();
+        Ok(found)
     }
 
     /// A new bot link that may do what `rights` says (made coherent: `bot::Rights::coherent`).

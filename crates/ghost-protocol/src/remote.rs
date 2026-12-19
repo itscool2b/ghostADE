@@ -78,6 +78,9 @@ pub struct RemoteDevice {
     pub last_seen_at: Millis,
     /// It has a session open right now.
     pub connected: bool,
+    /// The person explicitly allowed this device to list and choose saved Claude accounts.
+    #[serde(default)]
+    pub account_switching: bool,
     /// A browser, or Ghost for iPhone.
     #[serde(default)]
     pub kind: RemoteDeviceKind,

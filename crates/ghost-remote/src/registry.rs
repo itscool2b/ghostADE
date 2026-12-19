@@ -113,6 +113,9 @@ pub struct Device {
     /// The app's version as Ghost for iPhone gave it when it paired. None for a browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_version: Option<String>,
+    /// Off on every new pairing and every pairing from before this permission existed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub account_switching: bool,
     /// Where Apple delivers Ghost for iPhone's notifications from this computer, and what it wants
     /// told. None until the app turns notifications on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1007,6 +1010,7 @@ impl Registry {
             site: self.site.clone(),
             kind,
             app_version,
+            account_switching: false,
             push: None,
             activity: None,
             following: Vec::new(),
@@ -1075,6 +1079,26 @@ impl Registry {
         }
         if let Err(error) = self.save() {
             self.stored.devices = before;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub fn set_account_switching(
+        &mut self,
+        id: &str,
+        enabled: bool,
+    ) -> Result<bool, RegistryError> {
+        let Some(device) = self.device_here(id) else {
+            return Ok(false);
+        };
+        let previous = std::mem::replace(&mut device.account_switching, enabled);
+        if previous != enabled
+            && let Err(error) = self.save()
+        {
+            if let Some(device) = self.device_here(id) {
+                device.account_switching = previous;
+            }
             return Err(error);
         }
         Ok(true)

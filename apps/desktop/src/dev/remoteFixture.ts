@@ -230,6 +230,15 @@ export function remoteFixture(): RemoteApi {
       calls.push("cancel-pairing");
       return publish({ ...status, pairing_expires_at: null });
     },
+    accountSwitching: async (id, enabled) => {
+      calls.push(`account-switching:${id}:${enabled}`);
+      return publish({
+        ...status,
+        devices: status.devices.map((device) =>
+          device.id === id ? { ...device, account_switching: enabled } : device,
+        ),
+      });
+    },
     removeDevice: async (id) => {
       calls.push(`remove-device:${id}`);
       return publish({ ...status, devices: status.devices.filter((device) => device.id !== id) });
