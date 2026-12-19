@@ -32,11 +32,21 @@ including in the tray.
      first, as the page does, and nothing is sent before the tap.
 3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, as
    in the app), stop a turn, answer a permission request or a question, start a chat in a
-   project's folder. "Model and agent" in a chat's header chooses its model and thinking level,
-   which apply as they are chosen, and hands the chat to another agent, which opens the chat it
-   continues in.
-4. **Remove a device** in Settings, or "Forget this computer" on the page. Either ends every
-   session of that device at once.
+   project's folder. Use **Model and agent** to change a model or thinking level. The computer
+   confirms each change. Switching agents takes a separate tap and waits for the chat to be idle.
+   Ghost follows the chat the computer returns, which can be the same chat.
+   - To enable account choices, open **Settings > Remote access > Devices** on the computer,
+     expand the paired device, and turn on **Saved Claude accounts**. Then open **Model and agent**
+     in a Claude chat. Choose an account and confirm **Switch account**. The change applies only
+     to this chat. Work held by a usage limit may resume. Sign-in and token storage stay on the
+     computer. Each new pairing starts with this permission off.
+   - Add a photo from the composer or the new chat sheet. A browser also accepts pasted images.
+     Tap a thumbnail to open a larger preview of a photo stored in the chat.
+   - Switch computers from the computer menu. Unsent chat drafts stay in memory with their
+     computer and chat. If delivery is unclear, check the chat before you retry. A browser
+     reload or closing the app can discard a draft.
+4. **Remove a device** in Settings, or choose **Forget this computer** and then **Unpair** on
+   the page. Either ends every session of that device at once.
 
 While remote access is on, a light stands beside the bell at the sidebar's foot: green while this
 computer can be reached, amber while it connects or tries again, the glyph in ink while a device
@@ -519,7 +529,7 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
 | Part | Where | What it does |
 |---|---|---|
 | Relay | `apps/relay` (Worker `ghost-relay`, route `onghost.dev/api/remote/*`) | One Durable Object per computer holds its host socket and the sockets of browsers and Ghost for iPhone, and forwards between them. Serves MCP to bots. |
-| Service | `crates/ghost-remote` | Pairing links, devices and bot links (`registry.rs`), the sealed channel (`crypto.rs`), one session per browser or app (`host.rs`, `host/session.rs`, what only the app asks for in `host/app.rs`, and its staged photos in `host/uploads.rs`), notifications for the app (sealed in `push.rs`, sent from `host/notify.rs`), bot tools (`bot.rs`, `render.rs`), the socket (`relay.rs`). |
+| Service | `crates/ghost-remote` | Pairing links, devices and bot links (`registry.rs`), the sealed channel (`crypto.rs`), one session per browser or app (`host.rs`, `host/session.rs`, additional device operations in `host/app.rs`, and staged photos in `host/uploads.rs`), notifications for the app (sealed in `push.rs`, sent from `host/notify.rs`), bot tools (`bot.rs`, `render.rs`), the socket (`relay.rs`). |
 | App | `apps/desktop/src-tauri/src/remote.rs` | Starts the service, gives it the open profile's chats through the same lease a window's commands take, and exposes the commands Settings uses. |
 | Settings page | `apps/desktop/src/components/settings/RemotePanel.tsx` | The switch, devices, bots, and the two dialogs that show a secret once. |
 | Remote page | `apps/web/app/pages/remote.tsx`, `apps/web/app/remote/` | The browser's session (`client.ts`), its half of the channel (`channel.ts`), where device keys are kept (`storage.ts`). |
@@ -663,9 +673,10 @@ events to a browser that falls 4 MiB behind (the page then opens the chat again)
 that arrives when all 32 places are taken is not refused: it takes the place of one that never
 proved a key, or, when every one did, of the one that has said nothing for longest, whose page
 connects again if it is still there. Anything can open a connection, so one that proved nothing
-never puts a paired browser out while another unproven one is there to go. For Ghost for
-iPhone's photos it holds, in memory only: at most 8 MiB a photo, 4 arriving at once and 16
-staged per session, 24 MiB per session and 64 MiB across every session on the computer. Each
+never puts a paired browser out while another unproven one is there to go. For a browser
+or the iPhone app, the computer stages photos in memory. It accepts at most 8 MiB a photo,
+4 arriving at once and 16 staged per session, 24 MiB per session and 64 MiB across every
+session on the computer. Each
 photo's whole size counts from its first request until nothing holds its bytes, a message
 still being sent with it included, so the 64 MiB bound what photos take in memory. A photo
 nothing touched for ten minutes is dropped (the five-second sweep), and a session's photos go
@@ -847,11 +858,12 @@ computer is back.
 
 ## Operations a device can ask for
 
-A device is a paired browser or Ghost for iPhone. A pairing link's session asks for `pair` alone;
-every device may ask for `overview`, `open`, `close`, `history`, `send`, `interrupt`,
-`permission`, `answer`, `create` and `forget` (`crates/ghost-remote/src/wire.rs`). Each maps to the session manager call the app's own window
-makes; there is no file, terminal, settings or account access. A new chat starts in the project
-folder itself with the project's usual agent.
+A device is a paired browser or Ghost for iPhone. A pairing link's session can only ask for
+`pair`. Every device may ask for `overview`, `open`, `close`, `history`, `send`, `interrupt`,
+`permission`, `answer`, `create` and `forget` (`crates/ghost-remote/src/wire.rs`). These use
+the window's own session manager calls. There is no general file, terminal, settings or
+credential access. A new chat starts in the project folder with the project's usual agent
+unless the person chooses another.
 
 The rest belong to a feature, and a session may ask only for what it was offered:
 
@@ -865,7 +877,10 @@ The rest belong to a feature, and a session may ask only for what it was offered
 | `memory` | `memory`, `set_memory` | the app |
 | `screens` | `picture` | the app |
 | `tasks` | `task`, `tasks`, `task_cancel` | the app |
-| `attachments` | `upload_begin`, `upload_chunk`, `upload_abort`, `image`, and photos in `send`, `create` and `task` | the app |
+| `attachments` | `upload_begin`, `upload_chunk`, `upload_abort`, `image`, photos in `send` and `create` | a browser and the app. Only the app can attach photos to `task` |
+| `chat_images_v1` | `message_images` and browser support for the photo controls | a browser and the app |
+| `chat_accounts_v1` | `chat_accounts`, `switch_account` | a browser and the app, subject to a separate grant for each device |
+| `message_ids_v1` | Optional `message_id` on `send` and `create` | a browser and the app |
 | `push` | `push_register`, `push_unregister`, `push_test` | the app |
 | `activity` | `activity` | the app |
 
@@ -879,8 +894,9 @@ arbitrary folder, for a bot's memory edit, or for a file by its path.
 
 The computer names what it offers when a session opens (`features` in its `ready` message), and
 a device shows a control only to a computer that names it: the page is always the newest, and an
-installed Ghost can be older. A browser is offered `pickers`, as before the app, so what a browser
-is sent has not changed. The app is offered every feature above, but only on a socket the relay
+installed Ghost can be older. The browser uses `chat_images_v1` as the version check for
+photo controls. The app retains photo uploads to older computers offering only `attachments`.
+The app is offered every feature above, but only on a socket the relay
 marked as the app's (`k`), and only with a pairing link or a device recorded as `ios`: a
 browser's word that it is the app is not enough, and neither is the app's path with a browser's
 key. On the app's path `ready` also carries `site` (`https://onghost.dev`), so the app follows the
@@ -900,7 +916,32 @@ the answer to an `ios` pairing carries `features`, so the app knows what it has 
 - `open` is answered `busy` only when the chat's followers are all the window's or bots': among
   remote browsers the one of longest standing is let go (`lost`) for the new one.
 
-What only the app asks for runs in `crates/ghost-remote/src/host/app.rs`:
+### Chat changes and retries
+
+- **`options`** reports the current model and thinking level along with available choices.
+  Read the choices again after `set_model` or `set_thinking` before reporting success. A failed
+  change leaves the last confirmed value or offers another read.
+- **`switch_agent`** takes `chat_id` and `agent_id`. The computer checks that the agent is
+  available and different, and refuses to stop a chat with an outstanding request, a running
+  turn or background work. It returns `{ chat_id }`. Reopen that id even when it did not change.
+- **`chat_accounts`** takes `chat_id` and returns `{ accounts: [{ value, name }], current }`
+  for a Claude chat. **`switch_account`** takes `chat_id` and `account_id`, where the latter is
+  one of those values. The special value `own` selects Claude's own sign-in. The host checks the
+  pairing's grant on every call, checks the saved selection and vault locally, and refuses to
+  interrupt an active chat or release a queue the person stopped. An idle chat may restart
+  Claude. A stopped chat without held work uses the selection at its next start. The profile
+  default and other chats keep their choices. Revoking the grant prevents subsequent reads and
+  switches. Neither operation is a bot action, including for a full-control link.
+- **`message_id`** is a random id for one draft, 16 to 64 ASCII letters, digits, underscores
+  or hyphens. A manual retry of an unchanged draft uses its previous id even if the photo
+  uploads have new ids. An edit creates a new id. While a request is running another copy gets
+  `in_progress`. The computer remembers up to 256 recent requests in memory and reuses a
+  successful reply for up to ten minutes, keyed by device and id. This does not cover a
+  computer restart, expiry or an evicted reply. Clients never resend a draft automatically.
+
+### Other device requests
+
+Additional handlers live in `crates/ghost-remote/src/host/app.rs`.
 
 - **`inbox`** is the app's Inbox in one call, read from the same chats as a bot's `inbox`
   (`render::sorted`): `asking`, one entry per request a chat waits on, `{ chat_id, request }`
@@ -1001,11 +1042,19 @@ What only the app asks for runs in `crates/ghost-remote/src/host/app.rs`:
   what an agent's message may carry, or the request is refused `too_large` ("These photos are
   more than 8 MB together. Send fewer at a time.") and no attachment, chat, worktree or task is
   made. Then each is added to the chat's message box and the message is sent with them, as the
-  window's message box sends one; the agent receives a JPEG as `image/jpeg`. A photo leaves the
-  stage only once its message went. A browser's `attachments` are not taken.
-- **`create`**, for the app, answers `{ chat, unsent }` when the chat was made and its first
-  message could not be sent, `unsent` saying why; a browser is answered with the error, as
-  before.
+  window's message box sends one. The agent receives a JPEG as `image/jpeg`. Once the message
+  goes through, its staged photos are consumed. A client aborts any remaining staged uploads
+  when it finishes or encounters a failure.
+- **`create`** can answer `{ chat, unsent }` if the chat was made but its first message failed.
+  The client opens the returned chat with the draft and a reason to avoid creating a second
+  chat. This response is available to the app and to a browser that sent photos or a message
+  id. Older text-only requests still receive the error.
+- **`message_images`** takes `chat_id` and a saved message `context` such as
+  `{ type: "turn", turn_id }`. The result contains a bounded photo `count`. Optional
+  `typed_units` and `files` metadata identify the boundary of the person's own words and each
+  attached file's `name`, `bytes` and `text_units`. Units are UTF-16 code units. Clients can fold
+  generated labels without hiding something typed by the person. File text, where shown,
+  comes from the visible transcript.
 - **`image`** takes `chat_id`, `source` and `full`, and answers `{ mime, data, width, height }`:
   an image the chat holds, read as the window's preview reads it. `source` is
   `{ type: "stored", sha256 }`, `{ type: "attachment", id }` or
@@ -1045,12 +1094,13 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
     path and its mark included. CI runs it.
   - `cargo test -p ghost-remote`: the service against a relay on this machine, with a simulated
     browser, iPhone app and bot: every request of the app reaching the action it should, a
-    browser refused each of them, photos, pictures, the phone's tasks now and tonight, and its
+    browser refused app-only requests, account grant and revocation, photo staging and
+    isolation, retry receipts, pictures, the phone's tasks now and tonight, and its
     notifications (nothing before `f`, waiting and dropped after two minutes, `drop`, what each
     phone chose, `resolved`, reviews and queued work, the test's rate, the Live Activity), with
     the sealed vectors (`tests/push-vectors.json`).
   - `corepack pnpm --filter @ghost/web test`: the browser's channel against the shared
-    vectors, and the page's headers.
+    vectors, the page's headers, chat drafts, photo checks and queue updates.
   - `apps/desktop/scripts/check-remote.mjs` (part of `check:settings`): the Settings page.
   - `corepack pnpm --filter @ghost/relay worker:e2e`: everything together on this machine.
     It needs the website built and `cargo build -p ghost-remote --example demo_host`, a stand-in
@@ -1058,7 +1108,9 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
     turn's and a branch's changes with one file and its diff, a branch whose pull request passed
     its checks, a brief with revisions, a picture, tasks now and for tonight, and photos. `--engines chromium,webkit` runs it in both, `--scheme dark`
     reports a dark system, and `--shots <folder>` keeps screenshots. Midway it silences the
-    phone's socket without closing it and expects the page back on a new one.
+    phone's socket without closing it and expects the page back on a new one. The test also
+    sends a photo from the browser, opens its stored preview and checks that a live turn
+    blocks handoff.
   - `node apps/relay/tests/native.mjs <ghost.exe> [--prompt]`: the real debug app in a data
     folder of its own, paired from a separate browser and called by an MCP client. It opens one
     chat from four sessions and freezes their pages, as a sleeping phone's are, then opens it
@@ -1134,6 +1186,5 @@ Features:
   ("Telling a bot when a chat is done"). The MCP Events extension would let a bot subscribe
   without its person copying an address and a key; too few assistants take it yet.
 - A read-only level for a paired device (bot links have one).
-- New chats in a worktree, attachments, images, the queue's controls and the access level from
-  the page. Ghost for iPhone has them (features `control`, `review`, `memory`, `screens`, `tasks`
-  and `attachments`); the page keeps the pickers it had.
+- New chats in a worktree, queue controls and access-level changes from the page. Worktree
+  tasks and changing a chat's access level are available in Ghost for iPhone.
