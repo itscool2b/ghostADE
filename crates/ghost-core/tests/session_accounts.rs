@@ -192,11 +192,18 @@ const CONTINUATION: &str = "Your usage limit stopped the last turn";
 
 #[tokio::test(start_paused = true)]
 async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping() {
-    let h = Harness::with(vec![], options());
+    let (first, _) = ScriptedDriver::new(script(ready_step("n1"), Vec::new()));
+    let (second, _) = ScriptedDriver::new(script(ready_step("n2"), Vec::new()));
+    let h = Harness::with(vec![first, second], options());
     let vault = Arc::new(Vault::default());
     let work = with_work(&h, &vault).await;
     let chat = h.chat_with("claude").await;
+    h.status(&chat.id, SessionStatus::Ready).await;
+    h.manager.stop(&chat.id).await.expect("stop");
+    h.status(&chat.id, SessionStatus::Stopped).await;
     let other = h.chat_with("claude").await;
+    h.status(&other.id, SessionStatus::Ready).await;
+    let starts = h.factory.setups().len();
     h.manager
         .switch_chat_claude_account(&chat.id, Some(work.clone()))
         .await
@@ -240,7 +247,77 @@ async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping()
             .active,
         None
     );
-    assert!(h.factory.setups().is_empty());
+    assert_eq!(h.factory.setups().len(), starts);
+}
+
+#[tokio::test(start_paused = true)]
+async fn remote_switches_preserve_active_work_and_messages_held_by_stop() {
+    let (driver, handle) = ScriptedDriver::new(vec![
+        Step::Spawn(launch()),
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+        Step::Expect(CommandMatch::Interrupt),
+        Step::EndTurn {
+            stop_reason: StopReason::Cancelled,
+            usage: None,
+            error: None,
+        },
+        Step::Expect(CommandMatch::Shutdown),
+        Step::Exit(DriverExit::Closed),
+    ]);
+    let mut setup = options();
+    setup.agents.push(mock_agent());
+    let h = Harness::with(vec![driver], setup);
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    h.status(&chat.id, SessionStatus::Ready).await;
+    for agent in ["not-installed", "claude"] {
+        assert!(
+            h.manager
+                .switch_idle_agent(&chat.id, agent.into())
+                .await
+                .is_err()
+        );
+    }
+    h.manager.send(&chat.id, "work".into()).await.expect("send");
+    command(&handle, CommandMatch::Prompt).await;
+    assert!(
+        h.manager
+            .switch_idle_agent(&chat.id, "mock".into())
+            .await
+            .is_err()
+    );
+    assert!(
+        !handle
+            .commands()
+            .iter()
+            .any(|item| matches!(item, LoggedCommand::Shutdown | LoggedCommand::Interrupt))
+    );
+    let queued = h
+        .manager
+        .send(&chat.id, "held".into())
+        .await
+        .expect("queue");
+    assert!(queued.queued);
+    h.manager.stop(&chat.id).await.expect("stop");
+    h.status(&chat.id, SessionStatus::Stopped).await;
+
+    let result = h
+        .manager
+        .switch_chat_claude_account(&chat.id, Some(work))
+        .await;
+    assert!(result.is_err(), "switching must not send a held prompt");
+    let after = h
+        .manager
+        .attach(&chat.id, Sink::new("after"))
+        .await
+        .expect("attach");
+    assert_eq!(after.snapshot.queue.len(), 1);
+    assert!(after.snapshot.queue[0].held);
+    assert_eq!(after.snapshot.queue[0].prompt_id, queued.prompt_id);
+    assert!(after.snapshot.session.account_switch.is_none());
+    assert_eq!(h.factory.setups().len(), 1);
 }
 
 /// The limit holds the failed prompt, lists it and keeps the process. Continue on another account
