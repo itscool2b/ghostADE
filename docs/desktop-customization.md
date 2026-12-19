@@ -4,6 +4,32 @@ Customize is available below Search and New chat. It is a shortcut into Settings
 
 The project header's plus opens the existing new-chat flow with that project selected. A sole usable folder is preselected; otherwise Ghost uses the most recently used valid folder within that project. A worktree Ghost made is never prefilled or offered: Rust marks it on its project folder (`worktree_of`), and a recent chat in one prefills the folder it was made from, within the same project, without waiting for the retained-worktree list. A folder picked with Choose folder that is already a project folder, however the pick spells it (a link, `..`, letter case where the file system ignores it; Rust compares canonical folders through `workspace_folder_matches`), is used as that folder: the draft's project's when it has it, otherwise the one whose chat there was active last, and New chat names that project when it is not the draft's. A folder belongs to several projects only through a deliberate Add folder or Move. A picked managed worktree is refused with its source named. Missing mappings remain unresolved. Delayed discovery never replaces a deliberate folder choice, and canceling the folder picker retains the prefill. The project agent preference takes priority over the profile preference, and detection never replaces a deliberate agent selection. Folder and worktree review, setup commands, busy-folder warnings and creation safeguards still apply. A folder counts as busy only while a chat's agent works there (starting, running a turn or background work, open in a terminal) or waits for an answer; one that just started or finished a turn counts for 15 seconds, since it is likely to get the next message, and an idle one does not count at all. The busy-folder notice lists those chats with their projects and offers Stop these chats, which stops them and checks the folder again; Start another chat in this folder still overrides it.
 
+## Browser split
+
+With the browser beside a chat, drag the divider or focus it and use Left and Right. Shift makes
+smaller adjustments. Home and End choose the browser's smallest and largest widths. Enter or a
+double-click restores an even split. Escape during a drag cancels it. The saved split applies
+when the browser opens again. Full view and narrow windows use the whole work area.
+
+## Chat history
+
+Use **Settings > Chats > Chat history** to set two independent delays. Ghost moves chats to
+Archived after 10 inactive days by default. Auto-delete starts off. If you choose 30 days, the
+clock starts when Ghost automatically archives the chat. Enabling deletion or shortening its
+delay can affect existing automatic archives. The confirmation explains this before saving.
+
+- Chats archived by hand, including those archived before the feature was installed, stay saved.
+  Find **Archived chats** in the sidebar. Restore or pin a chat to keep it. An automatic archive
+  shows its earliest deletion date when deletion is on.
+- To remove a saved chat yourself, close it on all devices and use its menu in Archived chats.
+  Choose **Delete chat** and confirm. Ghost checks the reviewed chat again before committing.
+- The desktop checks shortly after the chat screen opens, then hourly while active. Open views,
+  pins, drafts, running sessions, queued work and dependent chats keep their history. A removed
+  project or folder keeps its chats for restoration.
+- This applies to the active profile. Deleted transcripts leave search and free database pages
+  for reuse. Ghost reclaims unshared uploads after committing the deletion. It leaves project files,
+  worktrees, project memory, existing backups and agents' own history alone.
+
 ## Session controls
 
 The composer separates access and workflow controls from the agent pill and the model and effort picker. Model and effort choices come from the live connection. Switching agents is one step from the agent pill (below); the reviewed continuation dialog stays for the rest (a fork, an edit, a fresh session, continuing here). A native control's requested, effective and pending values are distinct; a saved option that disappears does not silently grant broader access.

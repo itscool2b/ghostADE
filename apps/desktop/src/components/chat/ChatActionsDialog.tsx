@@ -5,7 +5,7 @@ import type { Transport } from "../../lib/chat/transport";
 import { busyElsewhere, moveChat } from "../../lib/chatMove";
 import { errorMessage } from "../../lib/errors";
 import { blockersFromChats, type FolderBusyApi } from "../../lib/folderBusy";
-import type { WorkspaceStore } from "../../lib/workspace";
+import { deletionDate, type WorkspaceStore } from "../../lib/workspace";
 import { Select } from "../Select";
 import { FolderBusy } from "./FolderBusy";
 import { Modal } from "./Modal";
@@ -162,10 +162,7 @@ export function ChatActionsDialog({
   };
   const remove = store.api.deleteArchived;
   const auto = entry.auto_archived_at;
-  const deletion =
-    auto != null && !entry.pinned && autoDeleteDays > 0
-      ? new Date(Math.max(auto, entry.chat.updated_at) + autoDeleteDays * 86_400_000)
-      : null;
+  const deletion = deletionDate(entry, autoDeleteDays);
   if (review !== null && remove) {
     const cancel = () => {
       setReview(null);
@@ -206,7 +203,7 @@ export function ChatActionsDialog({
               )
             }
           >
-            {saving ? "Deleting..." : "Delete permanently"}
+            {saving ? "Deleting…" : "Delete permanently"}
           </button>
         </div>
       </Modal>
@@ -264,7 +261,7 @@ export function ChatActionsDialog({
                 setReview(entry.chat.updated_at);
               }}
             >
-              Delete chat...
+              Delete chat…
             </button>
           ) : null}
           <p>

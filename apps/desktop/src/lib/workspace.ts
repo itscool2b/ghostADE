@@ -6,10 +6,20 @@ import {
   type ProjectCreate,
   type ProjectInput,
   type RoleModel,
+  type WorkspaceChat,
   type WorkspaceSnapshot,
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
+
+/** Earliest eligibility only. The host also checks open views, queued work and dependencies. */
+export function deletionDate(entry: WorkspaceChat | undefined, days: number): Date | null {
+  if (!entry?.archived || entry.pinned || !entry.auto_archived_at || !(days > 0)) return null;
+  const date = new Date(
+    Math.max(entry.auto_archived_at, entry.chat.updated_at) + days * 86_400_000,
+  );
+  return Number.isFinite(date.getTime()) ? date : null;
+}
 
 /** Presentation transport only. Rust owns validation, persistence and session/folder safeguards. */
 export const workspaceApi = {
