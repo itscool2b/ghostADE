@@ -415,8 +415,10 @@ pub(super) fn unexpected() -> BackendError {
 /// prompts or attachment bytes. An in-flight call keeps its place until it finishes.
 #[derive(Default)]
 pub(super) struct Receipts {
-    entries: HashMap<(String, String), (Instant, Option<serde_json::Value>)>,
+    entries: HashMap<(String, String), Receipt>,
 }
+
+type Receipt = (Instant, Option<serde_json::Value>);
 
 impl Receipts {
     fn reserve(&mut self, key: &(String, String)) -> Result<Option<Data>, BackendError> {
@@ -615,6 +617,7 @@ fn start(
     let (calls, backlog) = (session.calls.clone(), session.backlog.clone());
     let opening = matches!(request.op, Op::Open { .. });
     let context = Context {
+        versioned_message: receipt.is_some(),
         device,
         scope: session.scope.clone(),
         features: session.features,
@@ -699,6 +702,8 @@ impl Performed {
 
 /// What a request may use of its session, beside the call itself.
 pub(super) struct Context {
+    /// A browser capable of restoring an unsent first message names it for retries.
+    pub(super) versioned_message: bool,
     /// The device the session is.
     pub(super) device: String,
     /// The workspace its key was accepted under ([`Session::scope`]): what it reads and keeps

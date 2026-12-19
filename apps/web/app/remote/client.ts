@@ -17,6 +17,7 @@
 import { THEME_IDS } from "@ghost/ui/graphite";
 import type {
   ChatAttach,
+  ChatImageContext,
   ChatSnapshot,
   ChatStatusUpdate,
   EventBatch,
@@ -35,6 +36,13 @@ import {
   withTasks,
 } from "../../../desktop/src/lib/chat/transcript";
 import { Channel, decode, encode, importSecret, randomBytes } from "./channel";
+import {
+  type DraftValue,
+  type Preview,
+  type PreviewSource,
+  updateQueue,
+  withPhotos,
+} from "./messages";
 import {
   deleteHost,
   type Look,
@@ -64,6 +72,16 @@ export interface Choices {
   readonly model: string | null;
   readonly thinking: readonly Choice[];
   readonly thinking_level: string | null;
+}
+
+export interface Accounts {
+  readonly accounts: readonly Choice[];
+  readonly current: string;
+}
+
+interface Created {
+  readonly chat: WorkspaceChat;
+  readonly unsent?: string;
 }
 
 export interface Overview {
@@ -107,6 +125,7 @@ export interface State {
   readonly hosts: readonly SavedHost[];
   /** The computer this session is with. */
   readonly host: { readonly id: string; readonly name: string } | null;
+  readonly deviceId?: string;
   readonly overview: Overview | null;
   /** The chat being opened, before its history has arrived. */
   readonly opening: string | null;
@@ -239,6 +258,10 @@ export class RemoteClient {
   #channel: Channel | null = null;
   #nonce: Uint8Array<ArrayBuffer> | null = null;
   #ready = false;
+  #selection = 0;
+  #navigation = 0;
+  #refreshing = 0;
+  #handshake: ReturnType<typeof setTimeout> | null = null;
   /** Incoming messages are opened one after another, in the order they arrived. */
   #inbox: Promise<void> = Promise.resolve();
   /** Outgoing messages are sealed one after another, so their numbers match their order. */
@@ -291,11 +314,12 @@ export class RemoteClient {
   async start(fragment: string): Promise<void> {
     this.#watch();
     if (fragment.replace(/^#/, "") !== "") return this.pair(fragment);
+    const selection = ++this.#selection;
     const hosts = await loadHosts();
+    if (selection !== this.#selection || this.#stopped) return;
     this.#set({ hosts, look: lookOf(hosts[0]?.look) });
     if (hosts[0]) {
-      this.#credential = { kind: "device", host: hosts[0] };
-      this.#connect();
+      this.use(hosts[0].hostId);
     } else {
       this.#set({ phase: { name: "empty" } });
     }
@@ -315,12 +339,19 @@ export class RemoteClient {
         : this.#state.phase.name === "ended"
           ? (this.#state.phase.back ?? null)
           : this.#back;
+    const selection = ++this.#selection;
+    this.#close();
     const hosts = await loadHosts();
+    if (selection !== this.#selection) return;
     const pairing = parsePairing(fragment);
     this.#forgetChat();
     this.#set({
       hosts,
       host: null,
+      deviceId: undefined,
+      held: null,
+      closed: null,
+      phase: { name: "connecting" },
       overview: null,
       chat: null,
       opening: null,
@@ -334,13 +365,15 @@ export class RemoteClient {
       this.#end("This pairing link is not complete.");
       return;
     }
+    const key = await importSecret(pairing.key);
+    pairing.key.fill(0);
+    if (selection !== this.#selection) return;
     this.#credential = {
       kind: "pair",
       hostId: pairing.hostId,
       id: pairing.id,
-      key: await importSecret(pairing.key),
+      key,
     };
-    pairing.key.fill(0);
     this.#stopped = false;
     this.#retries = 0;
     this.#connect();
@@ -350,15 +383,30 @@ export class RemoteClient {
   use(hostId: string) {
     const host = this.#state.hosts.find((entry) => entry.hostId === hostId);
     if (!host) return;
+    this.#selection++;
+    this.#close();
+    this.#retries = 0;
     this.#watch();
     this.#back = null;
     this.#credential = { kind: "device", host };
     this.#forgetChat();
-    this.#set({ host: null, overview: null, chat: null, opening: null, look: lookOf(host.look) });
+    this.#set({
+      host: { id: host.hostId, name: host.hostName },
+      deviceId: host.deviceId,
+      overview: null,
+      chat: null,
+      opening: null,
+      look: lookOf(host.look),
+      features: [],
+      closed: null,
+      held: null,
+      phase: { name: "connecting" },
+    });
     this.#connect();
   }
 
   stop() {
+    this.#selection++;
     this.#stopped = true;
     this.#unwatch?.();
     this.#unwatch = null;
@@ -375,12 +423,15 @@ export class RemoteClient {
    * computer was paired again there moves to the new key: the old one is about to stop working.
    */
   async #hostsChanged() {
+    const selection = this.#selection;
     const hosts = await loadHosts();
+    if (selection !== this.#selection || this.#stopped) return;
     this.#set({ hosts });
     const credential = this.#credential;
     if (credential?.kind !== "device") return;
     const saved = hosts.find((entry) => entry.hostId === credential.host.hostId);
-    if (saved && saved.deviceId !== credential.host.deviceId) this.use(saved.hostId);
+    if (!saved) this.#afterRemoval(hosts);
+    else if (saved.deviceId !== credential.host.deviceId) this.use(saved.hostId);
   }
 
   /**
@@ -436,11 +487,25 @@ export class RemoteClient {
 
   /** The sealed session is gone; whatever waited on it fails. */
   #sessionOver(reason: string) {
+    if (this.#handshake !== null) clearTimeout(this.#handshake);
+    this.#handshake = null;
+    if (this.#refetch !== null) clearTimeout(this.#refetch);
+    this.#refetch = null;
+    this.#refreshing++;
+    this.#opening = null;
+    this.#early = [];
     this.#channel = null;
     this.#nonce = null;
     this.#ready = false;
     for (const pending of this.#pending.values()) pending.reject(new Error(reason));
     this.#pending.clear();
+  }
+
+  #expectHello(socket: WebSocket) {
+    if (this.#handshake !== null) clearTimeout(this.#handshake);
+    this.#handshake = setTimeout(() => {
+      if (this.#socket === socket && !this.#ready) socket.close();
+    }, REQUEST_MS);
   }
 
   #connect() {
@@ -451,6 +516,7 @@ export class RemoteClient {
     const hostId = credential.kind === "pair" ? credential.hostId : credential.host.hostId;
     const socket = new WebSocket(`${this.#origin}/api/remote/v1/client/${hostId}`);
     this.#socket = socket;
+    this.#expectHello(socket);
     socket.onmessage = (event) => {
       if (typeof event.data !== "string" || socket !== this.#socket) return;
       const text = event.data;
@@ -503,8 +569,12 @@ export class RemoteClient {
     const body = text.slice(2);
     try {
       if (kind === "R") return this.#refused(body);
-      if (kind === "W") return await this.#welcome(body);
-      if (kind === "E" && this.#channel) return await this.#opened(await this.#channel.open(body));
+      if (kind === "W") return await this.#welcome(socket, body);
+      if (kind === "E" && this.#channel) {
+        const channel = this.#channel;
+        const plain = await channel.open(body);
+        if (channel === this.#channel && socket === this.#socket) await this.#opened(plain);
+      }
     } catch {
       // A message this session cannot open ends it; a new one starts on reconnect.
       socket.close();
@@ -515,12 +585,13 @@ export class RemoteClient {
     const credential = this.#credential;
     if (!credential) return;
     this.#sessionOver("The session started again.");
+    this.#expectHello(socket);
     this.#nonce = randomBytes(16);
     const id = credential.kind === "pair" ? credential.id : credential.host.deviceId;
     socket.send(
       `mH${JSON.stringify({ v: VERSION, kind: credential.kind, id, nonce: encode(this.#nonce) })}`,
     );
-    if (this.#state.phase.name === "away") this.#set({ phase: { name: "connecting" } });
+    this.#set({ phase: { name: "connecting" }, features: [] });
   }
 
   /**
@@ -529,7 +600,7 @@ export class RemoteClient {
    * message numbers over, which must never happen. So the nonce is spent the moment it is used,
    * and a welcome with no hello waiting for it ends the session.
    */
-  async #welcome(body: string) {
+  async #welcome(socket: WebSocket, body: string) {
     const credential = this.#credential;
     const nonce = this.#nonce;
     this.#nonce = null;
@@ -541,13 +612,14 @@ export class RemoteClient {
       credential.kind === "pair"
         ? [credential.key, credential.id]
         : [credential.host.key, credential.host.deviceId];
-    this.#channel = await Channel.create(
+    const channel = await Channel.create(
       "client",
       key,
       nonce,
       hostNonce,
       `${credential.kind}|${id}`,
     );
+    if (socket === this.#socket && credential === this.#credential) this.#channel = channel;
   }
 
   #refused(body: string) {
@@ -584,7 +656,9 @@ export class RemoteClient {
    * person decides what happens to the key.
    */
   async #refusedDevice(host: SavedHost) {
+    const selection = this.#selection;
     const hosts = await loadHosts();
+    if (selection !== this.#selection) return;
     const saved = hosts.find((entry) => entry.hostId === host.hostId);
     if (saved && saved.deviceId !== host.deviceId) {
       this.#set({ hosts });
@@ -602,6 +676,7 @@ export class RemoteClient {
    * computer it was with before, when there was one.
    */
   #end(reason: string, refused?: string) {
+    this.#selection++;
     const back =
       this.#credential?.kind !== "device" && this.#back && this.#back !== refused
         ? this.#back
@@ -649,6 +724,9 @@ export class RemoteClient {
       case "ready": {
         // Opening this proved the computer holds the key. Now this side proves the same.
         this.#ready = true;
+        if (this.#handshake !== null) clearTimeout(this.#handshake);
+        this.#handshake = null;
+        const channel = this.#channel;
         const look = lookOf(message.look);
         this.#set({
           features: Array.isArray(message.features)
@@ -657,6 +735,7 @@ export class RemoteClient {
           ...(look ? { look } : {}),
         });
         void this.#begin(String(message.host_name ?? ""), look).catch((error: unknown) => {
+          if (this.#channel !== channel) return;
           // The computer refused to pair, in its own words (its devices are full, the link
           // closed): that is the end of this link, and reconnecting would only spend it again.
           if (error instanceof RemoteError && this.#credential?.kind === "pair") {
@@ -689,6 +768,8 @@ export class RemoteClient {
   /** The session is up: pair if this was a pairing link, then show the computer's chats. */
   async #begin(hostName: string, look: Look | null) {
     const credential = this.#credential;
+    const channel = this.#channel;
+    const selection = this.#selection;
     if (!credential) return;
     this.#retries = 0;
     let host: SavedHost;
@@ -711,6 +792,7 @@ export class RemoteClient {
       // Paired with this computer before: the new device replaces the old one, here and there.
       const replaced = this.#state.hosts.find((entry) => entry.hostId === credential.hostId);
       await saveHost(host);
+      if (selection !== this.#selection || this.#stopped) return;
       // The session carries on as the device; the next connection uses its own key.
       this.#credential = { kind: "device", host };
       this.#back = null;
@@ -743,12 +825,17 @@ export class RemoteClient {
         });
       }
     }
+    if (channel !== this.#channel) return;
     this.#set({
       phase: { name: "ready" },
+      opening: this.#state.opening ?? this.#state.chat?.id ?? null,
       held: null,
+      deviceId: host.deviceId,
       host: { id: host.hostId, name: host.hostName },
     });
+    const navigation = this.#navigation;
     await this.refresh();
+    if (channel !== this.#channel || navigation !== this.#navigation) return;
     // The chat that was open, or tapped while this session started, opens again.
     const following = this.#state.opening ?? this.#state.chat?.id;
     if (following) await this.#reopen(following);
@@ -759,20 +846,23 @@ export class RemoteClient {
    * why when the computer did: a chat that closes by itself with no word looks like a fault.
    */
   async #reopen(chatId: string) {
-    this.#opening = null;
+    const channel = this.#channel;
     try {
       await this.open(chatId);
     } catch (error) {
+      if (channel !== this.#channel) return;
       if (this.#state.opening === chatId || this.#state.chat?.id === chatId) {
         this.#forgetChat();
         this.#set({ chat: null, opening: null });
       }
-      if (error instanceof RemoteError && this.#state.chat === null)
+      if (this.#state.chat === null)
         this.#set({
           closed:
-            error.code === "busy"
+            error instanceof RemoteError && error.code === "busy"
               ? "This chat was opened on another device. Open it again to bring it back here."
-              : error.message,
+              : error instanceof Error
+                ? error.message
+                : "This chat couldn’t open. Try again.",
         });
     }
   }
@@ -784,6 +874,9 @@ export class RemoteClient {
       return Promise.reject(new Error("The computer is not reachable right now."));
     const id = this.#nextId;
     this.#nextId += 1;
+    const json = JSON.stringify({ id, ...body });
+    if (new TextEncoder().encode(json).byteLength > 70 * 1024)
+      return Promise.reject(new RemoteError("too_large", "Shorten the message and try again."));
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
@@ -804,8 +897,15 @@ export class RemoteClient {
       this.#outbox = this.#outbox
         .then(async () => {
           // A session that changed while this waited its turn cannot carry it.
-          if (channel !== this.#channel) throw new Error("The session started again.");
-          socket.send(`mE${await channel.seal(JSON.stringify({ id, ...body }))}`);
+          if (channel !== this.#channel || !this.#pending.has(id)) return;
+          const encrypted = await channel.seal(json);
+          if (channel !== this.#channel) return;
+          if (!this.#pending.has(id)) {
+            // An expired request consumed a sequence number. Start a clean channel.
+            socket.close();
+            return;
+          }
+          socket.send(`mE${encrypted}`);
         })
         .catch((error: unknown) => {
           this.#pending.get(id)?.reject(error instanceof Error ? error : new Error("Not sent."));
@@ -816,7 +916,9 @@ export class RemoteClient {
 
   /** Reads the computer's projects, chats and agents again. */
   async refresh(): Promise<void> {
+    const generation = ++this.#refreshing;
     const overview = (await this.#request({ op: "overview" })) as Overview;
+    if (generation !== this.#refreshing) return;
     this.#set({
       overview,
       host: this.#state.host ? { ...this.#state.host, name: overview.host_name } : null,
@@ -835,8 +937,8 @@ export class RemoteClient {
       }, 400);
       return;
     }
-    const merge = <T extends { id: string }>(chat: T): T =>
-      chat.id === update.chat_id
+    const merge = <T extends { id: string; updated_at: number }>(chat: T): T =>
+      chat.id === update.chat_id && chat.updated_at <= update.updated_at
         ? {
             ...chat,
             status: update.status,
@@ -868,6 +970,7 @@ export class RemoteClient {
     if (this.#opening?.chatId === chatId) return this.#opening.done;
     this.#early = [];
     if (this.#state.chat?.id !== chatId) this.#forgetChat();
+    const navigation = ++this.#navigation;
     this.#set({
       opening: chatId,
       chat: this.#state.chat?.id === chatId ? this.#state.chat : null,
@@ -878,27 +981,38 @@ export class RemoteClient {
       this.#opening = null;
       return Promise.resolve();
     }
-    const done = this.#attach(chatId).finally(() => {
-      if (this.#opening?.chatId === chatId) this.#opening = null;
+    const done = this.#attach(chatId, navigation).finally(() => {
+      if (this.#opening?.done === done) this.#opening = null;
     });
     this.#opening = { chatId, done };
     return done;
   }
 
-  async #attach(chatId: string): Promise<void> {
+  async #attach(chatId: string, navigation: number): Promise<void> {
+    const channel = this.#channel;
     let attach: ChatAttach;
     try {
       attach = (await this.#request({ op: "open", chat_id: chatId })) as ChatAttach;
     } catch (error) {
       // Overtaken by another chat, or by going back: nothing to say.
-      if (this.#state.opening !== chatId) return;
+      if (
+        this.#state.opening !== chatId ||
+        navigation !== this.#navigation ||
+        channel !== this.#channel
+      )
+        return;
       if (error instanceof RemoteError && error.code === "superseded") return;
       // The session ended while it waited: it opens again with the next one.
       if (!this.#ready) return;
       this.#set({ opening: null });
       throw error;
     }
-    if (this.#state.opening !== chatId) return;
+    if (
+      this.#state.opening !== chatId ||
+      navigation !== this.#navigation ||
+      channel !== this.#channel
+    )
+      return;
     this.#entries = compactToolUpdates(entriesOf(attach.history));
     this.#cut = attach.history.cut_turn_id;
     this.#before = attach.history.has_more ? attach.history.before_seq : null;
@@ -933,6 +1047,8 @@ export class RemoteClient {
 
   /** Drops what was kept of the open chat. */
   #forgetChat() {
+    this.#navigation++;
+    this.#opening = null;
     this.#paint?.();
     this.#paint = null;
     this.#fresh = null;
@@ -964,6 +1080,7 @@ export class RemoteClient {
           chat: { ...snapshot.chat, status: event.status },
         };
       }
+      snapshot = updateQueue(snapshot, event);
       fresh.push({ seq, turnId: null, event });
     });
     this.#expected = Math.max(this.#expected, batch.seq_start + batch.events.length);
@@ -1005,6 +1122,7 @@ export class RemoteClient {
 
   /** Reads the page of history before what is shown. */
   async loadEarlier(): Promise<void> {
+    const navigation = this.#navigation;
     const chat = this.#state.chat;
     if (!chat || this.#before === null || chat.loadingEarlier) return;
     this.#set({ chat: { ...chat, loadingEarlier: true } });
@@ -1016,7 +1134,7 @@ export class RemoteClient {
       })) as HistoryPage;
       this.#paintNow();
       const current = this.#state.chat;
-      if (!current || current.id !== chat.id) return;
+      if (navigation !== this.#navigation || !current || current.id !== chat.id) return;
       this.#entries = compactToolUpdates([...entriesOf(page), ...this.#entries]);
       this.#cut = page.cut_turn_id;
       this.#before = page.has_more ? page.before_seq : null;
@@ -1033,13 +1151,85 @@ export class RemoteClient {
       });
     } catch (error) {
       const current = this.#state.chat;
+      if (navigation !== this.#navigation) return;
       if (current?.id === chat.id) this.#set({ chat: { ...current, loadingEarlier: false } });
       throw error;
     }
   }
 
-  send(chatId: string, text: string): Promise<PromptAck> {
-    return this.#request({ op: "send", chat_id: chatId, text }, ACT_MS) as Promise<PromptAck>;
+  async #post<T>(
+    body: Record<string, unknown>,
+    draft: DraftValue,
+    progress: (bytes: number) => void,
+  ): Promise<T> {
+    const channel = this.#channel;
+    const features = this.#state.features;
+    if (draft.files.length && !features.includes("chat_images_v1"))
+      throw new RemoteError("not_offered", "Update Ghost on the computer to send images.");
+    if (new TextEncoder().encode(draft.text).length > 64 * 1024)
+      throw new RemoteError("too_large", "Shorten the message to 64 KB or less.");
+    const request = async (message: Record<string, unknown>, timeout = ACT_MS) => {
+      if (channel !== this.#channel) throw new Error("The connection changed. Try again.");
+      return this.#request(message, timeout);
+    };
+    return withPhotos(
+      draft.files,
+      request,
+      async (ids) => {
+        try {
+          return (await request(
+            {
+              ...body,
+              text: draft.text,
+              ...(ids.length ? { attachments: ids } : {}),
+              ...(features.includes("message_ids_v1") ? { message_id: draft.messageId } : {}),
+            },
+            body.op === "create" ? SLOW_REQUEST_MS : ACT_MS,
+          )) as T;
+        } catch (error) {
+          if (error instanceof RemoteError) throw error;
+          throw new Error("Delivery wasn’t confirmed. Check the chat before sending again.");
+        }
+      },
+      progress,
+    );
+  }
+
+  send(chatId: string, draft: DraftValue, progress: (bytes: number) => void): Promise<PromptAck> {
+    return this.#post({ op: "send", chat_id: chatId }, draft, progress);
+  }
+
+  async image(chatId: string, source: PreviewSource, full: boolean): Promise<Preview> {
+    this.#require("chat_images_v1", chatId);
+    if (!["stored", "message", "attachment"].includes(source.type))
+      throw new Error("Choose an image saved in this chat.");
+    return this.#request({ op: "image", chat_id: chatId, source, full }) as Promise<Preview>;
+  }
+
+  async messageImages(chatId: string, context: ChatImageContext): Promise<number> {
+    this.#require("chat_images_v1", chatId);
+    const { count } = (await this.#request({ op: "message_images", chat_id: chatId, context })) as {
+      count: number;
+    };
+    return Number.isInteger(count) && count > 0 && count <= 8 ? count : 0;
+  }
+
+  #require(feature: string, chatId: string) {
+    if (!this.#ready || !this.#state.features.includes(feature) || this.#state.chat?.id !== chatId)
+      throw new Error("Reconnect to this chat and try again.");
+  }
+
+  async accounts(chatId: string): Promise<Accounts> {
+    this.#require("chat_accounts_v1", chatId);
+    return this.#request({ op: "chat_accounts", chat_id: chatId }) as Promise<Accounts>;
+  }
+
+  async switchAccount(chatId: string, accountId: string): Promise<void> {
+    this.#require("chat_accounts_v1", chatId);
+    await this.#request(
+      { op: "switch_account", chat_id: chatId, account_id: accountId },
+      SLOW_REQUEST_MS,
+    );
   }
 
   async interrupt(chatId: string): Promise<void> {
@@ -1059,32 +1249,34 @@ export class RemoteClient {
     await this.#request({ op: "answer", chat_id: chatId, request_id: requestId, answer }, ACT_MS);
   }
 
-  /** Starts a chat in a project's folder with its first message, and opens it. */
-  async create(folderId: string, agentId: string | null, text: string): Promise<void> {
-    const created = (await this.#request(
-      {
-        op: "create",
-        folder_id: folderId,
-        agent_id: agentId,
-        text,
-      },
-      SLOW_REQUEST_MS,
-    )) as { chat: WorkspaceChat };
-    await this.refresh().catch(() => {});
-    await this.open(created.chat.chat.id);
+  create(folderId: string, draft: DraftValue, progress: (bytes: number) => void): Promise<Created> {
+    return this.#post(
+      { op: "create", folder_id: folderId, agent_id: draft.agent || null },
+      draft,
+      progress,
+    );
+  }
+
+  /** A failed open after a successful creation or handoff must never repeat the first action. */
+  async follow(chatId: string) {
+    void this.refresh().catch(() => {});
+    await this.#reopen(chatId);
   }
 
   /** The models and thinking levels a chat offers, and what it is set to. */
-  options(chatId: string): Promise<Choices> {
+  async options(chatId: string): Promise<Choices> {
+    this.#require("pickers", chatId);
     return this.#request({ op: "options", chat_id: chatId }) as Promise<Choices>;
   }
 
   async setModel(chatId: string, model: string): Promise<void> {
-    await this.#request({ op: "set_model", chat_id: chatId, model });
+    this.#require("pickers", chatId);
+    await this.#request({ op: "set_model", chat_id: chatId, model }, ACT_MS);
   }
 
   async setThinking(chatId: string, level: string): Promise<void> {
-    await this.#request({ op: "set_thinking", chat_id: chatId, level });
+    this.#require("pickers", chatId);
+    await this.#request({ op: "set_thinking", chat_id: chatId, level }, ACT_MS);
   }
 
   /**
@@ -1092,6 +1284,9 @@ export class RemoteClient {
    * continues in.
    */
   async switchAgent(chatId: string, agentId: string): Promise<void> {
+    this.#require("pickers", chatId);
+    const navigation = this.#navigation;
+    const channel = this.#channel;
     const switched = (await this.#request(
       {
         op: "switch_agent",
@@ -1100,18 +1295,17 @@ export class RemoteClient {
       },
       SLOW_REQUEST_MS,
     )) as { chat_id: string };
-    await this.refresh().catch(() => {});
-    this.#opening = null;
-    await this.open(switched.chat_id);
+    if (navigation === this.#navigation && channel === this.#channel)
+      await this.follow(switched.chat_id);
   }
 
   /** Deletes a computer's key from this browser, without asking the computer anything. */
   async discard(hostId: string): Promise<void> {
+    const selection = this.#selection;
     await deleteHost(hostId);
+    if (selection !== this.#selection) return;
     const hosts = this.#state.hosts.filter((entry) => entry.hostId !== hostId);
-    this.#set({ hosts });
-    if (hosts[0]) this.use(hosts[0].hostId);
-    else this.#set({ phase: { name: "empty" } });
+    this.#afterRemoval(hosts);
   }
 
   /** Unpairs this browser: the computer forgets the device and this browser its key. */
@@ -1119,10 +1313,14 @@ export class RemoteClient {
     const credential = this.#credential;
     if (credential?.kind !== "device") return;
     const host = credential.host;
+    const selection = this.#selection;
     // Best effort there; here the key goes whatever the computer says.
-    await this.#request({ op: "forget" }).catch(() => {});
-    await deleteHost(host.hostId);
-    const hosts = this.#state.hosts.filter((entry) => entry.hostId !== host.hostId);
+    await this.#request({ op: "forget" }, PROBE_MS).catch(() => {});
+    if (selection !== this.#selection) return;
+    await this.discard(host.hostId);
+  }
+
+  #afterRemoval(hosts: readonly SavedHost[]) {
     this.#set({ hosts });
     if (hosts[0]) this.use(hosts[0].hostId);
     else {
@@ -1131,6 +1329,11 @@ export class RemoteClient {
       this.#close();
       this.#set({
         phase: { name: "empty" },
+        features: [],
+        look: null,
+        deviceId: undefined,
+        closed: null,
+        held: null,
         host: null,
         overview: null,
         chat: null,

@@ -967,6 +967,31 @@ impl Backend for Shared {
         })
     }
 
+    fn message_images<'a>(
+        &'a self,
+        chat_id: &'a str,
+        context: ghost_protocol::composer::ChatImageContext,
+    ) -> BoxFuture<'a, Result<usize, BackendError>> {
+        Box::pin(async move {
+            let ghost_protocol::composer::ChatImageContext::Turn { turn_id } = context else {
+                return Ok(0);
+            };
+            let images = self.0.turn_images.lock().unwrap();
+            let Some(ids) = images.get(&turn_id) else {
+                return Ok(0);
+            };
+            let attached = self.0.attached.lock().unwrap();
+            Ok(ids
+                .iter()
+                .filter(|id| {
+                    attached
+                        .iter()
+                        .any(|(known, photo)| known == *id && photo.chat == chat_id)
+                })
+                .count())
+        })
+    }
+
     // The photos a chat holds: one in its message box, one a message carried, or one by its
     // SHA-256. Never larger than the device asked for.
     fn image<'a>(

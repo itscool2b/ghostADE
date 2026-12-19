@@ -636,7 +636,7 @@ pub enum Data {
         sent: PromptAck,
     },
     /// The chat was made, and its first message could not be sent: why, in words. Only for a
-    /// session offered [`ATTACHMENTS`]; a browser is answered with the error, as before.
+    /// client that sends a message id or photos, or the iPhone app.
     Unsent {
         chat: Box<WorkspaceChat>,
         unsent: String,

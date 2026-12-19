@@ -26,6 +26,9 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
+import { formatDuration } from "../../../desktop/src/lib/format";
+import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
+import { workFold, workedLabel } from "../../../desktop/src/lib/chat/workFold";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import {
   type RenderedItem,
@@ -44,6 +47,15 @@ import {
 import { takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { ChatPickers } from "../remote/pickers";
+import { Sheet } from "../remote/sheet";
+import { draftFor, type Draft } from "../remote/messages";
+import {
+  PhotoPicker,
+  PhotoStrip,
+  MessageImages,
+  AgentMessage,
+  UploadProgress,
+} from "../remote/images";
 import { keepsPairings, loadHosts, type SavedHost } from "../remote/storage";
 // The desktop's themes (Ghost's colorways and one per agent): the page wears its computer's.
 import "@ghost/ui/themes.css";
@@ -300,7 +312,8 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   // Why the last chat tapped did not open. Kept here, not in the list: the list is off screen
   // while a chat opens, so what it held of a failed open was gone when it came back, and the
   // tap looked as if it had done nothing.
-  const [unopened, setUnopened] = useState("");
+  const [unopened, setUnopened] = useState<{ device?: string; message: string }>();
+  const setError = (message: string) => setUnopened({ device: state.deviceId, message });
   if (state.phase.name === "empty")
     return (
       <Centered title="Reach your computer from here." drawing={<RemoteDrawing state="off" />}>
@@ -344,16 +357,38 @@ function Remote({ client }: { readonly client: RemoteClient }) {
             </button>
           </p>
         ) : null}
+        {state.hosts
+          .filter(
+            (host) => host.hostId !== (ended.refused ?? back?.hostId ?? state.hosts[0]?.hostId),
+          )
+          .map((host) => (
+            <button
+              key={host.hostId}
+              type="button"
+              className="g-button remote-button remote-quiet"
+              onClick={() => client.use(host.hostId)}
+            >
+              Switch to {host.hostName}
+            </button>
+          ))}
       </Centered>
     );
   }
-  if (state.chat || state.opening) return <ChatScreen client={client} state={state} />;
+  if (state.chat || state.opening)
+    return (
+      <ChatScreen
+        key={JSON.stringify([state.deviceId, state.chat?.id ?? state.opening])}
+        client={client}
+        state={state}
+      />
+    );
   return (
     <ListScreen
+      key={state.deviceId}
       client={client}
       state={state}
-      error={unopened || state.closed || ""}
-      setError={setUnopened}
+      error={(unopened?.device === state.deviceId && unopened?.message) || state.closed || ""}
+      setError={setError}
     />
   );
 }
@@ -502,6 +537,8 @@ function ListScreen({
   readonly setError: (words: string) => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLocaleLowerCase();
   const [menu, setMenu] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -509,20 +546,31 @@ function ListScreen({
     return () => clearInterval(timer);
   }, []);
   const overview = state.overview;
+  const matches = useMemo(() => {
+    if (!overview) return [];
+    const names = new Map(overview.projects.map((project) => [project.id, project.name]));
+    return overview.chats.filter(
+      ({ chat, project_id, archived }) =>
+        !archived &&
+        (!search ||
+          [chat.title, chat.agent_name, names.get(project_id)].some((value) =>
+            value?.toLocaleLowerCase().includes(search),
+          )),
+    );
+  }, [overview, search]);
   const groups = useMemo(() => {
     if (!overview) return [];
     return overview.projects
       .map((project) => ({
         project,
-        chats: overview.chats.filter((entry) => entry.project_id === project.id && !entry.archived),
+        chats: matches.filter(
+          (entry) => entry.project_id === project.id && !entry.chat.needs_attention,
+        ),
       }))
       .filter((group) => group.chats.length > 0)
       .sort((a, b) => (b.chats[0]?.chat.updated_at ?? 0) - (a.chats[0]?.chat.updated_at ?? 0));
-  }, [overview]);
-  const waiting = useMemo(
-    () => overview?.chats.filter((entry) => !entry.archived && entry.chat.needs_attention) ?? [],
-    [overview],
-  );
+  }, [overview, matches]);
+  const waiting = matches.filter((entry) => entry.chat.needs_attention);
   const projectName = (id: string) =>
     overview?.projects.find((project) => project.id === id)?.name ?? "";
   const folders = overview?.projects.flatMap((project) => project.folders) ?? [];
@@ -577,6 +625,16 @@ function ListScreen({
       </header>
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">
+        {overview && overview.chats.length > 5 && (
+          <input
+            type="search"
+            className="g-input remote-filter"
+            aria-label="Find a chat"
+            placeholder="Find a chat, project or agent"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        )}
         {error ? (
           <p className="g-notice" data-tone="danger" role="alert">
             {error}
@@ -588,11 +646,30 @@ function ListScreen({
               ? "Ghost on your computer is not signed in to its Ghost account. Sign in there, under Settings, Remote access. This page connects by itself once it is."
               : state.held === "paused"
                 ? "This device is paused: the computer's Ghost account is over its plan's limit. Remove a connection there, under Settings, Remote access, and this page connects by itself."
-                : "Your computer is not answering. Open Ghost there, and check it is awake, online and signed in to its Ghost account. This page connects by itself when it is back."}
+                : "Your computer is not answering. Check that Ghost is open, awake and online. This page reconnects automatically."}
+            <button
+              type="button"
+              className="g-button g-button-ghost g-button-44"
+              onClick={() => client.wake()}
+            >
+              Reconnect
+            </button>
           </p>
         ) : null}
-        {overview && groups.length === 0 ? (
-          folders.length > 0 ? (
+        {overview && matches.length === 0 ? (
+          search ? (
+            <div className="g-empty" data-boil-host="">
+              <ChatDrawing />
+              <strong className="g-empty-title">No matching chats</strong>
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                onClick={() => setQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
+          ) : folders.length > 0 ? (
             <div className="g-empty" data-boil-host="">
               <ChatDrawing />
               <strong className="g-empty-title">No chats yet</strong>
@@ -618,9 +695,7 @@ function ListScreen({
         {groups.map(({ project, chats }) => (
           <section key={project.id} aria-labelledby={`remote-project-${project.id}`}>
             <h2 id={`remote-project-${project.id}`}>{project.name}</h2>
-            <ul className="remote-chats">
-              {chats.filter((entry) => !entry.chat.needs_attention).map((entry) => row(entry.chat))}
-            </ul>
+            <ul className="remote-chats">{chats.map((entry) => row(entry.chat))}</ul>
           </section>
         ))}
       </div>
@@ -638,7 +713,12 @@ function ListScreen({
         </div>
       ) : null}
       {creating && overview ? (
-        <NewChat client={client} overview={overview} onClose={() => setCreating(false)} />
+        <NewChat
+          client={client}
+          state={state}
+          overview={overview}
+          onClose={() => setCreating(false)}
+        />
       ) : null}
     </div>
   );
@@ -668,115 +748,118 @@ function HostMenu({
   readonly state: State;
   readonly onClose: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const others = state.hosts.filter((host) => host.hostId !== state.host?.id);
   return (
     <div className="remote-menu">
-      {others.map((host) => (
-        <button
-          key={host.hostId}
-          type="button"
-          className="g-button remote-button remote-quiet"
-          onClick={() => {
-            onClose();
-            client.use(host.hostId);
-          }}
-        >
-          Switch to {host.hostName}
-        </button>
-      ))}
-      <button
-        type="button"
-        className="g-button remote-button remote-quiet remote-danger"
-        onClick={() => {
-          onClose();
-          void client.forget();
-        }}
-      >
-        Forget this computer
-      </button>
       <p>
-        Forgetting unpairs this browser. Its key is deleted here and stops working there.
-        {keepsPairings() ? "" : " This browser keeps pairings only until the page closes."}
+        {state.host?.name || "This computer"} · {linkWords(state).text}
       </p>
+      {confirming ? (
+        <>
+          <p>
+            Forgetting this computer unpairs this browser. You’ll need a new pairing link to use it
+            here again.
+          </p>
+          <div className="remote-card-actions">
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-44"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="g-button remote-button remote-quiet remote-danger"
+              onClick={() => {
+                onClose();
+                void client.forget();
+              }}
+            >
+              Unpair
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {others.map((host) => (
+            <button
+              key={host.hostId}
+              type="button"
+              className="g-button remote-button remote-host remote-quiet"
+              onClick={() => {
+                onClose();
+                client.use(host.hostId);
+              }}
+            >
+              Switch to {host.hostName}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="g-button g-button-ghost remote-button remote-host remote-danger"
+            onClick={() => setConfirming(true)}
+          >
+            Forget this computer
+          </button>
+          {!keepsPairings() && <p>This browser keeps pairings only until the page closes.</p>}
+        </>
+      )}
     </div>
-  );
-}
-
-/** A sheet that rises from the bottom: a modal dialog, closed by Escape or a tap outside. */
-function Sheet({
-  busy = false,
-  onClose,
-  children,
-}: {
-  readonly busy?: boolean;
-  readonly onClose: () => void;
-  readonly children: (titleId: string) => ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  const closing = useRef({ busy, onClose });
-  closing.current = { busy, onClose };
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    // A tap on the backdrop, outside the sheet. Escape closes it from the keyboard (onCancel).
-    const tapped = (event: MouseEvent) => {
-      if (event.target === node && !closing.current.busy) closing.current.onClose();
-    };
-    node?.addEventListener("click", tapped);
-    return () => {
-      node?.removeEventListener("click", tapped);
-      node?.close();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="remote-dialog"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      {children(id)}
-    </dialog>
   );
 }
 
 function NewChat({
   client,
+  state,
   overview,
   onClose,
 }: {
   readonly client: RemoteClient;
   readonly overview: Overview;
+  readonly state: State;
   readonly onClose: () => void;
 }) {
   const folders = overview.projects.flatMap((project) =>
     project.folders.map((folder) => ({ project, folder })),
   );
   const agents = overview.agents.filter((agent) => agent.available);
-  const [folder, setFolder] = useState(folders[0]?.folder.id ?? "");
-  const [agent, setAgent] = useState("");
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const device = state.deviceId ?? "";
+  const draft = draftFor(client, device, null);
+  const value = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
+  const { agent, pending: busy, text, error } = value;
+  const folder = value.folder || folders[0]?.folder.id || "";
   const ids = useId();
   const project = folders.find((entry) => entry.folder.id === folder)?.project;
   const usual = project?.default_agent ?? overview.default_agent;
   const usualName = agents.find((entry) => entry.id === usual)?.name;
+  const canStart =
+    !busy &&
+    state.phase.name === "ready" &&
+    (text.trim() || value.files.length) &&
+    project &&
+    (!agent || agents.some((entry) => entry.id === agent));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    setError("");
+    if (!canStart) return;
+    if (!value.folder) draft.edit({ folder });
+    const current = draft.begin();
+    if (!current) return;
     try {
-      await client.create(folder, agent || null, text);
+      const result = await client.create(folder, current, draft.progress);
+      const chatId = result.chat.chat.id;
+      if (result.unsent) {
+        const unsent = draftFor(client, device, chatId);
+        unsent.edit({ text, files: current.files });
+        unsent.fail(result.unsent);
+      }
+      draft.clear();
+      if (client.getState().deviceId !== state.deviceId) return;
       onClose();
+      await client.follow(chatId);
     } catch (failure) {
-      setError(message(failure));
-      setBusy(false);
+      draft.fail(failure);
     }
   };
   return (
@@ -789,8 +872,14 @@ function NewChat({
             id={`${ids}-folder`}
             className="g-select"
             value={folder}
-            onChange={(event) => setFolder(event.currentTarget.value)}
+            disabled={busy}
+            onChange={(event) => draft.edit({ folder: event.currentTarget.value, agent: "" })}
           >
+            {!project && (
+              <option value={folder} disabled>
+                Choose another folder
+              </option>
+            )}
             {folders.map(({ project: owner, folder: entry }) => (
               <option key={entry.id} value={entry.id}>
                 {owner.name === entry.display_name
@@ -804,8 +893,14 @@ function NewChat({
             id={`${ids}-agent`}
             className="g-select"
             value={agent}
-            onChange={(event) => setAgent(event.currentTarget.value)}
+            disabled={busy}
+            onChange={(event) => draft.edit({ agent: event.currentTarget.value })}
           >
+            {agent && !agents.some((entry) => entry.id === agent) && (
+              <option value={agent} disabled>
+                Choose another agent
+              </option>
+            )}
             <option value="">{usualName ? `${usualName} (usual)` : "The usual one"}</option>
             {agents
               .filter((entry) => entry.id !== usual)
@@ -822,14 +917,20 @@ function NewChat({
             rows={4}
             value={text}
             placeholder="What should the agent do?"
-            onChange={(event) => setText(event.currentTarget.value)}
+            disabled={busy}
+            onChange={(event) => draft.edit({ text: event.currentTarget.value })}
           />
+          <PhotoStrip draft={draft} value={value} />
+          <UploadProgress value={value} />
           {error ? (
             <p className="remote-error" role="alert">
               {error}
             </p>
           ) : null}
           <div className="remote-dialog-actions">
+            {state.features.includes("chat_images_v1") && (
+              <PhotoPicker draft={draft} disabled={busy} />
+            )}
             <button
               type="button"
               className="g-button remote-button remote-quiet"
@@ -841,7 +942,7 @@ function NewChat({
             <button
               type="submit"
               className="g-button g-button-primary remote-button"
-              disabled={busy || !text.trim()}
+              disabled={!canStart}
             >
               {busy ? "Starting" : "Start chat"}
             </button>
@@ -851,39 +952,6 @@ function NewChat({
     </Sheet>
   );
 }
-
-/** A message sent from here and not yet in the chat: queued behind a turn, or on its way. */
-interface Sending {
-  readonly id: number;
-  readonly text: string;
-  /** How many of the chat's messages read the same when it was sent. */
-  readonly before: number;
-  readonly queued: boolean;
-}
-
-/** What the person sent, without the project memory Ghost attaches after it. */
-const MEMORY = "\n\nProject memory (Aura reference context, revision ";
-function ownWords(text: string): string {
-  const at = text.indexOf(MEMORY);
-  return at >= 0 && text.slice(at).includes("\nUse this as project background.")
-    ? text.slice(0, at)
-    : text;
-}
-
-/** How many of the chat's own messages read `text`. */
-function sentCount(chat: OpenChat | null, text: string): number {
-  if (!chat) return 0;
-  let count = 0;
-  for (const item of chat.transcript.items.values())
-    if (item.kind === "user" && ownWords(item.text).trim() === text.trim()) count += 1;
-  return count;
-}
-
-let sendingIds = 0;
-const nextSending = () => {
-  sendingIds += 1;
-  return sendingIds;
-};
 
 function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly state: State }) {
   const chat = state.chat;
@@ -897,36 +965,21 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
   const working = running && !summary?.needs_attention;
   const [error, setError] = useState("");
   const [picking, setPicking] = useState(false);
-  const [sending, setSending] = useState<readonly Sending[]>([]);
-  // A message leaves "sending" once the chat shows it.
-  useEffect(() => {
-    setSending((current) => {
-      const left = current.filter((entry) => sentCount(chat, entry.text) <= entry.before);
-      return left.length === current.length ? current : left;
-    });
-  }, [chat]);
-  const ready = state.phase.name === "ready";
-  // Offered only by a Ghost that answers it: an older one ends the session on the request.
+  const ready = state.phase.name === "ready" && !state.opening;
   const pickers = state.features.includes("pickers") && ready;
-  const send = async (text: string) => {
-    if (!chat) return;
+  const images = state.features.includes("chat_images_v1") && ready;
+  const [stopping, setStopping] = useState(false);
+  const [computers, setComputers] = useState(false);
+  const stop = async () => {
+    if (!chat || !ready || stopping) return;
+    setStopping(true);
     setError("");
-    const entry: Sending = {
-      id: nextSending(),
-      text,
-      before: sentCount(chat, text),
-      queued: false,
-    };
-    setSending((current) => [...current, entry]);
     try {
-      const ack = await client.send(chat.id, text);
-      if (ack.queued)
-        setSending((current) =>
-          current.map((item) => (item.id === entry.id ? { ...item, queued: true } : item)),
-        );
+      await client.interrupt(chat.id);
     } catch (failure) {
-      setSending((current) => current.filter((item) => item.id !== entry.id));
-      throw failure;
+      setError(message(failure));
+    } finally {
+      setStopping(false);
     }
   };
   return (
@@ -951,6 +1004,17 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
             <LinkState state={state} />
           )}
         </div>
+        {state.hosts.length > 1 && (
+          <button
+            type="button"
+            className="remote-icon"
+            aria-label="This computer"
+            aria-expanded={computers}
+            onClick={() => setComputers(!computers)}
+          >
+            <Dots />
+          </button>
+        )}
         {chat && summary && pickers ? (
           <button
             type="button"
@@ -963,14 +1027,16 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           </button>
         ) : null}
       </header>
-      {picking && chat && summary ? (
+      {computers && <HostMenu client={client} state={state} onClose={() => setComputers(false)} />}
+      {picking && pickers && chat && summary ? (
         <ChatPickers
           client={client}
           chatId={chat.id}
           agentId={summary.agent_id}
           agentName={summary.agent_name}
           agents={state.overview?.agents ?? []}
-          running={running}
+          key={summary.agent_id}
+          running={running || summary.status === "stopping" || summary.needs_attention}
           onClose={() => setPicking(false)}
         />
       ) : null}
@@ -978,8 +1044,9 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
         <ChatBody
           client={client}
           chat={chat}
-          working={working}
-          sending={sending}
+          working={working && ready}
+          ready={ready}
+          images={images}
           error={error}
           onError={setError}
         />
@@ -998,12 +1065,11 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           key={chat.id}
           disabled={!ready}
           working={running}
-          onSend={send}
-          onStop={() => {
-            setError("");
-            client.interrupt(chat.id).catch((failure) => setError(message(failure)));
-          }}
-          onError={setError}
+          stopping={stopping || summary?.status === "cancelling"}
+          draft={draftFor(client, state.deviceId ?? "", chat.id)}
+          images={images}
+          onSend={(draft) => client.send(chat.id, draft.read(), draft.progress)}
+          onStop={() => void stop()}
         />
       ) : null}
     </div>
@@ -1014,14 +1080,16 @@ function ChatBody({
   client,
   chat,
   working,
-  sending,
+  ready,
+  images,
   error,
   onError,
 }: {
   readonly client: RemoteClient;
   readonly chat: OpenChat;
   readonly working: boolean;
-  readonly sending: readonly Sending[];
+  readonly ready: boolean;
+  readonly images: boolean;
   readonly error: string;
   readonly onError: (message: string) => void;
 }) {
@@ -1031,6 +1099,8 @@ function ChatBody({
   /** While older messages load: how far from the bottom the reader was, to keep their place. */
   const anchor = useRef<number | null>(null);
   const [below, setBelow] = useState(false);
+  const replies = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const alive = chat.snapshot.chat.status !== "stopped" && chat.snapshot.chat.status !== "failed";
   // Each turn keeps its rendering until it changes, so a streamed word redraws one turn.
   const [cache] = useState(renderCache);
@@ -1044,7 +1114,8 @@ function ChatBody({
       return;
     }
     if (pinned.current) node.scrollTop = node.scrollHeight;
-    else setBelow(true);
+    else if (!chat.loadingEarlier)
+      setBelow(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
   });
   // The keyboard opening makes the transcript shorter: a reader at the newest words stays there.
   useEffect(() => {
@@ -1054,21 +1125,33 @@ function ChatBody({
       if (pinned.current) node.scrollTop = node.scrollHeight;
     });
     watch.observe(node);
+    if (node.firstElementChild) watch.observe(node.firstElementChild);
     return () => watch.disconnect();
   }, []);
-  const onPermission = useCallback(
-    (request: string, option: string | null) => {
+  const reply = useCallback(
+    (request: string, act: () => Promise<void>) => {
+      if (!ready || replies.current.has(request)) return;
       onError("");
-      client.permission(chat.id, request, option).catch((failure) => onError(message(failure)));
+      replies.current.add(request);
+      setPending(new Set(replies.current));
+      void act()
+        .catch((failure) => onError(message(failure)))
+        .finally(() => {
+          replies.current.delete(request);
+          setPending(new Set(replies.current));
+        });
     },
-    [client, chat.id, onError],
+    [ready, onError],
+  );
+  const onPermission = useCallback(
+    (request: string, option: string | null) =>
+      reply(request, () => client.permission(chat.id, request, option)),
+    [client, chat.id, reply],
   );
   const onAnswer = useCallback(
-    (request: string, answer: UiAnswer | null) => {
-      onError("");
-      client.answer(chat.id, request, answer).catch((failure) => onError(message(failure)));
-    },
-    [client, chat.id, onError],
+    (request: string, answer: UiAnswer | null) =>
+      reply(request, () => client.answer(chat.id, request, answer)),
+    [client, chat.id, reply],
   );
   return (
     <div className="remote-transcript-wrap">
@@ -1078,7 +1161,7 @@ function ChatBody({
         onScroll={(event) => {
           const node = event.currentTarget;
           pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-          if (pinned.current) setBelow(false);
+          setBelow(!pinned.current);
         }}
       >
         <div className="remote-column">
@@ -1086,7 +1169,7 @@ function ChatBody({
             <button
               type="button"
               className="g-button remote-button remote-quiet remote-earlier"
-              disabled={chat.loadingEarlier}
+              disabled={!ready || chat.loadingEarlier}
               onClick={() => {
                 const node = scroller.current;
                 pinned.current = false;
@@ -1101,7 +1184,7 @@ function ChatBody({
               {chat.loadingEarlier ? "Loading" : "Earlier messages"}
             </button>
           ) : null}
-          {segments.length === 0 && sending.length === 0 ? (
+          {segments.length === 0 && chat.snapshot.queue.length === 0 && !working ? (
             <div className="g-empty" data-boil-host="">
               <ChatDrawing />
               <strong className="g-empty-title">Nothing here yet</strong>
@@ -1112,26 +1195,50 @@ function ChatBody({
             <Turn
               key={segment.key}
               segment={segment}
+              client={client}
+              chatId={chat.id}
+              ready={ready}
+              images={images}
+              pending={pending}
               onPermission={onPermission}
               onAnswer={onAnswer}
             />
           ))}
-          {sending.map((entry) => (
-            <div
-              key={entry.id}
-              className="remote-sending"
-              data-queued={entry.queued ? "" : undefined}
-            >
-              <p className="remote-pending">{entry.text}</p>
-              <span>{entry.queued ? "Queued until this turn ends" : "Sending"}</span>
+          {chat.snapshot.queue.map((entry) => (
+            <div key={entry.prompt_id} className="remote-sending" data-queued="">
+              <p className="remote-pending">{entry.preview || "Image"}</p>
+              <span>{entry.held ? "Held on the computer" : "Queued"}</span>
             </div>
           ))}
-          {working ? <WorkingLine /> : null}
-          {error ? (
-            <p className="remote-error" role="alert">
-              {error}
+          {working ? <WorkingLine segment={segments.at(-1)} /> : null}
+          {!ready && (
+            <p role="status" className="g-notice" data-tone="warning">
+              Waiting for the computer. Your draft will stay here.
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                onClick={() => client.wake()}
+              >
+                Reconnect
+              </button>
             </p>
-          ) : null}
+          )}
+          {error && (
+            <p className="g-notice" data-tone="danger" role="alert">
+              {error}
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                disabled={!ready}
+                onClick={() => {
+                  onError("");
+                  void client.follow(chat.id);
+                }}
+              >
+                Refresh chat
+              </button>
+            </p>
+          )}
         </div>
       </div>
       {below ? (
@@ -1142,7 +1249,7 @@ function ChatBody({
             const node = scroller.current;
             pinned.current = true;
             setBelow(false);
-            node?.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+            node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
           }}
         >
           <Down />
@@ -1153,74 +1260,116 @@ function ChatBody({
   );
 }
 
-/** What the desktop's working line says while a turn runs: one verb at a time, and the time. */
-const VERBS = ["Working", "Thinking", "Reading", "Writing", "Checking"];
-function WorkingLine() {
+type Step = Extract<RenderedItem, { kind: "tool" | "thought" }>;
+type Tool = Extract<Step, { kind: "tool" }>;
+
+function stepName(item: Tool) {
+  const phrase = toolPhrase(item.title || item.toolName || "Step", item.toolKind, item.display);
+  return [phrase.verb, phrase.object].filter(Boolean).join(" ");
+}
+
+/** One live line, using what the agent actually reported. */
+function WorkingLine({ segment }: { segment?: RenderedSegment }) {
   const [started] = useState(() => Date.now());
   const [now, setNow] = useState(started);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const seconds = Math.floor((now - started) / 1000);
-  const verb = VERBS[Math.floor(seconds / 4) % VERBS.length] ?? "Working";
+  const active =
+    !segment?.end &&
+    segment?.items.findLast((item) =>
+      item.kind === "thought"
+        ? item.thinking
+        : item.kind === "tool" && (item.display === "pending" || item.display === "in_progress"),
+    );
+  const label =
+    active && active.kind === "tool"
+      ? stepName(active)
+      : active && active.kind === "thought"
+        ? "Thinking"
+        : "Working";
   return (
-    <p className="remote-working" role="status" aria-label="Working">
-      <span className="remote-working-dot" aria-hidden="true" />
-      <span className="remote-working-verb" key={verb}>
-        {verb}
-      </span>
-      {seconds > 0 ? (
-        <span className="remote-working-time">
-          {seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}
+    <p className="remote-working" role="status">
+      <PixelLoader size={12} tempo="tool" />
+      <span className="remote-steps-name">{label}</span>
+      {now > started && (
+        <span className="remote-working-time" aria-hidden="true">
+          {formatDuration(now - started)}
         </span>
-      ) : null}
+      )}
     </p>
   );
 }
 
-type Tool = Extract<RenderedItem, { kind: "tool" }>;
-
-/** One turn. Kept while its rendering is the same object, so other turns' words skip it. */
-const Turn = memo(function Turn({
-  segment,
-  onPermission,
-  onAnswer,
-}: {
+interface TurnProps {
   readonly segment: RenderedSegment;
+  readonly client: RemoteClient;
+  readonly chatId: string;
+  readonly images: boolean;
+  readonly ready: boolean;
+  readonly pending: ReadonlySet<string>;
   readonly onPermission: (requestId: string, optionId: string | null) => void;
   readonly onAnswer: (requestId: string, answer: UiAnswer | null) => void;
-}) {
-  // A run of steps between two pieces of the agent's words folds into one line.
-  const rows: (RenderedItem | readonly Tool[])[] = [];
-  for (const item of segment.items) {
-    const last = rows[rows.length - 1];
-    if (item.kind === "tool" && Array.isArray(last)) rows[rows.length - 1] = [...last, item];
-    else rows.push(item.kind === "tool" ? [item] : item);
-  }
+}
+
+/** Reuse the desktop policy. Errors, steering, and requests awaiting answers stay visible. */
+const Turn = memo(function Turn(props: TurnProps) {
+  const { segment, onPermission, onAnswer, client, chatId, images, ready, pending } = props;
+  const fold = workFold(segment);
   const ended = segment.end && segment.end.stopReason !== "end_turn" ? segment.end : null;
-  return (
-    <div className="remote-turn">
-      {rows.map((row) => {
-        if (Array.isArray(row)) return <Steps key={row[0]?.key} tools={row} />;
-        const item = row as Exclude<RenderedItem, Tool>;
-        switch (item.kind) {
-          case "user": {
-            const sent = sentPrompt(item.text, item.origin);
-            return sent.kind === "person" ? (
-              <p key={item.key} className="remote-user">
-                {ownWords(item.text)}
-              </p>
+  const render = (items: readonly RenderedItem[], inside = false) => {
+    const rows: ReactNode[] = [];
+    let steps: Step[] = [];
+    const flush = () => {
+      if (steps.length) rows.push(<Steps key={steps[0]?.key} steps={steps} inside={inside} />);
+      steps = [];
+    };
+    for (const item of items) {
+      if (item.kind === "tool" || item.kind === "thought") {
+        steps.push(item);
+        continue;
+      }
+      flush();
+      switch (item.kind) {
+        case "user": {
+          const sent = sentPrompt(item.text, item.origin);
+          const context = item.steering
+            ? { type: "steering" as const, message_id: item.key.slice("user:".length) }
+            : segment.turnId
+              ? { type: "turn" as const, turn_id: segment.turnId }
+              : null;
+          rows.push(
+            sent.kind === "person" ? (
+              <div key={item.key} className="remote-user">
+                {item.text}
+                {images && context && (
+                  <MessageImages client={client} chatId={chatId} context={context} />
+                )}
+              </div>
             ) : (
               <GhostSent key={item.key} sent={sent} text={item.text} />
-            );
-          }
-          case "message":
-            return <Markdown key={item.key} text={item.text} />;
-          case "permission":
-            return (
+            ),
+          );
+          break;
+        }
+        case "message":
+          rows.push(
+            <AgentMessage
+              key={item.key}
+              client={client}
+              chatId={chatId}
+              text={item.text}
+              images={images}
+            />,
+          );
+          break;
+        case "permission":
+        case "question": {
+          const request = item.request.request_id;
+          const content =
+            item.kind === "permission" ? (
               <PermissionCard
-                key={item.key}
                 title={item.request.title}
                 options={item.request.options}
                 chosen={
@@ -1230,40 +1379,85 @@ const Turn = memo(function Turn({
                       ? item.resolution.decision.option_id
                       : null
                 }
-                onChoose={(option) => onPermission(item.request.request_id, option)}
+                onChoose={(option) => onPermission(request, option)}
               />
-            );
-          case "question":
-            return (
+            ) : (
               <QuestionCard
-                key={item.key}
                 prompt={item.request.prompt}
                 resolved={item.resolution !== null}
-                onAnswer={(answer) => onAnswer(item.request.request_id, answer)}
+                onAnswer={(answer) => onAnswer(request, answer)}
               />
             );
-          case "error":
-            return (
-              <p key={item.key} className="remote-error">
-                {item.message}
-              </p>
-            );
-          case "notice":
-            return (
-              <p key={item.key} className="remote-notice">
-                {item.message}
-              </p>
-            );
-          case "gap":
-            return (
-              <p key={item.key} className="remote-notice">
-                Part of this turn is still being saved on the computer.
-              </p>
-            );
+          rows.push(
+            <fieldset
+              key={item.key}
+              className="remote-request"
+              disabled={!ready || pending.has(request)}
+            >
+              {content}
+            </fieldset>,
+          );
+          break;
         }
-        return null;
-      })}
-      {ended ? <p className="remote-notice remote-ended">{stopReasonLabel(ended)}</p> : null}
+        case "error":
+          rows.push(
+            <div key={item.key} className="remote-failure g-notice" data-tone="danger">
+              <strong>{item.message}</strong>
+              {item.detail && (
+                <details>
+                  <summary>Details</summary>
+                  <pre>{item.detail}</pre>
+                </details>
+              )}
+              {item.recoverable && <p>Check the last message before trying again.</p>}
+            </div>,
+          );
+          break;
+        case "notice":
+          rows.push(
+            <p key={item.key} className="remote-notice">
+              {item.message}
+            </p>,
+          );
+          break;
+        case "gap":
+          rows.push(
+            <p key={item.key} className="remote-notice">
+              Part of this turn is still being saved on the computer.
+            </p>,
+          );
+          break;
+      }
+    }
+    flush();
+    return rows;
+  };
+  const failed = segment.items.filter(
+    (item) => item.kind === "tool" && item.display === "failed",
+  ).length;
+  return (
+    <div className="remote-turn">
+      {fold ? (
+        <>
+          {render(segment.items.slice(0, fold.from))}
+          <details className="remote-steps remote-work">
+            <summary>
+              <Chevron />
+              <span className="remote-steps-name">
+                {workedLabel(fold.steps, segment.end?.durationMs ?? null, formatDuration)}
+              </span>
+              {failed > 0 && <span className="remote-error">{failed} failed</span>}
+            </summary>
+            <div className="remote-work-list">
+              {render(segment.items.slice(fold.from, fold.to), true)}
+            </div>
+          </details>
+          {render(segment.items.slice(fold.to))}
+        </>
+      ) : (
+        render(segment.items)
+      )}
+      {ended && <p className="remote-notice remote-ended">{stopReasonLabel(ended)}</p>}
     </div>
   );
 });
@@ -1292,38 +1486,78 @@ function GhostSent({ sent, text }: { readonly sent: SentPrompt; readonly text: s
   );
 }
 
-function Steps({ tools }: { readonly tools: readonly Tool[] }) {
-  const last = tools[tools.length - 1];
-  const running = tools.some(
-    (tool) => tool.display === "pending" || tool.display === "in_progress",
+function Steps({ steps, inside }: { steps: readonly Step[]; inside: boolean }) {
+  const tools = steps.filter((step) => step.kind === "tool");
+  const state = groupResult(tools);
+  const one = tools.length === 1 ? tools[0] : undefined;
+  const title = one
+    ? one.title || one.toolName || "Step"
+    : tools.length
+      ? toolsSummary(tools)
+      : "Agent thoughts";
+  const content = (
+    <ul className="remote-step-list">
+      {steps.map((step) => {
+        if (step.kind === "thought") {
+          const duration = step.durationMs ? ` · ${formatDuration(step.durationMs)}` : "";
+          return (
+            <li key={step.key}>
+              <span className="remote-notice">Agent thoughts{duration}</span>
+              {step.text.trim() && <Markdown text={step.text} />}
+            </li>
+          );
+        }
+        const details = step.content
+          .map((content) => {
+            switch (content.type) {
+              case "text":
+                return content.text;
+              case "terminal":
+                return content.output;
+              case "diff":
+                return [content.path, content.new_text].join("\n");
+            }
+          })
+          .filter(Boolean)
+          .join("\n");
+        const label = (
+          <>
+            <span>{stepName(step)}</span>
+            <span>{groupResult([step]).text}</span>
+          </>
+        );
+        return (
+          <li key={step.key} data-state={step.display}>
+            {details ? (
+              <details className="remote-output">
+                <summary>
+                  <Chevron />
+                  {label}
+                </summary>
+                <pre>{details}</pre>
+              </details>
+            ) : (
+              <span className="remote-step-label">{label}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
-  const failed = tools.filter((tool) => tool.display === "failed").length;
-  const name = (tool: Tool) => tool.title || tool.toolName || "Step";
-  return (
-    <details className="remote-steps" data-running={running ? "" : undefined}>
+  return inside ? (
+    content
+  ) : (
+    <details className="remote-steps">
       <summary>
         <Chevron />
-        <span className="remote-steps-name">
-          {tools.length === 1 ? name(tools[0] as Tool) : `${tools.length} steps`}
-          {tools.length > 1 && running && last ? `: ${name(last)}` : ""}
-        </span>
-        <span className="remote-steps-state">
-          {running ? (
-            <PixelLoader size={10} tempo="tool" label="running" />
-          ) : failed > 0 ? (
-            `${failed} failed`
-          ) : (
-            ""
-          )}
-        </span>
+        <span className="remote-steps-name">{title}</span>
+        {state.tone !== "quiet" && (
+          <span className={state.tone === "failed" ? "remote-error" : "remote-steps-state"}>
+            {state.text}
+          </span>
+        )}
       </summary>
-      <ul>
-        {tools.map((tool) => (
-          <li key={tool.key} data-state={tool.display}>
-            {name(tool)}
-          </li>
-        ))}
-      </ul>
+      {content}
     </details>
   );
 }
@@ -1567,44 +1801,41 @@ function Questions({
   );
 }
 
-/**
- * The message box, as the desktop draws it: the raised layer with one faint edge, the words, and
- * Send as a disc. The box empties as soon as Send is pressed, and the message shows as sending
- * until the chat has it; a message that could not be sent comes back to the box.
- */
+/** Keep the draft in its pairing and chat until the computer acknowledges it. */
 function Composer({
   disabled,
   working,
+  stopping,
+  draft,
+  images,
   onSend,
   onStop,
-  onError,
 }: {
   readonly disabled: boolean;
   readonly working: boolean;
-  readonly onSend: (text: string) => Promise<void>;
+  readonly stopping: boolean;
+  readonly draft: Draft;
+  readonly images: boolean;
+  readonly onSend: (draft: Draft) => Promise<unknown>;
   readonly onStop: () => void;
-  readonly onError: (message: string) => void;
 }) {
-  const [text, setText] = useState("");
+  const value = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
+  const { text, pending, files, error } = value;
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const node = field.current;
     if (!node) return;
-    // The box grows with what is typed, up to a third of the screen.
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, window.innerHeight / 3)}px`;
   });
   const submit = () => {
-    const words = text;
-    if (!words.trim() || disabled) return;
-    setText("");
-    onSend(words).catch((failure) => {
-      // What was typed comes back, to send again, unless something new was typed meanwhile.
-      setText((current) => (current.trim() ? current : words));
-      onError(message(failure));
-    });
+    if (disabled || !draft.begin()) return;
+    void onSend(draft).then(
+      () => draft.clear(),
+      (failure) => draft.fail(failure),
+    );
   };
-  const empty = !text.trim();
+  const empty = !text.trim() && files.length === 0;
   return (
     <form
       className="remote-composer"
@@ -1613,7 +1844,13 @@ function Composer({
         submit();
       }}
     >
+      {error && (
+        <p className="g-notice" data-tone="danger" role="alert">
+          {error}
+        </p>
+      )}
       <div className="remote-composer-box">
+        <PhotoStrip draft={draft} value={value} />
         <textarea
           ref={field}
           className="g-textarea"
@@ -1621,35 +1858,50 @@ function Composer({
           aria-label="Message"
           placeholder={working ? "Add to the queue" : "Message the agent"}
           value={text}
+          readOnly={pending}
           enterKeyHint="send"
-          onChange={(event) => setText(event.currentTarget.value)}
+          onChange={(event) => draft.edit({ text: event.currentTarget.value })}
+          onPaste={(event) => {
+            if (!images || pending || !event.clipboardData.files.length) return;
+            event.preventDefault();
+            draft.edit({ files: [...files, ...Array.from(event.clipboardData.files)] });
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            if (
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              (event.metaKey || event.ctrlKey)
+            ) {
               event.preventDefault();
               submit();
             }
           }}
         />
         <div className="remote-composer-controls">
-          {working ? (
+          {images && <PhotoPicker draft={draft} disabled={pending} />}
+          <UploadProgress value={value} />
+          {working && (
             <button
               type="button"
               className={empty ? "g-button g-button-primary remote-stop" : "g-button remote-stop"}
               aria-label="Stop"
+              disabled={disabled || stopping}
               onClick={onStop}
             >
               <Square />
-              <span>Stop</span>
+              <span>{stopping ? "Stopping" : "Stop"}</span>
             </button>
-          ) : null}
-          <button
-            type="submit"
-            className="g-button g-button-primary g-button-icon remote-send"
-            aria-label="Send"
-            disabled={disabled || empty}
-          >
-            <Up />
-          </button>
+          )}
+          {(!working || !empty) && (
+            <button
+              type="submit"
+              className="g-button g-button-primary g-button-icon remote-send"
+              aria-label="Send"
+              disabled={disabled || empty || pending}
+            >
+              <Up />
+            </button>
+          )}
         </div>
       </div>
     </form>

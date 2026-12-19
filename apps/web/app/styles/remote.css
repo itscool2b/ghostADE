@@ -374,7 +374,21 @@
   pointer-events: auto;
 }
 
+.remote .remote-filter {
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  height: 44px;
+  margin: 4px 8px 12px;
+  font-size: 16px;
+}
+
 .remote-menu {
+  box-sizing: border-box;
+  align-self: center;
+  width: calc(100% - 24px);
+  max-height: 55%;
+  overflow: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 8px;
   max-width: var(--remote-column);
@@ -386,6 +400,16 @@
     inset 0 0 0 1px var(--g-glass-rim),
     var(--g-shadow-inline);
   animation: remote-rise var(--g-dur-panel) var(--g-ease) both;
+}
+
+.remote-menu .remote-host {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 
 .remote-menu p {
@@ -512,7 +536,7 @@
 
 .remote .remote-earlier {
   justify-self: center;
-  --g-button-h: 36px;
+  --g-button-h: 44px;
   font-size: 13px;
 }
 
@@ -566,11 +590,20 @@
   transition: transform var(--g-dur-fast) var(--g-ease);
 }
 
-.remote-steps[open] .remote-chevron {
+.remote-steps[open] > summary > .remote-chevron,
+.remote-output[open] > summary > .remote-chevron {
   transform: rotate(90deg);
 }
 
-.remote-steps ul {
+.remote-work-list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 8px 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--g-line);
+}
+
+.remote-step-list {
   display: grid;
   gap: 2px;
   margin: 2px 0 4px 28px;
@@ -578,12 +611,62 @@
   list-style: none;
 }
 
-.remote-steps li {
+.remote-work-list .remote-step-list {
+  margin-left: 0;
+}
+
+.remote-step-list li {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .remote-steps li[data-state="failed"] {
   color: var(--g-red);
+}
+
+.remote-step-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px 8px 28px;
+}
+
+.remote-output summary > span:last-child,
+.remote-step-label > span:last-child {
+  flex: none;
+  margin-left: auto;
+}
+
+.remote-output pre,
+.remote-failure pre {
+  box-sizing: border-box;
+  max-height: min(40dvh, 400px);
+  margin: 4px 0 8px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: var(--g-radius-10);
+  background: var(--g-code-bg);
+  color: var(--g-code-fg);
+  font: 13px / 20px var(--g-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.remote .remote-failure {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.remote-failure p {
+  margin: 0;
+}
+
+.remote-failure summary,
+.remote-help summary {
+  padding: 10px 0;
+  cursor: pointer;
 }
 
 /* A prompt Ghost sent (a Software Factory event, the carry-on after a usage limit): the steps'
@@ -611,30 +694,6 @@
   line-height: 20px;
 }
 
-.remote-working-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background-color: var(--g-fg-2);
-  animation: remote-pulse var(--g-dur-bloom) var(--g-ease-in-out) infinite alternate;
-}
-
-@keyframes remote-pulse {
-  from {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.remote-working-verb {
-  animation: remote-fade var(--g-dur-panel) var(--g-ease) both;
-}
-
 @keyframes remote-fade {
   from {
     opacity: 0;
@@ -644,6 +703,13 @@
 .remote-working-time {
   color: var(--g-fg-3);
   font-variant-numeric: tabular-nums;
+}
+
+.remote-request {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 /* A request waiting on the person: the raised layer, with its one action filled. */
@@ -781,10 +847,10 @@
 }
 
 .remote-composer-box {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 6px 6px 6px 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 6px;
   border-radius: var(--g-radius-20);
   background-color: var(--g-glass-pop);
   box-shadow:
@@ -800,7 +866,8 @@
 }
 
 .remote-composer .g-textarea {
-  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 36px;
   max-height: 33vh;
   padding: 7px 10px;
@@ -821,9 +888,113 @@
 
 .remote-composer-controls {
   display: flex;
-  flex: none;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
+}
+
+.remote-composer-controls input[type="file"] + .g-button {
+  margin-right: auto;
+}
+
+.remote-photos {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.remote-photos li {
+  position: relative;
+  flex: none;
+}
+
+.remote-photos img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--g-radius-14);
+  object-fit: cover;
+}
+
+.remote-photos .g-button {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background-color: var(--g-glass-pop);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+}
+
+.remote-inline-images {
+  display: inline-block;
+  width: 1px;
+  height: 1px;
+}
+
+.remote-inline-images:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  margin-top: 6px;
+  white-space: normal;
+}
+
+.remote-preview {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--g-fg-2);
+  font-size: 13px;
+}
+
+.remote-photo {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--g-radius-14);
+  background: var(--g-glass-control);
+  cursor: zoom-in;
+}
+
+.remote-photo:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
+}
+
+.remote-preview img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 192px;
+  margin: auto;
+  object-fit: contain;
+}
+
+.remote-image-sheet {
+  display: grid;
+  gap: 12px;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.remote-dialog:has(.remote-image-sheet) {
+  max-width: 1080px;
+}
+
+.remote-image-sheet img {
+  max-height: 60dvh;
+}
+
+.remote-image-sheet .g-button {
+  justify-self: end;
 }
 
 /*
@@ -831,7 +1002,7 @@
  * is filled: Stop while the box is empty and a turn runs, else Send (pages/remote.tsx).
  */
 .remote .remote-send {
-  --g-button-h: 36px;
+  --g-button-h: 44px;
 }
 
 .remote .remote-send:disabled {
@@ -839,7 +1010,7 @@
 }
 
 .remote .remote-stop {
-  --g-button-h: 36px;
+  --g-button-h: 44px;
   padding: 0 14px;
   font-size: 14px;
 }
@@ -913,8 +1084,40 @@
   height: 44px;
 }
 
+.remote .remote-picker-row {
+  grid-template-columns: minmax(68px, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.remote-picker-row label {
+  margin: 0;
+  font-size: 14px;
+}
+
+.remote-picker-row .g-select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.remote-help {
+  color: var(--g-fg-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.remote-dialog-actions .g-button {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .remote-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;

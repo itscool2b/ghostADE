@@ -3,7 +3,7 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission, with a question answered and steps run) and `chat-empty`. Nothing
+ * waits on a permission), `chat-idle`, `chat-live`, `chat-error`, `chat-images` and `chat-empty`. Nothing
  * connects anywhere, nothing is stored, and every action that would reach a computer is refused.
  * The page loads this module in development only (pages/remote.tsx), so no build ships it.
  */
@@ -83,6 +83,7 @@ const CHATS = [
   chat("b", "Tighten the hero spacing", CODEX, "running", 4),
   chat("c", "Update the changelog", PI, "ready", 180),
   chat("d", "Find what blocks a frame", CLAUDE, "failed", 1500),
+  chat("e", "Inspect the preference panel", PI, "ready", 2300),
   chat("docs-a", "Rewrite the queue runbook", CODEX, "stopped", 4000),
 ];
 
@@ -194,6 +195,80 @@ function openChat(empty: boolean): OpenChat {
   };
 }
 
+function activity(view: string): OpenChat {
+  const live = view === "chat-live";
+  const failed = view === "chat-error";
+  const photos = view === "chat-images";
+  const summary: ChatSummary = {
+    ...(CHATS[0]?.chat as ChatSummary),
+    needs_attention: false,
+    status: live ? "running" : failed ? "failed" : "ready",
+  };
+  const events: GhostEvent[] = [
+    ev.turnStarted("t1"),
+    ev.user("u1", "The frame pacing regressed on the settings page. Find why and fix it."),
+    ev.thought(
+      "thought",
+      "I’ll check whether the scroll handler requests more than one frame per event.",
+    ),
+    ev.thoughtDone("thought", 3500),
+    ev.toolCall("read", {
+      kind: "read",
+      title: "Read FramePacer.ts",
+      status: "completed",
+      tool_name: "Read",
+    }),
+    ev.toolCall("edit", {
+      kind: "edit",
+      title: "Edit FramePacer.ts",
+      status: "completed",
+      tool_name: "Edit",
+    }),
+    ev.toolCall("test", {
+      kind: "execute",
+      title: "Run frame pacing tests",
+      tool_name: "Bash",
+      status: live ? "in_progress" : failed ? "failed" : "completed",
+      content: [
+        {
+          type: "text",
+          truncated: null,
+          text: failed ? "Test runner exited before collecting any tests." : "pnpm test -- frame",
+        },
+      ],
+    }),
+  ];
+  if (failed) {
+    events.push(
+      ev.error(
+        "spawn_failed",
+        "The test runner couldn’t start.",
+        "Check that pnpm is installed in the project folder and try again.",
+      ),
+      ev.turnEnded("t1", "error"),
+    );
+  } else if (!live) {
+    const preview = photos ? `\n\n![Frame pacing](aura-image:${"a".repeat(64)})` : "";
+    events.push(
+      ev.message(
+        "m1",
+        `The settings page scheduled two animation frames per scroll event. It now requests **one frame** per event. All six frame pacing tests passed.${preview}`,
+      ),
+      ev.turnEnded("t1", "end_turn", { durationMs: 12000 }),
+    );
+  }
+  return {
+    id: summary.id,
+    snapshot: snapshot(summary.id, { chat: summary, open_turn_id: live ? "t1" : null }),
+    transcript: applyEntries(
+      emptyTranscript(null),
+      numbered(events.map((event) => ["t1", event] as const)),
+    ),
+    hasMore: false,
+    loadingEarlier: false,
+  };
+}
+
 function phaseOf(view: string | null): Phase {
   switch (view) {
     case "unpaired":
@@ -219,10 +294,19 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       ? openChat(view === "chat-empty")
       : view === "chat-factory"
         ? factoryChat()
-        : null;
+        : view?.startsWith("chat-")
+          ? activity(view)
+          : null;
+  if (open && view === "chat-empty") {
+    open.snapshot.chat = { ...open.snapshot.chat, status: "ready", needs_attention: false };
+  }
   const state: State = {
     phase: phaseOf(view),
-    hosts: [{ hostId: "fixture", hostName: "Studio" } as State["hosts"][number]],
+    deviceId: "fixture-device",
+    hosts: [
+      { hostId: "fixture", hostName: "Studio" } as State["hosts"][number],
+      { hostId: "another", hostName: "MacBook Pro" } as State["hosts"][number],
+    ],
     host: { id: "fixture", name: "Studio" },
     overview: {
       host_name: "Studio",
@@ -237,7 +321,7 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     },
     opening: null,
     chat: open,
-    features: ["pickers"],
+    features: ["pickers", "attachments", "chat_images_v1", "chat_accounts_v1", "message_ids_v1"],
     look: {
       theme: search.get("theme") ?? "aura",
       appearance: appearance === "light" || appearance === "dark" ? appearance : "system",
@@ -261,7 +345,38 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     close: nothing,
     create: refuse,
     send: refuse,
-    options: refuse,
+    options: async () => ({
+      models: [
+        { value: "default", name: "Default" },
+        { value: "fast", name: "Fast" },
+      ],
+      model: "default",
+      thinking: [
+        { value: "normal", name: "Medium" },
+        { value: "high", name: "High" },
+      ],
+      thinking_level: "normal",
+    }),
+    accounts: async () => ({
+      accounts: [
+        { value: "own", name: "Claude’s own sign-in" },
+        { value: "work", name: "Work" },
+      ],
+      current: "work",
+    }),
+    messageImages: async () => (view === "chat-images" ? 1 : 0),
+    image: async () => ({
+      mime: "image/png",
+      width: 1,
+      height: 1,
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    }),
+    switchAccount: refuse,
+    switchAgent: refuse,
+    setModel: refuse,
+    setThinking: refuse,
+    refresh: refuse,
+    follow: refuse,
     interrupt: refuse,
     permission: refuse,
     answer: refuse,
