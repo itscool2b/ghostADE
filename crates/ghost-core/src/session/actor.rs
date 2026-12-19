@@ -3671,6 +3671,8 @@ impl ChatActor {
             || self.pending_start.is_some()
             || self.turn.is_some()
             || self.normalizer.has_open_requests()
+            // Only a limit recovery may release messages held for that limit.
+            || (self.usage_limit.is_none() && !self.queue.is_empty())
             || self.queue.iter().any(|row| !row.held)
         {
             return Err(SessionError::OptionInvalid(
