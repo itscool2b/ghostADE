@@ -62,9 +62,24 @@ pub struct MessageAnnotation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MessageFile {
+    pub name: String,
+    pub bytes: u32,
+    /// Length of the file body in the displayed prompt, in JavaScript string units.
+    pub text_units: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct MessageMedia {
     pub images: Vec<ChatImage>,
     pub annotations: Vec<MessageAnnotation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub files: Vec<MessageFile>,
+    /// Only metadata travels here. The renderer takes file text from the visible transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub typed_units: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

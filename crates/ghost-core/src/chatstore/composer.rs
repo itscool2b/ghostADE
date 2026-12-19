@@ -2,7 +2,9 @@
 use super::{StoreError, files::Attachments, rows};
 use ghost_protocol::{
     PromptPart,
-    composer::{ChatImageContext, ComposerAttachment, ComposerInput, MessageAnnotation},
+    composer::{
+        ChatImageContext, ComposerAttachment, ComposerInput, MessageAnnotation, MessageFile,
+    },
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
 use std::sync::Arc;
@@ -37,7 +39,7 @@ pub(crate) enum ComposerCommand {
 }
 
 pub(crate) enum ComposerReply {
-    ImageParts(Vec<PromptPart>, Vec<MessageAnnotation>),
+    ImageParts(MessageParts),
     Attachments(Vec<StoredAttachment>),
     Draft(ComposerInput),
 }
@@ -46,6 +48,15 @@ pub(crate) struct StoredAttachment {
     pub meta: ComposerAttachment,
     pub sha256: String,
 }
+
+pub(crate) struct MessageParts {
+    pub images: Vec<PromptPart>,
+    pub annotations: Vec<MessageAnnotation>,
+    pub files: Vec<MessageFile>,
+    pub typed_units: Option<u32>,
+}
+
+pub(crate) const FILE_PREFIX: &str = "\n\nAttached file: ";
 
 // A separate text part keeps the agent protocol and old saved conversations readable.
 // Its first line identifies the selection. Page data is confined to the following lines.
@@ -67,6 +78,12 @@ pub(crate) fn selection_text(label: &str, details: &str, pictured: bool) -> Stri
 fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
     let mut images = Vec::new();
     let mut annotations = Vec::new();
+    let mut files = Vec::new();
+    let typed_units = match parts.first() {
+        Some(PromptPart::Text { text }) => Some(text.encode_utf16().count() as u32),
+        Some(PromptPart::Image { .. }) => Some(0),
+        _ => None,
+    };
     let mut parts = parts.into_iter().enumerate().peekable();
     let mut pending_note = None;
     while let Some((index, part)) = parts.next() {
@@ -75,6 +92,19 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
             PromptPart::Image { .. } if images.len() < 8 => images.push(part),
             // Never interpret the person's own words or ordinary attached file text as metadata.
             PromptPart::Text { text } if index > 0 && annotations.len() < 8 => {
+                if let Some((name, body)) = text
+                    .strip_prefix(FILE_PREFIX)
+                    .and_then(|s| s.split_once('\n'))
+                {
+                    if files.len() < 8 && name.len() <= 255 && !name.chars().any(char::is_control) {
+                        files.push(MessageFile {
+                            name: name.into(),
+                            bytes: body.len() as u32,
+                            text_units: body.encode_utf16().count() as u32,
+                        });
+                    }
+                    continue;
+                }
                 if let Some(request) = text.strip_prefix(NOTE) {
                     pending_note = Some(request.to_owned());
                     continue;
@@ -100,7 +130,12 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
             _ => {}
         }
     }
-    ComposerReply::ImageParts(images, annotations)
+    ComposerReply::ImageParts(MessageParts {
+        typed_units: typed_units.filter(|_| !images.is_empty() || !files.is_empty()),
+        images,
+        annotations,
+        files,
+    })
 }
 
 impl ComposerCommand {
@@ -149,20 +184,22 @@ pub(crate) fn execute(
         ComposerCommand::ImageParts { chat_id, context } => {
             let (query, id) = match context {
                 ChatImageContext::Turn { turn_id } => (
-                    "SELECT prompt_parts_json FROM turns WHERE id=?1 AND chat_id=?2",
+                    "SELECT prompt_parts_json, continuation_prefix FROM turns WHERE id=?1 AND chat_id=?2",
                     turn_id,
                 ),
                 ChatImageContext::Steering { message_id } => (
-                    "SELECT parts_json FROM steering_inputs WHERE message_id=?1 AND chat_id=?2",
+                    "SELECT parts_json, NULL FROM steering_inputs WHERE message_id=?1 AND chat_id=?2",
                     message_id,
                 ),
                 ChatImageContext::Queued { prompt_id } => (
-                    "SELECT parts_json FROM queued_prompts WHERE id=?1 AND chat_id=?2",
+                    "SELECT parts_json, NULL FROM queued_prompts WHERE id=?1 AND chat_id=?2",
                     prompt_id,
                 ),
             };
-            let json: String = conn
-                .query_row(query, params![id, chat_id], |row| row.get(0))
+            let (json, prefix): (String, Option<String>) = conn
+                .query_row(query, params![id, chat_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
                 .map_err(|_| {
                     StoreError::Other("The message images are unavailable in this chat.".into())
                 })?;
@@ -171,9 +208,13 @@ pub(crate) fn execute(
                     "The saved message exceeds the image preview limit.".into(),
                 ));
             }
-            let parts: Vec<PromptPart> = serde_json::from_str(&json).map_err(|_| {
+            let mut parts: Vec<PromptPart> = serde_json::from_str(&json).map_err(|_| {
                 StoreError::Other("The saved message images could not be read.".into())
             })?;
+            if matches!(parts.first(), Some(PromptPart::Text {text}) if Some(text) == prefix.as_ref())
+            {
+                parts.remove(0);
+            }
             Ok(message_media(parts))
         }
         ComposerCommand::ReadDraft { chat_id } => {
@@ -273,7 +314,10 @@ mod tests {
                 text: selection_text("No note", "two", false),
             },
         ];
-        let ComposerReply::ImageParts(_, notes) = message_media(parts) else {
+        let ComposerReply::ImageParts(MessageParts {
+            annotations: notes, ..
+        }) = message_media(parts)
+        else {
             panic!()
         };
         assert_eq!(notes.len(), 3);
@@ -310,7 +354,11 @@ mod tests {
                 message_id: "steer".into(),
             },
         ] {
-            let ComposerReply::ImageParts(parts, annotations) = execute(
+            let ComposerReply::ImageParts(MessageParts {
+                images: parts,
+                annotations,
+                ..
+            }) = execute(
                 db.conn(),
                 &files,
                 1,
@@ -319,7 +367,8 @@ mod tests {
                     context: context.clone(),
                 },
             )
-            .unwrap() else {
+            .unwrap()
+            else {
                 panic!("wrong reply")
             };
             assert!(annotations.is_empty());

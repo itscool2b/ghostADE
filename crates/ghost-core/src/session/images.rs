@@ -1,13 +1,10 @@
 //! Chat-scoped image previews. No remote requests, arbitrary attachment hashes or active formats.
 use super::*;
-use crate::chatstore::composer::{ComposerCommand, ComposerReply};
+use crate::chatstore::composer::{ComposerCommand, ComposerReply, MessageParts};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ghost_protocol::{
     PromptPart,
-    composer::{
-        ChatImage, ChatImageContext, ChatImagePreview, ChatImageSource, MessageAnnotation,
-        MessageMedia,
-    },
+    composer::{ChatImage, ChatImageContext, ChatImagePreview, ChatImageSource, MessageMedia},
 };
 use std::{
     io::{Cursor, Read},
@@ -15,7 +12,7 @@ use std::{
 };
 
 const MAX_SOURCE_BYTES: usize = 12 * 1024 * 1024;
-static DECODES: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
+pub(super) static DECODES: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
 
 pub(super) struct StoredImages {
@@ -90,7 +87,7 @@ impl SessionManager {
         &self,
         chat_id: &str,
         context: ChatImageContext,
-    ) -> Result<(Vec<PromptPart>, Vec<MessageAnnotation>), SessionError> {
+    ) -> Result<MessageParts, SessionError> {
         check_context(&context)?;
         self.composer_folder(chat_id).await?;
         match self
@@ -103,7 +100,7 @@ impl SessionManager {
             .await
             .map_err(|error| invalid(error.to_string()))?
         {
-            ComposerReply::ImageParts(parts, annotations) => Ok((parts, annotations)),
+            ComposerReply::ImageParts(parts) => Ok(parts),
             _ => Err(invalid("The message image response was invalid.")),
         }
     }
@@ -113,8 +110,9 @@ impl SessionManager {
         chat_id: &str,
         context: ChatImageContext,
     ) -> Result<MessageMedia, SessionError> {
-        let (parts, annotations) = self.image_parts(chat_id, context.clone()).await?;
+        let parts = self.image_parts(chat_id, context.clone()).await?;
         let images = parts
+            .images
             .iter()
             .enumerate()
             .map(|(index, _)| ChatImage {
@@ -122,12 +120,14 @@ impl SessionManager {
                     context: context.clone(),
                     index: index as u32,
                 },
-                name: format!("Attached image {}", index + 1),
+                name: "Image".into(),
             })
             .collect();
         Ok(MessageMedia {
             images,
-            annotations,
+            annotations: parts.annotations,
+            files: parts.files,
+            typed_units: parts.typed_units,
         })
     }
 
@@ -196,8 +196,8 @@ impl SessionManager {
                 if index >= 8 {
                     return Err(invalid("The message image reference is invalid."));
                 }
-                let (parts, _) = self.image_parts(chat_id, context).await?;
-                match parts.get(index as usize) {
+                let parts = self.image_parts(chat_id, context).await?;
+                match parts.images.get(index as usize) {
                     Some(PromptPart::Image { blob, .. }) => blob.clone(),
                     _ => return Err(invalid("This message image is no longer available.")),
                 }
@@ -217,7 +217,7 @@ impl SessionManager {
     }
 }
 
-fn preview(bytes: &[u8], full: bool) -> Result<ChatImagePreview, SessionError> {
+pub(super) fn preview(bytes: &[u8], full: bool) -> Result<ChatImagePreview, SessionError> {
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err(invalid("The image exceeds 12 MiB."));
     }

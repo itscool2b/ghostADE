@@ -1,6 +1,6 @@
 //! Explicit, bounded context imports. File discovery never reads file contents.
 use super::*;
-use crate::chatstore::composer::{ComposerCommand, selection_note, selection_text};
+use crate::chatstore::composer::{ComposerCommand, FILE_PREFIX, selection_note, selection_text};
 use ghost_protocol::{
     PromptPart,
     composer::{ComposerAttachment, ComposerInput, FileMention},
@@ -16,6 +16,18 @@ use std::{
 const MAX_IMPORT: usize = 12 * 1024 * 1024;
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ITEMS: usize = 8;
+mod documents;
+
+/// Kept in memory until New chat succeeds. The path is never reopened after the preview.
+#[derive(Clone)]
+pub(super) struct StagedAttachment {
+    name: String,
+    mime: String,
+    bytes: Arc<[u8]>,
+    created: Instant,
+}
+
+type Prepared = (String, String, Vec<u8>);
 /// The longer-side limits, in pixels, a prepared image steps down through until its PNG fits
 /// the image attachment limit.
 const IMAGE_EDGES: [u32; 4] = [2048, 1600, 1280, 1024];
@@ -66,6 +78,158 @@ fn attachment_ids(input: &ComposerInput) -> Vec<String> {
 }
 
 impl SessionManager {
+    async fn prepare_attachment(
+        &self,
+        prepare: impl FnOnce() -> Result<Prepared, SessionError> + Send + 'static,
+    ) -> Result<Prepared, SessionError> {
+        let permit = images::DECODES
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| invalid("Attachment preparation stopped."))?;
+        self.deps()
+            .rt
+            .spawn_blocking(move || {
+                let _permit = permit;
+                prepare()
+            })
+            .await
+            .map_err(|_| invalid("The attachment could not be prepared."))?
+    }
+
+    /// The desktop's New chat picker and clipboard, before a chat exists.
+    pub async fn composer_stage(
+        &self,
+        path: Option<PathBuf>,
+        bytes: Option<Vec<u8>>,
+        name: Option<String>,
+    ) -> Result<ComposerAttachment, SessionError> {
+        let (name, mime, bytes) = self
+            .prepare_attachment(move || match (path, bytes) {
+                (Some(path), None) => import_file(&path),
+                (None, Some(bytes)) => pasted_file(bytes, name),
+                _ => Err(invalid("Choose a file or paste an attachment.")),
+            })
+            .await?;
+        let mut staged = lock(&self.shared().staged_attachments);
+        // A page reload may prevent disposal. Bound orphaned data as well as a live selection.
+        staged.retain(|_, entry| entry.created.elapsed() < Duration::from_secs(24 * 3600));
+        if staged.len() >= 2 * MAX_ITEMS {
+            return Err(invalid("Remove an attachment before adding another."));
+        }
+        let meta = ComposerAttachment {
+            id: crate::ids::new_id(),
+            name: name.clone(),
+            image: mime.starts_with("image/"),
+            mime: mime.clone(),
+            bytes: bytes.len() as u32,
+        };
+        staged.insert(
+            meta.id.clone(),
+            StagedAttachment {
+                name,
+                mime,
+                bytes: bytes.into(),
+                created: Instant::now(),
+            },
+        );
+        Ok(meta)
+    }
+
+    fn staged_attachment(&self, id: &str) -> Result<StagedAttachment, SessionError> {
+        lock(&self.shared().staged_attachments)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| invalid("This attachment expired. Attach the original file again."))
+    }
+
+    /// A null chat discards this selection. On a failed save, keep it available for retry.
+    pub async fn composer_finish_staged(
+        &self,
+        chat_id: Option<&str>,
+        id: String,
+    ) -> Result<Option<ComposerAttachment>, SessionError> {
+        let saved = if let Some(chat_id) = chat_id {
+            self.composer_folder(chat_id).await?;
+            let file = self.staged_attachment(&id)?;
+            Some(
+                self.composer_store(chat_id, file.name, file.mime, file.bytes)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        lock(&self.shared().staged_attachments).remove(&id);
+        Ok(saved)
+    }
+
+    pub async fn composer_staged_preview(
+        &self,
+        id: String,
+        full: bool,
+    ) -> Result<ghost_protocol::composer::ChatImagePreview, SessionError> {
+        let file = self.staged_attachment(&id)?;
+        if !file.mime.starts_with("image/") {
+            return Err(invalid("This attachment is not an image."));
+        }
+        let permit = images::DECODES
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| invalid("Image decoding stopped."))?;
+        self.deps()
+            .rt
+            .spawn_blocking(move || {
+                let _permit = permit;
+                images::preview(&file.bytes, full)
+            })
+            .await
+            .map_err(|_| invalid("The image preview could not be prepared."))?
+    }
+
+    /// The exact text that will be sent, after extraction and before any conversation context.
+    pub async fn composer_text(
+        &self,
+        chat_id: Option<&str>,
+        id: String,
+    ) -> Result<String, SessionError> {
+        let bytes = if let Some(chat_id) = chat_id {
+            self.composer_folder(chat_id).await?;
+            if id.len() > 128 {
+                return Err(invalid("Invalid attachment."));
+            }
+            let file = self
+                .deps()
+                .store
+                .composer(ComposerCommand::Resolve {
+                    chat_id: chat_id.into(),
+                    ids: vec![id],
+                })
+                .await
+                .map_err(|e| invalid(e.to_string()))?
+                .pop()
+                .filter(|item| !item.meta.image)
+                .ok_or_else(|| invalid("This file has no text preview."))?;
+            let dir = self.deps().store.attachment_dir().to_path_buf();
+            self.deps()
+                .rt
+                .spawn_blocking(move || {
+                    ghost_drivers::attachments::read(&dir, &file.sha256, MAX_TEXT)
+                })
+                .await
+                .map_err(|_| invalid("The file could not be opened."))?
+                .map_err(invalid)?
+        } else {
+            let file = self.staged_attachment(&id)?;
+            if file.mime.starts_with("image/") {
+                return Err(invalid("This file has no text preview."));
+            }
+            file.bytes.to_vec()
+        };
+        String::from_utf8(bytes)
+            .map_err(|_| invalid("This attachment is no longer valid UTF-8 text."))
+    }
+
     /// Reads only after the user selects a project file. Never adds its contents to a prompt.
     pub async fn project_file_preview(
         &self,
@@ -161,43 +325,22 @@ impl SessionManager {
         path: PathBuf,
     ) -> Result<ComposerAttachment, SessionError> {
         self.composer_folder(chat_id).await?;
-        let (name, mime, bytes) = self
-            .deps()
-            .rt
-            .spawn_blocking(move || import_file(&path))
-            .await
-            .map_err(|_| invalid("The attachment could not be prepared."))??;
-        self.composer_store(chat_id, name, mime, bytes).await
+        let (name, mime, bytes) = self.prepare_attachment(move || import_file(&path)).await?;
+        self.composer_store(chat_id, name, mime, bytes.into()).await
     }
 
-    /// Clipboard images have no source path; the same image limits and normalization still apply.
+    /// Clipboard files have no source path. Apply the same normalization and size limits.
     pub async fn composer_paste(
         &self,
         chat_id: &str,
         bytes: Vec<u8>,
         name: Option<String>,
     ) -> Result<ComposerAttachment, SessionError> {
-        // A plain PNG file name of the page's own (the canvas names its drawing); anything else
-        // keeps the pasted image's name.
-        let name = name
-            .filter(|name| {
-                name.len() <= 64
-                    && name.to_ascii_lowercase().ends_with(".png")
-                    && name.len() > 4
-                    && !name
-                        .chars()
-                        .any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
-            })
-            .unwrap_or_else(|| "Pasted image.png".into());
         self.composer_folder(chat_id).await?;
-        let bytes = self
-            .deps()
-            .rt
-            .spawn_blocking(move || normalize_image(&bytes))
-            .await
-            .map_err(|_| invalid("The image could not be prepared."))??;
-        self.composer_store(chat_id, name, "image/png".into(), bytes)
-            .await
+        let (name, mime, bytes) = self
+            .prepare_attachment(move || pasted_file(bytes, name))
+            .await?;
+        self.composer_store(chat_id, name, mime, bytes.into()).await
     }
 
     /// A photo the person sent from a paired device, into a chat's message box: one
@@ -223,7 +366,7 @@ impl SessionManager {
             })
             .await
             .map_err(|_| invalid("The image could not be prepared."))??;
-        self.composer_store(chat_id, photo.name, photo.mime.into(), photo.bytes)
+        self.composer_store(chat_id, photo.name, photo.mime.into(), photo.bytes.into())
             .await
     }
 
@@ -232,7 +375,7 @@ impl SessionManager {
         chat_id: &str,
         name: String,
         mime: String,
-        bytes: Vec<u8>,
+        bytes: Arc<[u8]>,
     ) -> Result<ComposerAttachment, SessionError> {
         let sha256 = format!("{:x}", Sha256::digest(&bytes));
         self.deps()
@@ -242,7 +385,7 @@ impl SessionManager {
                 name,
                 mime,
                 sha256,
-                bytes: bytes.into(),
+                bytes,
             })
             .await
             .map_err(|e| invalid(e.to_string()))?
@@ -376,8 +519,7 @@ impl SessionManager {
                             invalid("This attachment is no longer valid UTF-8 text.")
                         })?;
                         // The transcript includes exactly the text context the agent receives.
-                        let context =
-                            format!("\n\nAttached file: {}\n{}", attachment.meta.name, text);
+                        let context = format!("{FILE_PREFIX}{}\n{}", attachment.meta.name, text);
                         payload_bytes += context.len();
                         display.push_str(&context);
                         parts.push(PromptPart::Text { text: context });
@@ -491,7 +633,7 @@ pub(super) fn restricted(path: &Path) -> bool {
     })
 }
 
-fn import_file(path: &Path) -> Result<(String, String, Vec<u8>), SessionError> {
+fn import_file(path: &Path) -> Result<Prepared, SessionError> {
     if restricted(path) {
         return Err(invalid(
             "Credential and private-key files cannot be attached.",
@@ -522,21 +664,59 @@ fn import_file(path: &Path) -> Result<(String, String, Vec<u8>), SessionError> {
         .filter(|n| !n.chars().any(char::is_control))
         .ok_or_else(|| invalid("Choose a file with a readable name."))?
         .to_owned();
+    prepare_file(name, bytes)
+}
+
+fn pasted_file(bytes: Vec<u8>, name: Option<String>) -> Result<Prepared, SessionError> {
+    let Some(name) = name.filter(|name| !name.is_empty()) else {
+        return Ok((
+            "Pasted image.png".into(),
+            "image/png".into(),
+            normalize_image(&bytes)?,
+        ));
+    };
+    if name
+        .chars()
+        .any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
+        || restricted(Path::new(&name))
+    {
+        return Err(invalid("Choose a file with a safe, readable name."));
+    }
+    prepare_file(name, bytes)
+}
+
+fn prepare_file(name: String, bytes: Vec<u8>) -> Result<Prepared, SessionError> {
     if name.len() > 255 {
         return Err(invalid("The attachment name is too long."));
+    }
+    if bytes.len() > MAX_IMPORT {
+        return Err(invalid("The attachment exceeds 12 MiB."));
     }
     if image::guess_format(&bytes).is_ok() {
         return Ok((name, "image/png".into(), normalize_image(&bytes)?));
     }
+    let extension = Path::new(&name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+        return Err(invalid("This image is damaged or unsupported."));
+    }
+    if matches!(extension.as_str(), "pdf" | "docx") {
+        let text = documents::extract(&extension, &bytes)?;
+        return Ok((name, "text/plain".into(), text.into_bytes()));
+    }
     if bytes.len() > MAX_TEXT || std::str::from_utf8(&bytes).is_err() || bytes.contains(&0) {
         return Err(invalid(
-            "Attach a PNG, JPEG, WebP, GIF, or UTF-8 text file under 256 KiB.",
+            "Attach a PNG, JPEG, WebP, GIF, readable PDF or DOCX, or UTF-8 text up to 256 KiB.",
         ));
     }
     Ok((name, "text/plain".into(), bytes))
 }
 
 pub(super) fn normalize_image(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
+    use image::ImageDecoder as _;
     if bytes.len() > MAX_IMPORT {
         return Err(invalid("The image exceeds 12 MiB."));
     }
@@ -548,9 +728,13 @@ pub(super) fn normalize_image(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);
     reader.limits(limits);
-    let decoded = reader
-        .decode()
-        .map_err(|_| invalid("This image is damaged, too large, or not supported."))?;
+    let damaged = || invalid("This image is damaged, too large, or not supported.");
+    let mut decoder = reader.into_decoder().map_err(|_| damaged())?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| damaged())?;
+    decoded.apply_orientation(orientation);
     let png = |image: &image::DynamicImage| {
         let mut encoded = Cursor::new(Vec::new());
         image
