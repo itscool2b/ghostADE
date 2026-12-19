@@ -12,10 +12,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -4px;
+  left: calc(-1 * var(--ui-pane-inset));
   z-index: 4;
   box-sizing: border-box;
-  width: 8px;
+  width: var(--ui-pane-inset);
   height: auto;
   margin: 0;
   padding: 0 calc((var(--g-space-8) - var(--g-space-2)) / 2);
@@ -26,9 +26,18 @@
   transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
-.browser-resizer:is(:hover, :focus-visible) {
+.browser-resizer:is(:hover, :focus-visible, [data-dragging]) {
   background-color: var(--g-line-strong);
   outline: none;
+}
+
+.browser-resizer:is(:focus-visible, [data-dragging]) {
+  background-color: var(--g-focus);
+}
+
+.chat-view:has(.browser-resizer[data-dragging]) {
+  user-select: none;
+  cursor: col-resize;
 }
 
 /* ---------------------------------------------------------------- tabs */

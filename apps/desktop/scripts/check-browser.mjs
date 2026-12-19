@@ -143,6 +143,41 @@ export async function checkBrowser(browser, url, out, engine) {
       const address = page.getByRole("combobox", { name: "Address and search" });
       assert.match(await address.inputValue(), /localhost:3104/, `${label}: the address shows`);
       await axe(page, `${label} page`);
+      const divider = page.getByRole("separator", { name: "Resize the browser" });
+      const chat = page.locator(".chat-conversation").first();
+      const original = await panel.boundingBox();
+      const conversation = await chat.boundingBox();
+      const box = await divider.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 100, y, { steps: 8 });
+      assert.ok(
+        Math.abs((await panel.boundingBox()).width - original.width - 100) < 2,
+        "browser grows during drag",
+      );
+      assert.ok(
+        Math.abs((await chat.boundingBox()).width - conversation.width + 100) < 2,
+        "chat shrinks during drag",
+      );
+      await page.mouse.move(x + 80, y, { steps: 6 });
+      await page.mouse.up();
+      assert.ok(
+        Math.abs((await panel.boundingBox()).width - original.width + 80) < 2,
+        "drag across native area",
+      );
+      await divider.press("ArrowLeft");
+      assert.ok((await panel.boundingBox()).width > original.width - 80);
+      await divider.press("End");
+      assert.ok((await chat.boundingBox()).width >= 359);
+      await divider.dblclick();
+      assert.ok(Math.abs((await panel.boundingBox()).width - (await chat.boundingBox()).width) < 2);
+      await page.setViewportSize({ width: 960, height: 640 });
+      await divider.waitFor({ state: "detached" });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await divider.waitFor();
+      await until(() => frameShown(page), "native page returns after narrow window");
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-page.png`) });
 
       // Anything over the page hides it; its picture stands in until it closes.

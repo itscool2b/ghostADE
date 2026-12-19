@@ -776,7 +776,12 @@ export function ChatList({
             </>
           )}
           {onShowArchived ? (
-            <button type="button" className="chat-see-all" onClick={onShowArchived}>
+            <button
+              type="button"
+              className="chat-see-all"
+              data-tour="archived-chats"
+              onClick={onShowArchived}
+            >
               {archived ? <ArrowLeft size={16} /> : <Archive size={16} />}
               {archived ? "Back to projects" : "Archived chats"}
             </button>

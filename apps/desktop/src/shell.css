@@ -181,9 +181,15 @@
   }
 
   .chat-main:has(.browser-panel:not([data-full])) > .chat-view {
+    --browser-pane-min: 360px;
+    --browser-available: calc(100% - var(--ui-pane-inset));
     grid-template-columns:
-      minmax(360px, 1fr)
-      minmax(360px, calc((100% - var(--ui-pane-inset)) * var(--browser-share, 0.5)));
+      minmax(var(--browser-pane-min), 1fr)
+      clamp(
+        var(--browser-pane-min),
+        calc(var(--browser-available) * var(--browser-drag-share, var(--browser-share, 0.5))),
+        calc(var(--browser-available) - var(--browser-pane-min))
+      );
   }
 
   .chat-main:has(.device-panel:not([data-full])) > .chat-view {
