@@ -733,6 +733,18 @@ fn omit_account(info: &mut ghost_protocol::SessionInfo) {
     }
 }
 
+fn omit_event_account(event: &mut ghost_protocol::GhostEvent) {
+    if let ghost_protocol::GhostEvent::SessionUpdated(info) = event {
+        omit_account(info);
+    }
+}
+
+fn omit_history_accounts(page: &mut HistoryPage) {
+    for item in &mut page.items {
+        omit_event_account(&mut item.event);
+    }
+}
+
 async fn perform(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
@@ -771,9 +783,7 @@ async fn perform(
             let frames: Frames = Arc::new(move |batch| {
                 let mut batch = batch.clone();
                 for event in &mut batch.events {
-                    if let ghost_protocol::GhostEvent::SessionUpdated(info) = event {
-                        omit_account(info);
-                    }
+                    omit_event_account(event);
                 }
                 let Ok(json) = serde_json::to_string(&Event::Frame { batch: &batch }) else {
                     return true;
@@ -849,6 +859,7 @@ async fn perform(
             }
             let mut attach = attached?;
             omit_account(&mut attach.snapshot.session);
+            omit_history_accounts(&mut attach.history);
             fit_open(&mut attach);
             done(Data::Attach(Box::new(attach)))
         }
@@ -861,6 +872,7 @@ async fn perform(
             before_seq,
         } => {
             let mut page = backend.history(&chat_id, before_seq).await?;
+            omit_history_accounts(&mut page);
             fit(&mut page, MAX_PLAINTEXT - ENVELOPE);
             done(Data::History(Box::new(page)))
         }

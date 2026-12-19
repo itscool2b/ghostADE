@@ -67,6 +67,8 @@ const APPROVING_FULL: ghost_remote::bot::Rights = ghost_remote::bot::Rights {
 #[derive(Default)]
 struct App {
     frames: Mutex<HashMap<String, Frames>>,
+    /// A session update to include in both the snapshot and the attached page.
+    session: Mutex<Option<ghost_protocol::SessionInfo>>,
     statuses: Mutex<HashMap<String, Statuses>>,
     sent: Mutex<Vec<(String, String)>>,
     /// The full-control actions the app was asked for.
@@ -552,7 +554,7 @@ impl Backend for App {
                 .lock()
                 .expect("frames")
                 .insert(owner.into(), frames);
-            let items = match chat_id {
+            let mut items = match chat_id {
                 "big" | "wide" => (0..400).map(|seq| said(seq, &"x".repeat(4096))).collect(),
                 // One step larger than a sealed message carries: no page of it is small enough.
                 "huge" => vec![said(0, &"x".repeat(700 * 1024))],
@@ -560,6 +562,13 @@ impl Backend for App {
                 "edge" => (0..140).map(|seq| said(seq, &"x".repeat(4096))).collect(),
                 _ => vec![said(4, "Earlier answer")],
             };
+            let session = self.session.lock().expect("session").clone();
+            if let Some(info) = session.as_ref() {
+                items.push(HistoryItem {
+                    event: GhostEvent::SessionUpdated(info.clone()),
+                    ..said(5, "")
+                });
+            }
             // What the chat last failed with: nothing, a long text, a very long one.
             let failed = match chat_id {
                 "edge" => 40 * 1024,
@@ -570,10 +579,10 @@ impl Backend for App {
                 .then(|| json!({ "kind": "other", "message": "y".repeat(failed), "detail": null }));
             Ok(serde_json::from_value(json!({
                 "subscription_id": "s1",
-                "next_seq": 5,
+                "next_seq": if session.is_some() { 6 } else { 5 },
                 "snapshot": {
                     "chat": chat(chat_id, SessionStatus::Ready).chat,
-                    "session": ghost_protocol::SessionInfo::default(),
+                    "session": session.unwrap_or_default(),
                     "queue": [], "open_turn_id": null, "usage": null, "limits": null,
                     "last_error": last_error, "auth": null,
                     "storage": ghost_protocol::session::StorageStatus::default(),
@@ -5229,6 +5238,67 @@ async fn a_browser_is_not_offered_what_only_the_app_is() {
         true
     );
     relay.silent().await;
+}
+
+#[tokio::test]
+async fn sessions_never_expose_account_choices_in_snapshots_pages_or_frames() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, _, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let info = ghost_protocol::SessionInfo {
+        account_id: Some("private-id".into()),
+        account_switch: Some(Box::new(ghost_protocol::AccountSwitch {
+            account_id: Some("private-next-id".into()),
+            name: Some("private-name".into()),
+            waiting: true,
+        })),
+        queue_wait: Some(ghost_protocol::QueueWait::Starting {
+            account: Some("private-starting-name".into()),
+        }),
+        ..Default::default()
+    };
+    *rig.app.session.lock().expect("session") = Some(info.clone());
+    rig.app.listed.lock().expect("listed").push((
+        chat("c1", SessionStatus::Ready),
+        Some(vec![HistoryItem {
+            event: GhostEvent::SessionUpdated(info.clone()),
+            ..said(1, "")
+        }]),
+    ));
+    let opened = tab
+        .request(&mut relay, json!({ "op": "open", "chat_id": "c1" }))
+        .await;
+    assert_eq!(opened["data"]["history"]["items"][1]["seq"], 5);
+    assert_eq!(
+        opened["data"]["snapshot"]["session"]["queue_wait"]["reason"],
+        "starting"
+    );
+    assert!(!opened.to_string().contains("private-"));
+    let older = tab
+        .request(
+            &mut relay,
+            json!({ "op": "history", "chat_id": "c1", "before_seq": 4 }),
+        )
+        .await;
+    assert_eq!(older["data"]["items"][0]["seq"], 1);
+    assert!(!older.to_string().contains("private-"));
+    let frames = rig
+        .app
+        .frames
+        .lock()
+        .expect("frames")
+        .get("auracode-remote:aaaaaaaaaaaaaaaa")
+        .cloned()
+        .expect("following");
+    assert!(frames(&EventBatch {
+        chat_id: "c1".into(),
+        seq_start: 6,
+        events: vec![GhostEvent::SessionUpdated(info)],
+    }));
+    let live = tab.event(&mut relay).await;
+    assert_eq!(live["ev"], "frame");
+    assert!(live.to_string().contains("starting"));
+    assert!(!live.to_string().contains("private-"));
 }
 
 #[tokio::test]
