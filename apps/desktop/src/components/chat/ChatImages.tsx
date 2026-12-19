@@ -158,12 +158,37 @@ function ZoomImage({
   readonly children: ReactNode;
 }) {
   const [scale, setScale] = useState<number | null>(null);
+  const [fit, setFit] = useState(1);
   const stage = useRef<HTMLDivElement>(null);
-  const step = (direction: 1 | -1) => {
+  const center = useRef({ x: 0.5, y: 0.5 });
+  useLayoutEffect(() => {
     const frame = stage.current;
-    const fit = frame ? Math.min(frame.clientWidth / width, frame.clientHeight / height, 1) : 1;
+    if (!frame) return;
+    const update = () =>
+      setFit(Math.min(frame.clientWidth / width, frame.clientHeight / height, 1));
+    const observer = new ResizeObserver(update);
+    observer.observe(frame);
+    update();
+    return () => observer.disconnect();
+  }, [width, height]);
+  useLayoutEffect(() => {
+    const frame = stage.current;
+    if (!frame || scale === null) return;
+    frame.scrollLeft = frame.scrollWidth * center.current.x - frame.clientWidth / 2;
+    frame.scrollTop = frame.scrollHeight * center.current.y - frame.clientHeight / 2;
+  }, [scale]);
+  const zoom = (value: number | null) => {
+    const frame = stage.current;
+    if (frame)
+      center.current = {
+        x: (frame.scrollLeft + frame.clientWidth / 2) / frame.scrollWidth,
+        y: (frame.scrollTop + frame.clientHeight / 2) / frame.scrollHeight,
+      };
+    setScale(value);
+  };
+  const step = (direction: 1 | -1) => {
     const next = (scale ?? fit) * (direction === 1 ? 1.5 : 1 / 1.5);
-    setScale(Math.min(4, Math.max(0.1, next)));
+    zoom(Math.min(4, Math.max(0.1, next)));
   };
   return (
     <>
@@ -173,8 +198,8 @@ function ZoomImage({
           className="chat-image-canvas"
           data-zoomed={scale !== null ? "" : undefined}
           style={scale !== null ? { width: width * scale, height: height * scale } : undefined}
-          onClick={() => setScale(scale === null ? 1 : null)}
-          aria-label={scale === null ? "View at actual size" : "Fit image to window"}
+          onClick={() => zoom(scale === null ? (fit < 1 ? 1 : 2) : null)}
+          aria-label={scale === null ? "Enlarge image" : "Fit image to window"}
         >
           {children}
         </button>
@@ -198,9 +223,9 @@ function ZoomImage({
           className="g-button g-button-ghost g-button-28"
           title="View at actual size"
           aria-label="Actual size"
-          onClick={() => setScale(1)}
+          onClick={() => zoom(1)}
         >
-          {scale === null ? "100%" : `${Math.round(scale * 100)}%`}
+          {Math.round((scale ?? fit) * 100)}%
         </button>
         <button
           type="button"
@@ -218,7 +243,7 @@ function ZoomImage({
           disabled={scale === null}
           aria-label="Fit to window"
           title="Fit to window"
-          onClick={() => setScale(null)}
+          onClick={() => zoom(null)}
         >
           <Maximize2 size={16} aria-hidden="true" />
         </button>
@@ -539,15 +564,18 @@ export function AnnotationCard({
 
 export function useMessageMedia(message?: ChatImageContext, revision?: string) {
   const context = useContext(Context);
-  const [media, setMedia] = useState<MessageMedia | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [request, setRequest] = useState(0);
+  const [nonce, retry] = useState(0);
   const key = JSON.stringify(message);
+  const request = useMemo(
+    () => ({ key, context, revision, nonce }),
+    [key, context, revision, nonce],
+  );
+  const [result, setResult] = useState<{
+    request: typeof request;
+    media: MessageMedia | null;
+  } | null>(null);
   useEffect(() => {
-    void request;
-    void revision;
-    setMedia(null);
-    setFailed(false);
+    const { context, key } = request;
     if (!context || !key) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -555,12 +583,12 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     const read = (attempt: number) => {
       void context.api.list(context.chatId, JSON.parse(key) as ChatImageContext).then(
         (value) => {
-          if (active) setMedia(value);
+          if (active) setResult({ request, media: value });
         },
         () => {
           if (!active) return;
           if (attempt < 2) timer = setTimeout(() => read(attempt + 1), attempt ? 500 : 100);
-          else setFailed(true);
+          else setResult({ request, media: null });
         },
       );
     };
@@ -569,12 +597,13 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
       active = false;
       clearTimeout(timer);
     };
-  }, [context, key, request, revision]);
+  }, [request]);
+  const current = result?.request === request;
   return {
-    media,
-    failed,
-    pending: Boolean(context && key && !media && !failed),
-    retry: () => setRequest((value) => value + 1),
+    media: current ? result.media : null,
+    failed: current && !result.media,
+    pending: Boolean(context && key && !current),
+    retry: () => retry((value) => value + 1),
   };
 }
 

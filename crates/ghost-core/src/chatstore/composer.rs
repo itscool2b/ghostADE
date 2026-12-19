@@ -63,6 +63,34 @@ pub(crate) struct MessageParts {
 
 pub(crate) const FILE_PREFIX: &str = "\n\nAttached file: ";
 
+/// Compact labels for the sidebar and conversation history. A marker is meaningful only
+/// after the exact typed part and with an attachment in the following position.
+pub(crate) fn prompt_summary<'a>(prompt: &'a str, parts: &'a [PromptPart]) -> &'a str {
+    let visible = super::memory::without_context(prompt);
+    let (words, rest) = match parts {
+        [PromptPart::Text { text }, rest @ ..] if prompt.starts_with(text) => (text.as_str(), rest),
+        [PromptPart::Image { .. }, ..] => ("", parts),
+        _ => return visible,
+    };
+    let suffix = &prompt[words.len()..];
+    let name = match rest.first() {
+        Some(PromptPart::Image { .. }) => suffix
+            .strip_prefix("\n\n[Image: ")
+            .and_then(|tail| tail.lines().next())
+            .and_then(|line| line.strip_suffix(']')),
+        Some(PromptPart::Text { text }) if suffix.starts_with(text) => text
+            .strip_prefix(FILE_PREFIX)
+            .and_then(|tail| tail.lines().next()),
+        _ => None,
+    };
+    match name {
+        Some(_) if !words.trim().is_empty() => words,
+        Some("Pasted image.png") => "Pasted image",
+        Some(name) => name,
+        None => visible,
+    }
+}
+
 // A separate text part keeps the agent protocol and old saved conversations readable.
 // Its first line identifies the selection. Page data is confined to the following lines.
 // Keep the user's instruction in its own part immediately before its page reference.
@@ -314,6 +342,27 @@ pub(crate) fn execute(
 mod tests {
     use super::*;
     use crate::chatstore::test_support::TestDb;
+
+    #[test]
+    fn prompt_labels_require_attachment_parts_and_preserve_literal_text() {
+        let marker = "\n\n[Image: screen.png]";
+        let image = PromptPart::Image {
+            blob: "sha".into(),
+            mime: "image/png".into(),
+        };
+        let words = |text: &str| PromptPart::Text { text: text.into() };
+        assert_eq!(prompt_summary(marker, &[words(marker)]), marker);
+        assert_eq!(
+            prompt_summary(marker, &[words(""), image.clone()]),
+            "screen.png"
+        );
+        assert_eq!(
+            prompt_summary(&format!("hello{marker}"), &[words("hello"), image]),
+            "hello"
+        );
+        let doc = "\n\nAttached file: notes.md\ncontents";
+        assert_eq!(prompt_summary(doc, &[words(""), words(doc)]), "notes.md");
+    }
 
     #[test]
     fn composer_access_includes_archived_chats_but_excludes_deleted_rows_and_removed_workspaces() {

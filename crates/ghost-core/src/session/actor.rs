@@ -3022,6 +3022,13 @@ impl ChatActor {
             prompt.text.push_str(&block);
             prompt.parts.push(PromptPart::Text { text: block });
         }
+        // Title the chat from the editable words or first attachment, before the handoff.
+        let first_title = self.chat.title.is_none().then(|| {
+            first_line(crate::chatstore::composer::prompt_summary(
+                &prompt.text,
+                &prompt.parts,
+            ))
+        });
         let continuation_prefix = if let Some(continuation) = &mut self.continuation
             && !continuation.handoff.is_empty()
         {
@@ -3109,13 +3116,8 @@ impl ChatActor {
             },
             tagged,
         );
-        if self.chat.title.is_none() {
-            // From the person's words: a message that was only an image has none, and its
-            // first line would be the heading of the project memory attached to it.
-            let title = first_line(crate::chatstore::memory::without_context(&prompt.text));
-            if !title.is_empty() {
-                self.set_title(title, TitleSource::FirstLine);
-            }
+        if let Some(title) = first_title.filter(|title| !title.is_empty()) {
+            self.set_title(title, TitleSource::FirstLine);
         }
         self.queue_op(Op::TouchChat {
             chat_id: self.chat_id.clone(),

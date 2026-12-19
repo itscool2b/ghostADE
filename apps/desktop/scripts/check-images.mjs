@@ -173,6 +173,32 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         );
         await page.screenshot({ path: resolve(out, `${engine}-${theme}-${width}.png`) });
       }
+      await page.setViewportSize({ width: 960, height: 800 });
+      await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=new-plain`);
+      await page.getByRole("button", { name: "Files and images", exact: true }).click();
+      await page
+        .getByRole("button", { name: "View Screen.png", exact: true })
+        .locator("img")
+        .waitFor();
+      await page.getByRole("button", { name: "View Brief.docx", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Brief.docx" })
+        .getByText("Review the new screen.")
+        .waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Remove Brief.docx", exact: true }).click();
+      assert.equal(await page.getByTestId("new-chat-message").inputValue(), "");
+      await page.screenshot({ path: resolve(out, `${engine}-${theme}-new-chat.png`) });
+      await page.getByTestId("new-chat-create").click();
+      await page.waitForFunction(() =>
+        window.newChatFixture?.calls().includes("attach:local-chat:Screen.png"),
+      );
+      assert.equal(
+        await page.evaluate(
+          () => window.newChatFixture.calls().filter((value) => value.startsWith("attach:")).length,
+        ),
+        1,
+      );
       assert.deepEqual(errors, []);
       assert.deepEqual(remote, []);
       await context.close();

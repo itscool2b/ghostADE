@@ -5,13 +5,20 @@
  * missing sign-in when its sign-in is checked. No process, network or native call runs.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentEntry, AgentInstallation, ManagedWorktree } from "../bindings";
+import type {
+  AgentEntry,
+  AgentInstallation,
+  ComposerAttachment,
+  ManagedWorktree,
+} from "../bindings";
 import { NewChat } from "../components/chat/NewChat";
 import { NewChatDraft } from "../lib/chat/appStore";
 import { FakeTransport } from "../lib/chat/testing";
+import type { StagingTransport } from "../lib/composer";
 import type { TerminalTransport } from "../lib/terminal";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { FIXTURE_FOLDER, type NewChatScenario, newChatFixture } from "./newChatWorktreeFixture";
+import { withPreviewContext } from "./previewContext";
 
 const mode = new URLSearchParams(location.search).get("agents");
 
@@ -198,6 +205,57 @@ export function NewChatPreview({
     [projectContext],
   );
   const fixture = useMemo(() => (scenario ? newChatFixture(scenario) : null), [scenario]);
+  // Keep previews independent of the native picker, filesystem and clipboard transport.
+  const attachmentsApi = useMemo<StagingTransport>(() => {
+    const files = new Map<string, ComposerAttachment>();
+    const add = (name: string, bytes: number) => {
+      const image = name.endsWith(".png");
+      const file = {
+        id: crypto.randomUUID(),
+        name,
+        bytes,
+        image,
+        mime: image ? "image/png" : "text/plain",
+      };
+      files.set(file.id, file);
+      return file;
+    };
+    return {
+      ...withPreviewContext(new FakeTransport()).composer,
+      pick: async () => ["Screen.png", "Brief.docx"],
+      import: async (_, name) => add(name, 2048),
+      paste: async (_, bytes, name) => add(name ?? "Pasted image.png", bytes.length),
+      text: async () => "Review the new screen.",
+      finish: async (id, key) => {
+        const file = files.get(key);
+        files.delete(key);
+        if (!file || !id) return null;
+        fixture?.calls.push(`attach:${id}:${file.name}`);
+        return file;
+      },
+      images: {
+        list: async () => ({ images: [], annotations: [] }),
+        preview: async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 160;
+          canvas.height = 100;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Canvas unavailable");
+          context.fillStyle = "#dfe9ee";
+          context.fillRect(0, 0, 160, 100);
+          context.fillStyle = "#152e3a";
+          context.fillRect(8, 8, 40, 84);
+          context.fillStyle = "#ffffff";
+          context.fillRect(54, 8, 98, 84);
+          return {
+            png_base64: canvas.toDataURL("image/png").split(",")[1] ?? "",
+            width: 160,
+            height: 100,
+          };
+        },
+      },
+    };
+  }, [fixture]);
   const recoveryApi = useMemo(
     () => ({
       ...worktreeRecoveryApi,
@@ -217,6 +275,7 @@ export function NewChatPreview({
   }, [fixture, draft, base.id, projectContext]);
   return (
     <NewChat
+      attachmentsApi={attachmentsApi}
       agents={agents(base, stage)}
       refreshing={refreshing}
       draft={draft}
