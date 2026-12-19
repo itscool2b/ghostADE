@@ -53,9 +53,10 @@ export const MODES = [
   "opening&fail&late=50",
   // A new profile's sidebar: no project and no chat yet, and New project offered in their place.
   "opening&empty&late=50",
-  // The tour: its offer at the sidebar's foot, and a stop beside an open chat's header.
+  // The tour's invitation and topics at the sidebar's foot, and a stop beside the chat header.
   "tour&offer",
-  "tour&go&open",
+  "tour&go",
+  "tour&go&open#tour-stop",
   "history",
   "history-question",
   "partial-history",
@@ -285,6 +286,11 @@ const showRow = (row) => row.evaluate((node) => node.scrollIntoView({ block: "ce
 
 /** How each "<mode>#<view>" opens its layer before the probes run. */
 const OPENERS = {
+  "tour-stop": async (page) => {
+    await page.getByTestId("tour-topic-tools").click();
+    await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
+    await page.locator('[data-testid="tour-wing"][data-settled]').waitFor();
+  },
   request: async (page) => {
     await page.getByRole("button", { name: "Ask question", exact: true }).click();
     await page.getByRole("region", { name: "Waiting for your response" }).waitFor();

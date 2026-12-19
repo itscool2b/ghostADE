@@ -4,6 +4,7 @@ import { DEFAULT_GENERAL } from "../setup";
 import {
   FLIGHT_MS,
   flightPose,
+  flightTime,
   glide,
   heading,
   type Pose,
@@ -14,9 +15,18 @@ import {
   WING_SIZE,
 } from "./flight";
 import { markTourSeen } from "./seen";
-import { NOT_TOURED, offerWords, reachable, seenAfter, TOUR_STOPS, tourOffer } from "./stops";
+import {
+  NOT_TOURED,
+  offerWords,
+  reachable,
+  seenAfter,
+  TOUR_STOPS,
+  TOUR_TOPICS,
+  tourOffer,
+} from "./stops";
 
 const ids = TOUR_STOPS.map((stop) => stop.id);
+const intro = ["projects", "new-chat", "agents", "first-message", "search"];
 const outside = TOUR_STOPS.filter((stop) => stop.place !== "chat").map((stop) => stop.id);
 const inside = TOUR_STOPS.filter((stop) => stop.place === "chat").map((stop) => stop.id);
 
@@ -46,16 +56,22 @@ describe("the tour's stops", () => {
 });
 
 describe("what the tour offers", () => {
-  it("offers the whole tour to a profile that never met it", () => {
-    const offer = tourOffer([], true, true);
-    expect(offer?.kind).toBe("full");
-    expect(offer?.stops.map((stop) => stop.id)).toEqual(ids);
-    expect(offerWords(offer ?? { kind: "full", stops: [] }).title).toBe("Want the tour?");
+  it("offers a five-stop introduction before any optional topic", () => {
+    for (const hasChat of [true, false]) {
+      const offer = tourOffer([], hasChat, true);
+      expect(offer?.kind).toBe("intro");
+      expect(offer?.stops.map((stop) => stop.id)).toEqual(intro);
+      expect(offerWords(offer ?? { kind: "intro", stops: [] }).title).toBe("Take a quick tour?");
+    }
+  });
+  it("exposes every stop exactly once through the topic chooser", () => {
+    expect(TOUR_TOPICS.map(({ id }) => id)).toEqual(["intro", "agents", "tools", "organize"]);
+    const topics = TOUR_TOPICS.map(({ id }) => TOUR_STOPS.filter((stop) => stop.topic === id));
+    expect(topics.every((stops) => stops.length > 0)).toBe(true);
+    expect(topics.flat()).toEqual(TOUR_STOPS);
+    for (const { id, target } of TOUR_STOPS) if (target) expect(ids, id).toContain(target);
   });
   it("keeps the stops inside a chat for when there is a chat", () => {
-    const offer = tourOffer([], false, true);
-    expect(offer?.kind).toBe("full");
-    expect(offer?.stops.map((stop) => stop.id)).toEqual(outside);
     expect(reachable(TOUR_STOPS, false, true).map((stop) => stop.id)).toEqual(outside);
     // Having seen the rest, a first chat brings the stops inside it within reach.
     expect(tourOffer(outside, false, true)).toBeNull();
@@ -76,12 +92,12 @@ describe("what the tour offers", () => {
     expect(tourOffer(ids, true, true)).toBeNull();
     // A name this build does not know (a stop a newer build added) changes nothing.
     expect(tourOffer([...ids, "from-the-future"], true, true)).toBeNull();
-    expect(tourOffer(["from-the-future"], true, true)?.kind).toBe("full");
+    expect(tourOffer(["from-the-future"], true, true)?.kind).toBe("intro");
   });
   it("keeps an experiment's stop for while the experiment is on", () => {
     const off = ids.filter((id) => id !== "software-factory");
     expect(off.length).toBe(ids.length - 1);
-    expect(tourOffer([], true)?.stops.map((stop) => stop.id)).toEqual(off);
+    expect(tourOffer([], true)?.stops.map((stop) => stop.id)).toEqual(intro);
     expect(reachable(TOUR_STOPS, true).map((stop) => stop.id)).toEqual(off);
     // Having seen the rest, nothing is offered until the experiment is turned on; then only it.
     expect(tourOffer(off, true)).toBeNull();
@@ -184,9 +200,23 @@ describe("the wing's flight", () => {
     expect(placed.card.x + card.width).toBeLessThan(atRightEdge.left);
     const atFoot = { left: 400, top: 860, width: 300, height: 30 };
     expect(place(atFoot, "below", card, window).side).toBe("above");
-    // With no room either way it keeps the side it was given.
+    // With no room above or below it takes a free side.
     const tall = { left: 100, top: 20, width: 100, height: 860 };
-    expect(place(tall, "below", card, window).side).toBe("below");
+    expect(place(tall, "below", card, window).side).toBe("right");
+  });
+  it("keeps navigation in reach at high zoom when no side is clear", () => {
+    const zoomed = { width: 380, height: 320 };
+    const placed = place({ left: 16, top: 80, width: 340, height: 180 }, "below", card, zoomed);
+    expect(placed.card.x + card.width).toBeLessThanOrEqual(zoomed.width - 12);
+    expect(placed.card.y + card.height).toBeLessThanOrEqual(zoomed.height - 12);
+  });
+  it("shortens the flight between nearby controls and caps it across a large screen", () => {
+    const home = { x: 12, y: 400 };
+    const still = flightTime(home, home);
+    const short = flightTime(home, { x: 120, y: 350 });
+    expect(still).toBeLessThan(short);
+    expect(short).toBeLessThan(FLIGHT_MS);
+    expect(flightTime(home, { x: 2600, y: 100 })).toBe(FLIGHT_MS);
   });
   it("keeps the card on screen beside a control at the window's foot", () => {
     const settings = { left: 216, top: 856, width: 28, height: 28 };

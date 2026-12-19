@@ -2,7 +2,7 @@
  * Browser fixture evidence for the tour (`?preview=tour`). No native window: the chats, the
  * browser and the device are stand-ins, and the profile's saved setup lives in the page.
  *
- * The tour is offered, never started by itself. A flight visits every stop the registry names
+ * The tour is offered, never started by itself. The introduction and topics visit every stop
  * (lib/tour/stops.ts): the ring is on the stop's own control, the wing and the card are on
  * screen, the stop's heading has focus, nothing covers the window, and the keyboard moves it.
  * What a profile saw is saved, so it is not offered again; a stop added since is offered alone.
@@ -54,8 +54,9 @@ function measure() {
   };
   const card = document.querySelector('[data-testid="tour-card"]');
   const stop = card?.getAttribute("data-stop") ?? null;
+  const target = card?.getAttribute("data-target") ?? stop;
   let control = null;
-  for (const node of document.querySelectorAll(`[data-tour="${stop}"]`)) {
+  for (const node of document.querySelectorAll(`[data-tour="${target}"]`)) {
     const host = node.closest("summary") ?? node;
     const rect = host.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -68,6 +69,7 @@ function measure() {
   return {
     stop,
     title: card?.querySelector("h2")?.textContent ?? null,
+    progress: card?.querySelector("progress")?.value ?? null,
     count: card?.querySelector(".tour-count")?.textContent ?? null,
     focused: document.activeElement === card?.querySelector("h2"),
     card: box(card),
@@ -115,6 +117,7 @@ async function inspect(engine, launcher) {
       const what = (text) => `${engine} ${theme}: ${text}`;
       const offer = page.getByTestId("tour-offer");
       const tour = page.getByTestId("tour");
+      const chooser = page.getByTestId("tour-topics");
       const registry = async () => page.evaluate(() => window.tourFixture);
       const seen = async () => page.evaluate(() => window.tourFixture.seen());
       /** Waits for the card of the stop after `previous` to be placed and its wing to settle. */
@@ -153,9 +156,20 @@ async function inspect(engine, launcher) {
       // Offered, never started: the card waits at the sidebar's foot and no flight begins.
       await page.goto(`${url}/?preview=tour&offer`);
       await offer.waitFor();
-      const { stops, notToured } = await registry();
+      const { stops, topics, notToured } = await registry();
+      assert.deepEqual(
+        topics.map((topic) => topic.id),
+        ["intro", "agents", "tools", "organize"],
+      );
+      assert.deepEqual(topics[0].stops, [
+        "projects",
+        "new-chat",
+        "agents",
+        "first-message",
+        "search",
+      ]);
       assert.ok(stops.length >= 10, what("the registry reached the page"));
-      assert.equal(await offer.getByRole("heading").textContent(), "Want the tour?");
+      assert.equal(await offer.getByRole("heading").textContent(), "Take a quick tour?");
       await page.waitForTimeout(1200);
       assert.equal(await page.getByTestId("tour-card").count(), 0, what("no flight by itself"));
       assert.deepEqual(await seen(), [], what("looking at the offer saves nothing"));
@@ -167,76 +181,98 @@ async function inspect(engine, launcher) {
 
       // The whole flight, by the keyboard and the buttons.
       await offer.getByRole("button", { name: "Take the tour" }).click();
-      const expected = stops.filter((stop) => !ABSENT_HERE.has(stop));
       const flown = [];
-      let previous = null;
-      for (let at = 0; at < expected.length; at += 1) {
-        const state = await arrive(previous);
-        flown.push(state.stop);
-        assert.equal(state.stop, expected[at], what(`stop ${at + 1}`));
-        assert.ok(state.title && state.title.length > 2, what(`${state.stop} has a heading`));
-        assert.equal(state.focused, true, what(`${state.stop}: its heading has focus`));
-        assert.equal(state.rings, 1, what(`${state.stop}: one ring`));
-        assert.ok(state.control, what(`${state.stop}: its control is on screen`));
-        if (state.stop === "projects")
-          assert.equal(state.shown.plus, "1", what("projects: the plus its card names shows"));
-        if (state.stop === "project-page") {
-          assert.equal(state.shown.plus, "1", what("project-page: the plus shows"));
-          assert.equal(state.shown.menu, "1", what("project-page: the menu arrow is visible"));
-          assert.ok(
-            await page.locator("[data-tour-on] > .chat-project-menu").isVisible(),
-            what("project-page: the ring includes the menu arrow"),
-          );
-        }
-        // The ring is on the stop's own control, a few pixels out all round.
-        for (const [edge, sign] of [
-          ["left", -1],
-          ["top", -1],
-          ["right", 1],
-          ["bottom", 1],
-        ]) {
-          const out = (state.ring[edge] - state.control[edge]) * sign;
-          assert.ok(out >= 2 && out <= 6, what(`${state.stop}: ring ${edge} is ${out}px out`));
-        }
-        // The card and the wing are inside the window, and the card is not over the control.
-        for (const part of ["card", "wing"]) {
-          assert.ok(state[part].left >= 0 && state[part].top >= 0, what(`${state.stop} ${part}`));
-          assert.ok(state[part].right <= state.view.width, what(`${state.stop} ${part} right`));
-          assert.ok(state[part].bottom <= state.view.height, what(`${state.stop} ${part} foot`));
-        }
-        const apart =
-          state.card.left >= state.control.right ||
-          state.card.right <= state.control.left ||
-          state.card.top >= state.control.bottom ||
-          state.card.bottom <= state.control.top;
-        assert.ok(apart, what(`${state.stop}: the card leaves its control in view`));
-        assert.equal(state.logoHidden, true, what("the logo waits while the wing is out"));
-        if (at === 0 || at === 7) await audit(`the card at ${state.stop}`);
-        previous = state.stop;
-        if (at === 2) {
-          // Back and forward again by the arrow keys.
-          await page.keyboard.press("ArrowLeft");
-          const back = await arrive(previous);
-          assert.equal(back.stop, expected[1], what("ArrowLeft goes back"));
-          await page.keyboard.press("ArrowRight");
-          const again = await arrive(back.stop);
-          assert.equal(again.stop, expected[2], what("ArrowRight goes on"));
-        }
-        if (at === expected.length - 1) {
-          // The count leaves out the stop this chat had no control for.
+      for (const topic of topics) {
+        if (topic.id !== "intro") await page.getByTestId(`tour-topic-${topic.id}`).click();
+        const expected = topic.stops.filter((stop) => !ABSENT_HERE.has(stop));
+        let previous = null;
+        for (let at = 0; at < expected.length; at += 1) {
+          const state = await arrive(previous);
+          flown.push(state.stop);
           assert.equal(
-            state.count?.replace(/s+/g, " "),
-            `${expected.length} of ${expected.length}`,
-            what("the count ends on the stops it could show"),
+            state.progress,
+            at + 1,
+            what(`${topic.id}: progress follows the current stop`),
           );
-          assert.equal(await page.getByTestId("tour-next").textContent(), "Done");
-          await page.getByTestId("tour-next").click();
-        } else if (at % 3 === 0) await page.keyboard.press("Enter");
-        else if (at % 3 === 1) await page.keyboard.press("ArrowRight");
-        else await page.getByTestId("tour-next").click();
+          assert.equal(state.stop, expected[at], what(`stop ${at + 1}`));
+          assert.ok(state.title && state.title.length > 2, what(`${state.stop} has a heading`));
+          assert.equal(state.focused, true, what(`${state.stop}: its heading has focus`));
+          assert.equal(state.rings, 1, what(`${state.stop}: one ring`));
+          assert.ok(state.control, what(`${state.stop}: its control is on screen`));
+          if (state.stop === "projects")
+            assert.equal(state.shown.plus, "1", what("projects: the plus its card names shows"));
+          if (state.stop === "project-page") {
+            assert.equal(state.shown.plus, "1", what("project-page: the plus shows"));
+            assert.equal(state.shown.menu, "1", what("project-page: the menu arrow is visible"));
+            assert.ok(
+              await page.locator("[data-tour-on] > .chat-project-menu").isVisible(),
+              what("project-page: the ring includes the menu arrow"),
+            );
+          }
+          // The ring is on the stop's own control, a few pixels out all round.
+          for (const [edge, sign] of [
+            ["left", -1],
+            ["top", -1],
+            ["right", 1],
+            ["bottom", 1],
+          ]) {
+            const out = (state.ring[edge] - state.control[edge]) * sign;
+            assert.ok(out >= 2 && out <= 6, what(`${state.stop}: ring ${edge} is ${out}px out`));
+          }
+          // The card and the wing are inside the window, and the card is not over the control.
+          for (const part of ["card", "wing"]) {
+            assert.ok(state[part].left >= 0 && state[part].top >= 0, what(`${state.stop} ${part}`));
+            assert.ok(state[part].right <= state.view.width, what(`${state.stop} ${part} right`));
+            assert.ok(state[part].bottom <= state.view.height, what(`${state.stop} ${part} foot`));
+          }
+          const apart =
+            state.card.left >= state.control.right ||
+            state.card.right <= state.control.left ||
+            state.card.top >= state.control.bottom ||
+            state.card.bottom <= state.control.top;
+          assert.ok(apart, what(`${state.stop}: the card leaves its control in view`));
+          assert.equal(state.logoHidden, true, what("the logo waits while the wing is out"));
+          if (at === 0 || at === 7) await audit(`the card at ${state.stop}`);
+          previous = state.stop;
+          if (at === 2 && topic.id === "intro") {
+            // Back and forward again by the arrow keys.
+            await page.keyboard.press("ArrowLeft");
+            const back = await arrive(previous);
+            assert.equal(back.stop, expected[1], what("ArrowLeft goes back"));
+            await page.keyboard.press("ArrowRight");
+            const again = await arrive(back.stop);
+            assert.equal(again.stop, expected[2], what("ArrowRight goes on"));
+          }
+          if (at === expected.length - 1) {
+            // The count leaves out the stop this chat had no control for.
+            assert.equal(
+              state.count?.replace(/\s+/g, " "),
+              `${expected.length} of ${expected.length}`,
+              what("the count ends on the stops it could show"),
+            );
+            assert.equal(await page.getByTestId("tour-next").textContent(), "Topics");
+            await page.getByTestId("tour-next").click();
+          } else if (at % 3 === 0) await page.keyboard.press("Enter");
+          else if (at % 3 === 1) await page.keyboard.press("ArrowRight");
+          else await page.getByTestId("tour-next").click();
+        }
+        await chooser.waitFor();
+        await page.waitForFunction(
+          () => document.activeElement === document.querySelector('[data-testid="tour-topics"] h2'),
+        );
+        if (topic.id === "intro") {
+          assert.deepEqual(await seen(), topic.stops, what("the introduction stands on its own"));
+          await page.waitForTimeout(500);
+          await audit("the topic chooser");
+        }
       }
+      await chooser.getByRole("button", { name: "Done" }).click();
       await tour.waitFor({ state: "detached" });
-      assert.deepEqual(flown, expected, what("every stop was flown in order"));
+      assert.deepEqual(
+        flown,
+        stops.filter((stop) => !ABSENT_HERE.has(stop)),
+        what("every stop was flown in order"),
+      );
       // Finished: every stop reached is saved, with the one this chat had no control for.
       assert.deepEqual([...(await seen())].sort(), [...stops].sort(), what("the flight is saved"));
       assert.equal(
@@ -257,7 +293,7 @@ async function inspect(engine, launcher) {
         const controls = [
           ...document.querySelectorAll(
             ".chat-nav-actions > button, .chat-section-label button, .chat-sidebar-toggle, " +
-              ".chat-project-heading > button, " +
+              ".chat-project-heading > button, .chat-see-all, " +
               ".chat-sidebar-footer button, .chat-sidebar-footer summary, " +
               ".chat-header-controls > *",
           ),
@@ -289,6 +325,7 @@ async function inspect(engine, launcher) {
 
       // Escape ends a flight, and a flight that was stopped is not offered again.
       await page.goto(`${url}/?preview=tour&go`);
+      await page.getByTestId("tour-topic-intro").click();
       await arrive(null);
       await page.keyboard.press("Escape");
       await tour.waitFor({ state: "detached" });
@@ -326,14 +363,22 @@ async function inspect(engine, launcher) {
         const state = await arrive(before);
         outside += 1;
         before = state.stop;
-        const done = (await page.getByTestId("tour-next").textContent()) === "Done";
+        const done = (await page.getByTestId("tour-next").textContent()) === "Topics";
         await page.getByTestId("tour-next").click();
         if (done) break;
         assert.ok(outside < stops.length, what("the flight ends"));
       }
+      await chooser.waitFor();
+      assert.equal(outside, 5, what("the introduction works before the first chat"));
+      assert.equal(
+        await page.getByTestId("tour-topic-tools").isDisabled(),
+        true,
+        what("tools wait for the first chat"),
+      );
+      await chooser.getByRole("button", { name: "Done" }).click();
       await tour.waitFor({ state: "detached" });
       const kept = await seen();
-      assert.equal(kept.length, outside, what("only the stops flown are saved"));
+      assert.ok(kept.length >= outside, what("Done acknowledges the available topics"));
       assert.ok(!kept.includes("composer") && !kept.includes("browser"), what("chat stops wait"));
       assert.deepEqual(errors, [], what("no page errors"));
       await context.close();
@@ -347,6 +392,7 @@ async function inspect(engine, launcher) {
     const page = await still.newPage();
     page.setDefaultTimeout(12000);
     await page.goto(`${url}/?preview=tour&go`);
+    await page.getByTestId("tour-topic-intro").click();
     const first = page.locator('[data-testid="tour-card"][data-placed]');
     await first.waitFor();
     assert.equal(
@@ -363,31 +409,61 @@ async function inspect(engine, launcher) {
     );
     const placed = await page.evaluate(measure);
     assert.equal(placed.settled, true, `${engine}: the wing is beside its stop at once`);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("tour").waitFor({ state: "detached" });
+
+    // A flight may show an existing chat without discarding the draft it covers.
+    await page.locator('[data-tour="new-chat"]').click();
+    const draft = page.getByTestId("new-chat-message");
+    await draft.fill("Leave this draft in place");
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("tour-topic-tools").click();
+    await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("tour").waitFor({ state: "detached" });
+    await draft.waitFor();
+    assert.equal(
+      await draft.inputValue(),
+      "Leave this draft in place",
+      `${engine}: replay preserves a draft`,
+    );
     await still.close();
 
     // The smallest window: every stop still has room for its card.
-    const small = await browser.newContext({ viewport: { width: 960, height: 640 } });
+    const small = await browser.newContext({
+      viewport: { width: 960, height: 640 },
+      reducedMotion: "reduce",
+    });
     const narrow = await small.newPage();
     narrow.setDefaultTimeout(12000);
     await narrow.goto(`${url}/?preview=tour&go`);
-    let last = null;
-    for (let at = 0; at < 24; at += 1) {
-      await narrow.waitForFunction((before) => {
-        const node = document.querySelector('[data-testid="tour-card"][data-placed]');
-        return node !== null && node.getAttribute("data-stop") !== before;
-      }, last ?? "");
-      const state = await narrow.evaluate(measure);
-      last = state.stop;
-      assert.ok(
-        state.card.left >= 0 &&
-          state.card.top >= 0 &&
-          state.card.right <= state.view.width &&
-          state.card.bottom <= state.view.height,
-        `${engine}: at 960 by 640 the card of ${state.stop} is on screen`,
-      );
-      const done = (await narrow.getByTestId("tour-next").textContent()) === "Done";
-      await narrow.getByTestId("tour-next").click();
-      if (done) break;
+    const topics = await narrow.evaluate(() => window.tourFixture.topics);
+    const chooser = narrow.getByTestId("tour-topics");
+    for (const topic of topics) {
+      await narrow.getByTestId(`tour-topic-${topic.id}`).click();
+      let last = null;
+      for (let at = 0; at < topic.stops.length; at += 1) {
+        await narrow.waitForFunction((before) => {
+          const node = document.querySelector('[data-testid="tour-card"][data-placed]');
+          return (
+            (node !== null && node.getAttribute("data-stop") !== before) ||
+            document.querySelector('[data-testid="tour-topics"]') !== null
+          );
+        }, last ?? "");
+        if (await chooser.isVisible()) break;
+        const state = await narrow.evaluate(measure);
+        last = state.stop;
+        assert.ok(
+          state.card.left >= 0 &&
+            state.card.top >= 0 &&
+            state.card.right <= state.view.width &&
+            state.card.bottom <= state.view.height,
+          `${engine}: at 960 by 640 the card of ${state.stop} is on screen`,
+        );
+        await narrow.getByTestId("tour-next").click();
+      }
+      await chooser.waitFor();
+      assert.ok(last, `${engine}: ${topic.id} has a reachable stop in a small window`);
     }
     await small.close();
     console.log(

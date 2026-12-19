@@ -305,6 +305,25 @@ const SURFACES = [
   { name: "setup-extras", query: "preview=setup", steps: onboarding(3) },
   { name: "setup-assistant", query: "preview=setup", steps: onboarding(3, /^Link an assistant/) },
   { name: "setup-phone", query: "preview=setup", steps: onboarding(3, /^Test mobile apps/) },
+  {
+    name: "tour-offer",
+    query: "preview=tour&offer",
+    steps: (page) => page.getByTestId("tour-offer").waitFor(),
+  },
+  {
+    name: "tour-topics",
+    query: "preview=tour&go",
+    steps: (page) => page.getByTestId("tour-topics").waitFor(),
+  },
+  {
+    name: "tour-stop",
+    query: "preview=tour&go&open",
+    steps: async (page) => {
+      await page.getByTestId("tour-topic-tools").click();
+      await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
+      await page.locator('[data-testid="tour-wing"][data-settled]').waitFor();
+    },
+  },
   ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),
   // The lists with nothing in them yet, each with its drawing.
   { name: "project-memory-empty", query: "preview=project-memory&notes=0", tall: true },

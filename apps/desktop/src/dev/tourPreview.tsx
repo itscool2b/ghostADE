@@ -2,7 +2,7 @@
  * Development-only fixture of the tour (`?preview=tour`): the real chats screen over invented
  * projects and chats, with a browser and a device that are stand-ins. No native command runs.
  *
- * `&offer` lets the screen offer the tour by itself, as the app does; `&go` takes it at once;
+ * `&offer` lets the screen offer the tour by itself, as the app does; `&go` opens the topic list;
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the wing in as setup's end does. `window.tourFixture` reports what the
  * profile has seen and which controls the tour names, for `scripts/check-tour.mjs`.
@@ -35,9 +35,10 @@ import { type ProjectEnvApi, projectEnvApi } from "../lib/projectEnv";
 import { projectOverviewApi } from "../lib/projectOverview";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 import { speechPlayer } from "../lib/speech";
-import { NOT_TOURED, TOUR_STOPS } from "../lib/tour/stops";
+import { NOT_TOURED, TOUR_STOPS, TOUR_TOPICS } from "../lib/tour/stops";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
+import { createAccountsFixture } from "./accountsFixture";
 import { FixtureBrowser } from "./browserPreview";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
@@ -54,6 +55,7 @@ declare global {
       /** The stops the fixture's profile has saved as seen. */
       readonly seen: () => readonly string[];
       readonly stops: readonly string[];
+      readonly topics: readonly { id: string; stops: readonly string[] }[];
       readonly notToured: Readonly<Record<string, string>>;
     };
   }
@@ -147,6 +149,19 @@ const info: AppInfo = {
 const answered = [
   ev.turnStarted("tour-turn"),
   ev.user("tour-turn.u", "Why is the checkout total a cent off?"),
+  ev.toolCall("checkout-test", {
+    kind: "execute",
+    title: "pnpm test checkout",
+    status: "failed",
+    content: [
+      {
+        type: "terminal",
+        output: "Expected $12.35, received $12.34",
+        exit_code: 1,
+        truncated: null,
+      },
+    ],
+  }),
   ev.message(
     "tour-answer",
     "The total was rounded per line before tax. It now rounds once, at the end, and the three totals that were a cent off match the receipts.",
@@ -201,6 +216,7 @@ function Preview() {
     game ??= Object.assign(new FakeGame(), { everyChat: true });
     const transport = withPreviewContext(
       new FakeTransport({
+        accounts: createAccountsFixture(["Work"]),
         pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
         chatsList: async () => structuredClone(chats),
         attach: async (id) => {
@@ -343,6 +359,10 @@ export function mountTourPreview(container: HTMLElement): void {
   window.tourFixture = {
     seen: () => [...seen],
     stops: TOUR_STOPS.map((stop) => stop.id),
+    topics: TOUR_TOPICS.map(({ id }) => ({
+      id,
+      stops: TOUR_STOPS.filter((stop) => stop.topic === id).map((stop) => stop.id),
+    })),
     notToured: NOT_TOURED,
   };
   createRoot(container).render(

@@ -2,9 +2,13 @@
  * The tour (Tour.tsx): Ghost's wing flies from the logo at the sidebar's foot to one control after
  * another, a ring of ink marks the control and a solid card says what it is. Nothing dims the
  * window and nothing blurs or glows: the layer itself is empty and takes no clicks, so the app
- * stays live under it. The wing flies here and in setup, nowhere else
- * (docs/design/visual-language.md).
+ * stays live under it. See docs/design/visual-language.md.
  */
+
+/* Keep New chat mounted during a topic so staging can release files only when it really closes. */
+.tour-draft:not([hidden]) {
+  display: contents;
+}
 
 .tour {
   position: fixed;
@@ -58,13 +62,13 @@
   box-sizing: border-box;
   border-radius: var(--tour-radius, var(--g-radius-10));
   box-shadow: 0 0 0 1px var(--g-fg-1);
-  animation: tour-ring-in var(--g-dur-row) var(--g-ease-out) calc(var(--g-dur-flight) * 0.6) both;
+  animation: tour-ring-in var(--g-dur-row) var(--g-ease-expo) calc(var(--tour-flight) * 0.35) both;
 }
 
 @keyframes tour-ring-in {
   from {
     opacity: 0;
-    transform: scale(1.06);
+    transform: scale(1.025);
   }
   to {
     opacity: 1;
@@ -81,9 +85,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--g-space-8);
-  width: 320px;
-  max-width: calc(100vw - 24px);
-  padding: var(--g-space-16);
+  width: 336px;
+  max-width: calc(100vw - var(--g-space-24));
+  max-height: calc(100dvh - var(--g-space-24));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
+  padding: var(--g-space-20);
   border-radius: var(--g-radius-16);
   background-color: var(--ui-menu-fill);
   box-shadow:
@@ -93,23 +101,84 @@
   pointer-events: auto;
 }
 
+.tour-card > * {
+  flex-shrink: 0;
+}
+
+.tour[data-side="right"] {
+  --tour-x: -6px;
+}
+
+.tour[data-side="left"] {
+  --tour-x: 6px;
+}
+
+.tour[data-side="below"] {
+  --tour-y: -6px;
+}
+
+.tour[data-side="above"] {
+  --tour-y: 6px;
+}
+
 /* Measured before it is placed, and shown only once the wing is most of the way there. */
 .tour-card:not([data-placed]) {
   visibility: hidden;
 }
 
 .tour-card[data-placed] {
-  animation: tour-card-in var(--g-dur-base) var(--g-ease-out) calc(var(--g-dur-flight) * 0.55) both;
+  animation: tour-card-in var(--g-dur-row) var(--g-ease-expo) calc(var(--tour-flight, 0ms) * 0.45)
+    both;
 }
 
-.tour-offer[data-placed] {
-  animation-delay: 0ms;
+.tour-offer,
+.tour-topics {
+  --tour-y: var(--g-space-8);
+  max-height: calc(100dvh - var(--g-space-96));
+}
+
+.tour-topics .g-card {
+  margin-top: var(--g-space-8);
+}
+
+.tour-topics .g-card-open {
+  min-height: var(--g-row-card);
+}
+
+.tour-topics .g-card-open:disabled {
+  background-color: transparent;
+  cursor: default;
+}
+
+.tour-topics :is(.g-card-text > svg, .g-card-open:disabled .g-card-name) {
+  color: var(--g-fg-3);
+}
+
+.tour-topics .g-card-text > svg {
+  flex: none;
+}
+
+.tour-topics .g-card-open:nth-child(2) {
+  --topic: 1;
+}
+
+.tour-topics .g-card-open:nth-child(3) {
+  --topic: 2;
+}
+
+.tour-topics .g-card-open:nth-child(4) {
+  --topic: 3;
+}
+
+.tour-topics .g-card-open {
+  animation: tour-card-in var(--g-dur-land) var(--g-ease-expo)
+    calc(var(--topic, 0) * var(--g-dur-wave) / 2) backwards;
 }
 
 @keyframes tour-card-in {
   from {
     opacity: 0;
-    transform: translateY(2px);
+    transform: translate(var(--tour-x, 0), var(--tour-y, 0));
   }
   to {
     opacity: 1;
@@ -117,7 +186,7 @@
   }
 }
 
-.tour-title {
+.tour-title:not(.g-statement) {
   margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-heading);
@@ -142,17 +211,46 @@
 .tour-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--g-space-4);
   margin-top: var(--g-space-8);
 }
 
 .tour-offer .tour-actions {
+  justify-content: flex-start;
   gap: var(--g-space-8);
+}
+
+.tour[data-phase="flight"] .tour-actions > :first-child {
+  margin-left: calc(-1 * var(--g-space-8));
+  margin-right: auto;
+}
+
+.tour-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--g-space-12);
+  margin-top: var(--g-space-8);
+}
+
+.tour-progress .g-meter {
+  width: 100%;
+  transform-origin: left;
+  animation: tour-meter-in var(--g-dur-land) var(--g-ease-expo) calc(var(--tour-flight) * 0.6)
+    backwards;
+}
+
+@keyframes tour-meter-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.85);
+  }
 }
 
 /* Where the flight is, said quietly at the card's foot. */
 .tour-count {
-  margin-right: auto;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -162,12 +260,20 @@
 @media (prefers-reduced-motion: reduce) {
   .tour-wing[data-settled] .tour-wing-float,
   .tour-ring,
+  .tour-topics .g-card-open,
+  .tour-progress .g-meter,
   .tour-card[data-placed] {
     animation: none;
   }
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.tour-wing[data-settled] .tour-wing-float, .tour-ring, .tour-card[data-placed]) {
+  :is(
+    .tour-wing[data-settled] .tour-wing-float,
+    .tour-ring,
+    .tour-topics .g-card-open,
+    .tour-progress .g-meter,
+    .tour-card[data-placed]
+  ) {
   animation: none;
 }
