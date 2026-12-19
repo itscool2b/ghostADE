@@ -621,6 +621,7 @@ impl SessionManager {
                     folder_id: record.folder_id,
                     pinned: record.pinned,
                     archived: record.archived,
+                    auto_archived_at: record.auto_archived_at,
                     roles: record.roles,
                 }
             })

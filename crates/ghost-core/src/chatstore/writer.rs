@@ -1468,6 +1468,23 @@ impl Writer {
             Request::WorkspaceRemoval { command, reply } => {
                 let activity = Arc::clone(&self.shared.workspace_activity);
                 let mut active = activity.lock();
+                use super::workspace_removal::{Command, Reply};
+                // An unloaded chat may have been opened since discovery. The actor load goes
+                // through this writer and registers here before any work can be admitted.
+                if let Command::Retain {
+                    candidate,
+                    expected_loads,
+                    ..
+                } = &command
+                    && active.get(&candidate.id).map_or(0, |state| state.loads) != *expected_loads
+                {
+                    let _ = reply.send(Ok(Reply::Changed(false)));
+                    return;
+                }
+                let deleting = matches!(&command, Command::Retain { candidate, .. }
+                    if candidate.action != super::retention::Action::Archive);
+                let refresh = deleting || matches!(command, Command::Apply { .. });
+                let collect = deleting || matches!(command, Command::Due(_));
                 let device = self.device_id.clone();
                 let now = now_millis();
                 let result = if !command.writes() {
@@ -1479,10 +1496,21 @@ impl Writer {
                         super::workspace_removal::execute(conn, &device, now, command)
                     })
                 };
-                if let Some(store) = &self.store
+                if refresh
+                    && matches!(result, Ok(Reply::Applied | Reply::Changed(true)))
+                    && let Some(store) = &self.store
                     && super::workspace_activity::refresh(store.conn(), &mut active)
                 {
                     activity.changed();
+                }
+                drop(active);
+                if collect
+                    && result.is_ok()
+                    && !matches!(self.mode, Mode::Damaged)
+                    && let Some(store) = &self.store
+                    && super::retention::collect(store.conn(), &self.files.attachments).is_err()
+                {
+                    tracing::warn!("Deferred attachment cleanup until the next pass");
                 }
                 let _ = reply.send(result);
             }
@@ -2174,7 +2202,15 @@ fn apply(
             let size = attachments
                 .write(sha256, bytes)
                 .map_err(|error| classify_io(&error))?;
-            sql(rows::insert_attachment(conn, sha256, mime, size, now))
+            sql(rows::insert_attachment(conn, sha256, mime, size, now))?;
+            // A tool may have produced the same bytes as an uploaded document. Its event
+            // can still be waiting in the actor's outbox when history cleanup runs.
+            sql(conn
+                .execute(
+                    "UPDATE attachments SET tool_blob=1 WHERE sha256=?1",
+                    [sha256],
+                )
+                .map(|_| ()))
         }
         Op::SetTitle {
             chat_id,

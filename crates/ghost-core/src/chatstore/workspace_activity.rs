@@ -16,6 +16,7 @@ impl Default for Activity {
 }
 #[derive(Default)]
 pub(crate) struct State {
+    pub(crate) loads: u64,
     available: bool,
     active: bool,
     #[cfg(test)]
@@ -73,8 +74,9 @@ impl Activity {
     }
     pub(crate) fn loaded(&self, conn: &Connection, chat: &str) -> rusqlite::Result<()> {
         let mut states = self.lock();
-        states.entry(chat.into()).or_default().available =
-            super::workspace_removal::available(conn, chat)?;
+        let state = states.entry(chat.into()).or_default();
+        state.loads = state.loads.wrapping_add(1);
+        state.available = super::workspace_removal::available(conn, chat)?;
         Ok(())
     }
 }

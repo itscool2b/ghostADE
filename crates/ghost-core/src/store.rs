@@ -65,7 +65,7 @@ use lock::OpenLock;
 use recovery::Recovery;
 
 /// The schema version this build reads and writes; equals the number of migrations.
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 
 /// Pre-migration backups kept per database. Enough to step back through several upgrades without
 /// letting a long-lived install fill the disk with copies.
@@ -122,6 +122,7 @@ static MIGRATIONS: std::sync::LazyLock<[M<'static>; SCHEMA_VERSION as usize]> =
             M::up(include_str!("../migrations/0023_projects.sql")).foreign_key_check(),
             M::up(include_str!("../migrations/0024_drop_shared_mcp.sql")).foreign_key_check(),
             M::up(include_str!("../migrations/0025_factory.sql")).foreign_key_check(),
+            M::up(include_str!("../migrations/0026_chat_retention.sql")).foreign_key_check(),
         ]
     });
 

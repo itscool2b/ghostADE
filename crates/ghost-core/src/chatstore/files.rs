@@ -14,6 +14,19 @@ impl Attachments {
     pub(crate) fn write(&self, hash: &str, bytes: &[u8]) -> io::Result<u64> {
         blobs::write(&self.0, hash, bytes)
     }
+    pub(crate) fn remove(&self, hash: &str) -> bool {
+        let Some(path) = blobs::path(&self.0, hash) else {
+            return false;
+        };
+        if std::fs::symlink_metadata(&self.0).is_ok_and(|m| !m.is_dir()) {
+            return false;
+        }
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => std::fs::remove_file(path).is_ok(),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+            _ => false,
+        }
+    }
     pub(crate) fn read_page(
         &self,
         hash: &str,

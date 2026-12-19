@@ -236,7 +236,10 @@ pub(crate) fn execute(
         ComposerCommand::SaveDraft { chat_id, input } => {
             let json = serde_json::to_string(&input)
                 .map_err(|_| StoreError::Other("The draft could not be encoded.".into()))?;
-            conn.execute("INSERT INTO composer_drafts(chat_id,input_json,updated_at) VALUES (?1,?2,?3) ON CONFLICT(chat_id) DO UPDATE SET input_json=excluded.input_json,updated_at=excluded.updated_at", params![chat_id,json,now]).map_err(sql)?;
+            let changed = conn.execute("INSERT INTO composer_drafts(chat_id,input_json,updated_at) SELECT id,?2,?3 FROM chats WHERE id=?1 AND deleted=0 ON CONFLICT(chat_id) DO UPDATE SET input_json=excluded.input_json,updated_at=excluded.updated_at", params![chat_id,json,now]).map_err(sql)?;
+            if changed == 0 {
+                return Err(StoreError::Other("This chat no longer exists.".into()));
+            }
             Ok(ComposerReply::Draft(input))
         }
         ComposerCommand::Import {

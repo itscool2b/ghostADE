@@ -219,3 +219,39 @@ pub async fn chat_project_create(
 ) -> Result<WorkspaceChat, AppError> {
     Ok(state.sessions()?.chat_project_create(request).await?)
 }
+
+/// Only this desktop window can request maintenance. Keep the profile leased until the
+/// writer has finished, even if the invoking webview goes away.
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_maintenance(
+    webview: Webview,
+    state: State<'_, AppState>,
+) -> Result<u32, AppError> {
+    current(&webview, &state)?;
+    let lease = state.sessions()?;
+    let manager = (*lease).clone();
+    let setup = state.onboarding()?;
+    Ok(manager
+        .maintain_chats(
+            move || setup.preferences().ok().map(|p| p.general),
+            Box::new(lease),
+        )
+        .await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_delete(
+    webview: Webview,
+    state: State<'_, AppState>,
+    chat_id: String,
+    updated_at: i64,
+) -> Result<(), AppError> {
+    current(&webview, &state)?;
+    let lease = state.sessions()?;
+    let manager = (*lease).clone();
+    Ok(manager
+        .delete_archived_chat(chat_id, updated_at, Box::new(lease))
+        .await?)
+}

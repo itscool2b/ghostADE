@@ -44,6 +44,7 @@ mod policy;
 mod project_env;
 mod project_tools;
 mod repository_publication;
+mod retention;
 mod search;
 mod spawner;
 mod stopping;

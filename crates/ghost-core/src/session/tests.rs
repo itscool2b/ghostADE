@@ -14,6 +14,7 @@ mod new_chat_defaults;
 mod project_tools;
 mod project_variables;
 mod queue_changes;
+mod retention;
 mod rewind;
 mod steering;
 mod stop_many;

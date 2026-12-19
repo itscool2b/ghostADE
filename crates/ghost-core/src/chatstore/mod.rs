@@ -40,6 +40,7 @@ pub(crate) mod organization;
 pub(crate) mod project_env;
 pub(crate) mod project_overview;
 pub(crate) mod recover;
+pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
@@ -284,6 +285,13 @@ impl ChatStore {
     #[cfg(test)]
     pub(crate) fn remove_workspace_before_begin(&self, chat: &str) {
         self.shared.workspace_activity.remove_before_begin(chat);
+    }
+    pub(crate) fn chat_load_count(&self, chat: &str) -> u64 {
+        self.shared
+            .workspace_activity
+            .lock()
+            .get(chat)
+            .map_or(0, |s| s.loads)
     }
     pub(crate) fn workspace_available(&self, chat: &str) -> bool {
         self.shared.workspace_activity.available(chat)

@@ -75,6 +75,10 @@ pub struct WorkspaceChat {
     pub folder_id: Option<String>,
     pub pinned: bool,
     pub archived: bool,
+    /// Set only for an automatic archive. Existing and manual archives are kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub auto_archived_at: Option<crate::Millis>,
     /// The agent, model and thinking level this chat plans and builds with, where chosen.
     #[serde(default)]
     pub roles: ChatRoles,
