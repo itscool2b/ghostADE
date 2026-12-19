@@ -55,79 +55,106 @@
 
 /* --------------------------------------------------------------- the card */
 
-/* Keep the heading anchored while each step grows below it. */
+/* Keep the wing, drawing and actions anchored as the roster and the optional tools open. */
 .setup-column {
+  --setup-height: clamp(484px, calc(100dvh - var(--g-space-128)), 576px);
+  --setup-pad: var(--g-space-32);
   position: relative;
   z-index: 1;
   box-sizing: border-box;
-  width: min(560px, calc(100% - var(--g-space-48)));
-  margin: clamp(var(--g-space-96), 20vh, var(--g-space-160) + var(--g-space-24)) auto
-    var(--g-space-64);
-  padding: var(--g-space-40);
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--g-space-32);
+  width: min(1040px, calc(100% - var(--g-space-48)));
+  height: var(--setup-height);
+  margin: max(
+      calc(var(--ui-titlebar-height) + var(--g-space-48)),
+      calc((100dvh - var(--setup-height)) / 2)
+    )
+    auto var(--g-space-24);
+  padding: var(--setup-pad);
   border-radius: var(--ui-card-radius);
   background-color: var(--ui-card-fill);
   box-shadow: var(--ui-card-shadow);
 }
 
-/*
- * A short entrance makes the handoff from the intro clear. It ends on the card's own resting state
- * and keeps no fill, so the card is no backdrop root and glass inside it frosts what is behind.
- */
+.setup-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.setup-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-inline: calc(-1 * var(--g-space-16));
+  padding: var(--g-space-4) var(--g-space-16);
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
+  overscroll-behavior: contain;
+}
+
 .setup-shell:not([data-cinematic]) .setup-column {
-  animation: setup-card-in var(--g-dur-headline) var(--g-ease-quint) var(--ui-card-in-at) backwards;
+  animation: setup-card-in var(--g-dur-land) var(--g-ease-expo) backwards;
+}
+
+.setup-shell[data-handoff] .setup-column {
+  animation-delay: var(--ui-card-in-at);
+}
+
+.setup-shell[data-cinematic]
+  :is(.setup-content, .setup-heading, .setup-lead, .setup-legal, .setup-navigation) {
+  animation-play-state: paused;
+}
+
+.setup-shell[data-handoff] .setup-progress-wing {
+  visibility: hidden;
 }
 
 @keyframes setup-card-in {
   from {
     opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }
 
-/*
- * Progress is a flight line: a waypoint a step on one hairline, and the wing on the step that is
- * open, nose toward what comes next. It flies along the line when the step changes; going back
- * it flies nose first and then turns round. Each waypoint is still the button that opens its step.
- */
+/* Four named waypoints, the full width of the column. The labels are part of the buttons. */
 .setup-progress {
-  --leg: 56px;
-  --wing: 30px;
+  --leg: calc(100% / (var(--legs) + 1));
+  --wing: var(--g-row);
   --dot: 6px;
   position: relative;
-  width: fit-content;
-  /* The first waypoint, not the wing over it, starts on the heading's edge. */
-  margin: calc(var(--g-space-8) * -1) 0 var(--g-space-16) calc((var(--wing) - var(--dot)) / -2);
+  flex: none;
+  margin-bottom: var(--g-space-24);
 }
 
 .setup-progress::before,
 .setup-progress-flown {
   content: "";
   position: absolute;
-  top: 50%;
-  left: calc(var(--wing) / 2);
+  top: calc(var(--wing) / 2);
+  left: calc(var(--leg) / 2);
   height: 1px;
   pointer-events: none;
 }
 
 .setup-progress::before {
-  width: calc(var(--legs, 3) * var(--leg));
+  width: calc(100% - var(--leg));
   background-color: var(--g-line-strong);
 }
 
-/* The part already flown. */
 .setup-progress-flown {
-  width: calc(var(--at, 0) * var(--leg));
-  background-color: var(--g-fg-3);
+  width: calc(var(--at) * var(--leg));
+  background-color: var(--g-fg-2);
   transition: width var(--g-dur-flight) var(--g-ease-glide);
 }
 
 .setup-progress ol {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(calc(var(--legs) + 1), minmax(0, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -135,19 +162,33 @@
 
 .setup-progress-step {
   display: grid;
-  align-items: center;
-  justify-items: start;
-  width: var(--leg);
-  height: var(--wing);
+  grid-template-rows: var(--wing) auto;
+  place-items: center;
+  row-gap: var(--g-space-4);
+  width: 100%;
   padding: 0;
   border: 0;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-10);
   background: none;
+  color: var(--g-fg-3);
+  font: inherit;
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
   cursor: pointer;
+  transition: color var(--g-dur-base) var(--g-ease);
 }
 
-.setup-progress li:last-child > .setup-progress-step {
-  width: var(--wing);
+.setup-progress-step:where(:hover, [aria-current]) {
+  color: var(--g-fg-1);
+}
+
+.setup-progress-step[aria-current] {
+  font-weight: var(--g-weight-medium);
+}
+
+.setup-progress-step:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
 }
 
 .setup-progress-step:disabled {
@@ -159,7 +200,6 @@
   box-sizing: border-box;
   width: var(--dot);
   height: var(--dot);
-  margin-left: calc((var(--wing) - var(--dot)) / 2);
   border-radius: var(--g-radius-pill);
   background-color: var(--ui-card-fill);
   box-shadow: inset 0 0 0 1px var(--g-fg-4);
@@ -187,15 +227,15 @@
 
 .setup-progress-wing {
   position: absolute;
-  top: 50%;
-  left: 0;
+  top: calc(var(--wing) / 2);
+  left: calc((var(--at) + 0.5) * var(--leg));
   width: var(--wing);
   color: var(--g-fg-1);
   pointer-events: none;
-  translate: calc(var(--at, 0) * var(--leg)) -50%;
+  translate: -50% -50%;
   rotate: 90deg;
   transition:
-    translate var(--g-dur-flight) var(--g-ease-glide),
+    left var(--g-dur-flight) var(--g-ease-glide),
     rotate var(--g-dur-row) var(--g-ease-out);
 }
 
@@ -203,20 +243,20 @@
   rotate: -90deg;
 }
 
-/* No fill after the entrance, as the card's: the roster and its glass sit in here. */
+/* Glide from the travel direction, then land the heading, the rows and the action. */
 .setup-content {
-  --setup-from: 16px;
+  --setup-from: var(--g-space-12);
   animation: setup-open var(--g-dur-row) var(--g-ease-glide) backwards;
 }
 
 .setup-content[data-travel="back"] {
-  --setup-from: -16px;
+  --setup-from: calc(-1 * var(--g-space-12));
 }
 
 @keyframes setup-open {
   from {
     opacity: 0;
-    transform: translateX(var(--setup-from));
+    transform: translateX(var(--setup-from, 0));
   }
   to {
     opacity: 1;
@@ -260,17 +300,44 @@
   }
 }
 
-/* Each step opens on a statement, in the display face (.g-statement's own type). */
-.setup-heading {
-  margin: 0 0 var(--g-space-16);
-  color: var(--g-fg-1);
-  font-family: var(--g-display);
-  font-size: var(--g-text-statement);
-  line-height: var(--g-leading-statement);
-  font-weight: var(--g-weight-statement);
-  font-optical-sizing: auto;
-  letter-spacing: var(--g-tracking-statement);
-  text-wrap: balance;
+/* The first statement stands alone, the later steps use the shared page title. */
+.setup-content .setup-heading {
+  margin-bottom: var(--g-space-8);
+  overflow-wrap: anywhere;
+}
+
+.setup-content[data-page="welcome"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+
+.setup-content[data-page="welcome"] .setup-heading {
+  font-size: var(--g-text-statement-lg);
+  line-height: var(--g-leading-statement-lg);
+  margin-bottom: var(--g-space-16);
+}
+
+.setup-content[data-page="welcome"] .setup-lead {
+  max-width: 42ch;
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
+}
+
+.setup-content > .setup-heading,
+.setup-content > .setup-lead,
+.setup-content > .setup-legal,
+.setup-extras .g-card-detail,
+.setup-project-form {
+  animation: setup-land var(--g-dur-land) var(--g-ease-expo) backwards;
+}
+
+.setup-content > .setup-lead {
+  animation-delay: var(--g-dur-wave);
+}
+
+.setup-content > .setup-legal {
+  animation-delay: var(--g-dur-base);
 }
 
 .setup-heading > span {
@@ -285,8 +352,9 @@
 .setup-lead {
   margin: 0 0 var(--g-space-24);
   color: var(--g-fg-2);
-  font-size: var(--g-text-prose);
-  line-height: var(--g-leading-prose);
+  font-size: var(--g-text-chat);
+  line-height: var(--g-leading-chat);
+  text-wrap: pretty;
 }
 
 .setup-footnote {
@@ -301,25 +369,34 @@
   margin-top: var(--g-space-16);
 }
 
-.setup-content .agent-list {
-  margin-top: var(--g-space-24);
-}
-
-/* Under the roster: the demo when nothing was found, and Refresh on the right edge. */
+.setup-agent-summary,
 .setup-inline {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: var(--g-space-12);
-  margin-top: var(--g-space-8);
 }
 
-.setup-inline > .g-button-outline {
-  margin-right: auto;
+.setup-agent-summary {
+  margin-bottom: var(--g-space-12);
+}
+
+.setup-agent-summary .setup-lead {
+  margin: 0;
+}
+
+.setup-inline {
+  justify-content: flex-end;
 }
 
 .setup-refresh {
   margin-right: calc(var(--g-space-12) * -1);
+}
+
+.setup-extras .g-card-detail {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--g-space-8) var(--g-space-16) var(--g-space-12);
+  gap: var(--g-space-8);
 }
 
 .setup-actions {
@@ -327,6 +404,21 @@
   align-items: center;
   gap: var(--g-space-8);
   margin-top: var(--g-space-32);
+}
+
+.setup-actions.setup-navigation {
+  flex: none;
+  flex-wrap: wrap;
+  margin-top: var(--g-space-20);
+  animation: setup-land var(--g-dur-land) var(--g-ease-expo) var(--g-dur-base) backwards;
+}
+
+.setup-navigation .setup-next {
+  margin-left: auto;
+}
+
+.setup-navigation > .g-button-ghost:first-child:not(.setup-next) {
+  margin-left: calc(-1 * var(--g-space-12));
 }
 
 /* The Enter keycap at the pill's end; the pill's own padding would leave it floating. */
@@ -400,6 +492,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-weight: var(--g-weight-medium);
+  overflow-wrap: anywhere;
 }
 
 .setup-folder small {
@@ -434,6 +527,7 @@
 }
 
 .setup-project-saved {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
@@ -445,6 +539,7 @@
 }
 
 .setup-project-saved svg {
+  flex: none;
   color: var(--g-green);
 }
 
@@ -496,47 +591,25 @@
   inset: 0;
   z-index: 30;
   background-color: transparent;
-  transition: opacity var(--g-dur-reveal) var(--g-ease-out);
 }
 
 .setup-intro[data-leaving] {
-  opacity: 0;
   pointer-events: none;
 }
 
-.setup-intro[data-leaving="fast"] {
-  transition-duration: var(--g-dur-base);
-}
-
-/*
- * The stage is a point on the window, a little above the middle where the water is still light
- * enough to see the silhouettes against. Everything on it is centred on that point, so the
- * animations carry only their own motion.
- */
 .setup-intro-stage {
   --intro-logo: clamp(96px, 14vh, 128px);
   position: absolute;
-  top: 38%;
+  top: 45%;
   left: 50%;
-  z-index: 1;
   width: 0;
   height: 0;
-  transition:
-    opacity var(--g-dur-base) linear var(--g-dur-base),
-    transform var(--g-dur-land) var(--g-ease-glide);
 }
 
-/*
- * Handing over, the wing flies off toward the card's own flight line, growing small, and is gone
- * before the card rises; under it is the window itself, so nothing else changes.
- */
-.setup-intro[data-leaving] .setup-intro-stage {
+/* The name folds away as the wing leaves for the progress line (SetupIntro.tsx). */
+.setup-intro[data-leaving] .setup-intro-word {
   opacity: 0;
-  transform: translate(-14vw, -16vh) scale(0.3);
-}
-
-.setup-intro[data-leaving="fast"] .setup-intro-stage {
-  transition-duration: var(--g-dur-base);
+  transform: translate(-50%, var(--g-space-8));
 }
 
 .setup-intro-mark {
@@ -552,10 +625,13 @@
 
 .setup-intro-word {
   position: absolute;
-  top: calc(var(--intro-logo) / 2 + var(--g-space-24));
+  top: calc(var(--intro-logo) * 0.21 + var(--g-space-20));
   left: 0;
   transform: translateX(-50%);
   white-space: nowrap;
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    transform var(--g-dur-panel) var(--g-ease);
 }
 
 .setup-intro-word > .g-wordmark {
@@ -566,7 +642,7 @@
  * A first launch: the wing flies up into its place from below, nose first, banked and large as if
  * it were close, and levels out; the name forms under it once it is nearly there.
  */
-.setup-intro[data-mode="live"] .setup-intro-mark {
+.setup-intro[data-mode="live"]:not([data-leaving]) .setup-intro-mark {
   animation: setup-wing-arrive var(--g-dur-arrive) var(--g-ease-expo) both;
 }
 
@@ -578,17 +654,19 @@
 @keyframes setup-wing-arrive {
   from {
     opacity: 0;
-    transform: translate(-22vw, 52vh) rotate(26deg) scale(2.2);
+    transform: translate(-18vw, 52vh) rotate(26deg) scale(2.2, 1.6);
   }
 
-  35% {
+  38% {
     opacity: 1;
+    transform: translate(0, -4px) rotate(-4deg) scale(1.04);
   }
 }
 
 @keyframes setup-intro-form {
   from {
     opacity: 0;
+    transform: translateY(8px) scale(0.98);
   }
   to {
     opacity: 1;
@@ -1102,6 +1180,10 @@ html[data-motion="off"] * {
   .setup-content,
   .setup-project-saved,
   .setup-shell:not([data-cinematic]) .setup-column,
+  .setup-content > :is(.setup-heading, .setup-legal, .setup-lead),
+  .setup-extras .g-card-detail,
+  .setup-project-form,
+  .setup-actions.setup-navigation,
   .setup-intro * {
     animation: none;
   }
@@ -1110,78 +1192,76 @@ html[data-motion="off"] * {
     animation: none;
   }
 
-  .setup-intro,
-  .setup-intro-stage,
+  .setup-intro-word,
   .setup-progress-step > span,
   .setup-progress-flown,
   .setup-progress-wing {
     transition: none;
   }
+}
 
-  /* Leaving, the mark simply goes: it does not fly off. */
-  .setup-intro[data-leaving] .setup-intro-stage {
-    transform: none;
+/* The picture stays with setup at the smallest desktop size and stacks below at high zoom. */
+.setup-side {
+  display: grid;
+  min-height: 0;
+  place-items: center;
+  min-width: 0;
+  border-radius: var(--g-radius-16);
+  padding: var(--g-space-16);
+  background-color: var(--ui-card-flat);
+}
+
+.setup-column .agent-connect {
+  display: none;
+}
+
+@media (max-width: 1000px), (max-height: 700px) {
+  .setup-column {
+    --setup-pad: var(--g-space-24);
+    gap: var(--g-space-24);
+  }
+
+  .setup-progress {
+    margin-bottom: var(--g-space-16);
+  }
+
+  .setup-content[data-page="welcome"] .setup-heading {
+    font-size: var(--g-text-statement);
+    line-height: var(--g-leading-statement);
   }
 }
 
-/* --------------------------------------------------------------------- narrow */
-
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .setup-top {
     padding-inline: var(--g-space-16);
   }
 
   .setup-column {
-    width: calc(100% - var(--g-space-32));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    width: min(560px, calc(100% - var(--g-space-32)));
+    height: auto;
     margin-top: calc(var(--ui-titlebar-height) + var(--g-space-48));
-    padding: var(--g-space-24);
-  }
-
-  .setup-heading {
-    font-size: var(--g-text-title);
-    line-height: var(--g-leading-title);
-    letter-spacing: var(--g-tracking-title);
-  }
-}
-
-/* ------------------------------------------------- the picture beside the steps */
-
-/*
- * A window with room shows setup's picture (SetupMap) beside the steps, in the same card: the
- * steps keep their column and the picture a flat well of its own. Narrower, the card is the
- * column alone, as it always was.
- */
-.setup-side {
-  display: none;
-}
-
-@media (min-width: 1100px) and (min-height: 640px) {
-  .setup-column {
-    display: grid;
-    grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
-    gap: var(--g-space-40);
-    align-items: start;
-    width: min(1040px, calc(100% - var(--g-space-48)));
   }
 
   .setup-side {
-    display: block;
-    box-sizing: border-box;
-    padding: var(--g-space-24);
-    border-radius: var(--g-radius-16);
-    background-color: var(--ui-card-flat);
+    padding: var(--g-space-8);
   }
 
-  /* The picture already shows the agents joined to Ghost; the roster keeps its list. */
-  .setup-column .agent-connect {
-    display: none;
+  .setup-side .setup-map {
+    max-width: 320px;
+  }
+
+  .setup-scroll {
+    flex: auto;
+    max-height: 60dvh;
   }
 }
 
 /* The four assistants, two to a row in the steps' column. */
 .setup-column .setup-bots {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--g-space-24);
+  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
+  margin: 0;
 }
 
 .setup-bots .remote-bot-pick {

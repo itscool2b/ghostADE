@@ -2,9 +2,20 @@ import { usePrefersReducedMotion } from "@ghost/ui";
 import { BotMark } from "@ghost/ui/bot-mark";
 import { BOTS, type BotId, botNamed, Keycap, Wing, Wordmark } from "@ghost/ui/graphite";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowRight, Check, FolderOpen, GitBranch, RefreshCw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Check,
+  ChevronRight,
+  FolderOpen,
+  GitBranch,
+  RefreshCw,
+  Smartphone,
+} from "lucide-react";
 import {
   type CSSProperties,
+  type ReactNode,
   type RefObject,
   useEffect,
   useRef,
@@ -42,38 +53,22 @@ import "../tour/wing.css";
 import "./setup.css";
 import { Select } from "../Select";
 
-/**
- * A page of setup. All but two are saved steps; linking an assistant (owner, 21 November 2026)
- * and the phone (owner, 24 November 2026) are pages of the agents step, so a setup left on either
- * resumes at the agents and nothing new is saved for a copy of the app from before them to
- * misread.
- */
-type Page = SetupStep | "bots" | "phone";
-/** The agents step's own pages after its first. */
-type AgentsPage = "bots" | "phone";
-
-/**
- * Five pages, each skippable: Continue never requires anything. Motion is not one of them: Full
- * already follows the system's reduced motion, and Settings changes it.
- */
+/** Optional tools live under Project, so older versions can still read every saved step. */
+type Page = Exclude<SetupStep, "motion"> | "extras";
+type Extra = "bots" | "phone";
 const STEPS: readonly { id: Page; label: string }[] = [
   { id: "welcome", label: "Welcome" },
-  { id: "agents", label: "Your agents" },
-  { id: "bots", label: "Your assistant" },
-  { id: "phone", label: "Your phone" },
-  { id: "project", label: "First project" },
+  { id: "agents", label: "Agents" },
+  { id: "project", label: "Project" },
+  { id: "extras", label: "Extras" },
 ];
+const saves = (page: Page): SetupStep => (page === "extras" ? "project" : page);
 
-/** The saved step a page belongs to. */
-const saves = (page: Page): SetupStep => (page === "bots" || page === "phone" ? "agents" : page);
-
-/** How long the intro holds before setup shows: the swim on a first launch, a beat later. */
-const INTRO_MS = { live: 1800, still: 240, reducedFirst: 300 } as const;
-/** The intro's mark fades over the water (800ms), or quickly once someone skips it. */
-const FADE_MS = { slow: 800, fast: 240 } as const;
+/** The first launch gives the wing time to arrive. A warm launch shows only the formed mark. */
+const INTRO_MS = { live: 1480, still: 240 } as const;
 
 /** Setups saved before motion left the steps resume at the step that followed it. */
-function current(step: SetupStep | undefined): SetupStep {
+function current(step: SetupStep | undefined): Page {
   if (step === undefined) return "welcome";
   return step === "motion" ? "project" : step;
 }
@@ -111,22 +106,24 @@ export function Onboarding({
   const [cinematic, setCinematic] = useState(!restart);
   const [skipped, setSkipped] = useState(false);
   const [introGone, setIntroGone] = useState(restart);
+  const waypoint = useRef<HTMLSpanElement>(null);
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [folder, setFolder] = useState("");
   const [name, setName] = useState("");
   const [existing, setExisting] = useState<readonly ProjectSummary[]>([]);
   // The project step's clone, in place of the folder choice until it is added or left.
   const [cloning, setCloning] = useState(clone?.draft !== undefined);
+  const content = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const started = useRef<Promise<SetupSnapshot> | null>(null);
   const lock = useRef(false);
-  // The agents step's later pages (an assistant, the phone), the assistant's dialog and links.
-  const [later, setLater] = useState<AgentsPage | null>(null);
+  const [extras, setExtras] = useState(false);
+  const [expanded, setExpanded] = useState<Extra | null>(null);
   const [linking, setLinking] = useState<BotChoice | null>(null);
   const [links, setLinks] = useState<readonly string[]>([]);
   const agents = agentsState.agents ?? [];
   const saving = current(saved?.preferences.step);
-  const step: Page = saving === "agents" && later !== null ? later : saving;
+  const step: Page = saving === "project" && extras ? "extras" : saving;
   // The phone the agents test on, for its page and the picture.
   const mobile = transport.mobile ?? null;
   useSyncExternalStore(
@@ -134,7 +131,19 @@ export function Onboarding({
     mobile?.getVersion ?? noVersion,
     mobile?.getVersion ?? noVersion,
   );
-  const phone = phoneReady(mobile?.status() ?? null);
+  const phoneStatus = mobile?.status() ?? null;
+  const phone = phoneReady(phoneStatus);
+  const download = phoneStatus?.setup.fetch.state;
+  const phoneAction =
+    step === "extras" && expanded === "phone" && (download === "offer" || download === "failed");
+  const selectedID = saved?.preferences.first_project_id;
+  const chosen =
+    project?.id === selectedID
+      ? project
+      : folder
+        ? null
+        : (existing.find((item) => item.id === selectedID) ?? null);
+  const adding = step === "project" && folder !== "" && !chosen;
   const index = STEPS.findIndex((item) => item.id === step);
   // The wing on the progress line: which way the last move went, so the page glides in from
   // that side, and the wing flies back nose first before it turns to face what is next.
@@ -150,8 +159,9 @@ export function Onboarding({
     const timer = setTimeout(() => setFacing("forward"), reduced ? 0 : FLIGHT_MS);
     return () => clearTimeout(timer);
   }, [facing, reduced]);
+  const readingSetup = saved !== null && !saved.preferences.completed;
   useEffect(() => {
-    if (step !== "bots") return;
+    if (!readingSetup) return;
     let live = true;
     // A setup that is run again shows the links it already has. Nothing is turned on by looking.
     void remote.status().then(
@@ -165,7 +175,7 @@ export function Onboarding({
     return () => {
       live = false;
     };
-  }, [step, remote]);
+  }, [readingSetup, remote]);
   useEffect(() => {
     app.start();
     return () => app.stop();
@@ -197,14 +207,7 @@ export function Onboarding({
   }, [api, restart]);
   useEffect(() => {
     if (!saved || !cinematic) return;
-    // A first launch plays the dissolve; later launches and reduced motion hold the formed mark.
-    const hold = saved.cold_start
-      ? reduced
-        ? INTRO_MS.reducedFirst
-        : INTRO_MS.live
-      : reduced
-        ? 0
-        : INTRO_MS.still;
+    const hold = reduced ? 0 : saved.cold_start ? INTRO_MS.live : INTRO_MS.still;
     if (hold === 0) {
       setCinematic(false);
       return;
@@ -214,21 +217,24 @@ export function Onboarding({
   }, [saved, cinematic, reduced]);
   useEffect(() => {
     if (cinematic || introGone) return;
-    if (reduced) {
+    if (reduced || skipped || !saved?.cold_start) {
       setIntroGone(true);
       return;
     }
-    const timer = setTimeout(() => setIntroGone(true), skipped ? FADE_MS.fast : FADE_MS.slow);
+    const timer = setTimeout(() => setIntroGone(true), FLIGHT_MS);
     return () => clearTimeout(timer);
-  }, [cinematic, introGone, reduced, skipped]);
+  }, [cinematic, introGone, reduced, skipped, saved?.cold_start]);
   useEffect(() => {
     if (saved?.preferences.completed && !cinematic) onDone();
   }, [saved, cinematic, onDone]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Moving to a different step must announce its heading.
   useEffect(() => {
     // The clone form opens on its address field instead.
-    if (!cinematic && !cloning) heading.current?.focus();
+    if (!cinematic && !cloning) heading.current?.focus({ preventScroll: true });
   }, [step, cinematic, cloning]);
+  useEffect(() => {
+    if (error) content.current?.querySelector(".setup-error")?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   useEffect(() => {
     if (!cinematic) return;
     const skip = (event: KeyboardEvent) => {
@@ -241,15 +247,12 @@ export function Onboarding({
     return () => window.removeEventListener("keydown", skip);
   }, [cinematic]);
   useEffect(() => {
-    if (step !== "project" || !workspace) return;
+    if (!workspace || !readingSetup || (step !== "project" && !selectedID)) return;
     let live = true;
     void workspace.api.snapshot().then(
       (value) => {
         if (!live) return;
         setExisting(value.projects);
-        setProject(
-          value.projects.find((item) => item.id === saved?.preferences.first_project_id) ?? null,
-        );
       },
       (reason) => {
         if (live) setError(errorMessage(reason));
@@ -258,7 +261,7 @@ export function Onboarding({
     return () => {
       live = false;
     };
-  }, [step, workspace, saved?.preferences.first_project_id]);
+  }, [step, workspace, selectedID, readingSetup]);
   useEffect(() => {
     if (step !== "project" || cloning || !inTauri()) return;
     let live = true;
@@ -310,19 +313,22 @@ export function Onboarding({
     setSaved(value);
     setMotionPreference(value.preferences.motion);
   };
-  /** Opens a page: its saved step, and whether the agents step shows its second page. */
+  /** Change pages only after the profile has acknowledged the new step. */
   const open = (page: Page) =>
     void run(async () => {
       // Leaving the first page is continuing, which the page says accepts the Terms and Privacy.
       acceptLegal(undefined, legalPublished);
       if (saves(page) !== saving) await apply({ type: "visit", step: saves(page) });
-      setLater(page === "bots" || page === "phone" ? page : null);
+      setExtras(page === "extras");
+      setExpanded(null);
     });
   const advance = () => {
-    acceptLegal(undefined, legalPublished);
     const next = STEPS[index + 1]?.id;
-    if (next === undefined) void run(() => apply({ type: "finish" }));
-    else open(next);
+    if (next) open(next);
+    else {
+      acceptLegal(undefined, legalPublished);
+      void run(() => apply({ type: "finish" }));
+    }
   };
   const pick = () =>
     void run(async () => {
@@ -364,7 +370,7 @@ export function Onboarding({
   const absent = roster.length - installed - looking;
   useEffect(() => {
     // The clone has its own primary (Clone) and must not finish setup under a running Git.
-    if (cinematic || busy || !saved || cloning) return;
+    if (cinematic || busy || !saved || cloning || phoneAction) return;
     const next = (event: KeyboardEvent) => {
       if (
         event.key !== "Enter" ||
@@ -382,45 +388,36 @@ export function Onboarding({
       )
         return;
       event.preventDefault();
-      advance();
+      if (adding) {
+        if (name.trim()) saveProject();
+      } else advance();
     };
     window.addEventListener("keydown", next);
     return () => window.removeEventListener("keydown", next);
   });
-  // Agents follows the scan, so the heading always says what this computer actually has.
-  const agentsHeading: [string, string] =
-    agentsState.agents === null
-      ? ["Looking for agents.", "Checking this computer."]
-      : looking > 0
-        ? ["Looking for agents.", `Still looking for ${looking}.`]
+  const headings: Record<Page, string> = {
+    welcome: "Welcome to Ghost ADE.",
+    agents:
+      agentsState.agents === null || looking > 0
+        ? "Looking for agents."
         : installed === 0
-          ? ["No agents found.", "Install one, or try the demo."]
-          : [
-              `Found ${installed} ${installed === 1 ? "agent" : "agents"}.`,
-              absent > 0 ? `${absent} more can be installed.` : "Nothing left to install.",
-            ];
-  const headings: Record<Page, [string, string]> = {
-    welcome: ["Welcome to Ghost ADE.", "Every agent, one window."],
-    agents: agentsHeading,
-    bots: ["Bring your assistant.", "It can run the work for you."],
-    phone: ["Build phone apps.", "Your agents test on a real phone."],
-    motion: ["Add a first project.", "Any folder works."],
-    project: ["Add a first project.", "Any folder works."],
+          ? "No agents found."
+          : `Found ${installed} ${installed === 1 ? "agent" : "agents"}.`,
+    project: "Add a first project.",
+    extras: "Optional tools",
   };
   const focus: MapFocus =
-    step === "agents"
-      ? "agents"
-      : step === "bots"
-        ? "bots"
-        : step === "phone"
-          ? "phone"
-          : step === "welcome"
-            ? "all"
-            : "project";
+    step === "welcome" ? "all" : step === "extras" ? (expanded ?? "extras") : step;
+  const previous = STEPS[index - 1];
+  const handoff = !cinematic && !introGone && !skipped && saved?.cold_start && !reduced;
   const introMode: IntroMode =
     saved === null ? "pending" : saved.cold_start && !reduced ? "live" : "still";
   return (
-    <main className="setup-shell g-root" data-cinematic={cinematic || undefined}>
+    <main
+      className="setup-shell g-root"
+      data-cinematic={cinematic || undefined}
+      data-handoff={handoff || undefined}
+    >
       <div className="setup-drag" data-tauri-drag-region="" />
       <header className="setup-top">
         <Wordmark size={16} />
@@ -437,7 +434,7 @@ export function Onboarding({
           Skip setup
         </button>
       </header>
-      <section className="setup-column">
+      <section className="setup-column" aria-label="Set up Ghost">
         <div className="setup-panel">
           <nav
             aria-label="Setup steps"
@@ -445,6 +442,7 @@ export function Onboarding({
             data-facing={facing}
             style={{ "--at": Math.max(0, index), "--legs": STEPS.length - 1 } as CSSProperties}
           >
+            <span className="setup-progress-flown" aria-hidden="true" />
             <ol>
               {STEPS.map((item, at) => (
                 <li key={item.id}>
@@ -453,24 +451,24 @@ export function Onboarding({
                     className="setup-progress-step"
                     data-state={at < index ? "done" : at === index ? "current" : "next"}
                     aria-current={at === index ? "step" : undefined}
-                    aria-label={`${item.label}${at < index ? ", done" : ""}`}
+                    aria-label={`${item.label}, step ${at + 1} of ${STEPS.length}`}
                     title={item.label}
-                    disabled={busy || !saved || at === index}
+                    disabled={busy || !saved || cloning || at === index}
                     onClick={() => open(item.id)}
                   >
                     <span aria-hidden="true" />
+                    {item.label}
                   </button>
                 </li>
               ))}
             </ol>
-            <span className="setup-progress-flown" aria-hidden="true" />
-            <span className="setup-progress-wing" aria-hidden="true">
+            <span ref={waypoint} className="setup-progress-wing" aria-hidden="true">
               {/* A new wing at each step: its first blink is its nod on landing. */}
               <Wing small key={index} />
             </span>
           </nav>
           {step === "project" && cloning ? (
-            <div className="setup-content" key="clone" data-travel="forward">
+            <div className="setup-content setup-scroll" key="clone" data-travel="forward">
               <ProjectClone
                 heading={heading}
                 api={clone?.api ?? cloneApi}
@@ -481,266 +479,326 @@ export function Onboarding({
               />
             </div>
           ) : (
-            <div className="setup-content" key={step} data-travel={back ? "back" : "forward"}>
-              <h1 ref={heading} tabIndex={-1} className="setup-heading">
-                {headings[step][0]}
-                <span>{headings[step][1]}</span>
-              </h1>
-              {step === "welcome" ? (
-                <p className="setup-lead">
-                  Run the coding agents on this computer side by side, and steer them from your
-                  phone or your own assistant when you are away. Each agent keeps its own sign-in,
-                  and Ghost itself needs no account.
-                </p>
-              ) : null}
-              {step === "welcome" ? (
-                <p className="setup-footnote setup-legal" data-testid="setup-legal">
-                  By continuing, you agree to Ghost’s{" "}
-                  <a href={TERMS_URL} target="_blank" rel="noreferrer noopener">
-                    Terms of Service
-                  </a>{" "}
-                  and{" "}
-                  <a href={PRIVACY_URL} target="_blank" rel="noreferrer noopener">
-                    Privacy Policy
-                  </a>
-                  .
-                </p>
-              ) : null}
-              {step === "bots" ? (
-                <>
+            <>
+              <div
+                ref={content}
+                className="setup-content setup-scroll"
+                key={step}
+                data-page={step}
+                data-travel={back ? "back" : "forward"}
+              >
+                <h1 ref={heading} tabIndex={-1} className="setup-heading g-statement">
+                  {headings[step]}
+                </h1>
+                {step === "welcome" ? (
                   <p className="setup-lead">
-                    Link Grok Bot, Muse, Hermes or OpenClaw and hand it a goal from anywhere. It
-                    starts your agents here, answers what they ask and brings back the result.
-                    Settings links one later, too.
+                    Run coding agents side by side in one project. Each agent keeps its own sign-in.
+                    You can start without a Ghost account.
                   </p>
-                  <ul className="remote-bot-picks setup-bots">
-                    {BOTS.map((bot) => {
-                      const linked = links.some((name) => botNamed(name) === bot.id);
-                      return (
-                        <li key={bot.id}>
+                ) : null}
+                {step === "welcome" ? (
+                  <p className="setup-footnote setup-legal" data-testid="setup-legal">
+                    By continuing, you agree to Ghost’s{" "}
+                    <a href={TERMS_URL} target="_blank" rel="noreferrer noopener">
+                      Terms of Service
+                    </a>{" "}
+                    and{" "}
+                    <a href={PRIVACY_URL} target="_blank" rel="noreferrer noopener">
+                      Privacy Policy
+                    </a>
+                    .
+                  </p>
+                ) : null}
+                {step === "extras" ? (
+                  <>
+                    <p className="setup-lead">
+                      You can set these up now or come back to them in Settings.
+                    </p>
+                    <div className="g-card setup-extras">
+                      <OptionalTool
+                        title="Link an assistant"
+                        detail={
+                          links.length
+                            ? `${links.length} linked`
+                            : "Send tasks to this computer while you’re away."
+                        }
+                        icon={<Bot size={18} />}
+                        open={expanded === "bots"}
+                        onToggle={() => setExpanded(expanded === "bots" ? null : "bots")}
+                      >
+                        <ul className="remote-bot-picks setup-bots">
+                          {BOTS.map((bot) => {
+                            const linked = links.some((name) => botNamed(name) === bot.id);
+                            return (
+                              <li key={bot.id}>
+                                <button
+                                  className="remote-bot-pick"
+                                  type="button"
+                                  data-testid={`setup-link-${bot.id}`}
+                                  disabled={busy}
+                                  onClick={() => setLinking(bot.id)}
+                                >
+                                  <BotMark bot={bot.id} size={36} />
+                                  <span>
+                                    <strong>{bot.name}</strong>
+                                    <span>{linked ? "Linked" : bot.maker}</span>
+                                  </span>
+                                  {linked ? (
+                                    <Check
+                                      className="setup-bot-linked"
+                                      size={16}
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <div className="setup-inline">
                           <button
-                            className="remote-bot-pick"
                             type="button"
-                            data-testid={`setup-link-${bot.id}`}
+                            className="g-button g-button-ghost g-button-28 setup-refresh"
                             disabled={busy}
-                            onClick={() => setLinking(bot.id)}
+                            onClick={() => setLinking("other")}
                           >
-                            <BotMark bot={bot.id} size={36} />
-                            <span>
-                              <strong>{bot.name}</strong>
-                              <span>{linked ? "Linked" : bot.maker}</span>
-                            </span>
-                            {linked ? (
-                              <Check className="setup-bot-linked" size={16} aria-hidden="true" />
-                            ) : null}
+                            Link another assistant
                           </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <div className="setup-inline">
-                    <button
-                      type="button"
-                      className="g-button g-button-ghost g-button-28 setup-refresh"
-                      disabled={busy}
-                      onClick={() => setLinking("other")}
-                    >
-                      Link another assistant
-                    </button>
-                  </div>
-                </>
-              ) : null}
-              {step === "phone" ? (
-                <>
-                  <p className="setup-lead">
-                    Ask an agent to build or fix a phone app and it starts a phone beside the chat,
-                    runs the app there and checks its own work. You watch every tap, and you can use
-                    the phone too.
-                  </p>
-                  <SetupPhone store={mobile} />
-                </>
-              ) : null}
-              {step === "agents" ? (
-                <>
-                  <AgentRoster
-                    agents={roster}
-                    transport={transport}
-                    onRefresh={() => app.refreshAgents()}
-                  />
-                  <div className="setup-inline">
-                    {installed === 0 && agentsState.agents !== null && looking === 0 ? (
+                        </div>
+                      </OptionalTool>
+                      <OptionalTool
+                        title="Test mobile apps"
+                        detail={
+                          phone
+                            ? "Ready to run apps beside your chat."
+                            : "Give your agents a phone to test on beside the chat."
+                        }
+                        icon={<Smartphone size={18} />}
+                        open={expanded === "phone"}
+                        onToggle={() => setExpanded(expanded === "phone" ? null : "phone")}
+                      >
+                        <SetupPhone store={mobile} />
+                      </OptionalTool>
+                    </div>
+                  </>
+                ) : null}
+                {step === "agents" ? (
+                  <>
+                    <div className="setup-agent-summary">
+                      <p className="setup-lead" aria-live="polite">
+                        {agentsState.agents === null
+                          ? "Checking this computer."
+                          : looking
+                            ? `${installed} found so far. Checking ${looking} more.`
+                            : installed === 0
+                              ? "Install an agent or try the local demo."
+                              : absent
+                                ? `${absent} more available to install.`
+                                : "All available agents are installed."}
+                      </p>
                       <button
                         type="button"
-                        className="g-button g-button-outline"
-                        disabled={busy}
-                        onClick={() => {
-                          // Setup ends and New chat opens with the scripted Demo agent chosen.
-                          onDemo();
-                          if (saved) void run(() => apply({ type: "finish" }));
-                          else onDone();
-                        }}
+                        className="g-button g-button-ghost g-button-28 setup-refresh"
+                        disabled={agentsState.agentsRefreshing}
+                        onClick={() => void app.refreshAgents()}
                       >
-                        Explore the local demo <ArrowRight size={14} aria-hidden="true" />
+                        <RefreshCw size={14} aria-hidden="true" />
+                        {agentsState.agentsRefreshing ? "Refreshing…" : "Refresh"}
                       </button>
-                    ) : null}
+                    </div>
+                    <AgentRoster
+                      agents={roster}
+                      transport={transport}
+                      onRefresh={() => app.refreshAgents()}
+                    />
+                  </>
+                ) : null}
+                {step === "project" ? (
+                  <>
+                    <p className="setup-lead">Choose a folder to work in or clone a repository.</p>
                     <button
                       type="button"
-                      className="g-button g-button-ghost g-button-28 setup-refresh"
-                      disabled={agentsState.agentsRefreshing}
-                      onClick={() => void app.refreshAgents()}
+                      className="setup-folder"
+                      data-chosen={folder ? true : undefined}
+                      disabled={busy || !workspace}
+                      onClick={pick}
                     >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      {agentsState.agentsRefreshing ? "Refreshing…" : "Refresh"}
+                      <FolderOpen size={20} aria-hidden="true" />
+                      <span>
+                        <strong>{folder ? projectName(folder) : "Choose a folder"}</strong>
+                        <small className={folder ? "setup-path" : undefined}>
+                          {folder || "or drop it here"}
+                        </small>
+                      </span>
                     </button>
-                  </div>
-                </>
-              ) : null}
-              {step === "project" ? (
-                <>
-                  <p className="setup-lead">
-                    Choose a folder, drop one here or clone a repository. Files stay where they are.
+                    {adding ? (
+                      <form
+                        id="setup-project-form"
+                        className="setup-project-form"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          saveProject();
+                        }}
+                      >
+                        <label className="setup-field">
+                          Project name
+                          <input
+                            className="g-input"
+                            required
+                            maxLength={128}
+                            value={name}
+                            disabled={busy}
+                            readOnly={project !== null}
+                            onChange={(event) => setName(event.currentTarget.value)}
+                          />
+                        </label>
+                      </form>
+                    ) : null}
+                    {chosen ? (
+                      <p role="status" className="setup-project-saved">
+                        <Check size={14} aria-hidden="true" /> {chosen.name} is ready.
+                      </p>
+                    ) : null}
+                    <div className="setup-project-more">
+                      <button
+                        type="button"
+                        className="g-button g-button-ghost g-button-28 setup-clone"
+                        disabled={busy || !workspace}
+                        onClick={() => {
+                          setError(null);
+                          setCloning(true);
+                        }}
+                      >
+                        <GitBranch size={14} aria-hidden="true" />
+                        Clone a repository
+                      </button>
+                      {existing.length > 0 ? (
+                        <Select
+                          className="g-select setup-existing"
+                          aria-label="Or choose a project"
+                          disabled={busy}
+                          value={chosen?.id ?? ""}
+                          onChange={(event) => {
+                            const selected = existing.find(
+                              (item) => item.id === event.currentTarget.value,
+                            );
+                            if (selected) {
+                              void run(async () => {
+                                await apply({ type: "project", project_id: selected.id });
+                                setProject(selected);
+                                setFolder("");
+                              });
+                            }
+                          }}
+                        >
+                          <option value="">Or choose a project</option>
+                          {existing.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
+                {saved?.notice ? (
+                  <p className="setup-footnote" role="status">
+                    {saved.notice}
                   </p>
+                ) : null}
+                {error ? (
+                  <Notice tone="danger" role="alert" className="setup-error">
+                    <p>{error}</p>
+                    <div className="g-actions">
+                      <button
+                        type="button"
+                        className="g-button g-button-28"
+                        onClick={() =>
+                          void run(async () => {
+                            const value = await api.snapshot();
+                            setSaved(value);
+                            setMotionPreference(value.preferences.motion);
+                          })
+                        }
+                      >
+                        Reload saved setup
+                      </button>
+                      <button
+                        type="button"
+                        className="g-button g-button-ghost g-button-28"
+                        onClick={onDone}
+                      >
+                        Continue without saving setup
+                      </button>
+                    </div>
+                  </Notice>
+                ) : null}
+              </div>
+              <div className="setup-actions setup-navigation">
+                {previous ? (
                   <button
                     type="button"
-                    className="setup-folder"
-                    data-chosen={folder ? true : undefined}
-                    disabled={busy || !workspace}
-                    onClick={pick}
+                    className="g-button g-button-ghost"
+                    disabled={busy}
+                    onClick={() => open(previous.id)}
                   >
-                    <FolderOpen size={20} aria-hidden="true" />
-                    <span>
-                      <strong>{folder ? projectName(folder) : "Choose a folder"}</strong>
-                      <small className={folder ? "setup-path" : undefined}>
-                        {folder || "or drop it here"}
-                      </small>
-                    </span>
+                    <ArrowLeft size={14} aria-hidden="true" /> Back
                   </button>
-                  {folder ? (
-                    <form
-                      className="setup-project-form"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        saveProject();
-                      }}
-                    >
-                      <label className="setup-field">
-                        Project name
-                        <input
-                          className="g-input"
-                          required
-                          maxLength={128}
-                          value={name}
-                          disabled={busy}
-                          onChange={(event) => setName(event.currentTarget.value)}
-                        />
-                      </label>
-                      <button
-                        type="submit"
-                        className="g-button g-button-outline g-button-36"
-                        disabled={busy || !name.trim()}
-                      >
-                        {project ? "Save selection" : "Add project"}
-                      </button>
-                    </form>
-                  ) : null}
-                  {saved?.preferences.first_project_id && project ? (
-                    <p role="status" className="setup-project-saved">
-                      <Check size={14} aria-hidden="true" /> {project.name} is ready.
-                    </p>
-                  ) : null}
-                  <div className="setup-project-more">
-                    <button
-                      type="button"
-                      className="g-button g-button-ghost g-button-28 setup-clone"
-                      disabled={busy || !workspace}
-                      onClick={() => {
-                        setError(null);
-                        setCloning(true);
-                      }}
-                    >
-                      <GitBranch size={14} aria-hidden="true" />
-                      Clone a repository
-                    </button>
-                    {existing.length > 0 ? (
-                      <Select
-                        className="g-select setup-existing"
-                        aria-label="Or choose a project"
-                        disabled={busy}
-                        value={project?.id ?? ""}
-                        onChange={(event) => {
-                          const selected = existing.find(
-                            (item) => item.id === event.currentTarget.value,
-                          );
-                          if (selected) {
-                            setProject(selected);
-                            setFolder("");
-                            void run(() => apply({ type: "project", project_id: selected.id }));
-                          }
-                        }}
-                      >
-                        <option value="">Or choose a project</option>
-                        {existing.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </Select>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
-              {saved?.notice ? (
-                <p className="setup-footnote" role="status">
-                  {saved.notice}
-                </p>
-              ) : null}
-              {error ? (
-                <Notice tone="danger" role="alert" className="setup-error">
-                  <p>{error}</p>
-                  <div className="g-actions">
-                    <button
-                      type="button"
-                      className="g-button g-button-28"
-                      onClick={() =>
-                        void run(async () => {
-                          const value = await api.snapshot();
-                          setSaved(value);
-                          setMotionPreference(value.preferences.motion);
-                        })
-                      }
-                    >
-                      Reload saved setup
-                    </button>
-                    <button
-                      type="button"
-                      className="g-button g-button-ghost g-button-28"
-                      onClick={onDone}
-                    >
-                      Continue without saving setup
-                    </button>
-                  </div>
-                </Notice>
-              ) : null}
-              <div className="setup-actions">
+                ) : null}
+                {step === "agents" &&
+                installed === 0 &&
+                agentsState.agents !== null &&
+                looking === 0 ? (
+                  <button
+                    type="button"
+                    className="g-button g-button-outline"
+                    disabled={busy}
+                    onClick={() => {
+                      onDemo();
+                      if (saved) void run(() => apply({ type: "finish" }));
+                      else onDone();
+                    }}
+                  >
+                    Explore the local demo <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                ) : null}
+                {adding ? (
+                  <button
+                    type="button"
+                    className="g-button g-button-ghost"
+                    disabled={busy}
+                    onClick={advance}
+                  >
+                    Skip project
+                  </button>
+                ) : null}
                 <button
-                  type="button"
-                  className="g-button g-button-primary g-button-36"
-                  disabled={busy || !saved}
-                  onClick={advance}
+                  type={adding ? "submit" : "button"}
+                  form={adding ? "setup-project-form" : undefined}
+                  className={`g-button g-button-36 setup-next ${phoneAction ? "g-button-ghost" : "g-button-primary"}`}
+                  disabled={busy || !saved || (adding && !name.trim())}
+                  onClick={adding ? undefined : advance}
                 >
                   {busy
                     ? "Saving…"
-                    : step === "welcome"
-                      ? "Get started"
-                      : step === "project"
-                        ? "Open Ghost"
-                        : "Continue"}
-                  <span className="setup-enter" aria-hidden="true">
-                    <Keycap>↵</Keycap>
-                  </span>
+                    : adding
+                      ? project
+                        ? "Save selection"
+                        : "Add project"
+                      : step === "welcome"
+                        ? "Get started"
+                        : step === "extras"
+                          ? "Open Ghost"
+                          : "Continue"}
+                  {phoneAction ? null : (
+                    <span className="setup-enter" aria-hidden="true">
+                      <Keycap>↵</Keycap>
+                    </span>
+                  )}
                 </button>
               </div>
-            </div>
+            </>
           )}
         </div>
         <aside className="setup-side">
@@ -749,7 +807,7 @@ export function Onboarding({
             agents={roster}
             linked={links.map((name) => botNamed(name)).filter((bot): bot is BotId => bot !== null)}
             phone={phone}
-            project={saved?.preferences.first_project_id && project ? project.name : null}
+            project={chosen?.name ?? null}
           />
         </aside>
       </section>
@@ -766,9 +824,9 @@ export function Onboarding({
           onClose={() => setLinking(null)}
         />
       ) : null}
-      {introGone ? null : (
-        <SetupIntro mode={introMode} leaving={cinematic ? false : skipped ? "fast" : "slow"} />
-      )}
+      {cinematic || handoff ? (
+        <SetupIntro mode={introMode} target={waypoint} handoff={Boolean(handoff)} />
+      ) : null}
       {cinematic ? (
         <button
           type="button"
@@ -782,6 +840,42 @@ export function Onboarding({
         </button>
       ) : null}
     </main>
+  );
+}
+
+function OptionalTool({
+  title,
+  detail,
+  icon,
+  open,
+  onToggle,
+  children,
+}: {
+  readonly title: string;
+  readonly detail: string;
+  readonly icon: ReactNode;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div>
+      <button type="button" className="g-card-open" aria-expanded={open} onClick={onToggle}>
+        <span className="g-card-text">
+          <span className="g-tile-mark" aria-hidden="true">
+            {icon}
+          </span>
+          <span>
+            <strong className="g-card-name">{title}</strong>
+            <span className="g-card-line">{detail}</span>
+          </span>
+        </span>
+        <span className="g-card-open-end">
+          <ChevronRight size={14} aria-hidden="true" />
+        </span>
+      </button>
+      {open ? <div className="g-card-detail">{children}</div> : null}
+    </div>
   );
 }
 
@@ -808,7 +902,7 @@ function ProjectClone({
   const [title, rest] = cloneHeading(view);
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="setup-heading">
+      <h1 ref={heading} tabIndex={-1} className="setup-heading g-statement">
         {title}
         <span>{rest}</span>
       </h1>

@@ -68,6 +68,20 @@ try {
       }
       await page.goto(`${url}/?preview=setup`);
       await page.getByRole("button", { name: "Get started" }).waitFor();
+      const steps = page.getByRole("navigation", { name: "Setup steps" });
+      assert.deepEqual(await steps.getByRole("button").allTextContents(), [
+        "Welcome",
+        "Agents",
+        "Project",
+        "Extras",
+      ]);
+      const map = page.getByTestId("setup-map");
+      assert.equal(await map.getAttribute("data-focus"), "all");
+      assert.equal(
+        await page.locator("[data-handoff]").count(),
+        0,
+        "reduced motion skips the flight",
+      );
       await page.waitForFunction(() => !document.querySelector("[data-cinematic]"));
       // Continuing accepts BASH.AI LLC's Terms of Service and Privacy Policy, linked in the line;
       // nothing is accepted by looking.
@@ -120,8 +134,13 @@ try {
         assert.equal(overflow, false, `${engine}: setup scrolls sideways`);
       };
       await checkLayout();
-      await page.setViewportSize({ width: 1024, height: 768 });
-      await page.waitForFunction(() => innerWidth === 1024);
+      await page.setViewportSize({ width: 960, height: 640 });
+      await page.waitForFunction(() => innerWidth === 960);
+      const side = await map.boundingBox();
+      assert.ok(
+        side && side.x > 450 && side.y + side.height <= 640,
+        "the setup picture stays beside the form",
+      );
       await checkLayout();
       await page.screenshot({ path: resolve(out, `${engine}-compact.png`) });
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -140,9 +159,7 @@ try {
       // The newly announced heading is focused. Enter advances without stealing input/form keys.
       await page.keyboard.press("Enter");
       // The heading follows detection: three fixture agents are installed, six are not.
-      await page
-        .getByRole("heading", { name: /^Found 3 agents\.\s*6 more can be installed\.$/ })
-        .waitFor();
+      await page.getByRole("heading", { name: "Found 3 agents." }).waitFor();
       assert.equal(
         await page.evaluate(() => localStorage.getItem("o7.legal.accepted")),
         "2026-11-29",
@@ -184,9 +201,17 @@ try {
       // Setup offers no account and no sign-in: the first project follows the agents.
       assert.equal(await page.getByRole("button", { name: "Open Account" }).count(), 0);
       await page.getByRole("button", { name: "Continue", exact: true }).click();
-      // Linking an assistant follows the agents: the four are named with their marks, the dialog
-      // opens for the one picked, and closing it links nothing and turns nothing on.
-      await page.getByRole("heading", { name: /^Bring your assistant./ }).waitFor();
+      await page.getByRole("heading", { name: "Add a first project." }).waitFor();
+      assert.equal(await map.getAttribute("data-focus"), "project");
+      assert.equal(await map.locator('[data-group="agents"][data-state="joined"]').count(), 3);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("heading", { name: "Found 3 agents." }).waitFor();
+      await steps.getByRole("button", { name: "Extras, step 4 of 4" }).click();
+      await page.getByRole("heading", { name: "Optional tools" }).waitFor();
+      assert.equal(await page.locator(".setup-extras [aria-expanded=false]").count(), 2);
+      await page.getByRole("button", { name: /^Link an assistant/ }).click();
+      assert.equal(await map.getAttribute("data-focus"), "bots");
+      // The four assistants are named with their marks. Opening the dialog changes nothing.
       assert.equal(await page.locator(".setup-bots .remote-bot-pick .g-agent-mark").count(), 4);
       await page.getByTestId("setup-link-openclaw").click();
       const linking = page.getByRole("dialog", { name: "Link a bot" });
@@ -218,16 +243,18 @@ try {
         [],
         `${engine} assistant accessibility`,
       );
-      // The phone follows the assistant (owner, 24 November 2026): what it is for, Android's
-      // setup with Google's offer and licence in full, and nothing fetched until it is accepted.
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page.getByRole("heading", { name: /^Build phone apps./ }).waitFor();
+      assert.equal(await map.locator('[data-group="bots"][data-state="joined"]').count(), 1);
+      // The other row opens Android setup. Only Accept and download may fetch it.
+      await page.getByRole("button", { name: /^Test mobile apps/ }).click();
+      assert.equal(await map.getAttribute("data-focus"), "phone");
+      assert.equal(await page.getByTestId("setup-link-hermes").count(), 0);
       assert.match(
         await page.getByTestId("setup-phone-android").textContent(),
         /About 2\.5 GB from Google/,
       );
       await page.getByTestId("setup-phone-setup").click();
       await page.getByTestId("device-offer").waitFor();
+      assert.equal(await page.locator(".setup-column .g-button-primary").count(), 1);
       assert.match(await page.getByTestId("device-license").textContent(), /License Agreement/);
       await settled(page);
       await page.screenshot({ path: resolve(out, `${engine}-phone-offer.png`) });
@@ -249,15 +276,10 @@ try {
         [],
         `${engine} phone accessibility`,
       );
-      // It is a page of the agents step: a setup left here resumes at the agents.
+      // Last optional page shares the saved Project step so a previous build can resume it.
       await page.reload();
-      await page.getByRole("heading", { name: /^Found 3 agents./ }).waitFor();
+      await page.getByRole("heading", { name: "Add a first project." }).waitFor();
       await page.waitForFunction(() => !document.querySelector("[data-cinematic]"));
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page.getByRole("heading", { name: /^Bring your assistant./ }).waitFor();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page.getByRole("heading", { name: /^Build phone apps./ }).waitFor();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
       // The step survives a restart, and a setup saved at the retired motion step resumes at the
       // step that followed it.
       await page.getByRole("heading", { name: /^Add a first project\./ }).waitFor();
@@ -289,6 +311,10 @@ try {
         [],
         `${engine} project accessibility`,
       );
+      assert.equal(await map.locator('[data-group="project"][data-state="joined"]').count(), 1);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByRole("heading", { name: "Optional tools" }).waitFor();
+      assert.match(await map.getAttribute("aria-label"), /first project A quiet project/);
       await page.getByRole("button", { name: "Open Ghost", exact: true }).click();
       await page.getByRole("heading", { name: "Workspace ready" }).waitFor();
       await page.reload();
@@ -415,6 +441,23 @@ try {
         reducedMotion: "no-preference",
       });
       const introPage = await intro.newPage();
+      // The opening flight lands at the measured waypoint. Exercise it before the skip path.
+      const flight = await intro.newPage();
+      await flight.goto(`${url}/?preview=setup`);
+      await flight.locator(".setup-shell[data-handoff]").waitFor();
+      await flight.waitForFunction(() => {
+        const mark = document.querySelector(".setup-intro-mark");
+        const waypoint = document.querySelector(".setup-progress-wing");
+        if (!mark || !waypoint) return false;
+        const a = mark.getBoundingClientRect();
+        const b = waypoint.getBoundingClientRect();
+        return (
+          Math.abs(a.left + a.width / 2 - b.left - b.width / 2) < 2 &&
+          Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2
+        );
+      });
+      await flight.locator(".setup-intro").waitFor({ state: "detached" });
+      await flight.close();
       await introPage.goto(`${url}/?preview=setup`);
       await introPage.getByRole("button", { name: "Skip intro" }).waitFor();
       await introPage.keyboard.press("Escape");

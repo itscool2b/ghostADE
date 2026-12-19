@@ -92,16 +92,16 @@ const composerKey = async (page) => {
 /** Onboarding, walked to the step whose heading starts with `heading`. */
 const ONBOARDING = [
   ["Get started", /^Found 3 agents\./],
-  ["Continue", /^Bring your assistant\./],
-  ["Continue", /^Build phone apps\./],
   ["Continue", /^Add a first project\./],
+  ["Continue", /^Optional tools/],
 ];
-const onboarding = (count) => async (page) => {
+const onboarding = (count, tool) => async (page) => {
   await page.getByRole("button", { name: "Get started" }).waitFor();
   for (const [button, heading] of ONBOARDING.slice(0, count)) {
     await page.getByRole("button", { name: button, exact: true }).click();
     await page.getByRole("heading", { name: heading }).waitFor();
   }
+  if (tool) await page.getByRole("button", { name: tool }).click();
 };
 
 const SETTINGS_PAGES = [
@@ -301,9 +301,10 @@ const SURFACES = [
   { name: "quit", query: "preview=settled&quit" },
   { name: "setup-welcome", query: "preview=setup", steps: onboarding(0) },
   { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
-  { name: "setup-assistant", query: "preview=setup", steps: onboarding(2) },
-  { name: "setup-phone", query: "preview=setup", steps: onboarding(3) },
-  { name: "setup-project", query: "preview=setup", steps: onboarding(4) },
+  { name: "setup-project", query: "preview=setup", steps: onboarding(2) },
+  { name: "setup-extras", query: "preview=setup", steps: onboarding(3) },
+  { name: "setup-assistant", query: "preview=setup", steps: onboarding(3, /^Link an assistant/) },
+  { name: "setup-phone", query: "preview=setup", steps: onboarding(3, /^Test mobile apps/) },
   ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),
   // The lists with nothing in them yet, each with its drawing.
   { name: "project-memory-empty", query: "preview=project-memory&notes=0", tall: true },
