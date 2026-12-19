@@ -129,6 +129,22 @@ public struct ChatSnapshot: Codable, Hashable, Sendable {
         case openTurnId = "open_turn_id", lastError = "last_error"
     }
 
+    /// Match by prompt id. Two identical messages can have different hold states.
+    public mutating func updateQueue(_ event: GhostEvent, at time: Int64) {
+        switch event {
+        case .promptLifecycle(let id, .queued, let preview, let held):
+            if let index = queue.firstIndex(where: { $0.promptId == id }) {
+                if let preview { queue[index].preview = preview }
+                if let held { queue[index].held = held }
+            } else {
+                queue.append(QueuedPrompt(promptId: id, preview: preview ?? "", held: held ?? false, createdAt: time))
+            }
+        case .promptLifecycle(let id, _, _, _), .turnStarted(_, .some(let id), _):
+            queue.removeAll { $0.promptId == id }
+        default: break
+        }
+    }
+
     public init(chat: ChatSummary, session: SessionInfo) {
         self.chat = chat
         self.session = session

@@ -24,6 +24,16 @@ struct NewChatSheet: View {
     @State private var later = false
     @State private var access = "auto_edit"
     @State private var busy = false
+    @State private var previous: Submission?
+    @State private var messageId = UUID()
+
+    private struct Submission: Equatable {
+        let host: String
+        let folder: String
+        let agent: String?
+        let text: String
+        let photos: [UUID]
+    }
     @State private var failure: String?
     @State private var queuedWords: String?
     @FocusState private var focused: Bool
@@ -202,13 +212,15 @@ struct NewChatSheet: View {
             }
             .padding(20)
         }
+        .disabled(busy)
+        .interactiveDismissDisabled(busy)
         .background(style.pane.ignoresSafeArea())
         .photoSources($photos, picking: $picking, shooting: $shooting)
         .navigationTitle(tonight ? "Queue a task" : "New work")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", systemImage: "xmark") { dismiss() }
+                Button("Cancel", systemImage: "xmark") { dismiss() }.disabled(busy)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
@@ -226,7 +238,7 @@ struct NewChatSheet: View {
                 }
                 .buttonStyle(.glassProminent)
                 .tint(style.primary)
-                .disabled(busy || chosenFolder == nil || empty)
+                .disabled(busy || computer.phase != .ready || project == nil || (empty && (asTask || photos.isEmpty)))
                 .accessibilityLabel(asTask && later ? "Queue for tonight" : "Start")
             }
         }
@@ -257,7 +269,7 @@ struct NewChatSheet: View {
     }
 
     private func start(_ computer: ComputerStore, folder: String?, projectId: String?, agent: String?) async {
-        guard let folder else { return }
+        guard !busy, computer.phase == .ready, let folder else { return }
         busy = true
         defer { busy = false }
         let goal = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -280,11 +292,22 @@ struct NewChatSheet: View {
                     queuedWords = "It starts tonight. Tonight lists it, and you can cancel it there until it starts."
                 }
             } else {
-                let made = try await computer.create(folderId: folder, agentId: agent, text: goal, photos: photos)
+                let submission = Submission(host: computer.hostId, folder: folder, agent: agent,
+                                            text: goal, photos: photos.map(\.id))
+                if submission != previous {
+                    previous = submission
+                    messageId = UUID()
+                }
+                let made = try await computer.create(
+                    folderId: folder, agentId: agent, text: goal, photos: photos, messageId: messageId)
+                if let unsent = made.unsent {
+                    let draft = computer.draft(for: made.chatId)
+                    draft.text = goal
+                    draft.photos = photos
+                    draft.problem = unsent
+                }
                 dismiss()
                 opened(ChatRoute(hostId: computer.hostId, chatId: made.chatId))
-                // The chat exists without its first message: it opens with the words back in the box.
-                if let unsent = made.unsent { computer.unsent = (made.chatId, goal, unsent) }
             }
         } catch {
             failure = (error as? LocalizedError)?.errorDescription ?? "It did not start."

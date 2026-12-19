@@ -50,6 +50,15 @@ public struct RemoteOp: Sendable, Hashable {
         if !attachments.isEmpty { params["attachments"] = .array(attachments.map(JSONValue.string)) }
         return RemoteOp("send", params, feature: attachments.isEmpty ? nil : "attachments")
     }
+    /// Opt in only after the computer advertised message_ids_v1. A manual retry of
+    /// the same draft uses the same id even if the session and uploads have changed.
+    public func identified(by messageId: UUID?) -> RemoteOp {
+        guard let messageId, name == "send" || name == "create" else { return self }
+        var fields = params
+        fields["message_id"] = .string(messageId.uuidString)
+        return RemoteOp(name, fields, feature: feature ?? "message_ids_v1")
+    }
+
     public static func interrupt(_ chatId: String) -> RemoteOp {
         RemoteOp("interrupt", ["chat_id": .string(chatId)])
     }
@@ -82,6 +91,25 @@ public struct RemoteOp: Sendable, Hashable {
     public static func switchAgent(_ chatId: String, agentId: String) -> RemoteOp {
         RemoteOp("switch_agent", ["chat_id": .string(chatId), "agent_id": .string(agentId)], feature: "pickers")
     }
+    public static func chatAccounts(_ chatId: String) -> RemoteOp {
+        RemoteOp("chat_accounts", ["chat_id": .string(chatId)], feature: "chat_accounts_v1")
+    }
+
+    public static func switchAccount(_ chatId: String, accountId: String) -> RemoteOp {
+        RemoteOp("switch_account", ["chat_id": .string(chatId), "account_id": .string(accountId)],
+                 feature: "chat_accounts_v1")
+    }
+
+    public static func messageImages(_ chatId: String, context: PhotoContext) -> RemoteOp {
+        RemoteOp("message_images", ["chat_id": .string(chatId), "context": context.json], feature: "chat_images_v1")
+    }
+
+    public static func image(_ chatId: String, source: PhotoSource, full: Bool) -> RemoteOp {
+        RemoteOp("image", [
+            "chat_id": .string(chatId), "source": source.json, "full": .bool(full),
+        ], feature: "chat_images_v1")
+    }
+
     // The iPhone app's own.
     public static let inbox = RemoteOp("inbox", feature: "inbox")
     public static func search(_ query: String, limit: Int = 50) -> RemoteOp {
@@ -154,6 +182,98 @@ public struct Choice: Codable, Hashable, Sendable, Identifiable {
     public init(value: String, name: String) {
         self.value = value
         self.name = name
+    }
+}
+
+/// The computer exposes only opaque choices for a separately authorized device.
+public struct ChatAccounts: Codable, Sendable {
+    public let accounts: [Choice]
+    public let current: String
+}
+
+public enum PhotoContext: Sendable, Hashable {
+    case turn(String)
+    case steering(String)
+
+    fileprivate var json: JSONValue {
+        switch self {
+        case .turn(let id): .object(["type": .string("turn"), "turn_id": .string(id)])
+        case .steering(let id): .object(["type": .string("steering"), "message_id": .string(id)])
+        }
+    }
+}
+
+public enum PhotoSource: Sendable, Hashable {
+    case message(PhotoContext, Int)
+    case stored(String)
+
+    fileprivate var json: JSONValue {
+        switch self {
+        case .message(let context, let index):
+            .object(["type": .string("message"), "context": context.json, "index": .number(Double(index))])
+        case .stored(let hash):
+            .object(["type": .string("stored"), "sha256": .string(hash)])
+        }
+    }
+}
+
+/// The prefix is the person's text, measured in UTF-16. Collapse only labels after
+/// that boundary, and only when all the labels match the reported photos.
+public struct PhotoCount: Decodable, Sendable {
+    public let count: Int
+    public let typedUnits: Int?
+    enum CodingKeys: String, CodingKey {
+        case count
+        case typedUnits = "typed_units"
+    }
+
+    public func prose(_ text: String) -> String {
+        guard (1...8).contains(count), let typedUnits, typedUnits >= 0,
+              typedUnits < text.utf16.count else { return text }
+        let offset = text.utf16.index(text.utf16.startIndex, offsetBy: typedUnits)
+        guard let split = String.Index(offset, within: text) else { return text }
+        let pattern = #"^(?:\n\n\[Image(?:: [^\r\n]+| \d+)?\]){"# + String(count) + #"}$"#
+        guard let labels = String(text[split...]).range(of: pattern, options: .regularExpression),
+              !labels.isEmpty else { return text }
+        return String(text[..<split])
+    }
+}
+
+/// Only private references persisted by Ghost can be requested from a Markdown message.
+public struct StoredMarkdown: Sendable {
+    public let text: String
+    public let hashes: [String]
+
+    public init(_ input: String) {
+        guard input.contains("aura-image:"),
+              let pattern = try? NSRegularExpression(
+                pattern: #"!\[[^\]\n]*\]\((?:<aura-image:([a-f0-9]{64})>|aura-image:([a-f0-9]{64}))\)"#
+              ) else {
+            text = input
+            hashes = []
+            return
+        }
+        let range = NSRange(input.startIndex..., in: input)
+        let matches = pattern.matches(in: input, range: range)
+        hashes = matches.compactMap { match in
+            let found = match.range(at: 1).location == NSNotFound ? match.range(at: 2) : match.range(at: 1)
+            guard let value = Range(found, in: input) else { return nil }
+            return String(input[value])
+        }
+        text = pattern.stringByReplacingMatches(in: input, range: range, withTemplate: "")
+    }
+}
+
+public struct ChatPhoto: Decodable, Sendable {
+    public let mime: String
+    public let data: String
+    public let width: Int
+    public let height: Int
+
+    public var bytes: Data? {
+        guard mime == "image/png" || mime == "image/jpeg", (1...2048).contains(width),
+              (1...2048).contains(height), !data.isEmpty, data.utf8.count <= 420 * 1024 else { return nil }
+        return Data(base64Encoded: data)
     }
 }
 

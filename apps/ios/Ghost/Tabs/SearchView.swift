@@ -101,13 +101,13 @@ struct SearchView: View {
         }
         .task(id: query) {
             let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard text.count >= 2 else {
-                found = [:]
-                return
-            }
+            found = [:]
+            guard text.count >= 2 else { return }
             try? await Task.sleep(for: .milliseconds(300))
             for computer in model.computers where computer.features.contains("search") {
+                guard !Task.isCancelled else { return }
                 if let hits = try? await computer.connection.send(.search(text), as: SearchHits.self) {
+                    guard !Task.isCancelled, model.computers.contains(where: { $0 === computer }) else { return }
                     found[computer.hostId] = hits.hits
                 }
             }
@@ -116,6 +116,7 @@ struct SearchView: View {
             guard scope == .archived else { return }
             for computer in model.computers where computer.offersControl {
                 if let page = try? await computer.connection.send(.archived(limit: 100), as: ArchivedChats.self) {
+                    guard !Task.isCancelled, model.computers.contains(where: { $0 === computer }) else { return }
                     archived[computer.hostId] = page.chats
                 }
             }

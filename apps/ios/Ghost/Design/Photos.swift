@@ -184,9 +184,22 @@ extension ComputerStore {
     /// Sends the photos to the computer, one after another, and gives their ids for a message.
     func upload(_ photos: [PickedPhoto]) async throws -> [String] {
         var ids: [String] = []
-        for (index, photo) in photos.enumerated() {
-            ids.append(try await connection.upload(photo.jpeg, name: "photo-\(index + 1).jpg", mime: "image/jpeg"))
+        do {
+            for (index, photo) in photos.enumerated() {
+                ids.append(try await connection.upload(photo.jpeg, name: "photo-\(index + 1).jpg", mime: "image/jpeg"))
+            }
+            return ids
+        } catch {
+            releaseUploads(ids)
+            throw error
         }
-        return ids
+    }
+
+    /// A partially failed upload or a retry answered from a receipt leaves unconsumed ids.
+    func releaseUploads(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        Task { [connection] in
+            for id in ids { try? await connection.perform(.uploadAbort(id)) }
+        }
     }
 }

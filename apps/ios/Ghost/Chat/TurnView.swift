@@ -15,14 +15,14 @@ struct TurnView: View {
         let fold = workFold(segment)
         VStack(alignment: .leading, spacing: 10) {
             if let fold, !unfolded {
-                ForEach(runs(Array(segment.items[..<fold.from]))) { run in RunView(run: run, chat: chat) }
+                ForEach(runs(Array(segment.items[..<fold.from]))) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
                 WorkedRow(
                     label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
                     files: changedFiles(segment)
                 ) {
                     withAnimation(.smooth) { unfolded = true }
                 }
-                ForEach(runs(Array(segment.items[fold.to...]))) { run in RunView(run: run, chat: chat) }
+                ForEach(runs(Array(segment.items[fold.to...]))) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
             } else {
                 if fold != nil {
                     Button {
@@ -34,7 +34,7 @@ struct TurnView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(runs(segment.items)) { run in RunView(run: run, chat: chat) }
+                ForEach(runs(segment.items)) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
             }
             if let plan = segment.plan, !plan.isEmpty, segment.end == nil {
                 PlanCard(entries: plan)
@@ -69,12 +69,18 @@ struct TurnView: View {
     private func runs(_ items: [RenderedItem]) -> [Run] {
         var runs: [Run] = []
         for item in items {
-            if case .tool = item.content, case .tools(var tools) = runs.last?.kind {
-                tools.append(item)
-                runs[runs.count - 1] = Run(kind: .tools(tools))
-            } else if case .tool = item.content {
-                runs.append(Run(kind: .tools([item])))
-            } else {
+            switch item.content {
+            // Unfolding completed work restores its individually timed thought disclosures.
+            case .thought where unfolded:
+                runs.append(Run(kind: .item(item)))
+            case .tool, .thought:
+                if case .tools(var steps) = runs.last?.kind {
+                    steps.append(item)
+                    runs[runs.count - 1] = Run(kind: .tools(steps))
+                } else {
+                    runs.append(Run(kind: .tools([item])))
+                }
+            default:
                 runs.append(Run(kind: .item(item)))
             }
         }
@@ -99,11 +105,12 @@ struct Run: Identifiable {
 private struct RunView: View {
     let run: Run
     let chat: ChatStore
+    let turnId: String?
 
     var body: some View {
         switch run.kind {
-        case .tools(let tools): StepsGroup(tools: tools)
-        case .item(let item): ItemView(item: item, chat: chat)
+        case .tools(let tools): StepsGroup(tools: tools, chat: chat)
+        case .item(let item): ItemView(item: item, chat: chat, turnId: turnId)
         }
     }
 }

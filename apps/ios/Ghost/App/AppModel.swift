@@ -167,8 +167,16 @@ final class AppModel {
     }
 
     func select(_ hostId: String) {
+        guard let computer = computers.first(where: { $0.hostId == hostId }) else { return }
         selectedHostId = hostId
         backend.computers.update(hostId) { $0.lastOpened = .now }
+        computer.wake()
+        if computer.phase == .ready {
+            Task {
+                await computer.refresh()
+                await computer.refreshInbox()
+            }
+        }
     }
 
     func forget(_ computer: ComputerStore) async {

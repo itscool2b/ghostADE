@@ -12,7 +12,7 @@ public actor MockComputer {
     public var look = Look(theme: "claude", appearance: "dark")
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
-        "activity",
+        "activity", "chat_accounts_v1",
     ]
     /// Seconds between the scripted agent's steps.
     public var pace: Duration
@@ -21,6 +21,10 @@ public actor MockComputer {
 
     private var pairing: (id: String, key: Data)?
     private var devices: [String: Data] = [:]
+    private var accountDevices = Set<String>()
+    private var accounts: [String: String] = [:]
+    private var models: [String: String] = [:]
+    private var levels: [String: String] = [:]
     var chats: [MockChat]
     var state = MockState()
     private var sessions: [Int: Session] = [:]
@@ -82,6 +86,10 @@ public actor MockComputer {
     }
 
     public func setPace(_ value: Duration) { pace = value }
+
+    public func grantAccounts(_ device: String, enabled: Bool) {
+        if enabled { accountDevices.insert(device) } else { accountDevices.remove(device) }
+    }
 
     public func setFeatures(_ value: [String]) { features = value }
 
@@ -263,13 +271,13 @@ public actor MockComputer {
                         .object(["value": .string("opus"), "name": .string("Opus 5.5")]),
                         .object(["value": .string("sonnet"), "name": .string("Sonnet 5.5")]),
                     ]),
-                    "model": .string("opus"),
+                    "model": .string(models[chatId] ?? "opus"),
                     "thinking": .array([
                         .object(["value": .string("low"), "name": .string("Low")]),
                         .object(["value": .string("medium"), "name": .string("Medium")]),
                         .object(["value": .string("high"), "name": .string("High")]),
                     ]),
-                    "thinking_level": .string("high"),
+                    "thinking_level": .string(levels[chatId] ?? "high"),
                     "access": .array([
                         .object(["value": .string("ask"), "name": .string("Ask first")]),
                         .object(["value": .string("auto_edit"), "name": .string("Edit without asking")]),
@@ -277,9 +285,51 @@ public actor MockComputer {
                     ]),
                     "access_mode": .string(state.access[chatId] ?? "ask"),
                 ]), to: id)
-        case "set_model", "set_thinking":
+        case "set_model":
+            guard let model = request["model"]?.string, ["opus", "sonnet"].contains(model) else {
+                return refuse(re, "invalid", "That model is unavailable.", to: id)
+            }
+            models[chatId] = model
             reply(re, .object([:]), to: id)
+        case "set_thinking":
+            guard let level = request["level"]?.string, ["low", "medium", "high"].contains(level) else {
+                return refuse(re, "invalid", "That thinking level is unavailable.", to: id)
+            }
+            levels[chatId] = level
+            reply(re, .object([:]), to: id)
+        case "chat_accounts", "switch_account":
+            guard let device = sessions[id]?.device, accountDevices.contains(device) else {
+                return refuse(re, "permission_required", "Allow saved Claude accounts on the computer.", to: id)
+            }
+            guard let chat = chats.first(where: { $0.id == chatId }), chat.summary.chat.agentId == "claude-code" else {
+                return refuse(re, "invalid", "Choose a Claude chat.", to: id)
+            }
+            if op == "chat_accounts" {
+                reply(re, .object([
+                    "accounts": .array([
+                        .object(["value": .string("own"), "name": .string("Claude’s own sign-in")]),
+                        .object(["value": .string("work"), "name": .string("Work")]),
+                    ]),
+                    "current": .string(accounts[chatId] ?? "own"),
+                ]), to: id)
+            } else {
+                guard !chat.summary.chat.status.isWorking, let value = request["account_id"]?.string,
+                      ["own", "work"].contains(value) else {
+                    return refuse(re, "invalid", "The account is unavailable.", to: id)
+                }
+                accounts[chatId] = value
+                reply(re, .object([:]), to: id)
+            }
         case "switch_agent":
+            guard let index = chats.firstIndex(where: { $0.id == chatId }),
+                  !chats[index].summary.chat.status.isWorking,
+                  let agent = Script.agents.first(where: { $0.id == request["agent_id"]?.string && $0.available }) else {
+                return refuse(re, "invalid", "The agent cannot take the chat now.", to: id)
+            }
+            chats[index].summary.chat.agentId = agent.id
+            chats[index].summary.chat.agentName = agent.name
+            models[chatId] = nil
+            levels[chatId] = nil
             reply(re, .object(["chat_id": .string(chatId)]), to: id)
         case "inbox":
             reply(re, inbox(), to: id)

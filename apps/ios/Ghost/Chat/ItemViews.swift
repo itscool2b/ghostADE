@@ -1,13 +1,16 @@
 import GhostMarks
 import GhostTranscript
 import GhostWire
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One item of a turn, drawn as its kind is drawn on the desktop.
 struct ItemView: View {
     @Environment(\.style) private var style
     let item: RenderedItem
     let chat: ChatStore
+    let turnId: String?
 
     var body: some View {
         switch item.content {
@@ -23,18 +26,24 @@ struct ItemView: View {
             case .continuation:
                 SentEventRow(title: "Carry on after the usage limit", sent: user.text, icon: "arrow.uturn.forward")
             case .person:
-                UserBubble(text: user.text, photos: chat.sentPhotos[user.key] ?? [], steering: user.steering?.state)
+                if chat.computer.features.contains("chat_images_v1"), let turnId {
+                    let context: PhotoContext = user.steering == nil
+                        ? .turn(turnId) : .steering(String(user.key.dropFirst("user:".count)))
+                    MessageWithPhotos(chat: chat, user: user, context: context).id(context)
+                } else {
+                    UserBubble(text: user.text, photos: chat.sentPhotos[user.key] ?? [], steering: user.steering?.state)
+                }
             }
         case .message(let message):
-            MessageView(message: message)
+            StoredMessage(text: message.text, chat: chat).equatable(message)
         case .thought(let thought, let thinking):
             ThoughtRow(thought: thought, thinking: thinking)
         case .tool:
-            StepsGroup(tools: [item])
+            StepsGroup(tools: [item], chat: chat)
         case .permission(let card):
-            PermissionCard(card: card, chat: chat)
+            PermissionCard(card: card, chat: chat).disabled(!chat.ready)
         case .question(let card):
-            QuestionCard(card: card, chat: chat)
+            QuestionCard(card: card, chat: chat).disabled(!chat.ready)
         case .notice(let notice):
             Text(notice.message)
                 .ghostFont(.meta)
@@ -58,6 +67,7 @@ struct UserBubble: View {
     var photos: [PickedPhoto] = []
     var steering: SteeringState?
     var pending: String?
+    var hasPreviews = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
@@ -83,7 +93,7 @@ struct UserBubble: View {
                     .padding(.vertical, 8)
                     .background(style.paper, in: .rect(cornerRadius: 18))
                     .opacity(pending == nil ? 1 : 0.6)
-            } else if photos.isEmpty {
+            } else if photos.isEmpty && !hasPreviews {
                 // Images sent from the computer: the history carries words only.
                 Label("Images", systemImage: "photo")
                     .ghostFont(.meta)
@@ -155,12 +165,130 @@ struct SentEventRow: View {
     }
 }
 
-/// The agent's answer, as markdown; parsed once per change.
-private struct MessageView: View {
-    let message: MessageItem
+/// A stored photo reference is useful only to this computer in this chat. The phone
+/// never opens a network URL or asks the host for a file path.
+struct StoredMessage: View {
+    let text: String
+    let chat: ChatStore
+
     var body: some View {
-        MarkdownView(message.text)
-            .equatable(message)
+        if chat.computer.features.contains("chat_images_v1") && text.contains("aura-image:") {
+            let parsed = StoredMarkdown(text)
+            if !parsed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                MarkdownView(parsed.text)
+            }
+            ForEach(Array(parsed.hashes.prefix(8).enumerated()), id: \.offset) { _, hash in
+                StoredPhoto(chat: chat, source: .stored(hash)).id(hash)
+            }
+        } else {
+            MarkdownView(text)
+        }
+    }
+}
+
+private struct MessageWithPhotos: View {
+    let chat: ChatStore
+    let user: UserItem
+    let context: PhotoContext
+    @State private var media: PhotoCount?
+    @State private var failed = false
+
+    var body: some View {
+        let count = min(max(media?.count ?? 0, 0), 8)
+        VStack(alignment: .trailing, spacing: 6) {
+            UserBubble(text: media?.prose(user.text) ?? user.text,
+                       photos: count > 0 ? [] : chat.sentPhotos[user.key] ?? [],
+                       steering: user.steering?.state, hasPreviews: count > 0)
+            if count > 0 {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], alignment: .trailing, spacing: 8) {
+                    ForEach(0..<count, id: \.self) { index in
+                        StoredPhoto(chat: chat, source: .message(context, index))
+                    }
+                }
+                .padding(.leading, 44)
+            } else if failed {
+                Button("Retry images") { Task { await load() } }.disabled(!chat.ready)
+            }
+        }
+        .task(id: chat.ready) { await load() }
+    }
+
+    private func load() async {
+        guard media == nil, chat.ready else { return }
+        failed = false
+        do {
+            let value = try await chat.photo(.messageImages(chat.chatId, context: context), as: PhotoCount.self)
+            if !Task.isCancelled { media = value }
+        } catch {
+            failed = !Task.isCancelled && chat.ready
+        }
+    }
+}
+
+private struct StoredPhoto: View {
+    @Environment(\.style) private var style
+    let chat: ChatStore
+    let source: PhotoSource
+    var full = false
+    @State private var image: UIImage?
+    @State private var showing = false
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                if full {
+                    Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("Chat image")
+                } else {
+                    Button { showing = true } label: {
+                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 180)
+                            .clipShape(.rect(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open chat image")
+                }
+            } else if failed {
+                Button("Retry image", systemImage: "arrow.clockwise") { Task { await load() } }
+                    .disabled(!chat.ready)
+            } else {
+                ProgressView("Loading image").ghostFont(.meta)
+            }
+        }
+        .task(id: chat.ready) { await load() }
+        .sheet(isPresented: $showing) {
+            NavigationStack {
+                StoredPhoto(chat: chat, source: source, full: true)
+                    .navigationTitle("Chat image")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done", systemImage: "checkmark") { showing = false }
+                        }
+                    }
+            }
+            .ghostLook(style)
+        }
+    }
+
+    private func load() async {
+        guard image == nil, chat.ready else { return }
+        failed = false
+        do {
+            let picture = try await chat.photo(.image(chat.chatId, source: source, full: full), as: ChatPhoto.self)
+            guard !Task.isCancelled else { return }
+            let type = picture.mime == "image/png" ? UTType.png : UTType.jpeg
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: full ? 2048 : 400,
+            ]
+            guard let bytes = picture.bytes, let input = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let format = CGImageSourceGetType(input), format as String == type.identifier,
+                  let decoded = CGImageSourceCreateThumbnailAtIndex(input, 0, options as CFDictionary)
+            else { failed = true; return }
+            image = UIImage(cgImage: decoded)
+        } catch {
+            failed = !Task.isCancelled && chat.ready
+        }
     }
 }
 
@@ -235,6 +363,7 @@ struct StepsGroup: View {
     @Environment(\.style) private var style
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 14
     let tools: [RenderedItem]
+    let chat: ChatStore
     @State private var open = false
     @State private var shown: ToolItem?
 
@@ -247,7 +376,6 @@ struct StepsGroup: View {
 
     var body: some View {
         let result = groupResult(grouped)
-        let running = grouped.contains { $0.display == .pending || $0.display == .inProgress }
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 if tools.count == 1, case .tool(let tool, _) = tools[0].content {
@@ -257,14 +385,10 @@ struct StepsGroup: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if running {
-                        PixelLoader(size: 12, tempo: .tool)
-                    } else {
-                        Image(systemName: icon(tools.count == 1 ? grouped.first?.toolKind : nil))
-                            .font(.footnote)
-                            .foregroundStyle(style.fg3)
-                            .frame(width: mark)
-                    }
+                    Image(systemName: grouped.isEmpty ? "brain" : icon(tools.count == 1 ? grouped.first?.toolKind : nil))
+                        .font(.footnote)
+                        .foregroundStyle(style.fg3)
+                        .frame(width: mark)
                     Text(header)
                         .ghostFont(.meta)
                         .foregroundStyle(style.fg2)
@@ -275,7 +399,7 @@ struct StepsGroup: View {
                             .foregroundStyle(result.tone == .failed ? style.red : style.fg3)
                     }
                     Spacer(minLength: 0)
-                    if tools.count > 1 {
+                    if tools.count > 1 || grouped.isEmpty {
                         Image(systemName: open ? "chevron.up" : "chevron.down")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(style.fg4)
@@ -290,6 +414,8 @@ struct StepsGroup: View {
                     ForEach(tools) { item in
                         if case .tool(let tool, let display) = item.content {
                             ToolRow(tool: tool, display: display) { shown = tool }
+                        } else if case .thought(let thought, _) = item.content, !thought.text.isEmpty {
+                            Text(thought.text).ghostFont(.chat).foregroundStyle(style.fg3).copyMenu(thought.text)
                         }
                     }
                 }
@@ -298,7 +424,7 @@ struct StepsGroup: View {
             }
         }
         .sheet(item: $shown) { tool in
-            ToolSheet(tool: tool)
+            ToolSheet(tool: tool, chat: chat)
                 .presentationDetents([.medium, .large])
         }
     }
@@ -308,7 +434,7 @@ struct StepsGroup: View {
             let phrase = toolPhrase(tool.title, kind: tool.toolKind, display: display)
             return [phrase.verb, phrase.object].compactMap { $0 }.joined(separator: " ")
         }
-        return toolsSummary(grouped)
+        return grouped.isEmpty ? "Agent thoughts" : toolsSummary(grouped)
     }
 }
 
