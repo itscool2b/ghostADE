@@ -125,14 +125,36 @@ async function checkPages(browser, engine) {
   await page.waitForFunction(() => window.settingsFixture.general().editor === "zed");
   assert.equal(await chosen(editor), "zed");
   await checkSettingsNavigation(page, url);
-  await page.goto(`${url}/?preview=chat-options&archived=yes`);
+  await page.goto(`${url}/?preview=tour&history`);
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  const options = async () => {
+    await page
+      .getByTestId("chat-row-title")
+      .filter({ hasText: "Rewrite the onboarding guide" })
+      .hover();
+    await click("Options for Rewrite the onboarding guide");
+  };
+  await click("Archived chats");
+  await options();
   await page.getByText(/Eligible for deletion/).waitFor();
-  await page.getByRole("button", { name: /Delete chat/ }).click();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  assert.equal(await page.evaluate(() => window.chatOptionsFixture.deleted()), false);
-  await page.getByRole("button", { name: /Delete chat/ }).click();
-  await page.getByRole("button", { name: "Delete permanently" }).click();
-  await page.waitForFunction(() => window.chatOptionsFixture.deleted());
+  await click("Pin chat");
+  await options();
+  assert.equal(await page.getByRole("button", { name: /Delete chat/ }).count(), 0);
+  await click("Unpin chat");
+  await options();
+  await click("Restore chat");
+  await page.getByText("No archived chats.").waitFor();
+  await click("Back to projects");
+  await options();
+  await click("Archive chat");
+  await click("Archived chats");
+  await options();
+  await page.getByText(/Chats you archive yourself/).waitFor();
+  await click(/Delete chat/);
+  await click("Cancel");
+  await click(/Delete chat/);
+  await click("Delete permanently");
+  await page.getByText("No archived chats.").waitFor();
   // Appearance, motion and text size apply as they are chosen and save in turn.
   await page.goto(`${url}/?preview=settings&page=appearance`);
   await page.getByRole("radio", { name: "Reduced", exact: true }).check();

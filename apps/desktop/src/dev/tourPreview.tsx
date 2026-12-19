@@ -6,6 +6,7 @@
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the wing in as setup's end does. `window.tourFixture` reports what the
  * profile has seen and which controls the tour names, for `scripts/check-tour.mjs`.
+ * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
 import { StrictMode, useState } from "react";
@@ -62,7 +63,8 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-const sidebar = params.has("sidebar");
+const historyDemo = params.has("history");
+const sidebar = params.has("sidebar") || historyDemo;
 const folder = (id: string, project: string, name: string): ProjectFolder => ({
   id,
   project_id: project,
@@ -123,7 +125,8 @@ const snapshot: WorkspaceSnapshot = {
     project_id: index === 2 ? "docs" : "shop",
     folder_id: index === 2 ? "docs-folder" : "shop-folder",
     pinned: false,
-    archived: false,
+    archived: historyDemo && index === 2,
+    ...(historyDemo && index === 2 ? { auto_archived_at: chat.updated_at } : {}),
   })),
 };
 const info: AppInfo = {
@@ -189,7 +192,11 @@ const saved = () => ({
     first_project_id: "shop",
     tour_seen: [...seen],
     // Software Factory is on, so its row in the sidebar is flown to as well.
-    general: { ...DEFAULT_GENERAL, coordinated_projects: true },
+    general: {
+      ...DEFAULT_GENERAL,
+      coordinated_projects: true,
+      auto_delete_days: historyDemo ? 30 : 0,
+    },
   },
 });
 const setup: SetupApi = {
@@ -218,7 +225,10 @@ function Preview() {
       new FakeTransport({
         accounts: createAccountsFixture(["Work"]),
         pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
-        chatsList: async () => structuredClone(chats),
+        chatsList: async () =>
+          structuredClone(
+            snapshot.chats.filter((entry) => !entry.archived).map((entry) => entry.chat),
+          ),
         attach: async (id) => {
           const chat = chats.find((entry) => entry.id === id);
           if (!chat) throw new Error("Unknown fixture chat.");
@@ -263,9 +273,38 @@ function Preview() {
       },
       addFolder: unavailable,
       rename: unavailable,
-      pin: unavailable,
+      pin: async (id, pinned) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!historyDemo || !entry) return unavailable();
+        entry.pinned = pinned;
+        entry.chat.updated_at = Date.now();
+        return structuredClone(entry);
+      },
       setRole: unavailable,
-      archive: unavailable,
+      archive: async (id, archived) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!historyDemo || !entry) return unavailable();
+        entry.archived = archived;
+        delete entry.auto_archived_at;
+        entry.chat.updated_at = Date.now();
+        return structuredClone(entry);
+      },
+      ...(historyDemo
+        ? {
+            deleteArchived: async (id: string, updatedAt: number) => {
+              const index = snapshot.chats.findIndex(
+                (row) =>
+                  row.chat.id === id &&
+                  row.archived &&
+                  !row.pinned &&
+                  row.chat.updated_at === updatedAt,
+              );
+              if (index < 0) return unavailable();
+              snapshot.chats.splice(index, 1);
+              return null;
+            },
+          }
+        : {}),
       move: unavailable,
       preview: unavailable,
       folderMatches: fixtureFolderMatches(() => snapshot),

@@ -167,6 +167,17 @@ export async function checkBrowser(browser, url, out, engine) {
         Math.abs((await panel.boundingBox()).width - original.width + 80) < 2,
         "drag across native area",
       );
+      const savedWidth = (await panel.boundingBox()).width;
+      const position = await divider.boundingBox();
+      await page.mouse.move(position.x + position.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 45, y, { steps: 4 });
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.ok(
+        Math.abs((await panel.boundingBox()).width - savedWidth) < 2,
+        "Escape cancels a drag",
+      );
       await divider.press("ArrowLeft");
       assert.ok((await panel.boundingBox()).width > original.width - 80);
       await divider.press("End");
