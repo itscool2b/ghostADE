@@ -97,6 +97,24 @@ async function checkPages(browser, engine) {
     await page.getByRole("switch", { name: "Automatic checkpoints", exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
     await checkAutomaticCheckpoints(page, out, `${engine}-${theme}`);
+    const archive = page.getByLabel("Auto-archive", { exact: true });
+    const remove = page.getByLabel("Auto-delete", { exact: true });
+    assert.equal(await chosen(archive), "10");
+    assert.equal(await chosen(remove), "0");
+    await choose(archive, "14");
+    await page.waitForFunction(() => window.settingsFixture.general().auto_archive_days === 14);
+    await choose(remove, "30");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await chosen(remove), "0");
+    await choose(remove, "30");
+    await page.getByRole("button", { name: "Set auto-delete" }).click();
+    await page.waitForFunction(() => window.settingsFixture.general().auto_delete_days === 30);
+    await choose(remove, "7");
+    await page.getByRole("dialog", { name: "Delete old chats automatically?" }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await chosen(remove), "30");
+    await choose(remove, "0");
+    await page.waitForFunction(() => window.settingsFixture.general().auto_delete_days === 0);
   }
   // Files open in the first editor detected until another is chosen; the choice saves.
   const editor = page.getByLabel("Open files in");
@@ -107,6 +125,14 @@ async function checkPages(browser, engine) {
   await page.waitForFunction(() => window.settingsFixture.general().editor === "zed");
   assert.equal(await chosen(editor), "zed");
   await checkSettingsNavigation(page, url);
+  await page.goto(`${url}/?preview=chat-options&archived=yes`);
+  await page.getByText(/Eligible for deletion/).waitFor();
+  await page.getByRole("button", { name: /Delete chat/ }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(await page.evaluate(() => window.chatOptionsFixture.deleted()), false);
+  await page.getByRole("button", { name: /Delete chat/ }).click();
+  await page.getByRole("button", { name: "Delete permanently" }).click();
+  await page.waitForFunction(() => window.chatOptionsFixture.deleted());
   // Appearance, motion and text size apply as they are chosen and save in turn.
   await page.goto(`${url}/?preview=settings&page=appearance`);
   await page.getByRole("radio", { name: "Reduced", exact: true }).check();
@@ -206,6 +232,8 @@ async function checkPages(browser, engine) {
     default_effort: null,
     default_autonomy: "ask",
     automatic_checkpoints: false,
+    auto_archive_days: 10,
+    auto_delete_days: 0,
     notifications: false,
     sounds: false,
     keep_awake: false,

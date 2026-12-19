@@ -476,7 +476,11 @@ export const commands = {
 	conversationEditable: (chatId: string, turnId: string) => typedError<EditablePrompt, AppError>(__TAURI_INVOKE("conversation_editable", { chatId, turnId })),
 	continuationPreview: (chatId: string, action: ContinuationAction) => typedError<ContinuationPreview, AppError>(__TAURI_INVOKE("continuation_preview", { chatId, action })),
 	continuationApply: (chatId: string, token: string) => typedError<ContinuationResult, AppError>(__TAURI_INVOKE("continuation_apply", { chatId, token })),
-	composerPick: (chatId: string) => typedError<ComposerAttachment | null, AppError>(__TAURI_INVOKE("composer_pick", { chatId })),
+	composerPick: () => typedError<string[], AppError>(__TAURI_INVOKE("composer_pick")),
+	composerStage: (path: string | null, bytes: number[] | null, name: string | null) => typedError<ComposerAttachment, AppError>(__TAURI_INVOKE("composer_stage", { path, bytes, name })),
+	composerFinishStaged: (chatId: string | null, id: string) => typedError<ComposerAttachment | null, AppError>(__TAURI_INVOKE("composer_finish_staged", { chatId, id })),
+	composerStagedPreview: (id: string, full: boolean) => typedError<ChatImagePreview, AppError>(__TAURI_INVOKE("composer_staged_preview", { id, full })),
+	composerText: (chatId: string | null, id: string) => typedError<string, AppError>(__TAURI_INVOKE("composer_text", { chatId, id })),
 	chatMessageImages: (chatId: string, context: ChatImageContext) => typedError<MessageMedia, AppError>(__TAURI_INVOKE("chat_message_images", { chatId, context })),
 	chatImagePreview: (chatId: string, source: ChatImageSource, full: boolean) => typedError<ChatImagePreview, AppError>(__TAURI_INVOKE("chat_image_preview", { chatId, source, full })),
 	composerImport: (chatId: string, path: string) => typedError<ComposerAttachment, AppError>(__TAURI_INVOKE("composer_import", { chatId, path })),
@@ -602,6 +606,7 @@ export const commands = {
 	remotePair: () => typedError<RemotePairing, AppError>(__TAURI_INVOKE("remote_pair")),
 	remoteCancelPairing: () => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_cancel_pairing")),
 	/**  Removes a paired device. Its open sessions end and its key stops working. */
+	remoteAccountSwitching: (deviceId: string, enabled: boolean) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_account_switching", { deviceId, enabled })),
 	remoteRemoveDevice: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_remove_device", { id })),
 	/**
 	 *  Creates a bot link. Its address carries the bot's token and is returned only here. `level`
@@ -743,6 +748,8 @@ export const commands = {
 	chatPin: (chatId: string, pinned: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_pin", { chatId, pinned })),
 	/**  The agent, model and thinking level a chat plans or builds with, or none to clear it. */
 	chatSetRole: (chatId: string, role: ChatRole, choice: RoleModel | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_set_role", { chatId, role, choice })),
+	chatMaintenance: () => typedError<number, AppError>(__TAURI_INVOKE("chat_maintenance")),
+	chatDelete: (chatId: string, updatedAt: number) => typedError<null, AppError>(__TAURI_INVOKE("chat_delete", { chatId, updatedAt })),
 	chatArchive: (chatId: string, archived: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_archive", { chatId, archived })),
 	chatMove: (chatId: string, request: ChatMove) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_move", { chatId, request })),
 	chatCreatePreview: (folderId: string) => typedError<ChatCreatePreview, AppError>(__TAURI_INVOKE("chat_create_preview", { folderId })),
@@ -2920,6 +2927,8 @@ export type GameTunables = {
  *  in the background. Full auto stays the default; an agent's own restrictions still apply.
  */
 export type GeneralPreferences = {
+	auto_archive_days: number,
+	auto_delete_days: number,
 	/**  The agent New chat selects first. `None`: the person picks each time. */
 	default_agent: string | null,
 	/**  The model new chats with `default_agent` start on. `None`: the agent's own default. */
@@ -3736,7 +3745,10 @@ export type MessageAnnotation = {
 	image: number | null,
 };
 
+export type MessageFile = { name: string, bytes: number, text_units: number };
 export type MessageMedia = {
+	files?: MessageFile[],
+	typed_units?: number | null,
 	images: ChatImage[],
 	annotations: MessageAnnotation[],
 };
@@ -4427,6 +4439,7 @@ export type RemoteBotLink = {
 };
 
 export type RemoteDevice = {
+	account_switching?: boolean,
 	id: string,
 	name: string,
 	created_at: number,
@@ -4829,7 +4842,7 @@ export type Setup = {
 	ios: IosSetup,
 };
 
-export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "theme"; value: ThemePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
+export type SetupAction = { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "theme"; value: ThemePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
 /**  Records tour stops as seen. Names already listed are kept once; the list only grows. */
 { type: "tour_seen"; stops: string[] } | 
 /**
@@ -5429,6 +5442,7 @@ export type WhatsNewStatus = {
 };
 
 export type WorkspaceChat = {
+	auto_archived_at?: number | null,
 	chat: ChatSummary,
 	project_id: string,
 	folder_id: string | null,

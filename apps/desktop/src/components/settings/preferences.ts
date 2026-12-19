@@ -75,6 +75,10 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
       return { ...preferences, general: { ...general, default_effort: action.effort } };
     case "default_autonomy":
       return { ...preferences, general: { ...general, default_autonomy: action.value } };
+    case "auto_archive_days":
+      return { ...preferences, general: { ...general, auto_archive_days: action.days } };
+    case "auto_delete_days":
+      return { ...preferences, general: { ...general, auto_delete_days: action.days } };
     case "automatic_checkpoints":
       return { ...preferences, general: { ...general, automatic_checkpoints: action.enabled } };
     case "notifications":

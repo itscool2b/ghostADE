@@ -66,6 +66,8 @@ const snapshot: WorkspaceSnapshot = {
   ],
 };
 const calls: ChatMove[] = [];
+const archived = new URLSearchParams(location.search).get("archived") === "yes";
+let deleted = false;
 const fail = async (): Promise<never> => {
   throw new Error("The fixture does not change this.");
 };
@@ -78,6 +80,11 @@ const api: WorkspaceApi = {
   pin: fail,
   setRole: fail,
   archive: fail,
+  deleteArchived: async (id, updatedAt) => {
+    if (!archived || id !== moving.id || updatedAt !== moving.updated_at) return fail();
+    deleted = true;
+    return null;
+  },
   move: async (_id, request) => {
     calls.push(request);
     return entry(moving, request.project_id, request.folder_id ?? "folder-app");
@@ -90,7 +97,7 @@ const api: WorkspaceApi = {
   folderMatches: fixtureFolderMatches(() => snapshot),
   createChat: fail,
 };
-Object.assign(window, { chatOptionsFixture: { moves: () => [...calls] } });
+Object.assign(window, { chatOptionsFixture: { deleted: () => deleted, moves: () => [...calls] } });
 
 function Preview() {
   const [store] = useState(() => {
@@ -104,7 +111,12 @@ function Preview() {
       <h1 className="sr-only">Chat options</h1>
       {open ? (
         <ChatActionsDialog
-          entry={entry(moving, "project-app", "folder-app")}
+          entry={{
+            ...entry(moving, "project-app", "folder-app"),
+            archived,
+            ...(archived ? { auto_archived_at: Date.now() } : {}),
+          }}
+          autoDeleteDays={30}
           chat={moving}
           store={store}
           transport={new FakeTransport()}

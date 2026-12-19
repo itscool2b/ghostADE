@@ -14,6 +14,7 @@ import { chatInterfaces } from "../../lib/chatInterface";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
+import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { AppearanceModes } from "./AppearanceModes";
 import type { Preferences } from "./preferences";
@@ -354,7 +355,7 @@ export function GeneralPage({
             </button>
           </Row>
           {onTour ? (
-            <Row title="Tour" detail="The wing shows you around Ghost. About a minute.">
+            <Row title="Tour" detail="Replay the introduction or choose a topic.">
               <button
                 className="g-button g-button-outline g-button-28"
                 type="button"
@@ -473,6 +474,7 @@ export function ChatsPage({
 }) {
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const disabled = !prefs.saved;
+  const [deleteDays, reviewDelete] = useState<number | null>(null);
   const [installed, setInstalled] = useState<readonly ProjectEditor[] | null>(null);
   // New chats' interface is this device's choice (lib/chatInterface.ts), not a saved preference.
   useSyncExternalStore(
@@ -600,6 +602,90 @@ export function ChatsPage({
           </Row>
         </Card>
       </Section>
+      <Section
+        title="Chat history"
+        note="Ghost skips pinned and open chats, drafts and work in progress."
+      >
+        <Card>
+          <Row
+            title="Auto-archive"
+            detail="Move inactive chats to Archived. Restore them from the sidebar."
+          >
+            <Select
+              className="g-select settings-control settings-select"
+              aria-label="Auto-archive"
+              data-testid="settings-auto-archive"
+              value={String(general.auto_archive_days)}
+              disabled={disabled}
+              onChange={(event) =>
+                prefs.change({ type: "auto_archive_days", days: Number(event.currentTarget.value) })
+              }
+            >
+              {[0, 3, 7, 10, 14, 30, 60, 90].map((days) => (
+                <option key={days} value={days}>
+                  {days ? `After ${days} days` : "Never"}
+                </option>
+              ))}
+            </Select>
+          </Row>
+          <Row
+            title="Auto-delete"
+            detail="Count from automatic archiving. Chats you archive yourself stay saved."
+          >
+            <Select
+              className="g-select settings-control settings-select"
+              aria-label="Auto-delete"
+              data-testid="settings-auto-delete"
+              value={String(general.auto_delete_days)}
+              disabled={disabled}
+              onChange={(event) => {
+                const days = Number(event.currentTarget.value);
+                if (days && (!general.auto_delete_days || days < general.auto_delete_days)) {
+                  reviewDelete(days);
+                } else {
+                  prefs.change({ type: "auto_delete_days", days });
+                }
+              }}
+            >
+              {[0, 7, 14, 30, 60, 90, 180].map((days) => (
+                <option key={days} value={days}>
+                  {days ? `After ${days} days` : "Never"}
+                </option>
+              ))}
+            </Select>
+          </Row>
+        </Card>
+      </Section>
+      {deleteDays !== null ? (
+        <Modal title="Delete old chats automatically?" onClose={() => reviewDelete(null)}>
+          <p>
+            Ghost will permanently delete chats it archived at least {deleteDays} days ago,
+            including chats already in Archived. Their messages and unshared attachments will be
+            removed from this profile. This cannot be undone.
+          </p>
+          <p>Restore or pin any chats you want to keep before turning this on.</p>
+          <div className="g-dialog-actions">
+            <button
+              type="button"
+              className="g-button"
+              data-autofocus=""
+              onClick={() => reviewDelete(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="g-button g-button-danger"
+              onClick={() => {
+                prefs.change({ type: "auto_delete_days", days: deleteDays });
+                reviewDelete(null);
+              }}
+            >
+              Set auto-delete
+            </button>
+          </div>
+        </Modal>
+      ) : null}
       <PreferencesError prefs={prefs} />
     </>
   );

@@ -140,6 +140,16 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Keep steps open",
     words: "worked for fold folding thinking tools interim messages",
   },
+  {
+    page: "chats",
+    title: "Auto-archive",
+    words: "chat history inactive days automatic archive old retention cleanup",
+  },
+  {
+    page: "chats",
+    title: "Auto-delete",
+    words: "chat history archived automatic delete remove days storage retention cleanup",
+  },
   { page: "chats", title: "Automatic checkpoints", words: "undo files changes snapshot" },
   {
     page: "chats",
@@ -327,7 +337,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     words: "sign in email code plan plus upgrade subscription billing connections computers remote",
   },
   { page: "remote", title: "Pair a device", words: "phone qr code link scan remote" },
-  { page: "remote", title: "Devices", words: "paired phone browser remove unpair remote" },
+  {
+    page: "remote",
+    title: "Devices",
+    words: "paired phone browser remove unpair remote switch saved Claude accounts permissions",
+  },
   { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
   { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },
   {

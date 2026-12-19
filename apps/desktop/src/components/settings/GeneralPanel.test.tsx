@@ -34,6 +34,8 @@ describe("Settings' General defaults", () => {
       default_effort: null,
       default_autonomy: "full_auto",
       automatic_checkpoints: false,
+      auto_archive_days: 10,
+      auto_delete_days: 0,
       notifications: true,
       sounds: false,
       keep_awake: true,
@@ -153,7 +155,7 @@ describe("Settings' General defaults", () => {
     expect(
       [...appearance.matchAll(/class="g-section-title"[^>]*>([^<]+)</g)].map((m) => m[1]),
     ).toEqual(["Mode", "Theme", "Motion and text"]);
-    for (const name of ["Keep steps open", "Automatic checkpoints"])
+    for (const name of ["Keep steps open", "Automatic checkpoints", "Auto-archive", "Auto-delete"])
       expect(chats).toContain(`aria-label="${name}"`);
     expect(chats).toContain("folds its work under Worked for");
     expect(chats).toContain("per-turn file undo is unavailable for new messages");
