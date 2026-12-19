@@ -589,15 +589,19 @@ impl SessionManager {
     }
 
     pub(super) async fn composer_folder(&self, chat_id: &str) -> Result<PathBuf, SessionError> {
-        self.deps()
+        let reply = self
+            .deps()
             .store
-            .chats()
+            .composer_command(ComposerCommand::Folder {
+                chat_id: chat_id.into(),
+                device_id: self.deps().device_id.clone(),
+            })
             .await
-            .map_err(|e| SessionError::StorageUnavailable(e.to_string()))?
-            .into_iter()
-            .find(|chat| chat.id == chat_id)
-            .map(|chat| chat.folder)
-            .ok_or_else(|| SessionError::ChatNotFound(chat_id.into()))
+            .map_err(|e| SessionError::StorageUnavailable(e.to_string()))?;
+        match reply {
+            crate::chatstore::composer::ComposerReply::Folder(Some(folder)) => Ok(folder),
+            _ => Err(SessionError::ChatNotFound(chat_id.into())),
+        }
     }
 }
 

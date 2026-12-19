@@ -7,9 +7,13 @@ use ghost_protocol::{
     },
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 pub(crate) enum ComposerCommand {
+    Folder {
+        chat_id: String,
+        device_id: String,
+    },
     ResolveImage {
         chat_id: String,
         sha256: String,
@@ -39,6 +43,7 @@ pub(crate) enum ComposerCommand {
 }
 
 pub(crate) enum ComposerReply {
+    Folder(Option<PathBuf>),
     ImageParts(MessageParts),
     Attachments(Vec<StoredAttachment>),
     Draft(ComposerInput),
@@ -141,6 +146,7 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
 impl ComposerCommand {
     pub fn bytes(&self) -> usize {
         match self {
+            Self::Folder { chat_id, device_id } => chat_id.len() + device_id.len() + 512,
             Self::ResolveImage { .. } => 1024,
             Self::ImageParts { .. } => 1024,
             Self::ReadDraft { .. } => 512,
@@ -174,7 +180,30 @@ pub(crate) fn execute(
     let sql = |error: rusqlite::Error| {
         StoreError::Other(format!("Could not save attachment metadata: {error}"))
     };
+    // Archive is a list filter. Removed workspaces and deleted chats, in contrast, must
+    // remain inaccessible, even if they disappeared between resolving a folder and saving.
+    let chat_id = match &command {
+        ComposerCommand::Folder { chat_id, .. }
+        | ComposerCommand::ResolveImage { chat_id, .. }
+        | ComposerCommand::ImageParts { chat_id, .. }
+        | ComposerCommand::ReadDraft { chat_id }
+        | ComposerCommand::SaveDraft { chat_id, .. }
+        | ComposerCommand::Import { chat_id, .. }
+        | ComposerCommand::Resolve { chat_id, .. } => chat_id,
+    };
+    if !super::workspace_removal::available(conn, chat_id).map_err(sql)? {
+        return match command {
+            ComposerCommand::Folder { .. } => Ok(ComposerReply::Folder(None)),
+            _ => Err(StoreError::Other("This chat is unavailable.".into())),
+        };
+    }
     match command {
+        ComposerCommand::Folder { chat_id, device_id } => {
+            let local = rows::chat(conn, &device_id, &chat_id)
+                .map_err(sql)?
+                .map(|chat| chat.folder);
+            Ok(ComposerReply::Folder(local))
+        }
         ComposerCommand::ResolveImage { chat_id, sha256 } => {
             let item = conn.query_row("SELECT id,display_name,mime,byte_length,sha256 FROM composer_attachments WHERE chat_id=?1 AND sha256=?2 AND mime IN ('image/png','image/jpeg') LIMIT 1", params![chat_id,sha256], |row| {
                 Ok(StoredAttachment { meta: ComposerAttachment { id: row.get(0)?, name: row.get(1)?, mime: row.get(2)?, bytes: row.get(3)?, image: true }, sha256: row.get(4)? })
@@ -249,16 +278,6 @@ pub(crate) fn execute(
             sha256,
             bytes,
         } => {
-            let exists: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM chats WHERE id=?1 AND deleted=0)",
-                    [&chat_id],
-                    |row| row.get(0),
-                )
-                .map_err(sql)?;
-            if !exists {
-                return Err(StoreError::Other("This chat no longer exists.".into()));
-            }
             let size = files.write(&sha256, &bytes).map_err(|error| {
                 StoreError::Other(format!("Could not save attachment: {error}"))
             })?;
@@ -295,6 +314,51 @@ pub(crate) fn execute(
 mod tests {
     use super::*;
     use crate::chatstore::test_support::TestDb;
+
+    #[test]
+    fn composer_access_includes_archived_chats_but_excludes_deleted_rows_and_removed_workspaces() {
+        for table in ["chats", "projects", "project_folders"] {
+            let db = TestDb::new();
+            let chat = db.chat("owned");
+            let files = Attachments::new(PathBuf::from("unused"));
+            let lookup = |device: &str| {
+                let ComposerReply::Folder(folder) = execute(
+                    db.conn(),
+                    &files,
+                    1,
+                    ComposerCommand::Folder {
+                        chat_id: chat.clone(),
+                        device_id: device.to_owned(),
+                    },
+                )
+                .unwrap() else {
+                    panic!("unexpected reply")
+                };
+                folder
+            };
+            db.conn()
+                .execute("UPDATE chats SET archived=1 WHERE id=?1", [&chat])
+                .unwrap();
+            assert_eq!(lookup("dev"), Some(PathBuf::from("owned")));
+            assert_eq!(lookup("other"), Some(PathBuf::new()));
+            db.conn()
+                .execute(&format!("UPDATE {table} SET deleted=1"), [])
+                .unwrap();
+            assert_eq!(lookup("dev"), None);
+            assert!(
+                execute(
+                    db.conn(),
+                    &files,
+                    1,
+                    ComposerCommand::SaveDraft {
+                        chat_id: chat.clone(),
+                        input: ComposerInput::default()
+                    }
+                )
+                .is_err()
+            );
+        }
+    }
 
     #[test]
     fn browser_notes_are_paired_by_part_and_never_extracted_from_the_page() {
