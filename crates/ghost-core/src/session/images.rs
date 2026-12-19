@@ -6,12 +6,9 @@ use ghost_protocol::{
     PromptPart,
     composer::{ChatImage, ChatImageContext, ChatImagePreview, ChatImageSource, MessageMedia},
 };
-use std::{
-    io::{Cursor, Read},
-    path::Component,
-};
+use std::{io::Read, path::Component};
 
-const MAX_SOURCE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_SOURCE_BYTES: usize = super::composer::MAX_IMPORT;
 pub(super) static DECODES: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
 
@@ -218,36 +215,15 @@ impl SessionManager {
 }
 
 pub(super) fn preview(bytes: &[u8], full: bool) -> Result<ChatImagePreview, SessionError> {
-    if bytes.len() > MAX_SOURCE_BYTES {
-        return Err(invalid("The image exceeds 12 MiB."));
-    }
-    let mut reader = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|_| invalid("This image format is not supported."))?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    limits.max_image_width = Some(16_384);
-    limits.max_image_height = Some(16_384);
-    reader.limits(limits);
-    let decoded = reader
-        .decode()
-        .map_err(|_| invalid("This image is damaged, too large, or unsupported."))?;
-    let edge = if full { 2048 } else { 320 };
-    let resized = if decoded.width() > edge || decoded.height() > edge {
-        decoded.resize(edge, edge, image::imageops::FilterType::Triangle)
+    let decoded = super::composer::decode_image(bytes, 128 * 1024 * 1024)?;
+    let edges: &[u32] = if full {
+        &super::composer::IMAGE_EDGES
     } else {
-        decoded
+        &[320, 224]
     };
-    let (width, height) = (resized.width(), resized.height());
-    let mut encoded = Cursor::new(Vec::new());
-    resized
-        .write_to(&mut encoded, image::ImageFormat::Png)
-        .map_err(|_| invalid("The image preview could not be encoded."))?;
-    let bytes = encoded.into_inner();
     let bound = if full { 4 * 1024 * 1024 } else { 512 * 1024 };
-    if bytes.len() > bound {
-        return Err(invalid("The image preview is too large."));
-    }
+    let (bytes, width, height) = super::composer::bounded_png(&decoded, edges, bound)
+        .map_err(|_| invalid("The image could not fit the preview. Use a smaller image."))?;
     Ok(ChatImagePreview {
         png_base64: STANDARD.encode(bytes),
         width,
@@ -329,6 +305,7 @@ fn read_project_image(folder: &Path, source: &str) -> Result<Vec<u8>, SessionErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     #[tokio::test]
     async fn agent_images_normalize_persist_reopen_and_require_chat_ownership() {

@@ -13,7 +13,7 @@ use std::{
     path::Component,
 };
 
-const MAX_IMPORT: usize = 12 * 1024 * 1024;
+pub(super) const MAX_IMPORT: usize = 12 * 1024 * 1024;
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ITEMS: usize = 8;
 mod documents;
@@ -30,7 +30,7 @@ pub(super) struct StagedAttachment {
 type Prepared = (String, String, Vec<u8>);
 /// The longer-side limits, in pixels, a prepared image steps down through until its PNG fits
 /// the image attachment limit.
-const IMAGE_EDGES: [u32; 4] = [2048, 1600, 1280, 1024];
+pub(super) const IMAGE_EDGES: [u32; 4] = [2048, 1600, 1280, 1024];
 
 fn invalid(message: impl Into<String>) -> SessionError {
     SessionError::OptionInvalid(message.into())
@@ -719,7 +719,11 @@ fn prepare_file(name: String, bytes: Vec<u8>) -> Result<Prepared, SessionError> 
     Ok((name, "text/plain".into(), bytes))
 }
 
-pub(super) fn normalize_image(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
+/// Apply camera orientation before any size calculation, including for project images.
+pub(super) fn decode_image(
+    bytes: &[u8],
+    max_alloc: u64,
+) -> Result<image::DynamicImage, SessionError> {
     use image::ImageDecoder as _;
     if bytes.len() > MAX_IMPORT {
         return Err(invalid("The image exceeds 12 MiB."));
@@ -728,39 +732,59 @@ pub(super) fn normalize_image(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
         .with_guessed_format()
         .map_err(|_| invalid("The image format is not supported."))?;
     let mut limits = image::Limits::default();
-    limits.max_alloc = Some(64 * 1024 * 1024);
+    limits.max_alloc = Some(max_alloc);
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);
     reader.limits(limits);
     let damaged = || invalid("This image is damaged, too large, or not supported.");
     let mut decoder = reader.into_decoder().map_err(|_| damaged())?;
+    if decoder.total_bytes() > max_alloc {
+        return Err(damaged());
+    }
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut decoded = image::DynamicImage::from_decoder(decoder).map_err(|_| damaged())?;
     decoded.apply_orientation(orientation);
-    let png = |image: &image::DynamicImage| {
-        let mut encoded = Cursor::new(Vec::new());
-        image
-            .write_to(&mut encoded, image::ImageFormat::Png)
-            .map_err(|_| invalid("The image could not be prepared."))?;
-        Ok::<_, SessionError>(encoded.into_inner())
-    };
-    // The longer side steps down until the PNG fits. An image within several of the limits is
-    // encoded as it is only once.
+    Ok(decoded)
+}
+
+pub(super) fn normalize_image(bytes: &[u8]) -> Result<Vec<u8>, SessionError> {
+    let decoded = decode_image(bytes, 64 * 1024 * 1024)?;
+    let (bytes, _, _) = bounded_png(
+        &decoded,
+        &IMAGE_EDGES,
+        ghost_drivers::attachments::MAX_IMAGE_BYTES,
+    )?;
+    Ok(bytes)
+}
+
+/// Screen images and normalized input stay under their respective encoded-byte budgets.
+/// A large photograph may be tiny as a JPEG but exceed the preview limit when decoded to PNG.
+pub(super) fn bounded_png(
+    decoded: &image::DynamicImage,
+    edges: &[u32],
+    max_bytes: usize,
+) -> Result<(Vec<u8>, u32, u32), SessionError> {
     let longer = decoded.width().max(decoded.height());
     let mut encoded_as_is = false;
-    for edge in IMAGE_EDGES {
-        let bytes = if longer > edge {
-            png(&decoded.resize(edge, edge, image::imageops::FilterType::Triangle))?
+    for &edge in edges {
+        let resized;
+        let image = if longer > edge {
+            resized = decoded.resize(edge, edge, image::imageops::FilterType::Triangle);
+            &resized
         } else if encoded_as_is {
             continue;
         } else {
             encoded_as_is = true;
-            png(&decoded)?
+            decoded
         };
-        if bytes.len() <= ghost_drivers::attachments::MAX_IMAGE_BYTES {
-            return Ok(bytes);
+        let mut encoded = Cursor::new(Vec::new());
+        image
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .map_err(|_| invalid("The image could not be prepared."))?;
+        if encoded.get_ref().len() <= max_bytes {
+            return Ok((encoded.into_inner(), image.width(), image.height()));
         }
     }
     Err(invalid(
@@ -1176,6 +1200,10 @@ mod tests {
     #[test]
     fn a_phones_photo_stays_a_jpeg_upright_with_only_its_pixels() {
         let sent = camera_jpeg(40, 20, 6);
+        for full in [false, true] {
+            let preview = images::preview(&sent, full).unwrap();
+            assert_eq!((preview.width, preview.height), (20, 40));
+        }
         assert_eq!(prepared(&sent), None, "its Exif segment: made again");
         let photo = prepare_photo(&sent, "IMG_0001.HEIC").expect("photo");
         assert_eq!(
