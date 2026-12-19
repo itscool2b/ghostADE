@@ -27,6 +27,7 @@ import {
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
 import { formatDuration } from "../../../desktop/src/lib/format";
+import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import { workFold, workedLabel } from "../../../desktop/src/lib/chat/workFold";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
@@ -1265,7 +1266,11 @@ type Step = Extract<RenderedItem, { kind: "tool" | "thought" }>;
 type Tool = Extract<Step, { kind: "tool" }>;
 
 function stepName(item: Tool) {
-  const phrase = toolPhrase(item.title || item.toolName || "Step", item.toolKind, item.display);
+  const phrase = toolPhrase(
+    diagnosticText(item.title || item.toolName || "Step"),
+    item.toolKind,
+    item.display,
+  );
   return [phrase.verb, phrase.object].filter(Boolean).join(" ");
 }
 
@@ -1336,7 +1341,24 @@ const Turn = memo(function Turn(props: TurnProps) {
         );
       steps = [];
     };
+    let previous: RenderedItem | undefined;
     for (const item of items) {
+      if (
+        item.kind === "notice" &&
+        item.level === "info" &&
+        previous?.kind === "notice" &&
+        previous.level === "info" &&
+        previous.message === item.message
+      )
+        continue;
+      if (
+        item.kind === "thought" &&
+        previous?.kind === "thought" &&
+        item.text.trim() &&
+        item.text.trim() === previous.text.trim()
+      )
+        continue;
+      previous = item;
       if (item.kind === "tool" || item.kind === "thought") {
         steps.push(item);
         continue;
@@ -1414,11 +1436,11 @@ const Turn = memo(function Turn(props: TurnProps) {
         case "error":
           rows.push(
             <div key={item.key} className="remote-failure g-notice" data-tone="danger">
-              <strong>{item.message}</strong>
+              <strong>{diagnosticText(item.message)}</strong>
               {item.detail && (
                 <details>
                   <summary>Details</summary>
-                  <pre>{item.detail}</pre>
+                  <pre>{diagnosticText(item.detail)}</pre>
                 </details>
               )}
               {item.recoverable && <p>Check the last message before trying again.</p>}
@@ -1469,7 +1491,10 @@ const Turn = memo(function Turn(props: TurnProps) {
       ) : (
         render(segment.items)
       )}
-      {ended && <p className="remote-notice remote-ended">{stopReasonLabel(ended)}</p>}
+      {ended &&
+        !(ended.stopReason === "error" && segment.items.some((item) => item.kind === "error")) && (
+          <p className="remote-notice remote-ended">{stopReasonLabel(ended)}</p>
+        )}
     </div>
   );
 });
@@ -1509,7 +1534,7 @@ function Steps({
   const state = groupResult(tools);
   const one = tools.length === 1 ? tools[0] : undefined;
   const title = one
-    ? one.title || one.toolName || "Step"
+    ? diagnosticText(one.title || one.toolName || "Step")
     : tools.length
       ? toolsSummary(tools)
       : "Agent thoughts";
@@ -1538,10 +1563,11 @@ function Steps({
           })
           .filter(Boolean)
           .join("\n");
+        const reason = step.display === "failed" ? failureReason(step) : null;
         const label = (
           <>
             <span>{stepName(step)}</span>
-            <span>{groupResult([step]).text}</span>
+            <span>{reason ?? groupResult([step]).text}</span>
           </>
         );
         return (
@@ -1552,7 +1578,12 @@ function Steps({
                   <Chevron />
                   {label}
                 </summary>
-                <StepOutput client={client} chatId={chatId} text={details} images={images} />
+                <StepOutput
+                  client={client}
+                  chatId={chatId}
+                  text={step.display === "failed" ? diagnosticText(details) : details}
+                  images={images}
+                />
               </details>
             ) : (
               <span className="remote-step-label">{label}</span>
@@ -1571,7 +1602,7 @@ function Steps({
         <span className="remote-steps-name">{title}</span>
         {state.tone !== "quiet" && (
           <span className={state.tone === "failed" ? "remote-error" : "remote-steps-state"}>
-            {state.text}
+            {one && state.tone === "failed" ? (failureReason(one) ?? state.text) : state.text}
           </span>
         )}
       </summary>
