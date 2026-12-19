@@ -45,8 +45,8 @@ import {
   type BrowserStore,
   clampShare,
   DEFAULT_SHARE,
-  MIN_SHARE,
   MAX_SHARE,
+  MIN_SHARE,
   type PanelPlacement,
   sameRect,
   shownAddress,
@@ -1178,6 +1178,10 @@ function BrowserDivider({
   const [range, setRange] = useState({ min: MIN_SHARE, max: MAX_SHARE });
   const bound = (value: number) => Math.min(range.max, Math.max(range.min, clampShare(value)));
   const current = bound(share);
+  const describe = (value: number) => {
+    const browser = Math.round(value * 100);
+    return `Browser ${browser}%, chat ${100 - browser}%`;
+  };
   useLayoutEffect(() => {
     const grid = handle.current?.closest<HTMLElement>(".chat-view");
     if (!grid) return;
@@ -1210,6 +1214,7 @@ function BrowserDivider({
     if (node?.hasPointerCapture(id)) node.releasePointerCapture(id);
     const value = commit ? gesture.next : current;
     node?.setAttribute("aria-valuenow", String(Math.round(value * 100)));
+    node?.setAttribute("aria-valuetext", describe(value));
     if (commit && value !== gesture.original) save(value);
   };
   return (
@@ -1223,13 +1228,16 @@ function BrowserDivider({
       aria-valuemin={Math.round(range.min * 100)}
       aria-valuemax={Math.round(range.max * 100)}
       aria-valuenow={Math.round(current * 100)}
+      aria-valuetext={describe(current)}
       onDoubleClick={() => save(DEFAULT_SHARE)}
       onKeyDown={(event) => {
         if (drag.current && event.key === "Escape") {
+          event.preventDefault();
           event.stopPropagation();
           finish(drag.current.id, false);
           return;
         }
+        if (event.altKey || event.metaKey || event.ctrlKey || drag.current) return;
         const delta = event.shiftKey ? 0.01 : 0.04;
         const next = (
           {
@@ -1271,6 +1279,7 @@ function BrowserDivider({
         gesture.next = bound(gesture.original + (gesture.start - event.clientX) / gesture.width);
         gesture.grid.style.setProperty("--browser-drag-share", String(gesture.next));
         event.currentTarget.setAttribute("aria-valuenow", String(Math.round(gesture.next * 100)));
+        event.currentTarget.setAttribute("aria-valuetext", describe(gesture.next));
       }}
       onPointerUp={(event) => finish(event.pointerId, true)}
       onPointerCancel={(event) => finish(event.pointerId, false)}
