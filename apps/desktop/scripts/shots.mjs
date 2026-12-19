@@ -7,8 +7,10 @@
  *   node apps/desktop/scripts/shots.mjs --label before
  *   node apps/desktop/scripts/shots.mjs --label after --only settings,remote
  *   node apps/desktop/scripts/shots.mjs --label obsidian --palette obsidian --themes dark
+ *   pnpm check:shots --only images,settings-chats --reduced-motion
  *
  * `--only` takes surface names or their beginnings. `--palette` is a theme id (lib/appearance.ts).
+ * In check mode a missing picture fails the run and Check keeps the sheet with browser evidence.
  */
 import { spawn } from "node:child_process";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
@@ -18,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const args = process.argv.slice(2);
+const checking = args.includes("--check");
 const flag = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at === -1 ? fallback : args[at + 1];
@@ -325,6 +328,25 @@ const SURFACES = [
     },
   },
   ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),
+  {
+    name: "images-document",
+    query: "preview=images",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "View Brief.pdf", exact: true }).click();
+      await page.getByRole("dialog", { name: "Brief.pdf" }).waitFor();
+    },
+  },
+  {
+    name: "images-viewed",
+    query: "preview=images",
+    steps: async (page) => {
+      await page.getByTestId("worked-for").click();
+      await page.getByTestId("tool-group").click();
+      const image = page.getByRole("button", { name: "View controls.png", exact: true });
+      await image.locator("img").waitFor();
+      await image.scrollIntoViewIfNeeded();
+    },
+  },
   // The lists with nothing in them yet, each with its drawing.
   { name: "project-memory-empty", query: "preview=project-memory&notes=0", tall: true },
   { name: "customize-empty", query: "preview=customize&agents=0" },
@@ -484,7 +506,7 @@ if (wanted.length === 0) {
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const origin = `http://127.0.0.1:${port}`;
-const root = resolve(app, "../../target/shots");
+const root = resolve(app, checking ? "../../target/shots-browser" : "../../target/shots");
 const out = resolve(root, label);
 const server = spawn(
   process.execPath,
@@ -609,7 +631,10 @@ try {
   if (!ready) throw new Error(output || "vite did not start");
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: WIDE, reducedMotion: "no-preference" });
+    const context = await browser.newContext({
+      viewport: WIDE,
+      reducedMotion: args.includes("--reduced-motion") ? "reduce" : "no-preference",
+    });
     const queue = wanted.flatMap((surface) => themes.map((theme) => [surface, theme]));
     let done = 0;
     await Promise.all(
@@ -629,6 +654,7 @@ try {
   if (failures.length > 0) {
     console.log(`${failures.length} could not be taken:`);
     for (const line of failures) console.log(`  ${line}`);
+    if (checking) process.exitCode = 1;
   }
 } finally {
   server.kill();

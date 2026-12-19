@@ -21,6 +21,7 @@
     "check:project": "node scripts/check-project.mjs",
     "check:settings": "node scripts/check-settings.mjs",
     "check:tour": "node scripts/check-tour.mjs",
+    "check:shots": "node scripts/shots.mjs --check",
     "tauri": "tauri",
     "bundle": "node scripts/bundle.mjs",
     "host-upgrade": "node scripts/host-upgrade.mjs",
