@@ -542,8 +542,8 @@ pub trait Backend: Send + Sync + 'static {
         &'a self,
         _chat_id: &'a str,
         _context: ghost_protocol::composer::ChatImageContext,
-    ) -> BoxFuture<'a, Result<usize, BackendError>> {
-        Box::pin(async { Ok(0) })
+    ) -> BoxFuture<'a, Result<crate::wire::MessageAttachments, BackendError>> {
+        Box::pin(async { Ok(Default::default()) })
     }
 
     /// An image of `chat_id`, as the window's preview reads it (`full`: the larger one), its

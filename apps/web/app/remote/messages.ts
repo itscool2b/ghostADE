@@ -1,8 +1,30 @@
-import type { ChatImageSource, ChatSnapshot, GhostEvent } from "../../../desktop/src/bindings";
+import type {
+  ChatImageSource,
+  ChatSnapshot,
+  GhostEvent,
+  MessageFile,
+} from "../../../desktop/src/bindings";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES = 8;
+
+export type MessageAttachments = { count: number; files?: MessageFile[]; typed_units?: number };
+
+/** The only inline image reference a remote transcript may resolve. Keep every other URL as text. */
+export function storedPictures(text: string) {
+  const pictures: { name: string; hash: string }[] = [];
+  const body = text.replace(
+    /!\[([^\]\n]*)\]\((?:<aura-image:([a-f0-9]{64})>|aura-image:([a-f0-9]{64}))\)/g,
+    (all: string, name: string, wrapped?: string, plain?: string) => {
+      const hash = wrapped ?? plain;
+      if (!hash || pictures.length >= MAX_IMAGES) return all;
+      pictures.push({ name: name || "Image", hash });
+      return "";
+    },
+  );
+  return { body, pictures };
+}
 
 export type PreviewSource = Exclude<ChatImageSource, { type: "project" }>;
 export interface Preview {

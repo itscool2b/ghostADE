@@ -971,24 +971,27 @@ impl Backend for Shared {
         &'a self,
         chat_id: &'a str,
         context: ghost_protocol::composer::ChatImageContext,
-    ) -> BoxFuture<'a, Result<usize, BackendError>> {
+    ) -> BoxFuture<'a, Result<ghost_remote::wire::MessageAttachments, BackendError>> {
         Box::pin(async move {
             let ghost_protocol::composer::ChatImageContext::Turn { turn_id } = context else {
-                return Ok(0);
+                return Ok(Default::default());
             };
             let images = self.0.turn_images.lock().unwrap();
             let Some(ids) = images.get(&turn_id) else {
-                return Ok(0);
+                return Ok(Default::default());
             };
             let attached = self.0.attached.lock().unwrap();
-            Ok(ids
-                .iter()
-                .filter(|id| {
-                    attached
-                        .iter()
-                        .any(|(known, photo)| known == *id && photo.chat == chat_id)
-                })
-                .count())
+            Ok(ghost_remote::wire::MessageAttachments {
+                count: ids
+                    .iter()
+                    .filter(|id| {
+                        attached
+                            .iter()
+                            .any(|(known, photo)| known == *id && photo.chat == chat_id)
+                    })
+                    .count(),
+                ..Default::default()
+            })
         })
     }
 

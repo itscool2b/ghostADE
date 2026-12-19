@@ -1061,10 +1061,10 @@ async fn perform(
         Op::Tasks => done(app::tasks(shared, context)?),
         Op::TaskCancel { queued_id } => done(app::task_cancel(shared, context, &queued_id)?),
         Op::MessageImages { chat_id, context } => {
-            let count = backend.message_images(&chat_id, context).await?;
-            done(Data::MessageImages {
-                count: count.min(wire::MAX_ATTACHMENTS),
-            })
+            let mut media = backend.message_images(&chat_id, context).await?;
+            media.count = media.count.min(wire::MAX_ATTACHMENTS);
+            media.files.truncate(wire::MAX_ATTACHMENTS);
+            done(Data::MessageImages(media))
         }
         Op::Image {
             chat_id,

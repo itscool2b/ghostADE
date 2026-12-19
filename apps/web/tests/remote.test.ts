@@ -7,6 +7,7 @@ import { takePairingLink } from "../app/remote/link.ts";
 import {
   draftFor,
   previewUrl,
+  storedPictures,
   updateQueue,
   validatePhotos,
   withPhotos,
@@ -252,4 +253,19 @@ test("identical queued messages keep distinct ids through holds and turn starts"
     preview: null,
   });
   assert.equal(snapshot.queue.length, 0);
+});
+
+test("step images recognize canonical saved Markdown and never load a file path or URL", () => {
+  const hash = "f".repeat(64);
+  const inline = `![Page](<aura-image:${hash}>)`;
+  const plain = `![Frame](aura-image:${hash})`;
+  const other = "![Remote](https://example.invalid/track.png) ![Path](file:///private/photo.png)";
+  const result = storedPictures(inline + other + plain);
+  assert.equal(result.body, other);
+  assert.deepEqual(result.pictures, [
+    { name: "Page", hash },
+    { name: "Frame", hash },
+  ]);
+  assert.equal(storedPictures(`![Invalid](<aura-image:${hash}x>)`).pictures.length, 0);
+  assert.equal(storedPictures(inline.repeat(16)).pictures.length, 8);
 });

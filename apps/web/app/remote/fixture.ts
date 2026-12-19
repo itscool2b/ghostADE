@@ -132,7 +132,23 @@ function openChat(empty: boolean): OpenChat {
     ? []
     : [
         ev.turnStarted("t1"),
-        ev.user("u1", "The frame pacing regressed on the settings page. Find why and fix it."),
+        ev.user(
+          "u1",
+          photos
+            ? prompt + "\n\n[Image: Frames.png]\n\nAttached file: Notes.txt\n" + brief
+            : prompt,
+        ),
+        ...(photos
+          ? [
+              ev.toolCall("image", {
+                kind: "read",
+                title: "View Frames.png",
+                status: "completed",
+                tool_name: "view_image",
+                content: [{ type: "text", truncated: null, text: marker }],
+              }),
+            ]
+          : []),
         ev.toolCall("read", {
           kind: "read",
           title: "Read FramePacer.ts",
@@ -195,6 +211,50 @@ function openChat(empty: boolean): OpenChat {
   };
 }
 
+const prompt = "The frame pacing regressed on the settings page. Find why and fix it.";
+const brief = "Reproduce with a trackpad. Compare the number of frames before and after the fix.";
+const marker = `![Frame pacing](<aura-image:${"a".repeat(64)}>)`;
+
+/** A local timing chart, so zoom and the image inside a tool step can be tried offline. */
+function sampleChart() {
+  const chart = document.createElement("canvas");
+  chart.width = 840;
+  chart.height = 420;
+  const ctx = chart.getContext("2d");
+  if (!ctx) throw new Error("Preview unavailable");
+  const palette = getComputedStyle(document.querySelector(".remote") ?? document.documentElement);
+  const ink = (key: string) => palette.getPropertyValue("--g-" + key).trim();
+  ctx.fillStyle = ink("window");
+  ctx.fillRect(0, 0, 840, 420);
+  ctx.fillStyle = ink("fg-1");
+  ctx.font = "500 28px system-ui";
+  ctx.fillText("Time per frame", 42, 58);
+  ctx.font = "20px system-ui";
+  for (const y of [100, 180, 260, 340]) {
+    ctx.fillStyle = ink("fg-2");
+    ctx.fillText(`${(340 - y) / 10} ms`, 42, y + 6);
+    ctx.fillStyle = ink("line");
+    ctx.fillRect(120, y, 676, 1);
+  }
+  ctx.strokeStyle = ink("fg-1");
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i <= 112; i++) {
+    const duration = (i < 56 ? 15 + (i % 9 === 0 ? 8 : 1) : 8) + Math.sin(i) * 0.8;
+    ctx.lineTo(120 + i * 6, 340 - duration * 10);
+  }
+  ctx.stroke();
+  ctx.fillStyle = ink("fg-2");
+  ctx.fillText("Before", 120, 384);
+  ctx.fillText("After", 470, 384);
+  return {
+    mime: "image/png",
+    width: chart.width,
+    height: chart.height,
+    data: chart.toDataURL().split(",")[1],
+  };
+}
+
 function activity(view: string): OpenChat {
   const live = view === "chat-live";
   const failed = view === "chat-error";
@@ -248,7 +308,7 @@ function activity(view: string): OpenChat {
       ev.turnEnded("t1", "error"),
     );
   } else if (!live) {
-    const preview = photos ? `\n\n![Frame pacing](aura-image:${"a".repeat(64)})` : "";
+    const preview = photos ? "\n\n" + marker : "";
     events.push(
       ev.message(
         "m1",
@@ -364,13 +424,15 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       ],
       current: "work",
     }),
-    messageImages: async () => (view === "chat-images" ? 1 : 0),
-    image: async () => ({
-      mime: "image/png",
-      width: 1,
-      height: 1,
-      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-    }),
+    messageImages: async () =>
+      view === "chat-images"
+        ? {
+            count: 1,
+            typed_units: prompt.length,
+            files: [{ name: "Notes.txt", bytes: brief.length, text_units: brief.length }],
+          }
+        : { count: 0 },
+    image: async () => sampleChart(),
     switchAccount: refuse,
     switchAgent: refuse,
     setModel: refuse,

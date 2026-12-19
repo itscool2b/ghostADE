@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { mayHaveAttachments, presentMessage } from "../../../desktop/src/lib/chat/messageMedia";
 import type { ChatImageContext } from "../../../desktop/src/bindings";
+import { withoutBinary } from "../../../desktop/src/lib/chat/stepText";
 import type { RemoteClient } from "./client";
 import { Markdown } from "./markdown";
 import {
@@ -7,6 +9,8 @@ import {
   type DraftValue,
   IMAGE_TYPES,
   type PreviewSource,
+  type MessageAttachments,
+  storedPictures,
   previewUrl,
 } from "./messages";
 import { Sheet } from "./sheet";
@@ -245,53 +249,123 @@ function Photo({ client, chatId, source, name, full = false }: Picture) {
   );
 }
 
-/** A message has no paths. Ask for a bounded count, then address each photo by context. */
-export function MessageImages(props: ChatMedia & { context: ChatImageContext }) {
+interface SentMedia extends ChatMedia {
+  readonly context: ChatImageContext;
+  readonly text: string;
+}
+
+export function SentMessage(props: SentMedia) {
+  if (!mayHaveAttachments(props.text) && !props.text.includes("Browser selection"))
+    return <>{props.text}</>;
   const key = JSON.stringify([props.client.getState().deviceId, props.chatId, props.context]);
   return <MessagePhotos key={key} {...props} />;
 }
 
-function MessagePhotos({ client, chatId, context }: ChatMedia & { context: ChatImageContext }) {
+function MessagePhotos({ client, chatId, context, text }: SentMedia) {
   const { node, near } = useNear();
-  const [count, setCount] = useState<number | null>(null);
+  const [media, setMedia] = useState<MessageAttachments | null>(null);
   const [failed, setFailed] = useState(false);
   const key = JSON.stringify(context);
   useEffect(() => {
-    if (!near || count !== null || failed) return;
+    if (!near || media !== null || failed) return;
     let live = true;
     void read(client, async () => {
       if (!live) return;
-      const length = await client.messageImages(chatId, JSON.parse(key) as ChatImageContext);
-      if (live) setCount(length);
+      const info = await client.messageImages(chatId, JSON.parse(key) as ChatImageContext);
+      if (live) setMedia(info);
     }).catch(() => {
       if (live) setFailed(true);
     });
     return () => {
       live = false;
     };
-  }, [client, chatId, key, near, count, failed]);
+  }, [client, chatId, key, near, media, failed]);
+  if (!media && !failed) {
+    const before = text.search(/\n\n(?:\[Image(?::| |\])|Attached file: )/);
+    return (
+      <>
+        {before >= 0 ? text.slice(0, before) : text}
+        <span className="remote-inline-images" ref={node}>
+          Loading attachments…
+        </span>
+      </>
+    );
+  }
+  const { prose, cards } = presentMessage(
+    text,
+    media && {
+      ...media,
+      images: Array.from({ length: media.count }, (_, index) => ({
+        name: `Image ${index + 1}`,
+        source: { type: "message" as const, context, index },
+      })),
+      annotations: [],
+    },
+  );
   return (
-    <span ref={node} className="remote-inline-images">
-      {failed && (
-        <button
-          type="button"
-          className="g-button g-button-ghost g-button-44"
-          onClick={() => setFailed(false)}
-        >
-          Retry images
-        </button>
-      )}
-      {Array.from({ length: count ?? 0 }, (_, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: message photos are addressed by their index
-        <Preview
-          key={index}
-          client={client}
-          chatId={chatId}
-          source={{ type: "message", context, index }}
-          name={`Image ${index + 1}`}
-        />
-      ))}
-    </span>
+    <>
+      {prose}
+      <span ref={node} className="remote-inline-images">
+        {failed && (
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-44"
+            onClick={() => setFailed(false)}
+          >
+            Retry attachments
+          </button>
+        )}
+        {cards.map((card, index) => {
+          if (card.type === "file")
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: sent parts do not reorder
+              <details key={`file:${index}`} className="remote-document">
+                <summary>
+                  {card.name} <span>{card.bytes.toLocaleString()} bytes</span>
+                </summary>
+                <pre>{card.text}</pre>
+              </details>
+            );
+          const { name, source } = card.image;
+          return source.type === "message" ? (
+            <Preview
+              key={source.index}
+              client={client}
+              chatId={chatId}
+              source={source}
+              name={name}
+            />
+          ) : null;
+        })}
+      </span>
+    </>
+  );
+}
+
+/** Step output stays literal. Only saved images can load, never a project path or external URL. */
+export function StepOutput({
+  client,
+  chatId,
+  text,
+  images,
+}: ChatMedia & { text: string; images: boolean }) {
+  const { body, pictures } = storedPictures(withoutBinary(text));
+  return (
+    <>
+      {body.trim() && <pre>{body}</pre>}
+      {pictures.length > 0 && !images && <p>Image saved on the computer.</p>}
+      {images &&
+        pictures.map(({ name, hash }, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: streamed entries only append
+          <Preview
+            key={`${hash}:${index}`}
+            client={client}
+            chatId={chatId}
+            name={name}
+            source={{ type: "stored", sha256: hash }}
+          />
+        ))}
+    </>
   );
 }
 
@@ -305,20 +379,11 @@ export const AgentMessage = memo(function AgentMessage({
   text: string;
   images: boolean;
 }) {
-  const parts = useMemo(() => {
-    const pictures: { name: string; hash: string }[] = [];
-    const body = text.replace(
-      /!\[([^\]\n]*)\]\(aura-image:([a-f0-9]{64})\)/g,
-      (_all, name: string, hash: string) => {
-        pictures.push({ name: name || "Image", hash });
-        return images ? "" : "[Image saved on the computer]";
-      },
-    );
-    return { body, pictures };
-  }, [text, images]);
+  const parts = useMemo(() => storedPictures(text), [text]);
   return (
     <>
       {parts.body.trim() && <Markdown text={parts.body} />}
+      {!images && parts.pictures.length > 0 && <p>Image saved on the computer.</p>}
       {images &&
         parts.pictures.map(({ name, hash }, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: streamed entries only append

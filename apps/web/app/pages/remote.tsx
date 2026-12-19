@@ -52,7 +52,8 @@ import { draftFor, type Draft } from "../remote/messages";
 import {
   PhotoPicker,
   PhotoStrip,
-  MessageImages,
+  SentMessage,
+  StepOutput,
   AgentMessage,
   UploadProgress,
 } from "../remote/images";
@@ -1322,7 +1323,17 @@ const Turn = memo(function Turn(props: TurnProps) {
     const rows: ReactNode[] = [];
     let steps: Step[] = [];
     const flush = () => {
-      if (steps.length) rows.push(<Steps key={steps[0]?.key} steps={steps} inside={inside} />);
+      if (steps.length)
+        rows.push(
+          <Steps
+            key={steps[0]?.key}
+            steps={steps}
+            inside={inside}
+            client={client}
+            chatId={chatId}
+            images={images}
+          />,
+        );
       steps = [];
     };
     for (const item of items) {
@@ -1342,9 +1353,10 @@ const Turn = memo(function Turn(props: TurnProps) {
           rows.push(
             sent.kind === "person" ? (
               <div key={item.key} className="remote-user">
-                {item.text}
-                {images && context && (
-                  <MessageImages client={client} chatId={chatId} context={context} />
+                {images && context ? (
+                  <SentMessage client={client} chatId={chatId} context={context} text={item.text} />
+                ) : (
+                  item.text
                 )}
               </div>
             ) : (
@@ -1486,7 +1498,13 @@ function GhostSent({ sent, text }: { readonly sent: SentPrompt; readonly text: s
   );
 }
 
-function Steps({ steps, inside }: { steps: readonly Step[]; inside: boolean }) {
+function Steps({
+  steps,
+  inside,
+  client,
+  chatId,
+  images,
+}: Pick<TurnProps, "client" | "chatId" | "images"> & { steps: readonly Step[]; inside: boolean }) {
   const tools = steps.filter((step) => step.kind === "tool");
   const state = groupResult(tools);
   const one = tools.length === 1 ? tools[0] : undefined;
@@ -1534,7 +1552,7 @@ function Steps({ steps, inside }: { steps: readonly Step[]; inside: boolean }) {
                   <Chevron />
                   {label}
                 </summary>
-                <pre>{details}</pre>
+                <StepOutput client={client} chatId={chatId} text={details} images={images} />
               </details>
             ) : (
               <span className="remote-step-label">{label}</span>

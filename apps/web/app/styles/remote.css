@@ -637,6 +637,7 @@
   margin-left: auto;
 }
 
+.remote-document pre,
 .remote-output pre,
 .remote-failure pre {
   box-sizing: border-box;
@@ -942,6 +943,31 @@
   height: auto;
   margin-top: 6px;
   white-space: normal;
+}
+
+.remote-document {
+  width: 100%;
+  min-width: 0;
+  padding: var(--g-space-8) var(--g-space-12);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-radius-14);
+}
+
+.remote-document summary {
+  min-height: var(--g-control);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.remote-document summary span {
+  margin-inline-start: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+}
+
+.remote-document summary:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: var(--g-space-2);
 }
 
 .remote-preview {

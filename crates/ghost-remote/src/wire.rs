@@ -395,7 +395,7 @@ pub enum Op {
     UploadAbort {
         upload_id: String,
     },
-    /// How many stored photos belong to this message, without sending paths or file metadata.
+    /// Count the photos and identify document boundaries in text already sent to the device.
     MessageImages {
         chat_id: String,
         context: ghost_protocol::composer::ChatImageContext,
@@ -621,6 +621,16 @@ pub struct Look {
     pub appearance: String,
 }
 
+/// Presentation metadata only. No paths, attachment identifiers, contents or account details.
+#[derive(Debug, Default, Serialize)]
+pub struct MessageAttachments {
+    pub count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed_units: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ghost_protocol::composer::MessageFile>,
+}
+
 /// What an [`Op`] returns.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -679,9 +689,7 @@ pub enum Data {
         complete: bool,
     },
     Image(crate::backend::ImagePreview),
-    MessageImages {
-        count: usize,
-    },
+    MessageImages(MessageAttachments),
     /// Whether the relay in front of this computer sends notifications ([`Op::PushRegister`]).
     Registered {
         relay: bool,

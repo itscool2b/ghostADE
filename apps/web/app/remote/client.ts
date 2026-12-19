@@ -40,6 +40,7 @@ import {
   type DraftValue,
   type Preview,
   type PreviewSource,
+  type MessageAttachments,
   updateQueue,
   withPhotos,
 } from "./messages";
@@ -1206,12 +1207,34 @@ export class RemoteClient {
     return this.#request({ op: "image", chat_id: chatId, source, full }) as Promise<Preview>;
   }
 
-  async messageImages(chatId: string, context: ChatImageContext): Promise<number> {
+  async messageImages(chatId: string, context: ChatImageContext): Promise<MessageAttachments> {
     this.#require("chat_images_v1", chatId);
-    const { count } = (await this.#request({ op: "message_images", chat_id: chatId, context })) as {
-      count: number;
-    };
-    return Number.isInteger(count) && count > 0 && count <= 8 ? count : 0;
+    const info = (await this.#request({
+      op: "message_images",
+      chat_id: chatId,
+      context,
+    })) as MessageAttachments;
+    if (
+      !Number.isInteger(info.count) ||
+      info.count < 0 ||
+      info.count > 8 ||
+      (info.typed_units != null &&
+        (!Number.isSafeInteger(info.typed_units) || info.typed_units < 0)) ||
+      (info.files != null &&
+        (!Array.isArray(info.files) ||
+          info.files.length > 8 ||
+          info.files.some(
+            (file) =>
+              typeof file.name !== "string" ||
+              file.name.length > 255 ||
+              !Number.isSafeInteger(file.bytes) ||
+              file.bytes < 0 ||
+              !Number.isSafeInteger(file.text_units) ||
+              file.text_units < 0,
+          )))
+    )
+      throw new Error("The computer returned invalid attachment details.");
+    return info;
   }
 
   #require(feature: string, chatId: string) {

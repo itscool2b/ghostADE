@@ -1819,13 +1819,17 @@ impl Backend for AppBackend {
         &'a self,
         chat_id: &'a str,
         context: ghost_protocol::composer::ChatImageContext,
-    ) -> BoxFuture<'a, Result<usize, BackendError>> {
+    ) -> BoxFuture<'a, Result<ghost_remote::wire::MessageAttachments, BackendError>> {
         Box::pin(async move {
             self.sessions()
                 .map_err(failed)?
                 .chat_message_images(chat_id, context)
                 .await
-                .map(|media| media.images.len())
+                .map(|media| ghost_remote::wire::MessageAttachments {
+                    count: media.images.len(),
+                    typed_units: media.typed_units,
+                    files: media.files,
+                })
                 .map_err(|error| failed(error.into()))
         })
     }
