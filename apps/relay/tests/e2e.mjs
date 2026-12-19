@@ -209,8 +209,8 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await card.getByText("Run `npm test`").waitFor();
     await tab.getByText("Demo agent · Needs you").waitFor();
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-permission.png`) });
-    await tab.getByRole("button", { name: "Open Image 1" }).click();
-    const viewer = tab.getByRole("dialog", { name: "Image 1" });
+    await tab.getByRole("button", { name: "Open sample.png" }).click();
+    const viewer = tab.getByRole("dialog", { name: "sample.png" });
     await viewer.getByRole("img").waitFor();
     await viewer.getByRole("button", { name: "Done" }).click();
     await tab.getByRole("button", { name: "Model and agent" }).click();
@@ -402,6 +402,16 @@ async function browserFlow(engine, launcher, host, first, shots) {
     assert.equal(await agent.inputValue(), "other");
     await pickers.getByRole("button", { name: "Done" }).click();
     await pickers.waitFor({ state: "detached" });
+
+    // A photo without a caption keeps its leading marker and a zero-length text boundary.
+    await tab.locator('.remote-composer input[type="file"]').setInputFiles(photo);
+    await tab.getByRole("button", { name: "Send" }).click();
+    const photoOnly = tab.locator(".remote-user").last();
+    await photoOnly.getByRole("button", { name: "Open sample.png" }).waitFor();
+    assert.equal((await photoOnly.innerText()).trim(), "");
+    await card.getByText("Run `npm test`").waitFor();
+    await tab.getByRole("button", { name: "Stop" }).click();
+    await tab.getByText("Stopped", { exact: true }).waitFor();
 
     // The first device is untouched by the second one leaving.
     await tab.getByRole("button", { name: "All chats" }).click();

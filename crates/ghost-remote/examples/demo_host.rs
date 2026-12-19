@@ -96,7 +96,14 @@ struct Demo {
     /// Photos added to message boxes, by attachment id.
     attached: Mutex<Vec<(String, Attached)>>,
     /// The photos each turn's message carried, by turn.
-    turn_images: Mutex<HashMap<String, Vec<String>>>,
+    turn_images: Mutex<HashMap<String, TurnImages>>,
+}
+
+#[derive(Default)]
+struct TurnImages {
+    ids: Vec<String>,
+    /// The boundary before the first generated image label, in UTF-16 code units.
+    typed_units: u32,
 }
 
 /// A photo added to a chat's message box.
@@ -205,14 +212,14 @@ impl Demo {
 
     /// One scripted turn: read a file, ask to run the tests, finish when that is answered.
     /// `images` are the photos its message carried.
-    async fn turn(self: Arc<Self>, chat_id: String, text: String, images: Vec<String>) {
+    async fn turn(self: Arc<Self>, chat_id: String, text: String, images: TurnImages) {
         let (turn, stop) = {
             let mut chats = self.chats.lock().unwrap();
             let (_, chat) = chats.iter_mut().find(|(id, _)| *id == chat_id).unwrap();
             chat.turns += 1;
             (format!("{chat_id}-t{}", chat.turns), chat.stop.clone())
         };
-        if !images.is_empty() {
+        if !images.ids.is_empty() {
             self.turn_images
                 .lock()
                 .unwrap()
@@ -387,7 +394,7 @@ impl Shared {
         &self,
         chat_id: &str,
         text: String,
-        images: Vec<String>,
+        images: TurnImages,
     ) -> Result<PromptAck, BackendError> {
         let busy = {
             let chats = self.0.chats.lock().unwrap();
@@ -959,11 +966,15 @@ impl Backend for Shared {
                     .collect::<Result<_, _>>()?
             };
             // As the window shows a message with images: its text, then each image named.
+            let images = TurnImages {
+                ids: attachments,
+                typed_units: text.encode_utf16().count() as u32,
+            };
             let mut shown = text;
             for name in &names {
                 shown.push_str(&format!("\n\n[Image: {name}]"));
             }
-            self.start(chat_id, shown.trim_start().to_owned(), attachments)
+            self.start(chat_id, shown, images)
         })
     }
 
@@ -977,19 +988,20 @@ impl Backend for Shared {
                 return Ok(Default::default());
             };
             let images = self.0.turn_images.lock().unwrap();
-            let Some(ids) = images.get(&turn_id) else {
+            let Some(turn) = images.get(&turn_id) else {
                 return Ok(Default::default());
             };
             let attached = self.0.attached.lock().unwrap();
-            Ok(ghost_remote::wire::MessageAttachments {
-                count: ids
+            if !turn.ids.iter().all(|id| {
+                attached
                     .iter()
-                    .filter(|id| {
-                        attached
-                            .iter()
-                            .any(|(known, photo)| known == *id && photo.chat == chat_id)
-                    })
-                    .count(),
+                    .any(|(known, photo)| known == id && photo.chat == chat_id)
+            }) {
+                return Ok(Default::default());
+            }
+            Ok(ghost_remote::wire::MessageAttachments {
+                count: turn.ids.len(),
+                typed_units: Some(turn.typed_units),
                 ..Default::default()
             })
         })
@@ -1019,7 +1031,7 @@ impl Backend for Shared {
                     .lock()
                     .unwrap()
                     .get(&turn_id)
-                    .and_then(|ids| ids.get(index as usize).cloned())
+                    .and_then(|turn| turn.ids.get(index as usize).cloned())
                     .ok_or_else(gone)?,
                 ChatImageSource::Stored { sha256 } => {
                     use sha2::Digest as _;
@@ -1173,7 +1185,7 @@ impl Backend for Shared {
         chat_id: &'a str,
         text: String,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        Box::pin(async move { self.start(chat_id, text, Vec::new()) })
+        Box::pin(async move { self.start(chat_id, text, TurnImages::default()) })
     }
 
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
