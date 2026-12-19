@@ -1,69 +1,144 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { File as FileIcon, Folder, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ComposerAttachment, FileMention } from "../../bindings";
-import type { ComposerTransport } from "../../lib/composer";
+import type { ComposerTransport, StagingTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
-import { AnnotationCard, ChatImageTile } from "./ChatImages";
+import { AnnotationCard, ChatImageTile, ChatFileTile } from "./ChatImages";
 
-export function useComposerContext(chatId: string | undefined, api: ComposerTransport | undefined) {
+type Selection = string | File | ComposerAttachment;
+const LIMIT = "Send up to eight attachments and selections at a time.";
+
+export function useComposerContext(
+  chatId: string | undefined,
+  api: ComposerTransport | undefined,
+  disabled = false,
+) {
   const [draft] = useState(() => composerDraft(chatId, api));
   const saved = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   const { attachments, mentions } = saved;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inFlight = useRef(false);
+  const [failed, setFailed] = useState<Selection[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const queue = useRef(Promise.resolve());
   const active = useRef(true);
+  const stage = !chatId && api && "finish" in api ? (api as StagingTransport) : null;
+  const available = Boolean(api && (stage || chatId) && !disabled);
+  const destination = chatId ?? "";
+  const dropTarget = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
+      if (stage)
+        for (const file of draft.getSnapshot().attachments)
+          void stage.finish(null, file.id).catch(() => {});
     };
-  }, []);
+  }, [stage, draft]);
 
-  const run = async (action: () => Promise<ComposerAttachment | null>): Promise<void> => {
-    if (inFlight.current || !api || !chatId || !draft.getSnapshot().ready) return;
-    if (draft.getSnapshot().attachments.length + draft.getSnapshot().annotations.length >= 8) {
-      setError("Send up to eight attachments at a time.");
+  const run = (action: () => Promise<void>) => {
+    if (!api || !draft.getSnapshot().ready) return Promise.resolve();
+    setBusy(true);
+    const work = queue.current.then(async () => {
+      if (!active.current) return;
+      setError(null);
+      setFailed([]);
+      try {
+        await action();
+      } catch (error) {
+        if (active.current) setError(errorMessage(error));
+      }
+    });
+    queue.current = work;
+    return work.finally(() => {
+      if (active.current && queue.current === work) setBusy(false);
+    });
+  };
+  const add = (item: ComposerAttachment, replace?: string | null) => {
+    const current = draft.getSnapshot();
+    const items = current.attachments.filter((file) => file.id !== replace);
+    if (!active.current && stage) {
+      void stage.finish(null, item.id).catch(() => {});
       return;
     }
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const item = await action();
-      if (item) {
-        const items = draft.getSnapshot().attachments;
-        draft.update({
-          attachments: items.some((value) => value.id === item.id) ? items : [...items, item],
-        });
+    if (items.length + current.annotations.length >= 8) {
+      if (stage) void stage.finish(null, item.id).catch(() => {});
+      throw new Error(LIMIT);
+    }
+    if (!items.some((file) => file.id === item.id)) items.push(item);
+    draft.update({ attachments: items });
+  };
+  const importAll = async (selection: readonly Selection[]) => {
+    if (!api) return;
+    const retry: Selection[] = [];
+    const messages: string[] = [];
+    for (const source of selection.slice(0, 8)) {
+      if (!active.current) return;
+      const current = draft.getSnapshot();
+      if (current.attachments.length + current.annotations.length >= 8) {
+        messages.push(LIMIT);
+        break;
       }
-    } catch (error) {
-      if (active.current) setError(errorMessage(error));
-    } finally {
-      inFlight.current = false;
-      if (active.current) setBusy(false);
+      try {
+        if (typeof source === "string") add(await api.import(destination, source));
+        else if ("id" in source) add(source);
+        else {
+          if (source.size > 12 * 1024 * 1024) throw new Error("The file exceeds 12 MiB.");
+          const name = source.name === "image.png" ? undefined : source.name;
+          add(
+            await api.paste(
+              destination,
+              Array.from(new Uint8Array(await source.arrayBuffer())),
+              name,
+            ),
+          );
+        }
+      } catch (error) {
+        const name = typeof source === "string" ? source.split(/[\\/]/).at(-1) : source.name;
+        messages.push(`${name || "Attachment"} · ${errorMessage(error)}`);
+        retry.push(source);
+      }
+    }
+    if (selection.length > 8 && !messages.includes(LIMIT)) messages.push(LIMIT);
+    if (active.current && messages.length) {
+      setError(messages.join(" "));
+      setFailed(retry);
     }
   };
-  const runRef = useRef(run);
-  runRef.current = run;
+  const addFiles = (selection: readonly Selection[]) => run(() => importAll(selection));
+  const importRef = useRef(addFiles);
+  importRef.current = addFiles;
 
   useEffect(() => {
-    if (!chatId || !api || !isTauri()) return;
+    if (!available || !isTauri()) return;
     let disposed = false;
     let stop: (() => void) | undefined;
     void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type !== "drop") return;
-        const paths = event.payload.paths;
-        void (async () => {
-          for (const path of paths.slice(0, 8)) {
-            if (disposed) break;
-            await runRef.current(() => api.import(chatId, path));
-          }
-        })();
+      .onDragDropEvent(({ payload }) => {
+        if (disposed) return;
+        if (payload.type === "leave") {
+          setDragging(false);
+          return;
+        }
+        const target = dropTarget.current;
+        if (!target || !target.getClientRects().length || document.querySelector("dialog[open]"))
+          return;
+        if (payload.type === "enter") setDragging(true);
+        if (payload.type === "drop") {
+          setDragging(false);
+          void importRef.current(payload.paths);
+        }
       })
       .then((unlisten) => {
         if (disposed) unlisten();
@@ -74,10 +149,37 @@ export function useComposerContext(chatId: string | undefined, api: ComposerTran
       disposed = true;
       stop?.();
     };
-  }, [chatId, api]);
+  }, [available]);
 
   return {
     attachments,
+    drop: {
+      ref: dropTarget,
+      "data-dragging": dragging && available ? "" : undefined,
+      onDragOver(event: DragEvent<HTMLDivElement>) {
+        if (available && event.dataTransfer.types.includes("Files")) {
+          event.preventDefault();
+          setDragging(true);
+        }
+      },
+      onDragLeave() {
+        setDragging(false);
+      },
+      onDrop(event: DragEvent<HTMLDivElement>) {
+        setDragging(false);
+        if (!available || !event.dataTransfer.files.length) return;
+        event.preventDefault();
+        // Native drops arrive with full paths. Keep all path and credential checks on that route.
+        if (!isTauri()) void addFiles(Array.from(event.dataTransfer.files));
+      },
+    },
+    onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+      if (!available || !event.clipboardData?.files?.length) return;
+      event.preventDefault();
+      void addFiles(Array.from(event.clipboardData.files));
+    },
+    retry: failed.length ? () => addFiles(failed) : null,
+    fileText: api?.text ? (id: string) => api.text?.(destination, id) : undefined,
     annotations: saved.annotations,
     editAnnotation: (index: number, note: string) =>
       draft.update({
@@ -102,11 +204,14 @@ export function useComposerContext(chatId: string | undefined, api: ComposerTran
     consume: (sent: import("../../bindings").ComposerInput, onlyMatching = false) => {
       draft.consume(sent, onlyMatching);
       setError(null);
+      setFailed([]);
     },
-    removeAttachment: (id: string) =>
+    removeAttachment: (id: string) => {
+      if (stage) void stage.finish(null, id).catch(() => {});
       draft.update({
         attachments: draft.getSnapshot().attachments.filter((item) => item.id !== id),
-      }),
+      });
+    },
     removeMention: (path: string) =>
       draft.update({ mentions: draft.getSnapshot().mentions.filter((item) => item !== path) }),
     addMention: (path: string) => {
@@ -116,43 +221,36 @@ export function useComposerContext(chatId: string | undefined, api: ComposerTran
       }
       draft.update({ mentions: mentions.includes(path) ? mentions : [...mentions, path] });
     },
-    pick: () => (api && chatId ? run(() => api.pick(chatId)) : Promise.resolve()),
-    /**
-     * Adds an image the page made (the canvas's drawing), in place of `replace` while that is
-     * still attached; its attachment, or `null` when it was not added.
-     */
+    pick: () =>
+      run(async () => {
+        if (!api || !available) return;
+        const files = await api.pick(destination);
+        if (files) await importAll(Array.isArray(files) ? files : [files]);
+      }),
+    /** Replace an existing canvas image only after its new version was saved. */
     pasteImage: async (
       bytes: Uint8Array,
       name: string,
       replace: string | null,
     ): Promise<string | null> => {
       if (!api || !chatId) return null;
-      if (replace && draft.getSnapshot().attachments.some((item) => item.id === replace))
-        draft.update({
-          attachments: draft.getSnapshot().attachments.filter((item) => item.id !== replace),
-        });
       let added: string | null = null;
       await run(async () => {
         const item = await api.paste(chatId, Array.from(bytes), name);
+        add(item, replace);
         added = item.id;
-        return item;
       });
       return added;
     },
-    paste: (file: File) =>
-      api && chatId
-        ? run(async () => {
-            if (file.size > 12 * 1024 * 1024) throw new Error("The image exceeds 12 MiB.");
-            return api.paste(chatId, Array.from(new Uint8Array(await file.arrayBuffer())));
-          })
-        : Promise.resolve(),
   };
 }
 
 export function ContextChips({
   context,
+  readOnly = false,
 }: {
   readonly context: ReturnType<typeof useComposerContext>;
+  readonly readOnly?: boolean;
 }) {
   const tray = useRef<HTMLElement>(null);
   const count = context.annotations.length;
@@ -186,24 +284,15 @@ export function ContextChips({
           <ChatImageTile
             key={item.id}
             image={{ name: item.name, source: { type: "attachment", id: item.id } }}
-            onRemove={() => context.removeAttachment(item.id)}
+            onRemove={readOnly ? undefined : () => context.removeAttachment(item.id)}
           />
         ) : (
-          <span
-            className="composer-context-chip"
+          <ChatFileTile
             key={item.id}
-            title={`${item.name} · ${Math.ceil(item.bytes / 1024)} KB`}
-          >
-            <FileIcon size={14} />
-            <span>{item.name}</span>
-            <button
-              type="button"
-              aria-label={`Remove ${item.name}`}
-              onClick={() => context.removeAttachment(item.id)}
-            >
-              <X size={12} />
-            </button>
-          </span>
+            file={item}
+            load={context.fileText}
+            onRemove={readOnly ? undefined : () => context.removeAttachment(item.id)}
+          />
         ),
       )}
       {context.mentions.map((path) => (

@@ -1,5 +1,14 @@
 import { AgentMark, PixelLoader, Wing } from "@ghost/ui/graphite";
-import { ArrowUp, Check, ChevronDown, Folder, FolderOpen, RefreshCw, Search } from "lucide-react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import {
   type CSSProperties,
   Fragment,
@@ -28,6 +37,7 @@ import { holdFirstMessage } from "../../lib/chat/firstMessage";
 import { chosenMatch, projectSourceFolder } from "../../lib/chat/newChatContext";
 import { WorktreeChoice } from "../../lib/chat/worktreeChoice";
 import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib/chatInterface";
+import { stagingApi, type StagingTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";
@@ -38,6 +48,8 @@ import { type WorktreeChatApi, worktreeChatApi } from "../../lib/worktreeChat";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { TerminalSheet } from "../TerminalSheet";
 import { projectName } from "./ChatList";
+import { ChatImagesProvider } from "./ChatImages";
+import { ContextChips, useComposerContext } from "./ComposerContext";
 import { FolderBusy } from "./FolderBusy";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
@@ -189,6 +201,7 @@ export function NewChat({
   recoveryApi = worktreeRecoveryApi,
   folderBusy = folderBusyApi,
   loginTransport,
+  attachmentsApi = stagingApi,
 }: {
   readonly agents: readonly AgentEntry[] | null;
   readonly refreshing: boolean;
@@ -202,6 +215,7 @@ export function NewChat({
   readonly folderBusy?: Pick<FolderBusyApi, "stop">;
   /** The terminal an agent's sign-in runs in; previews give a synthetic one. */
   readonly loginTransport?: TerminalTransport;
+  readonly attachmentsApi?: StagingTransport;
 }) {
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   const organization = useSyncExternalStore(
@@ -426,7 +440,9 @@ export function NewChat({
   // Type first: what the person writes before choosing goes to the chat this makes.
   const [message, setMessage] = useState("");
   const messageBox = useRef<HTMLTextAreaElement>(null);
-  const hasMessage = !terminalMode && message.trim() !== "";
+  const starting = state.creating || worktree.creating || submitting;
+  const context = useComposerContext(undefined, attachmentsApi, terminalMode || starting);
+  const hasMessage = !terminalMode && (message.trim() !== "" || context.attachments.length > 0);
   // The box takes the keyboard as the page opens, so typing starts at once.
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
@@ -437,7 +453,15 @@ export function NewChat({
   const created = (chat: ChatSummary) => {
     const opensIn = terminalSupported(chat.agent_id, agents) ? interfaceChoice : "chat";
     chatInterfaces.set(chat.id, opensIn);
-    if (opensIn === "chat") holdFirstMessage(chat.id, message);
+    if (opensIn === "chat") {
+      holdFirstMessage(chat.id, message, { files: context.attachments, api: attachmentsApi });
+      // The new chat now owns the selection. Do not release those ids on unmount.
+      context.consume({
+        text: "",
+        attachments: context.attachments.map((file) => file.id),
+        mentions: [],
+      });
+    }
     onCreated(chat);
   };
   // Rust reviews the worktree for the chosen agent, or the first one that can run until one is.
@@ -490,6 +514,7 @@ export function NewChat({
     (state.folder !== null || knownFolder !== "") &&
     !addingFolder &&
     !submitting &&
+    (terminalMode || !context.busy) &&
     !worktree.creating &&
     !state.creating &&
     state.maintenanceBusy !== "update";
@@ -516,7 +541,6 @@ export function NewChat({
       ),
   );
   const selectedState = selected ? choiceState(selected) : null;
-  const starting = state.creating || worktree.creating || submitting;
   const startLabel = hasMessage
     ? "Start chat and send"
     : terminalMode
@@ -623,7 +647,12 @@ export function NewChat({
        * Type first (owner, 17 November 2026): the message box leads, as the Grok Bot app's new
        * chat does, with the agent, the folder and Chat or Terminal as chips under the words.
        */}
-      <div className="new-chat-card" data-layout="type-first">
+      <div className="new-chat-card" data-layout="type-first" {...context.drop}>
+        {!terminalMode ? (
+          <ChatImagesProvider chatId="" api={attachmentsApi.images}>
+            <ContextChips context={context} readOnly={starting} />
+          </ChatImagesProvider>
+        ) : null}
         {terminalMode ? (
           <p className="new-chat-terminal-note" data-testid="new-chat-terminal-note">
             {selected?.name ?? "The agent"} opens in its own terminal here: type to it there once it
@@ -639,6 +668,8 @@ export function NewChat({
             placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
             rows={3}
             value={message}
+            readOnly={starting}
+            onPaste={context.onPaste}
             onChange={(event) => setMessage(event.currentTarget.value)}
             onKeyDown={(event) => {
               // Enter sends, as in a chat; Shift+Enter starts a new line.
@@ -650,6 +681,18 @@ export function NewChat({
         )}
         <div className="new-chat-controls">
           <div className="new-chat-chips">
+            {!terminalMode ? (
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-icon g-button-28"
+                aria-label="Files and images"
+                title="Attach files or images. You can also paste or drop them here."
+                disabled={starting || context.busy}
+                onClick={() => void context.pick()}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
+            ) : null}
             <div className="new-chat-agents" data-testid="new-chat-agent" data-tour="agents">
               {agents === null ? (
                 <span className="new-chat-scan" role="status">
@@ -1018,6 +1061,21 @@ export function NewChat({
         ) : null}
       </div>
       <div className="new-chat-below">
+        {!terminalMode && context.error ? (
+          <div className="ui-error new-chat-error" role="alert">
+            {context.error}
+            {context.retry ? (
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-24"
+                disabled={starting || context.busy}
+                onClick={context.retry}
+              >
+                Retry attachments
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <WorktreeNotes view={worktree} />
         {managedPicked ? (
           <p className="ui-error" role="alert">

@@ -252,6 +252,7 @@ ${value}`
   return (
     <div
       className="chat-composer"
+      {...context.drop}
       data-tour="composer"
       data-working={working ? "" : undefined}
       data-received={received ? "" : undefined}
@@ -333,14 +334,7 @@ ${value}`
               const shape = secretShape(pasted);
               if (shape) setPastedKey({ shape, pasted });
             }
-            if (!contextApi) return;
-            const image = Array.from(event.clipboardData.files).find((file) =>
-              file.type.startsWith("image/"),
-            );
-            if (image) {
-              event.preventDefault();
-              void context.paste(image);
-            }
+            context.onPaste(event);
           }}
           onChange={(event) => {
             dictation?.interrupt();
@@ -473,6 +467,16 @@ ${value}`
           Retry draft save
         </button>
       ) : null}
+      {context.retry ? (
+        <button
+          type="button"
+          disabled={context.busy}
+          className="g-button g-button-ghost g-button-24 chat-composer-retry"
+          onClick={context.retry}
+        >
+          Retry attachments
+        </button>
+      ) : null}
       {variable && variables ? (
         <VariableDialog
           projectId={variables.projectId}
@@ -515,6 +519,7 @@ export function AddMenu({
   return (
     <Popover
       label="Add to message"
+      tour="attachments"
       className="chat-add-popover"
       tip={
         variables ? "Add files, images, a drawing or a secret" : "Add files, images or a drawing"
@@ -538,7 +543,7 @@ export function AddMenu({
             <span className="picker-choice-copy">
               <strong>Files and images</strong>
               <small id={attachHint}>
-                Or drop them on the box, or paste an image. Type @ for a project file.
+                Paste or drop up to eight. PDFs and DOCX send text only. Type @ for a project file.
               </small>
             </span>
           </button>

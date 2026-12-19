@@ -306,7 +306,15 @@ export function Transcript({
       )
         continue;
       if (item.kind === "user")
-        prompt = { key: JSON.stringify([segment.key, item.key]), text: item.text };
+        prompt = {
+          key: JSON.stringify([segment.key, item.key]),
+          text: item.text,
+          media: item.steering
+            ? { type: "steering", message_id: item.key.slice("user:".length) }
+            : segment.turnId
+              ? { type: "turn", turn_id: segment.turnId }
+              : undefined,
+        };
       if (item.kind !== "tool" && item.kind !== "thought") {
         addItem(index, item);
         continue;
@@ -448,12 +456,10 @@ export function Transcript({
             }}
             images={{ type: "queued", prompt_id: sending.prompt_id }}
           />
-          {sending.parts.some((part) => part.type !== "text") ? (
+          {sending.parts.some((part) => part.type === "mention") ? (
             <ul aria-label="Message attachments">
               {sending.parts.flatMap((part) =>
-                part.type === "image" ? (
-                  <li key={`image:${part.blob}`}>Attached image ({part.mime})</li>
-                ) : part.type === "mention" ? (
+                part.type === "mention" ? (
                   <li key={`mention:${part.path}`}>Mentioned file: {part.path}</li>
                 ) : (
                   []

@@ -1230,7 +1230,7 @@ describe("turns and the transcript", () => {
       <Transcript state={state} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
     );
     expect(html).toContain('data-test-prompt-id="image-prompt"');
-    expect(html).toContain("Attached image (image/png)");
+    expect(html).not.toContain("Attached image (image/png)");
     expect(html).toContain("Mentioned file: src/main.rs");
     expect(html).toContain("Sending");
     expect(html.match(/data-test-kind="user"/g)).toHaveLength(1);

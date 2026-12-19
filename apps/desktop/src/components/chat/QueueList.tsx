@@ -1,9 +1,47 @@
 import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { QueuedPrompt } from "../../bindings";
+import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { ChatImageTile, useMessageMedia } from "./ChatImages";
+import { fileIcon } from "./FileLink";
+
+function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
+  const automated = queuedWords(row.preview, row.origin);
+  const { media, pending } = useMessageMedia(
+    automated === null ? { type: "queued", prompt_id: row.prompt_id } : undefined,
+    row.preview,
+  );
+  const { prose, cards } = presentMessage(row.preview, media, true);
+  const words =
+    automated ?? (pending && mayHaveAttachments(row.preview) ? "Loading attachments…" : prose);
+  const names = cards.map((card) => (card.type === "file" ? card.name : card.image.name));
+  return (
+    <span className="chat-queue-preview">
+      {cards.slice(0, 3).map((card, index) => {
+        if (card.type === "image")
+          return <ChatImageTile key={JSON.stringify(card.image.source)} image={card.image} />;
+        const Icon = fileIcon(card.name);
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the attachment list remains fixed during message edits.
+          <span key={index} title={card.name}>
+            <Icon size={15} aria-label={card.name} />
+          </span>
+        );
+      })}
+      {cards.length > 3 ? <span className="ui-muted">+{cards.length - 3}</span> : null}
+      <span
+        title={[words, ...names].filter(Boolean).join("\n")}
+        data-testid="queued-preview"
+        data-ghost={automated === null ? undefined : ""}
+      >
+        {words.trim() ? words : names.join(", ") || "(empty)"}
+      </span>
+    </span>
+  );
+}
 
 /** The row action that keeps focus after a move or an edit re-renders the queue. */
 type RowAction = "edit" | "up" | "down";
@@ -230,13 +268,7 @@ export function QueueList({
                 />
               ) : (
                 <>
-                  <span
-                    title={row.preview}
-                    data-testid="queued-preview"
-                    data-ghost={queuedWords(row.preview, row.origin) === null ? undefined : ""}
-                  >
-                    {queuedWords(row.preview, row.origin) ?? (row.preview || "(empty)")}
-                  </span>
+                  <QueuedPreview row={row} />
                   {row.held ? <span className="chat-held">held</span> : null}
                   {onEdit || onMove ? (
                     <span className="chat-queue-actions">

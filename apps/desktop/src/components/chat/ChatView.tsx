@@ -169,12 +169,22 @@ export function ChatView({
   useEffect(() => () => speechPlayer.stop(), []);
   // New chat's first message (type first): sent once as the chat opens, as its message box would
   // send it. Words that cannot go wait in the message box instead of being lost.
+  const [firstPending, setFirstPending] = useState(false);
+  const [firstError, setFirstError] = useState<string | null>(null);
   useEffect(() => {
     const first = takeFirstMessage(chatId);
     if (first === null) return;
-    void store.send(first).then((sent) => {
-      if (!sent) composerDraft(chatId, transport.composer).update({ text: first });
-    });
+    setFirstPending(true);
+    void first
+      .then(async ({ text, attachments, error }) => {
+        const context = attachments.length
+          ? { attachments: attachments.map((file) => file.id), mentions: [] }
+          : undefined;
+        if (!error && (await store.send(text, context))) return;
+        composerDraft(chatId, transport.composer).recoverFirst(text, attachments);
+        if (error) setFirstError(error);
+      })
+      .finally(() => setFirstPending(false));
   }, [chatId, store, transport]);
   const terminalOpen = useSyncExternalStore(
     terminals?.subscribe ?? noSubscribe,
@@ -1990,6 +2000,7 @@ export function ChatView({
                       <Composer
                         preferSteer={coordinator}
                         blocked={
+                          firstPending ||
                           pendingRequests.length > 0 ||
                           !handoffLoaded ||
                           canContinueHere ||
@@ -2007,8 +2018,11 @@ export function ChatView({
                         controls={controls}
                         status={status}
                         commands={state.lists?.commands ?? []}
-                        error={state.sendError}
-                        onSend={(text, context) => store.send(text, context)}
+                        error={state.sendError ?? firstError}
+                        onSend={(text, context) => {
+                          setFirstError(null);
+                          return store.send(text, context);
+                        }}
                         onRedirect={
                           coordinator &&
                           state.phase === "live" &&
