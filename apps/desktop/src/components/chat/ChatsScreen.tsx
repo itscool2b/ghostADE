@@ -371,6 +371,7 @@ export function ChatsScreen({
     readonly projectId: string | null;
     readonly task: boolean;
   } | null>(null);
+  const [autoDeleteDays, setAutoDeleteDays] = useState(0);
   const members = useCoordinationMembers(coordinator, coordination);
   const member = coordination && selected ? members.get(selected) : undefined;
   // Leaving the chats for Settings ends what was being read aloud, as closing its chat does
@@ -384,6 +385,7 @@ export function ChatsScreen({
       (saved) => {
         if (!live) return;
         setDefaultAgent(saved.preferences.general.default_agent);
+        setAutoDeleteDays(saved.preferences.general.auto_delete_days);
         // The voice answers are read in, chosen in Settings > Voice.
         speechPlayer.setVoice(saved.preferences.general.speech_voice ?? null);
         // A profile still in setup is not offered the tour; setup's end offers it.
@@ -452,6 +454,26 @@ export function ChatsScreen({
   useEffect(() => {
     void workspace?.refresh();
   }, [workspace, chatIds]);
+  // A quiet startup and an hourly pass. The host reads this profile's policy on each pass.
+  useEffect(() => {
+    if (!workspace?.api.maintain || !active) return;
+    const maintain = workspace.api.maintain;
+    let disposed = false;
+    const sweep = async () => {
+      try {
+        const changed = await maintain();
+        if (!disposed && changed) await Promise.all([app.reloadChats(), workspace.refresh()]);
+      } catch {
+        // Storage may still be opening or paused. Retry on the next pass.
+      }
+      if (!disposed) timer = window.setTimeout(sweep, 60 * 60 * 1000);
+    };
+    let timer = window.setTimeout(sweep, 15_000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, workspace, app]);
   const liveById = new Map(snapshot.chats?.map((chat) => [chat.id, chat]));
   const displayed = organization.data
     ? organization.data.chats
@@ -1125,6 +1147,8 @@ export function ChatsScreen({
       {optionsEntry && workspace ? (
         <ChatActionsDialog
           entry={optionsEntry}
+          autoDeleteDays={autoDeleteDays}
+          onDeleted={() => void app.reloadChats()}
           chat={liveById.get(optionsEntry.chat.id) ?? optionsEntry.chat}
           store={workspace}
           transport={transport}

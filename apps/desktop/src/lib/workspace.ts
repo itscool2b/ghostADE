@@ -23,6 +23,8 @@ export const workspaceApi = {
   setRole: (id: string, role: ChatRole, choice: RoleModel | null) =>
     settle(commands.chatSetRole(id, role, choice)),
   archive: (id: string, archived: boolean) => settle(commands.chatArchive(id, archived)),
+  maintain: () => settle(commands.chatMaintenance()),
+  deleteArchived: (id: string, updatedAt: number) => settle(commands.chatDelete(id, updatedAt)),
   move: (id: string, request: ChatMove) => settle(commands.chatMove(id, request)),
   preview: (folderId: string) => settle(commands.chatCreatePreview(folderId)),
   /** What a picked folder already is: its projects (Rust compares canonical folders) and
@@ -30,7 +32,9 @@ export const workspaceApi = {
   folderMatches: (path: string) => settle(commands.workspaceFolderMatches(path)),
   createChat: (request: ProjectChatCreate) => settle(commands.chatProjectCreate(request)),
 };
-export type WorkspaceApi = typeof workspaceApi;
+type Cleanup = "maintain" | "deleteArchived";
+export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup> &
+  Partial<Pick<typeof workspaceApi, Cleanup>>;
 export interface WorkspaceView {
   readonly data: WorkspaceSnapshot | null;
   /** Last project created from this window, once the snapshot includes it. */

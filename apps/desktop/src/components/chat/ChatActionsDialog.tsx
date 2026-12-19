@@ -56,6 +56,8 @@ export function MoveBusyWarning({
 
 export function ChatActionsDialog({
   entry,
+  autoDeleteDays = 0,
+  onDeleted,
   chat,
   store,
   transport,
@@ -63,6 +65,8 @@ export function ChatActionsDialog({
   onClose,
 }: {
   readonly entry: WorkspaceChat;
+  readonly autoDeleteDays?: number;
+  readonly onDeleted?: () => void;
   readonly chat: ChatSummary;
   readonly store: WorkspaceStore;
   readonly transport: Transport;
@@ -78,6 +82,7 @@ export function ChatActionsDialog({
   const [checkError, setCheckError] = useState<string | null>(null);
   // This dialog's own work only: another screen's change never disables it. Stop goes straight
   // to the session, beside whatever else runs.
+  const [review, setReview] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +160,58 @@ export function ChatActionsDialog({
       },
     );
   };
+  const remove = store.api.deleteArchived;
+  const auto = entry.auto_archived_at;
+  const deletion =
+    auto != null && !entry.pinned && autoDeleteDays > 0
+      ? new Date(Math.max(auto, entry.chat.updated_at) + autoDeleteDays * 86_400_000)
+      : null;
+  if (review !== null && remove) {
+    const cancel = () => {
+      setReview(null);
+      setError(null);
+    };
+    return (
+      <Modal key="delete" title="Delete this chat?" onClose={cancel} closeDisabled={saving}>
+        <p>
+          Permanently remove {chat.title || "this chat"}, its messages and unshared attachments from
+          this profile. Project files stay on disk. You cannot undo this.
+        </p>
+        {error ? (
+          <p role="alert" className="ui-error">
+            {error}
+          </p>
+        ) : null}
+        <div className="g-dialog-actions">
+          <button
+            type="button"
+            className="g-button"
+            data-autofocus=""
+            disabled={saving}
+            onClick={cancel}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="g-button g-button-danger"
+            disabled={saving}
+            onClick={() =>
+              run(
+                () => remove(chat.id, review),
+                () => {
+                  onDeleted?.();
+                  onClose();
+                },
+              )
+            }
+          >
+            {saving ? "Deleting..." : "Delete permanently"}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="Chat options" onClose={onClose}>
       <form
@@ -197,7 +254,28 @@ export function ChatActionsDialog({
           >
             {entry.archived ? "Restore chat" : "Archive chat"}
           </button>
-          <p>Archived chats stay saved and can be restored from the sidebar.</p>
+          {entry.archived && !entry.pinned && remove ? (
+            <button
+              type="button"
+              className="g-button"
+              disabled={saving || live}
+              onClick={() => {
+                setError(null);
+                setReview(entry.chat.updated_at);
+              }}
+            >
+              Delete chat...
+            </button>
+          ) : null}
+          <p>
+            {entry.pinned
+              ? "Pinned chats are protected from cleanup."
+              : deletion
+                ? `Automatically archived. Eligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep it.`
+                : auto != null
+                  ? "Automatically archived. Automatic deletion is off."
+                  : "Chats you archive yourself stay saved until you delete them."}
+          </p>
         </div>
         <div className="dialog-section">
           <label className="ui-field">
