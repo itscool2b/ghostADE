@@ -8,8 +8,8 @@ import {
   type PromptAck,
   type SteeringAck,
 } from "../bindings";
-import { type DictationApi, dictationApi } from "./dictation";
 import type { ChatImagesApi } from "./chatImages";
+import { type DictationApi, dictationApi } from "./dictation";
 import { settle } from "./ipc";
 
 export type ComposerContext = Pick<ComposerInput, "attachments" | "mentions" | "annotations">;

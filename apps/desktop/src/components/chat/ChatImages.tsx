@@ -2,13 +2,13 @@ import { CopyButton } from "@ghost/ui/graphite";
 import {
   CodeXml,
   ImageOff,
+  Maximize2,
   MousePointer2,
   Pencil,
   RotateCcw,
   X,
   ZoomIn,
   ZoomOut,
-  Maximize2,
 } from "lucide-react";
 import {
   createContext,
@@ -26,8 +26,8 @@ import { type ChatImagesApi, ImagePreviews } from "../../lib/chatImages";
 import { formatBytes } from "../../lib/dataCleanup";
 import { errorMessage } from "../../lib/errors";
 import { AnnotationDetails } from "../browser/AnnotationDetails";
-import { Modal } from "./Modal";
 import { fileIcon } from "./FileLink";
+import { Modal } from "./Modal";
 
 const Context = createContext<{
   api: ChatImagesApi;

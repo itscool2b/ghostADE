@@ -14,7 +14,7 @@ import type { ComposerAttachment, FileMention } from "../../bindings";
 import type { ComposerTransport, StagingTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
-import { AnnotationCard, ChatImageTile, ChatFileTile } from "./ChatImages";
+import { AnnotationCard, ChatFileTile, ChatImageTile } from "./ChatImages";
 
 type Selection = string | File | ComposerAttachment;
 type FailedImport = { readonly source: Selection; readonly name: string; readonly reason: string };

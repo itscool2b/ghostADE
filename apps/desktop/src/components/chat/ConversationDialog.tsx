@@ -9,7 +9,7 @@ import type {
   SessionStatus,
 } from "../../bindings";
 import { splitMemoryContext, withoutMemory } from "../../lib/chat/memoryContext";
-import { presentMessage, mayHaveAttachments } from "../../lib/chat/messageMedia";
+import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { hasProcess } from "../../lib/chat/transcript";
 import type { ConversationTransport } from "../../lib/conversation";
 import { errorMessage } from "../../lib/errors";

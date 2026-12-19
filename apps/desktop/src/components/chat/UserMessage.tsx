@@ -9,9 +9,9 @@ import {
 } from "lucide-react";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { ChatImageContext } from "../../bindings";
-import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { parseHandoff } from "../../lib/chat/handoff";
 import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
+import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
 import { steeringState, type UserItem } from "../../lib/chat/transcript";
 import { Answer } from "../Markdown";

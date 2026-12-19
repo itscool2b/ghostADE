@@ -13,13 +13,13 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import type { ChatImageContext } from "../../bindings";
 import { mayHaveAttachments, messageSummary } from "../../lib/chat/messageMedia";
-import { useMessageMedia } from "./ChatImages";
 import {
   captureReadingAnchor,
   type ReadingAnchor,
   readingAnchorOffset,
 } from "../../lib/chat/readingAnchor";
 import type { StickToBottom } from "../../lib/stick";
+import { useMessageMedia } from "./ChatImages";
 
 export interface TranscriptRow {
   readonly key: string;
