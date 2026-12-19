@@ -117,10 +117,12 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.getByRole("button", { name: "Remove notes.txt" }).click();
       await page.getByRole("button", { name: "Remove report.docx" }).click();
       await page.getByRole("button", { name: "Fail image reads" }).click();
-      await attachFiles("drop", ["brief.txt"]);
-      await page.getByRole("button", { name: "Retry attachments" }).waitFor();
+      await attachFiles("drop", ["brief.txt", "other.txt"]);
+      await page.getByRole("button", { name: "Dismiss other.txt" }).click();
       await page.getByRole("button", { name: "Recover image reads" }).click();
-      await page.getByRole("button", { name: "Retry attachments" }).click();
+      await attachFiles("paste", ["later.txt"]);
+      await page.getByRole("button", { name: "Remove later.txt" }).click();
+      await page.getByRole("button", { name: "Retry brief.txt" }).click();
       await page.getByRole("button", { name: "Remove brief.txt" }).click();
       await page.locator('summary[aria-label="Add to message"]').click();
       await page.getByRole("button", { name: "Files and images", exact: true }).click();

@@ -467,16 +467,6 @@ ${value}`
           Retry draft save
         </button>
       ) : null}
-      {context.retry ? (
-        <button
-          type="button"
-          disabled={context.busy}
-          className="g-button g-button-ghost g-button-24 chat-composer-retry"
-          onClick={context.retry}
-        >
-          Retry attachments
-        </button>
-      ) : null}
       {variable && variables ? (
         <VariableDialog
           projectId={variables.projectId}

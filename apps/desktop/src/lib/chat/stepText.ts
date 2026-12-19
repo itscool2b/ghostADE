@@ -21,7 +21,11 @@ export function diagnosticText(text: string): string {
       /((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic)\s+)?[^\s"',}]+/gi,
       "$1[redacted]",
     )
-    .replace(/(\b(?:bearer|basic)\s+)[a-z\d-._~+/=]{8,}/gi, "$1[redacted]")
+    .replace(/(\b(?:bearer|basic)\s+)[a-z\d._~+/=-]{8,}/gi, "$1[redacted]")
+    .replace(
+      /(--(?:token|password|api[_-]?key|secret)\s+)(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)/gi,
+      "$1[redacted]",
+    )
     .replace(
       /((?:token|password|passwd|api[_-]?key|secret|cookie)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi,
       "$1[redacted]",

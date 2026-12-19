@@ -266,6 +266,29 @@
   overscroll-behavior: contain;
 }
 
+.chat-attachment-problem {
+  display: flex;
+  flex: 1 0 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--g-space-6);
+  color: var(--g-red);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.chat-attachment-problem > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--g-fg-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-attachment-problem strong {
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
+}
+
 :is(.chat-composer, .new-chat-card)[data-dragging] {
   outline: 1px solid var(--g-focus);
   outline-offset: -1px;

@@ -1064,16 +1064,6 @@ export function NewChat({
         {!terminalMode && context.error ? (
           <div className="ui-error new-chat-error" role="alert">
             {context.error}
-            {context.retry ? (
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-24"
-                disabled={starting || context.busy}
-                onClick={context.retry}
-              >
-                Retry attachments
-              </button>
-            ) : null}
           </div>
         ) : null}
         <WorktreeNotes view={worktree} />

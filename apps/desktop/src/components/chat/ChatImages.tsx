@@ -598,10 +598,10 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
       clearTimeout(timer);
     };
   }, [request]);
-  const current = result?.request === request;
+  const current = result?.request === request ? result : null;
   return {
-    media: current ? result.media : null,
-    failed: current && !result.media,
+    media: current?.media ?? null,
+    failed: current !== null && !current.media,
     pending: Boolean(context && key && !current),
     retry: () => retry((value) => value + 1),
   };

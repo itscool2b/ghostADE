@@ -585,35 +585,43 @@ function ToolContentFor({
     const text = content.text;
     if (text.length > VIEW_CHARS || text.trim() === "") return null;
     const result = imageResult(tool, text);
-    if (result)
+    if (result || (isImageTool(tool) && tool.status === "completed"))
       return {
         node: (
           <>
-            <ul className="chat-image-gallery" aria-label="Tool images" data-testid="file-image">
-              {result.images.map((image) => (
-                <li key={JSON.stringify(image.source)}>
-                  <ChatImageTile image={image} />
-                </li>
-              ))}
-            </ul>
-            {result.caption ? <p className="chat-tool-caption">{result.caption}</p> : null}
+            {result ? (
+              <ul className="chat-image-gallery" aria-label="Tool images" data-testid="file-image">
+                {result.images.map((image) => (
+                  <li key={JSON.stringify(image.source)}>
+                    <ChatImageTile image={image} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="chat-tool-caption">
+                No local image to preview. Ask the agent to save it in this chat’s folder.
+              </p>
+            )}
+            {result?.caption &&
+            result.caption.length <= 240 &&
+            !result.caption.startsWith("{") &&
+            !result.caption.startsWith("[") ? (
+              <p className="chat-tool-caption">{diagnosticText(result.caption)}</p>
+            ) : null}
             <details className="g-fold">
               <summary>Image details</summary>
               <div className="g-fold-body">
                 <pre className="ui-pre" data-testid="tool-text">
-                  {text}
+                  {diagnosticText(text)}
                 </pre>
-                <CopyButton text={text} label="Copy output" caption="Copy output" />
+                <CopyButton text={diagnosticText(text)} label="Copy output" caption="Copy output" />
               </div>
             </details>
           </>
         ),
         copy: null,
       };
-    if (
-      text.trim() === "[Image unavailable]" ||
-      (isImageTool(tool) && text.startsWith("Image generation returned no saved image path."))
-    )
+    if (view !== "read" && text.trim() === "[Image unavailable]")
       return {
         node: <p className="chat-tool-caption">The agent returned no image to preview.</p>,
         copy: text,

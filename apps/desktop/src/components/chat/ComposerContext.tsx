@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { File as FileIcon, Folder, X } from "lucide-react";
+import { CircleAlert, File as FileIcon, Folder, RotateCcw, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -17,6 +17,7 @@ import { errorMessage } from "../../lib/errors";
 import { AnnotationCard, ChatImageTile, ChatFileTile } from "./ChatImages";
 
 type Selection = string | File | ComposerAttachment;
+type FailedImport = { readonly source: Selection; readonly name: string; readonly reason: string };
 const LIMIT = "Send up to eight attachments and selections at a time.";
 
 export function useComposerContext(
@@ -29,7 +30,7 @@ export function useComposerContext(
   const { attachments, mentions } = saved;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState<Selection[]>([]);
+  const [failed, setFailed] = useState<FailedImport[]>([]);
   const [dragging, setDragging] = useState(false);
   const queue = useRef(Promise.resolve());
   const active = useRef(true);
@@ -53,7 +54,6 @@ export function useComposerContext(
     const work = queue.current.then(async () => {
       if (!active.current) return;
       setError(null);
-      setFailed([]);
       try {
         await action();
       } catch (error) {
@@ -81,13 +81,13 @@ export function useComposerContext(
   };
   const importAll = async (selection: readonly Selection[]) => {
     if (!api) return;
-    const retry: Selection[] = [];
-    const messages: string[] = [];
+    const failures: FailedImport[] = [];
+    let overLimit = selection.length > 8;
     for (const source of selection.slice(0, 8)) {
       if (!active.current) return;
       const current = draft.getSnapshot();
       if (current.attachments.length + current.annotations.length >= 8) {
-        messages.push(LIMIT);
+        overLimit = true;
         break;
       }
       try {
@@ -106,17 +106,23 @@ export function useComposerContext(
         }
       } catch (error) {
         const name = typeof source === "string" ? source.split(/[\\/]/).at(-1) : source.name;
-        messages.push(`${name || "Attachment"} · ${errorMessage(error)}`);
-        retry.push(source);
+        failures.push({ source, name: name || "Attachment", reason: errorMessage(error) });
       }
     }
-    if (selection.length > 8 && !messages.includes(LIMIT)) messages.push(LIMIT);
-    if (active.current && messages.length) {
-      setError(messages.join(" "));
-      setFailed(retry);
-    }
+    if (!active.current) return;
+    if (overLimit) setError(LIMIT);
+    // Another paste may already be waiting. Its successes must not erase earlier failures.
+    if (failures.length) setFailed((previous) => [...previous, ...failures].slice(-8));
   };
-  const addFiles = (selection: readonly Selection[]) => run(() => importAll(selection));
+  const addFiles = (selection: readonly Selection[]) => {
+    if (!draft.getSnapshot().ready) {
+      setError("Wait for the saved draft to open, then attach the files again.");
+      return;
+    }
+    return run(() => importAll(selection));
+  };
+  const dismiss = (failed: FailedImport) =>
+    setFailed((items) => items.filter((item) => item !== failed));
   const importRef = useRef(addFiles);
   importRef.current = addFiles;
 
@@ -178,7 +184,13 @@ export function useComposerContext(
       event.preventDefault();
       void addFiles(Array.from(event.clipboardData.files));
     },
-    retry: failed.length ? () => addFiles(failed) : null,
+    failed,
+    dismiss,
+    retry: (item: FailedImport) => {
+      dismiss(item);
+      void addFiles([item.source]);
+    },
+    dragging: dragging && available,
     fileText: api?.text ? (id: string) => api.text?.(destination, id) : undefined,
     annotations: saved.annotations,
     editAnnotation: (index: number, note: string) =>
@@ -253,6 +265,8 @@ export function ContextChips({
   readonly readOnly?: boolean;
 }) {
   const tray = useRef<HTMLElement>(null);
+  const focus = () =>
+    tray.current?.parentElement?.querySelector("textarea")?.focus({ preventScroll: true });
   const count = context.annotations.length;
   const previous = useRef(0);
   useLayoutEffect(() => {
@@ -263,7 +277,14 @@ export function ContextChips({
     }
     previous.current = count;
   }, [count]);
-  if (!count && !context.attachments.length && !context.mentions.length && !context.busy)
+  const files = context.attachments.length + context.failed.length;
+  const previousFiles = useRef(files);
+  useLayoutEffect(() => {
+    const target = tray.current;
+    if (target && files > previousFiles.current) target.scrollTop = target.scrollHeight;
+    previousFiles.current = files;
+  }, [files]);
+  if (!count && !files && !context.mentions.length && !context.busy && !context.dragging)
     return null;
   return (
     <section ref={tray} className="composer-context" aria-label="Message context">
@@ -284,14 +305,28 @@ export function ContextChips({
           <ChatImageTile
             key={item.id}
             image={{ name: item.name, source: { type: "attachment", id: item.id } }}
-            onRemove={readOnly ? undefined : () => context.removeAttachment(item.id)}
+            onRemove={
+              readOnly
+                ? undefined
+                : () => {
+                    focus();
+                    context.removeAttachment(item.id);
+                  }
+            }
           />
         ) : (
           <ChatFileTile
             key={item.id}
             file={item}
             load={context.fileText}
-            onRemove={readOnly ? undefined : () => context.removeAttachment(item.id)}
+            onRemove={
+              readOnly
+                ? undefined
+                : () => {
+                    focus();
+                    context.removeAttachment(item.id);
+                  }
+            }
           />
         ),
       )}
@@ -307,7 +342,45 @@ export function ContextChips({
           </button>
         </span>
       ))}
-      {context.busy ? (
+      {context.failed.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: two failed clips can have the same name.
+        <div key={`${item.name}-${index}`} className="chat-attachment-problem">
+          <CircleAlert size={14} aria-hidden="true" />
+          <span role="alert">
+            <strong>{item.name}</strong> · {item.reason}
+          </span>
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-24"
+            aria-label={`Retry ${item.name}`}
+            disabled={readOnly || context.busy}
+            onClick={() => {
+              focus();
+              context.retry(item);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            Retry
+          </button>
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-24 g-button-icon"
+            aria-label={`Dismiss ${item.name}`}
+            disabled={readOnly}
+            onClick={() => {
+              focus();
+              context.dismiss(item);
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+      {context.dragging ? (
+        <span className="composer-context-pending" role="status">
+          Drop files to attach
+        </span>
+      ) : context.busy ? (
         <span className="composer-context-pending" role="status">
           {context.ready
             ? "Preparing attachment…"

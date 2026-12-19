@@ -421,6 +421,33 @@ describe("tool blocks and full outputs", () => {
     expect(html).not.toContain('data-testid="file-listing"');
   });
 
+  it("keeps a remote image reference inert and its metadata folded", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          toolKind: "read",
+          title: "View image",
+          status: "completed",
+          locations: [],
+          content: [
+            {
+              type: "text",
+              text: "![Agent image](<https://example.invalid/image.png>)",
+              truncated: null,
+            },
+          ],
+        }}
+        display="completed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain("No local image to preview");
+    expect(html).not.toContain('class="chat-image-open"');
+    expect(html).toContain('<details class="g-fold"><summary>Image details</summary>');
+  });
+
   it("redacts sensitive values in failed input and output, leaving the useful reason", () => {
     const html = renderToStaticMarkup(
       <ToolBlock
