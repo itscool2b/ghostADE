@@ -1,5 +1,6 @@
-import type { Value } from "../../bindings";
-import { safeHref } from "../markdown";
+import type { ChatImage, Value } from "../../bindings";
+import { imageSource, localImagePath } from "../chatImages";
+import { parseInline, safeHref } from "../markdown";
 import type { ToolItem } from "./transcript";
 
 /**
@@ -171,6 +172,8 @@ export function readListing(
 export function readPath(tool: ToolItem): string | null {
   const located = tool.locations[0]?.path;
   if (located) return located;
+  const item = codexItem(tool);
+  if (item?.type === "imageView") return words(item.item.path);
   const input = callArguments(tool);
   if (!input) return null;
   return (
@@ -179,6 +182,79 @@ export function readPath(tool: ToolItem): string | null {
     words(input.notebook_path) ??
     words(input.absolute_path)
   );
+}
+
+export function isImagePath(path: string): boolean {
+  return /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(path);
+}
+
+export function isImageTool(tool: ToolItem): boolean {
+  return (
+    codexItem(tool)?.type === "imageView" ||
+    /^(?:view|read|generate)[ _]image$/i.test(tool.toolName || tool.title) ||
+    (tool.toolKind === "read" && isImagePath(readPath(tool) ?? ""))
+  );
+}
+
+export function imageToolTitle(tool: ToolItem): string {
+  const title = tool.title || tool.toolName || "Tool";
+  if (!/^(?:view|read)[ _]image$/i.test(title)) return title;
+  const path = readPath(tool);
+  if (path && isImagePath(path)) return `View ${path.split(/[\\/]/).at(-1)}`;
+  return title;
+}
+
+/** Native image tools and normalized driver receipts only. A markdown file read as text,
+ * a URL printed by a command and an arbitrary code snippet must keep their original view. */
+export function imageResult(
+  tool: ToolItem,
+  raw: string,
+): { images: ChatImage[]; caption: string } | null {
+  const known = isImageTool(tool);
+  if (!known && (!raw.includes("aura-image:") || (tool.toolKind === "read" && readPath(tool))))
+    return null;
+  const text = mcpCall(tool) ? tidyReply(raw, true).text : raw;
+  const images: ChatImage[] = [];
+  const paths = new Set<string>();
+  const caption: string[] = [];
+  for (const line of text.split("\n")) {
+    const row = line.trim();
+    if (!row) continue;
+    const nodes = row.startsWith("![") ? parseInline(row) : [];
+    const node = nodes[0];
+    const ref = nodes.length === 1 && node?.kind === "image" ? node : null;
+    const path =
+      ref?.path ??
+      (known && isImagePath(row) && row === readPath(tool) ? localImagePath(row) : null);
+    if (path && (path.startsWith("aura-image:") || (known && isImagePath(path)))) {
+      if (paths.has(path)) continue;
+      if (images.length === 8) return null;
+      const source = imageSource(path);
+      const alt = ref?.alt;
+      const name =
+        alt && alt !== "Agent image"
+          ? alt
+          : source.type === "stored"
+            ? "Agent image"
+            : path.split(/[\\/]/).at(-1) || "Agent image";
+      images.push({ name, source });
+      paths.add(path);
+    } else {
+      caption.push(line);
+    }
+  }
+  if (!images.length && known && tool.status === "completed") {
+    // Some clients report dimensions or a receipt in place of the image. Only use the
+    // tool's own path. The native preview command confines it to the current chat folder.
+    const path = localImagePath(readPath(tool) ?? "");
+    if (path && isImagePath(path))
+      return {
+        images: [{ name: path.split(/[\\/]/).at(-1) || "Agent image", source: imageSource(path) }],
+        caption: "",
+      };
+  }
+  if (!images.length) return null;
+  return { images, caption: caption.join("\n").trim() };
 }
 
 /* ---------- A search ---------- */

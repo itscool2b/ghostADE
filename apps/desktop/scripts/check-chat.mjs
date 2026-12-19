@@ -128,8 +128,13 @@ async function workingLifecycle(page, engine, theme) {
         window.dispatchEvent(new CustomEvent("auracode-preview-working-step", { detail })),
       name,
     );
-  // Reasoning streaming in shows on the working line, under its verb, and has no row of its own.
+  // The reader can follow the newest words without extra rows shifting the chat.
   await step("think");
+  const reasoning = line.getByRole("button", { name: "Reasoning", exact: true });
+  await reasoning.waitFor();
+  assert.equal(await reasoning.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.getByTestId("working-reasoning").isVisible(), false);
+  await reasoning.click();
   await page
     .getByTestId("working-reasoning")
     .getByText("Weighing the narrow layout", { exact: true })
@@ -2044,6 +2049,11 @@ async function inspect(engine, launcher) {
     await page.evaluate(() => localStorage.removeItem("auracode.chat-interface.preview"));
 
     await page.goto(`${url}/?preview=long-output`);
+    const failed = page.getByTestId("tool-group").last();
+    await failed.waitFor();
+    assert.equal(await failed.getAttribute("aria-expanded"), "false");
+    assert.match((await failed.textContent()) ?? "", /[Ff]ailed/);
+    await failed.click();
     const output = page.getByTestId("terminal-output");
     await output.waitFor();
     await page.waitForTimeout(100);

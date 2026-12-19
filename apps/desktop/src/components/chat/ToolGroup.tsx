@@ -1,4 +1,6 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleStop, Image } from "lucide-react";
+import { diagnosticText, failureReason } from "../../lib/chat/stepText";
+import { imageToolTitle, isImageTool } from "../../lib/chat/toolViews";
 import { groupResult, toolsSummary } from "../../lib/chat/toolWords";
 import type { RenderedItem } from "../../lib/chat/transcript";
 import { TOOL_ICON, ToolPhraseText, toolTooltip } from "./ToolBlock";
@@ -6,7 +8,7 @@ import { TOOL_ICON, ToolPhraseText, toolTooltip } from "./ToolBlock";
 type RenderedTool = Extract<RenderedItem, { kind: "tool" }>;
 
 /** The kinds a stretch's header shows as icons, at most. */
-const KINDS_SHOWN = 4;
+const KINDS_SHOWN = 2;
 
 /**
  * The header of a stretch of work: every call the agent made between two pieces of its text or
@@ -33,6 +35,8 @@ export function ToolGroup({
 }) {
   const single = tools.length === 1 ? tools[0] : undefined;
   const result = groupResult(tools);
+  const failed = tools.findLast((tool) => tool.display === "failed");
+  const reason = failed && !expanded ? failureReason(failed) : null;
   const running = tools.some(
     (tool) => tool.display === "pending" || tool.display === "in_progress",
   );
@@ -43,6 +47,7 @@ export function ToolGroup({
       <button
         type="button"
         className="chat-tool-group-toggle"
+        data-tour="tool-results"
         aria-expanded={expanded}
         onClick={onToggle}
         title={single ? toolTooltip(single) : undefined}
@@ -54,13 +59,13 @@ export function ToolGroup({
         </span>
         <span className="chat-tool-group-kinds" aria-hidden="true">
           {kinds.map((kind) => {
-            const Icon = TOOL_ICON[kind];
+            const Icon = single && isImageTool(single) ? Image : TOOL_ICON[kind];
             return <Icon key={kind} size={14} strokeWidth={1.5} />;
           })}
         </span>
         {single ? (
           <ToolPhraseText
-            title={single.title || single.toolName || "Tool"}
+            title={diagnosticText(imageToolTitle(single))}
             kind={single.toolKind}
             display={single.display}
             sheen={running}
@@ -71,6 +76,12 @@ export function ToolGroup({
           </span>
         )}
         <span className="chat-tool-group-result" data-tone={result.tone}>
+          {reason ? <span className="chat-tool-reason">{reason}</span> : null}
+          {result.tone === "failed" ? (
+            <CircleAlert size={14} aria-hidden="true" />
+          ) : result.tone === "stopped" ? (
+            <CircleStop size={14} aria-hidden="true" />
+          ) : null}
           {result.text}
         </span>
       </button>

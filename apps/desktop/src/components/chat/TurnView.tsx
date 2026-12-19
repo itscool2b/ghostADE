@@ -1,4 +1,13 @@
-import { Check, Circle, CircleDot, GitFork, ReceiptText, RotateCcw } from "lucide-react";
+import {
+  Check,
+  Circle,
+  CircleAlert,
+  CircleDot,
+  CircleStop,
+  GitFork,
+  ReceiptText,
+  RotateCcw,
+} from "lucide-react";
 import { Fragment, memo, useRef } from "react";
 import type { PlanEntry, UiAnswer } from "../../bindings";
 import type { RequestState } from "../../lib/chat/chatStore";
@@ -352,6 +361,9 @@ function Footer({
   // Grok's row: the actions as quiet icons, then the time. A turn that ended normally says only
   // its time; any other ending says how it ended. Tokens and cost wait in the receipt and the hint.
   const meta = [end.stopReason === "end_turn" ? null : reason, duration].filter(Boolean);
+  const endedEarly = end.stopReason !== "end_turn";
+  const StatusIcon =
+    end.stopReason === "error" || end.stopReason === "refusal" ? CircleAlert : CircleStop;
   return (
     <div
       className="chat-footer"
@@ -365,12 +377,13 @@ function Footer({
         <>
           <button
             type="button"
-            className="chat-action"
+            className={endedEarly ? "g-button g-button-ghost g-button-24" : "chat-action"}
             aria-label="Retry"
-            title="Retry"
+            title="Review and retry this turn"
             onClick={() => onContinue({ type: "retry", turn_id: segment.turnId as string })}
           >
-            <RotateCcw size={16} />
+            <RotateCcw size={endedEarly ? 14 : 16} aria-hidden="true" />
+            {endedEarly ? "Retry" : null}
           </button>
           <button
             type="button"
@@ -386,6 +399,7 @@ function Footer({
       <CopyAction text={receipt} label="Copy turn receipt" icon={<ReceiptText size={16} />} />
       {meta.length ? (
         <span className="chat-footer-meta" title={parts.join(" · ")}>
+          {endedEarly ? <StatusIcon size={14} aria-hidden="true" /> : null}
           {meta.join(" · ")}
         </span>
       ) : (

@@ -4,6 +4,8 @@ import { highlightLines, languageOfPath } from "../highlight";
 import {
   callArguments,
   fetchTarget,
+  imageResult,
+  imageToolTitle,
   mcpCall,
   parsePatch,
   patchKinds,
@@ -56,6 +58,48 @@ describe("which view a call takes", () => {
     ).toBe("mcp");
     // Not an item: a call's own input that happens to say "type".
     expect(toolView(tool({ rawInput: { type: "fileChange" } }))).toBe("plain");
+  });
+});
+
+describe("the image a call saw", () => {
+  const view = tool({
+    title: "View image",
+    toolKind: "read",
+    rawInput: { type: "imageView", id: "item", path: "windows/test (1).png" },
+  });
+  it("shows the local image, including when the read returned only metadata", () => {
+    expect(imageToolTitle(view)).toBe("View test (1).png");
+    for (const output of ["![Agent image](<windows/test (1).png>)", '{"width":120,"height":36}']) {
+      expect(imageResult(view, output)).toEqual({
+        images: [
+          { name: "test (1).png", source: { type: "project", path: "windows/test (1).png" } },
+        ],
+        caption: "",
+      });
+    }
+  });
+  it("keeps accompanying text and deduplicates normalized images in a tool reply", () => {
+    const sha = "af".repeat(32);
+    const image = { type: "text", text: `\n\n![Agent image](<aura-image:${sha}>)\n\n` };
+    const result = JSON.stringify({
+      content: [{ type: "text", text: "Annotated preview" }, image, image],
+    });
+    expect(imageResult(tool({ toolName: "mcp__browser__capture" }), result)).toEqual({
+      images: [{ name: "Agent image", source: { type: "stored", sha256: sha } }],
+      caption: "Annotated preview",
+    });
+  });
+  it("never interprets a source listing or active or remote path as an image", () => {
+    const listing = tool({ toolKind: "read", rawInput: { file_path: "notes.md" } });
+    expect(imageResult(listing, "![Agent image](<windows/test (1).png>)")).toBeNull();
+    for (const path of [
+      "https://example.invalid/t.png",
+      "//share/test.png",
+      "data:image/png;base64,aA==",
+    ]) {
+      const other = tool({ ...view, rawInput: { type: "imageView", id: "item", path } });
+      expect(imageResult(other, `![Agent image](<${path}>)`)).toBeNull();
+    }
   });
 });
 

@@ -459,8 +459,8 @@ ul.chat-user-memory-changed {
  * The working line (owner, 2 November 2026). While a turn runs and no answer streams, its tail
  * holds one quiet line: the model maker's mark breathing in the gutter (never a glow), a playful
  * verb that crossfades to the next every few seconds with a sheen passing over it, and the elapsed
- * time at the line's end. While the agent thinks, the reasoning's newest words run under it in one
- * quiet line (owner, 23 November 2026: reasoning has no rows of its own). It is live agent state,
+ * time at the line's end. While the agent thinks, a disclosure opens the newest words under the
+ * line (owner, 23 November 2026: reasoning has no rows of its own). It is live agent state,
  * so it alone keeps moving; a streamed answer fades it out in place, and the footer takes the same
  * place when the turn ends, so nothing below it shifts.
  */
@@ -484,18 +484,15 @@ ul.chat-user-memory-changed {
   height: var(--g-control);
 }
 
-/* The reasoning being thought: its newest words, under the verb, cut at the line's end. */
+/* When opened the preview wraps, so even in a narrow pane its last words are visible. */
 .chat-working-reasoning {
   flex: 1 0 100%;
   min-width: 0;
-  margin-top: calc(var(--g-space-4) * -1);
-  padding-bottom: var(--g-space-4);
-  overflow: hidden;
-  color: var(--g-fg-3);
+  padding-block: var(--g-space-4);
+  overflow-wrap: anywhere;
+  color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
   animation: chat-working-in var(--g-dur-glide) var(--g-ease) both;
 }
 
@@ -638,7 +635,7 @@ ul.chat-user-memory-changed {
   transition: transform var(--g-dur-glide) var(--g-ease);
 }
 
-.chat-tool-group-toggle[aria-expanded="true"] .chat-disclosure {
+:is(.chat-tool-group-toggle, .chat-working-toggle)[aria-expanded="true"] .chat-disclosure {
   transform: rotate(90deg);
 }
 
@@ -1271,12 +1268,28 @@ ul.chat-user-memory-changed {
 }
 
 .chat-tool-group-result {
-  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-4);
+  flex-shrink: 0;
+  max-width: 50%;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.chat-tool-group-result svg {
+  flex: none;
+}
+
+.chat-tool-reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--g-fg-2);
+  font-weight: var(--g-weight-regular);
+  margin-right: var(--g-space-4);
 }
 
 .chat-tool-group-result[data-tone="failed"] {
@@ -1857,14 +1870,20 @@ ul.chat-user-memory-changed {
   box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
-.chat-block[data-kind="error"] .chat-block-head::before {
-  content: "";
+.chat-block[data-kind="error"] .chat-block-head > svg {
   flex: none;
-  align-self: center;
-  width: 6px;
-  height: 6px;
-  background-color: var(--g-red);
-  border-radius: var(--g-radius-pill);
+  color: var(--g-red);
+}
+
+.chat-error-hint {
+  margin: 0;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+.chat-block[data-kind="error"] .ui-row {
+  flex-wrap: wrap;
 }
 
 .chat-block[data-kind="error"] .ui-pre {
@@ -3438,10 +3457,13 @@ ul.chat-user-memory-changed {
 }
 
 .chat-footer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-4);
   margin-left: var(--g-space-6);
   color: var(--g-fg-3);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .chat-footer:is([data-reason="error"], [data-reason="refusal"]) .chat-footer-meta {

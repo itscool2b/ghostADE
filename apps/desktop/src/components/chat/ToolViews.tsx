@@ -517,8 +517,3 @@ export function PatchView({
     </figure>
   );
 }
-
-/** A read of a picture: the picture, from the chat's folder. */
-export function isImagePath(path: string): boolean {
-  return /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(path);
-}

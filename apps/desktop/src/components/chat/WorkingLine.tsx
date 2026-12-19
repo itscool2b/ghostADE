@@ -1,6 +1,8 @@
 import { type OrbState, usePrefersReducedMotion } from "@ghost/ui";
 import { AgentMark, ModelMark } from "@ghost/ui/graphite";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import {
   formatElapsed,
   rotationDelay,
@@ -82,6 +84,10 @@ export function WorkingLine({
   const [leaving, setLeaving] = useState<{ tick: number; verb: string } | null>(null);
   const [shown, setShown] = useState(visible);
   const [hidden, setHidden] = useState(false);
+  const reasoningId = useId();
+  const keepStepsOpen = useKeepStepsOpen();
+  const [readReasoning, setReadReasoning] = useState<boolean | null>(null);
+  const expanded = readReasoning ?? keepStepsOpen;
   const [now, setNow] = useState(() => Date.now());
   const latest = useRef({ word, context });
   latest.current = { word, context };
@@ -195,10 +201,27 @@ export function WorkingLine({
         </span>
       ) : null}
       {reasoning ? (
-        // The reasoning's newest words, one line; screen readers hear only that the agent works.
-        <span className="chat-working-reasoning" aria-hidden="true" data-testid="working-reasoning">
-          {reasoning}
-        </span>
+        <>
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-24 chat-working-toggle"
+            aria-expanded={expanded}
+            aria-controls={reasoningId}
+            disabled={!shown}
+            onClick={() => setReadReasoning(!expanded)}
+          >
+            <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
+            Reasoning
+          </button>
+          <span
+            id={reasoningId}
+            className="chat-working-reasoning"
+            hidden={!expanded}
+            data-testid="working-reasoning"
+          >
+            {reasoning}
+          </span>
+        </>
       ) : null}
     </div>
   );

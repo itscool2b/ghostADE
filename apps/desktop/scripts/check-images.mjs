@@ -32,7 +32,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         .locator("img")
         .waitFor();
       await page
-        .getByRole("button", { name: "View Attached image 1", exact: true })
+        .getByRole("button", { name: "View screen.png", exact: true })
         .locator("img")
         .waitFor();
       await page
@@ -44,6 +44,24 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         .getByText("Image unavailable")
         .waitFor();
       assert.equal(await input.inputValue(), "Keep the controls compact");
+      assert.equal(
+        await page.getByTestId("prompt-text").innerText(),
+        "Review the attached screen.",
+      );
+      await page.getByRole("button", { name: "View Brief.pdf", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Brief.pdf" })
+        .getByText("Make the controls easy to reach on a narrow screen.")
+        .waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByTestId("worked-for").click();
+      await page.getByTestId("tool-group").click();
+      await page
+        .getByRole("button", { name: "View controls.png", exact: true })
+        .locator("img")
+        .waitFor();
+      assert.equal(await page.getByText("![Agent image]", { exact: false }).isVisible(), false);
+      await page.getByTestId("worked-for").click();
       await page
         .getByRole("button", { name: "View Generated image", exact: true })
         .locator("img")
@@ -58,6 +76,13 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       const dialog = page.getByRole("dialog", { name: "Draft screen.png" });
       await dialog.locator("img").waitFor();
       assert.ok(await dialog.locator("img").evaluate((image) => image.naturalWidth > 0));
+      await dialog.getByRole("button", { name: "Actual size", exact: true }).click();
+      await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+      assert.equal(
+        await dialog.getByRole("button", { name: "Actual size", exact: true }).innerText(),
+        "150%",
+      );
+      await dialog.getByRole("button", { name: "Fit to window", exact: true }).click();
       await page.waitForFunction(() =>
         document
           .getAnimations()
@@ -74,6 +99,29 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.getByRole("button", { name: "Remove Draft screen.png", exact: true }).click();
       assert.equal(await draft.count(), 0);
       assert.equal(await input.inputValue(), "Keep the controls compact");
+      const attachFiles = (type, names) =>
+        input.evaluate(
+          (node, { type, names }) => {
+            const event = new Event(type, { bubbles: true, cancelable: true });
+            const transfer = new DataTransfer();
+            for (const name of names)
+              transfer.items.add(new File(["hello"], name, { type: "text/plain" }));
+            Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", {
+              value: transfer,
+            });
+            node.dispatchEvent(event);
+          },
+          { type, names },
+        );
+      await attachFiles("paste", ["notes.txt", "report.docx"]);
+      await page.getByRole("button", { name: "Remove notes.txt" }).click();
+      await page.getByRole("button", { name: "Remove report.docx" }).click();
+      await page.getByRole("button", { name: "Fail image reads" }).click();
+      await attachFiles("drop", ["brief.txt"]);
+      await page.getByRole("button", { name: "Retry attachments" }).waitFor();
+      await page.getByRole("button", { name: "Recover image reads" }).click();
+      await page.getByRole("button", { name: "Retry attachments" }).click();
+      await page.getByRole("button", { name: "Remove brief.txt" }).click();
       await page.locator('summary[aria-label="Add to message"]').click();
       await page.getByRole("button", { name: "Files and images", exact: true }).click();
       await draft.locator("img").waitFor();
@@ -100,10 +148,11 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.waitForFunction(() => !document.querySelector(".composer-context .chat-image"));
       await page.getByRole("button", { name: "Reattach chat", exact: true }).click();
       await page
-        .getByRole("button", { name: "View Attached image 1", exact: true })
+        .getByRole("button", { name: "View Draft screen.png", exact: true })
         .last()
         .locator("img")
         .waitFor();
+      assert.equal(await page.getByTestId("prompt-text").last().innerText(), "Send the screen");
       for (const width of [1280, 960, 390]) {
         await page.setViewportSize({ width, height: 900 });
         // The virtualizer measures wrapped rows over two frames after a width change.
