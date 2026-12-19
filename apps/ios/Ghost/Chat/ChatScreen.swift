@@ -230,67 +230,87 @@ private struct ChatContent: View {
         .sensoryFeedback(.warning, trigger: chat?.waiting) { old, new in old == false && new == true }
     }
 
+    @ViewBuilder
+    private func earlierMessages(_ chat: ChatStore) -> some View {
+        if chat.hasMore {
+            Button {
+                Task { await chat.loadEarlier() }
+            } label: {
+                HStack(spacing: 8) {
+                    if chat.loadingEarlier { PixelLoader(size: 12, tempo: .thinking) }
+                    Text(chat.loadingEarlier ? "Loading" : "Earlier messages")
+                }
+                .ghostFont(.meta)
+                .foregroundStyle(style.fg3)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .onAppear { Task { await chat.loadEarlier() } }
+        }
+    }
+
+    @ViewBuilder
+    private func history(_ chat: ChatStore) -> some View {
+        switch chat.load {
+        case .opening:
+            HStack(spacing: 10) {
+                PixelLoader(size: 14, tempo: .thinking)
+                Text(computer.phase == .ready ? "Opening the chat." : "Waiting for \(computer.hostName).")
+                    .ghostFont(.meta)
+                    .foregroundStyle(style.fg3)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
+        case .failed(let reason):
+            Text(reason).ghostFont(.meta).foregroundStyle(style.red)
+            Button("Open again") { Task { await chat.reopen() } }.disabled(chat.opening || computer.phase != .ready)
+        case .open:
+            if chat.segments.isEmpty, chat.sending.isEmpty, chat.queued.isEmpty {
+                EmptyState(drawing: .chat, title: "Nothing here yet", line: "Send a message.")
+            }
+            ForEach(chat.segments) { segment in
+                TurnView(segment: segment, chat: chat)
+                    .id(segment.key)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pendingMessages(_ chat: ChatStore) -> some View {
+        ForEach(chat.queued) { prompt in
+            let pending = chat.sending.first { $0.promptId == prompt.id }
+            UserBubble(text: pending?.text ?? prompt.preview, photos: pending?.photos ?? [],
+                       pending: prompt.held ? "Held on the computer" : "Queued")
+        }
+        ForEach(chat.awaitingTurn) { sending in
+            UserBubble(
+                text: sending.text, photos: sending.photos,
+                pending: sending.queued ? "Queued until this turn ends" : "Sending")
+        }
+    }
+
+    @ViewBuilder
+    private func connectionStatus(_ chat: ChatStore) -> some View {
+        if computer.phase != .ready {
+            Text("Waiting for the computer. Your draft will stay here.")
+                .ghostFont(.meta).foregroundStyle(style.fg3)
+            Button("Reconnect") { computer.wake() }
+        } else if chat.ready, chat.running, !chat.waiting {
+            WorkingLine(since: chat.turnStartedAt ?? workingSince, activity: chat.activity)
+        }
+        if let problem = chat.problem {
+            Text(problem).ghostFont(.meta).foregroundStyle(style.red)
+            Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }.disabled(!chat.ready)
+        }
+    }
+
     private func transcript(_ chat: ChatStore) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                if chat.hasMore {
-                    Button {
-                        Task { await chat.loadEarlier() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if chat.loadingEarlier { PixelLoader(size: 12, tempo: .thinking) }
-                            Text(chat.loadingEarlier ? "Loading" : "Earlier messages")
-                        }
-                        .ghostFont(.meta)
-                        .foregroundStyle(style.fg3)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.plain)
-                    .onAppear { Task { await chat.loadEarlier() } }
-                }
-                switch chat.load {
-                case .opening:
-                    HStack(spacing: 10) {
-                        PixelLoader(size: 14, tempo: .thinking)
-                        Text(computer.phase == .ready ? "Opening the chat." : "Waiting for \(computer.hostName).")
-                            .ghostFont(.meta)
-                            .foregroundStyle(style.fg3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                case .failed(let reason):
-                    Text(reason).ghostFont(.meta).foregroundStyle(style.red)
-                    Button("Open again") { Task { await chat.reopen() } }.disabled(chat.opening || computer.phase != .ready)
-                case .open:
-                    if chat.segments.isEmpty, chat.sending.isEmpty, chat.queued.isEmpty {
-                        EmptyState(drawing: .chat, title: "Nothing here yet", line: "Send a message.")
-                    }
-                    ForEach(chat.segments) { segment in
-                        TurnView(segment: segment, chat: chat)
-                            .id(segment.key)
-                    }
-                }
-                ForEach(chat.queued) { prompt in
-                    let pending = chat.sending.first { $0.promptId == prompt.id }
-                    UserBubble(text: pending?.text ?? prompt.preview, photos: pending?.photos ?? [],
-                               pending: prompt.held ? "Held on the computer" : "Queued")
-                }
-                ForEach(chat.awaitingTurn) { sending in
-                    UserBubble(
-                        text: sending.text, photos: sending.photos,
-                        pending: sending.queued ? "Queued until this turn ends" : "Sending")
-                }
-                if computer.phase != .ready {
-                    Text("Waiting for the computer. Your draft will stay here.")
-                        .ghostFont(.meta).foregroundStyle(style.fg3)
-                    Button("Reconnect") { computer.wake() }
-                } else if chat.ready, chat.running, !chat.waiting {
-                    WorkingLine(since: chat.turnStartedAt ?? workingSince, activity: chat.activity)
-                }
-                if let problem = chat.problem {
-                    Text(problem).ghostFont(.meta).foregroundStyle(style.red)
-                    Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }.disabled(!chat.ready)
-                }
+                earlierMessages(chat)
+                history(chat)
+                pendingMessages(chat)
+                connectionStatus(chat)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
