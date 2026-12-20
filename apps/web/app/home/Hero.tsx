@@ -94,7 +94,7 @@ export function Hero() {
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
       <SectionLink className="announcement" href="#shipped">
-        <span>See what the latest features are!</span>
+        <span>Photos and files in remote chat</span>
         <span className="btn btn-quiet btn-sm">
           See what’s new <span aria-hidden="true">›</span>
         </span>

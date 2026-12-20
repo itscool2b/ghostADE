@@ -541,8 +541,12 @@
   mask-image: linear-gradient(var(--s-bg) 80%, transparent);
 }
 .release-card:first-child .release-art {
-  inset: 10% 0 0 7%;
+  inset: 8% 0 0;
   mask-image: linear-gradient(var(--s-bg) 61%, transparent 84%);
+}
+[data-preview="remote-chat"] .shot {
+  width: min(80%, 390px);
+  margin-inline: auto;
 }
 [data-preview="sidebar"] .shot {
   width: 93%;
@@ -573,11 +577,8 @@
   [data-preview="browser"]:is(:hover, :focus-visible) .release-art {
     transform: translate(-3%, -2%) scale(1.04);
   }
-  [data-preview="plan"] .shot {
-    transition: transform var(--d-soft) var(--s-out);
-  }
-  [data-preview="plan"]:where(:hover, :focus-visible) .shot {
-    transform: translateY(-12%);
+  [data-preview="remote-chat"]:is(:hover, :focus-visible) .release-art {
+    transform: translateY(-3%);
   }
 }
 @media (max-width: 767px) {

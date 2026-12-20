@@ -347,6 +347,7 @@ test("every picture of the app is in the build at the size the page gives it", a
     "plan",
     "project",
     "remote",
+    "remote-chat",
     "report",
     "report-detail",
     "sidebar",
