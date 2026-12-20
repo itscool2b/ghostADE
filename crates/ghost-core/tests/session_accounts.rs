@@ -86,11 +86,15 @@ fn limit() -> UsageLimit {
 }
 
 /// A ready agent that resumed the session it was asked to: it holds the stopped prompt.
-fn resumed_step(native: &str) -> Step {
-    Step::Emit(DriverEvent::Ready(ReadyInfo {
+fn resumed(native: &str) -> DriverEvent {
+    DriverEvent::Ready(ReadyInfo {
         resumed: ResumeOutcome::Resumed,
         ..ready_info(native)
-    }))
+    })
+}
+
+fn resumed_step(native: &str) -> Step {
+    Step::Emit(resumed(native))
 }
 
 /// The limit turn: the prompt, the account's windows full, the agent's limit report, the turn
@@ -1079,9 +1083,11 @@ async fn a_message_typed_during_the_switch_goes_after_the_continuation() {
             ])
             .collect(),
     );
+    // The switch also persists the account choice. An immediately ready driver can finish
+    // the continuation during that write, before the test has typed anything.
     let (second, second_handle) = ScriptedDriver::new(
-        script(resumed_step("n1"), done_turn())
-            .into_iter()
+        std::iter::once(Step::Spawn(launch()))
+            .chain(done_turn())
             .chain(done_turn())
             .collect(),
     );
@@ -1111,6 +1117,7 @@ async fn a_message_typed_during_the_switch_goes_after_the_continuation() {
         .await
         .expect("typed while it starts");
     assert!(typed.queued, "it waits behind the continuation");
+    second_handle.emit(resumed("n1"));
     sink.wait_for("the typed message listed", |event| {
         matches!(event, GhostEvent::PromptLifecycle { prompt_id, state: ghost_protocol::PromptState::Queued, .. } if *prompt_id == typed.prompt_id)
     })
