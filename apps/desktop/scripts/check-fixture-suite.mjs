@@ -6,6 +6,7 @@
  * the first seven, `--part 2` the browser and the Device pane, `--part 3` the Game pane,
  * `--part 4` web games, the opening sidebar and the tour, and `--part 5` the rest, so each of CI's
  * five steps takes well under its 15 minutes on an ordinary runner and fits them on a slow one.
+ * Part 5 also opens paired chat on the website's own fixture server.
  * Usage: node scripts/check-fixture-suite.mjs [--server URL] [--part 1|2|3|4|5]
  */
 import { spawn } from "node:child_process";
@@ -68,6 +69,7 @@ try {
     "check-plan.mjs",
     "check-read-aloud.mjs",
     "check-dictation-larger.mjs",
+    "../../web/tests/remote-ui.mjs",
   ];
   const part = values.part === undefined ? scripts : scripts.slice(...PARTS[values.part]);
   for (const script of part) {
