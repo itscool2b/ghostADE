@@ -131,7 +131,7 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
   assert.equal(pictures.length, 19);
   assert.equal((home.match(/<source media="\(max-width: 767px\)"/g) ?? []).length, 4);
   for (const [i, picture] of pictures.entries()) {
-    assert.match(picture, /src="\/product\/[a-z]+\.webp" width="\d+" height="\d+"/);
+    assert.match(picture, /src="\/product\/[a-z]+(?:-[a-z]+)*\.webp" width="\d+" height="\d+"/);
     assert.match(picture, i === 0 ? /loading="eager".*fetchPriority="high"/i : /loading="lazy"/);
     // Two enlargements and three release previews repeat the adjacent content.
     assert.match(picture, [1, 3, 9, 10, 11].includes(i) ? /alt=""/ : /alt="[^"]{30,}"/);
