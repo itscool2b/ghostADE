@@ -1280,6 +1280,10 @@ html[data-motion="off"] * {
   margin-top: var(--g-space-4);
 }
 
+.setup-phone .ui-rows-detail {
+  color: var(--g-fg-2);
+}
+
 .setup-phone-ready {
   flex: none;
   margin-right: var(--g-space-6);

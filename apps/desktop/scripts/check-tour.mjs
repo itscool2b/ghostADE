@@ -437,8 +437,9 @@ async function inspect(engine, launcher) {
     const narrow = await small.newPage();
     narrow.setDefaultTimeout(12000);
     await narrow.goto(`${url}/?preview=tour&go`);
-    const topics = await narrow.evaluate(() => window.tourFixture.topics);
     const chooser = narrow.getByTestId("tour-topics");
+    await chooser.waitFor();
+    const topics = await narrow.evaluate(() => window.tourFixture.topics);
     for (const topic of topics) {
       await narrow.getByTestId(`tour-topic-${topic.id}`).click();
       let last = null;
