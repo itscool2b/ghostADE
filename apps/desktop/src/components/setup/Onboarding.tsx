@@ -17,6 +17,7 @@ import {
   type CSSProperties,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -106,6 +107,7 @@ export function Onboarding({
   const [cinematic, setCinematic] = useState(!restart);
   const [skipped, setSkipped] = useState(false);
   const [introGone, setIntroGone] = useState(restart);
+  const landed = useCallback(() => setIntroGone(true), []);
   const waypoint = useRef<HTMLSpanElement>(null);
   const [project, setProject] = useState<ProjectSummary | null>(null);
   const [folder, setFolder] = useState("");
@@ -216,14 +218,8 @@ export function Onboarding({
     return () => clearTimeout(timer);
   }, [saved, cinematic, reduced]);
   useEffect(() => {
-    if (cinematic || introGone) return;
-    if (reduced || skipped || !saved?.cold_start) {
-      setIntroGone(true);
-      return;
-    }
-    const timer = setTimeout(() => setIntroGone(true), FLIGHT_MS);
-    return () => clearTimeout(timer);
-  }, [cinematic, introGone, reduced, skipped, saved?.cold_start]);
+    if (!cinematic && (reduced || skipped || !saved?.cold_start)) setIntroGone(true);
+  }, [cinematic, reduced, skipped, saved?.cold_start]);
   useEffect(() => {
     if (saved?.preferences.completed && !cinematic) onDone();
   }, [saved, cinematic, onDone]);
@@ -827,7 +823,12 @@ export function Onboarding({
         />
       ) : null}
       {cinematic || handoff ? (
-        <SetupIntro mode={introMode} target={waypoint} handoff={Boolean(handoff)} />
+        <SetupIntro
+          mode={introMode}
+          target={waypoint}
+          handoff={Boolean(handoff)}
+          onLanded={landed}
+        />
       ) : null}
       {cinematic ? (
         <button

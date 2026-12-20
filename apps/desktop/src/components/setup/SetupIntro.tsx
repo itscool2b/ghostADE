@@ -13,15 +13,21 @@ export function SetupIntro({
   mode,
   target,
   handoff,
+  onLanded,
 }: {
   readonly mode: IntroMode;
   readonly target: RefObject<HTMLSpanElement | null>;
   readonly handoff: boolean;
+  readonly onLanded: () => void;
 }) {
   const mark = useRef<HTMLSpanElement>(null);
   // The same arc as the tour. Measure both ends, including a resumed step and compact layouts.
   useLayoutEffect(() => {
-    if (!handoff || !target.current || !mark.current) return;
+    if (!handoff) return;
+    if (!target.current || !mark.current) {
+      onLanded();
+      return;
+    }
     const start = mark.current.getBoundingClientRect();
     const end = target.current.getBoundingClientRect();
     const from = {
@@ -45,8 +51,20 @@ export function SetupIntro({
       };
     });
     const flight = mark.current.animate(frames, { duration: FLIGHT_MS, fill: "forwards" });
-    return () => flight.cancel();
-  }, [handoff, target]);
+    // A busy renderer may start the flight several frames after the component mounted.
+    // Paint the final pose before revealing the stationary wing at the same point.
+    let frame = 0;
+    flight.onfinish = () => {
+      frame = requestAnimationFrame(onLanded);
+    };
+    flight.oncancel = onLanded;
+    return () => {
+      cancelAnimationFrame(frame);
+      flight.onfinish = null;
+      flight.oncancel = null;
+      flight.cancel();
+    };
+  }, [handoff, target, onLanded]);
 
   return (
     <div

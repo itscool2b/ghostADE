@@ -450,18 +450,22 @@ try {
       // The opening flight lands at the measured waypoint. Exercise it before the skip path.
       const flight = await intro.newPage();
       await flight.goto(`${url}/?preview=setup`);
-      await flight.locator(".setup-shell[data-handoff]").waitFor();
-      await flight.waitForFunction(() => {
-        const mark = document.querySelector(".setup-intro-mark");
-        const waypoint = document.querySelector(".setup-progress-wing");
-        if (!mark || !waypoint) return false;
-        const a = mark.getBoundingClientRect();
-        const b = waypoint.getBoundingClientRect();
-        return (
-          Math.abs(a.left + a.width / 2 - b.left - b.width / 2) < 2 &&
-          Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2
-        );
-      });
+      const distance = await flight
+        .locator(".setup-shell[data-handoff] .setup-intro-mark")
+        .evaluate(async (mark) => {
+          // Stretch the animation beyond its nominal duration to expose timer-based removal.
+          const [animation] = mark.getAnimations();
+          animation.playbackRate = 0.5;
+          await animation.finished;
+          if (!mark.isConnected) throw new Error("The wing vanished before it landed");
+          const a = mark.getBoundingClientRect();
+          const b = document.querySelector(".setup-progress-wing").getBoundingClientRect();
+          return Math.max(
+            Math.abs(a.left + a.width / 2 - b.left - b.width / 2),
+            Math.abs(a.top + a.height / 2 - b.top - b.height / 2),
+          );
+        });
+      assert.ok(distance < 2, `the wing landed ${distance}px from the progress marker`);
       await flight.locator(".setup-intro").waitFor({ state: "detached" });
       await flight.close();
       await introPage.goto(`${url}/?preview=setup`);
