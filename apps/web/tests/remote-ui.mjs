@@ -104,7 +104,7 @@ try {
   for (const [name, launcher] of Object.entries({ chromium, webkit })) {
     const browser = await launcher.launch();
     try {
-      for (const theme of name === "chromium" ? ["ghost", "obsidian", "claude"] : ["ghost"])
+      for (const theme of name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"])
         for (const appearance of ["dark", "light"]) {
           await inspect(browser, name, theme, appearance);
           console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
