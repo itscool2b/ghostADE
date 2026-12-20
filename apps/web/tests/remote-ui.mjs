@@ -1,10 +1,11 @@
 // The paired browser's presentation over a synthetic host. No native profile or live relay.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { chromium, webkit } from "playwright";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -37,6 +38,11 @@ async function inspect(browser, name, theme, appearance) {
   );
   const shot = async (state) => {
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+    );
     await page.screenshot({
       path: join(out, `${name}-${theme}-${appearance}-${state}.png`),
       animations: "disabled",
@@ -58,6 +64,7 @@ async function inspect(browser, name, theme, appearance) {
     await page.locator(".remote-document summary").click();
     await page.getByText(/Reproduce with a trackpad/).waitFor();
     await page.locator(".remote-photo img").first().waitFor();
+    await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));
     await shot("attachments");
     await page.locator(".remote-work > summary").click();
     const viewed = page.locator(".remote-work .remote-output").filter({ hasText: "Frames.png" });
@@ -137,6 +144,25 @@ try {
     } finally {
       await browser.close();
     }
+  }
+  // Verify both phone pictures used on the site against this same isolated host.
+  if (process.env.CHECK_URL) {
+    await promisify(execFile)(
+      process.execPath,
+      [
+        join(web, "scripts/product-images.mjs"),
+        "--server",
+        process.env.CHECK_URL,
+        "--web-server",
+        base,
+        "--only",
+        "remote",
+        "--only",
+        "remote-chat",
+        "--evidence",
+      ],
+      { cwd: web, windowsHide: true, timeout: 90_000 },
+    );
   }
 } finally {
   server.kill();
