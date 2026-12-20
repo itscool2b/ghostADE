@@ -221,12 +221,11 @@ fn read_operators(block: &[u8], tokens: &Regex, text: &mut String) -> Result<(),
             [b'(', ..] | [b'<', ..] => {
                 let bytes = pdf_string(token)?;
                 if let Some(data) = bytes.strip_prefix(b"\xfe\xff") {
-                    if !data.len().is_multiple_of(2) {
+                    let (pairs, remainder) = data.as_chunks::<2>();
+                    if !remainder.is_empty() {
                         return Err(unreadable());
                     }
-                    let units = data
-                        .chunks_exact(2)
-                        .map(|s| u16::from_be_bytes([s[0], s[1]]));
+                    let units = pairs.iter().copied().map(u16::from_be_bytes);
                     for ch in char::decode_utf16(units) {
                         pending.push(ch.map_err(|_| unreadable())?);
                     }

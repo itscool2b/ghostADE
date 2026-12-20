@@ -1860,6 +1860,8 @@ mod tests {
                 default_model: Some("gpt-5.5-codex".into()),
                 default_effort: None,
                 default_autonomy: Autonomy::Ask,
+                auto_archive_days: 10,
+                auto_delete_days: 0,
                 automatic_checkpoints: true,
                 notifications: false,
                 sounds: true,

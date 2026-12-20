@@ -102,7 +102,7 @@ export function UserMessage({
             </span>
           ) : null}
           {media && cards.length ? <MessageImages media={media} cards={cards} /> : null}
-          {!awaitingCards && prose.trim() ? (
+          {!awaitingCards && (prose.trim() || cards.length === 0) ? (
             <div className="chat-user" data-folded={long && !expanded}>
               <div className="chat-user-text" data-testid="prompt-text">
                 <div ref={measure}>{prose}</div>
