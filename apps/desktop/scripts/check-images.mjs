@@ -76,10 +76,10 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       const dialog = page.getByRole("dialog", { name: "Draft screen.png" });
       await dialog.locator("img").waitFor();
       assert.ok(await dialog.locator("img").evaluate((image) => image.naturalWidth > 0));
-      await dialog.getByRole("button", { name: "Actual size", exact: true }).click();
+      await dialog.getByRole("button", { name: /%, view at actual size$/ }).click();
       await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
       assert.equal(
-        await dialog.getByRole("button", { name: "Actual size", exact: true }).innerText(),
+        await dialog.getByRole("button", { name: "150%, view at actual size" }).innerText(),
         "150%",
       );
       await dialog.getByRole("button", { name: "Fit to window", exact: true }).click();

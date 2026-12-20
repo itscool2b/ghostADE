@@ -190,6 +190,7 @@ function ZoomImage({
     const next = (scale ?? fit) * (direction === 1 ? 1.5 : 1 / 1.5);
     zoom(Math.min(4, Math.max(0.1, next)));
   };
+  const percentage = Math.round((scale ?? fit) * 100) + "%";
   return (
     <>
       <div className="chat-image-stage" ref={stage}>
@@ -222,10 +223,10 @@ function ZoomImage({
           type="button"
           className="g-button g-button-ghost g-button-28"
           title="View at actual size"
-          aria-label="Actual size"
+          aria-label={`${percentage}, view at actual size`}
           onClick={() => zoom(1)}
         >
-          {Math.round((scale ?? fit) * 100)}%
+          {percentage}
         </button>
         <button
           type="button"

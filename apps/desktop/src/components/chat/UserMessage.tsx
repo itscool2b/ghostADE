@@ -44,6 +44,7 @@ export function UserMessage({
   );
   const { prose, cards } = useMemo(() => presentMessage(item.text, media), [item.text, media]);
   const awaitingCards = pending && mayHaveAttachments(item.text);
+  const hasAttachments = cards.length > 0 || !!media?.annotations.length;
   const [expanded, setExpanded] = useDisclosure(item.key, "prompt", false);
   const [long, setLong] = useState(() => item.text.split("\n").length > 12);
   const measure = useCallback((node: HTMLDivElement | null) => {
@@ -102,7 +103,7 @@ export function UserMessage({
             </span>
           ) : null}
           {media && cards.length ? <MessageImages media={media} cards={cards} /> : null}
-          {!awaitingCards && (prose.trim() || cards.length === 0) ? (
+          {!awaitingCards && (prose.trim() || !hasAttachments) ? (
             <div className="chat-user" data-folded={long && !expanded}>
               <div className="chat-user-text" data-testid="prompt-text">
                 <div ref={measure}>{prose}</div>
