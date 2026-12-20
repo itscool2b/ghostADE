@@ -58,8 +58,45 @@ private struct ChatContent: View {
     @State private var archiving = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
-        let summary = computer.summary(chatId)?.chat ?? chat?.snapshot?.chat
+    private func composer(_ chat: ChatStore) -> some View {
+        @Bindable var draft = chat.draft
+        return VStack(spacing: 8) {
+            let tasks = chat.stripTasks
+            if !tasks.isEmpty {
+                TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
+            }
+            if draft.sending {
+                Text(draft.photos.isEmpty ? "Sending…" : "Sending photos…")
+                    .ghostFont(.meta).foregroundStyle(style.fg3)
+            } else if let failure = draft.problem {
+                Text(failure).ghostFont(.meta).foregroundStyle(style.red).padding(.horizontal, 16)
+            }
+            Composer(
+                text: $draft.text, photos: $draft.photos, picking: $picking, shooting: $shooting,
+                running: chat.running, waiting: chat.waiting,
+                enabled: chat.ready, offersPhotos: computer.offersPhotos,
+                chip: computer.offersPickers ? chip(chat) : nil,
+                onSend: {
+                    guard !draft.sending else { return }
+                    Task {
+                        if await chat.send() {
+                            sentCount += 1
+                            position.scrollTo(edge: .bottom)
+                        }
+                    }
+                },
+                onStop: { Task { await chat.stop() } },
+                onChip: { pickers = true })
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+                .disabled(draft.sending)
+        }
+        .photoSources($draft.photos, picking: $picking, shooting: $shooting)
+    }
+
+    private var summary: ChatSummary? { computer.summary(chatId)?.chat ?? chat?.snapshot?.chat }
+
+    private var content: some View {
         ZStack(alignment: .bottom) {
             style.pane.ignoresSafeArea()
             if let chat {
@@ -76,39 +113,7 @@ private struct ChatContent: View {
         }
         .safeAreaBar(edge: .bottom) {
             if let chat {
-                @Bindable var draft = chat.draft
-                VStack(spacing: 8) {
-                    let tasks = chat.stripTasks
-                    if !tasks.isEmpty {
-                        TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
-                    }
-                    if draft.sending {
-                        Text(draft.photos.isEmpty ? "Sending…" : "Sending photos…")
-                            .ghostFont(.meta).foregroundStyle(style.fg3)
-                    } else if let failure = draft.problem {
-                        Text(failure).ghostFont(.meta).foregroundStyle(style.red).padding(.horizontal, 16)
-                    }
-                    Composer(
-                        text: $draft.text, photos: $draft.photos, picking: $picking, shooting: $shooting,
-                        running: chat.running, waiting: chat.waiting,
-                        enabled: chat.ready, offersPhotos: computer.offersPhotos,
-                        chip: computer.offersPickers ? chip(chat) : nil,
-                        onSend: {
-                            guard !draft.sending else { return }
-                            Task {
-                                if await chat.send() {
-                                    sentCount += 1
-                                    position.scrollTo(edge: .bottom)
-                                }
-                            }
-                        },
-                        onStop: { Task { await chat.stop() } },
-                        onChip: { pickers = true })
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 6)
-                        .disabled(draft.sending)
-                }
-                .photoSources($draft.photos, picking: $picking, shooting: $shooting)
+                composer(chat)
             }
         }
         .navigationTitle(summary?.title ?? "Untitled chat")
@@ -170,6 +175,10 @@ private struct ChatContent: View {
                 .accessibilityLabel("More")
             }
         }
+    }
+
+    var body: some View {
+        content
         .sheet(isPresented: $pickers) {
             if let summary {
                 PickersSheet(computer: computer, chat: summary, running: chat?.running ?? false) { next in
@@ -223,8 +232,8 @@ private struct ChatContent: View {
         .onDisappear {
             if let chat { computer.close(chat) }
         }
-        .onChange(of: chat?.running) { _, running in
-            if running == true { workingSince = .now }
+        .onChange(of: chat?.running ?? false) { _, running in
+            if running { workingSince = Date() }
         }
         .sensoryFeedback(.success, trigger: sentCount)
         .sensoryFeedback(.warning, trigger: chat?.waiting) { old, new in old == false && new == true }
