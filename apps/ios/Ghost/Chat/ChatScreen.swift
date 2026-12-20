@@ -109,6 +109,8 @@ private struct ChatContent: View {
                 BranchStrip(facts: facts) { showingChanges = facts.worktree ? .branch : .turn }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
+                    // Keep scrolled code from showing through multi-line status at larger text sizes.
+                    .background(style.pane.ignoresSafeArea(edges: .top))
             }
         }
         .safeAreaBar(edge: .bottom) {
