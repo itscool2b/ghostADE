@@ -93,7 +93,8 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       await page.waitForFunction(
-        () => document.activeElement?.getAttribute("aria-label") === "View Draft screen.png",
+        (node) => document.activeElement === node,
+        await draft.elementHandle(),
       );
       assert.equal(await draft.evaluate((node) => node === document.activeElement), true);
       await page.getByRole("button", { name: "Remove Draft screen.png", exact: true }).click();

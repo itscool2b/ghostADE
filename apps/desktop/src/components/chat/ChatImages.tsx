@@ -57,13 +57,11 @@ function Preview({
   name,
   full = false,
   zoomable = false,
-  onUnavailable,
 }: {
   readonly source: ChatImageSource;
   readonly name: string;
   readonly full?: boolean;
   readonly zoomable?: boolean;
-  readonly onUnavailable?: (unavailable: boolean) => void;
 }) {
   const context = useContext(Context);
   const [retry, setRetry] = useState(0);
@@ -73,7 +71,6 @@ function Preview({
     height?: number;
     error?: string;
   }>({});
-  useEffect(() => onUnavailable?.(Boolean(state.error)), [onUnavailable, state.error]);
   const key = JSON.stringify(source);
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly invalidates a failed read.
   useEffect(() => {
@@ -103,7 +100,6 @@ function Preview({
         className="chat-image-unavailable"
         title={state.error}
         role={full ? "status" : undefined}
-        aria-hidden={full ? undefined : true}
       >
         <ImageOff size={20} />
         <span>Image unavailable</span>
@@ -261,7 +257,6 @@ export function ChatImageTile({
   readonly onRemove?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
@@ -276,11 +271,13 @@ export function ChatImageTile({
         ref={trigger}
         aria-haspopup="dialog"
         title={image.name}
-        aria-label={`View ${unavailable ? "Image unavailable " : ""}${image.name}`}
         onClick={() => setOpen(true)}
       >
-        <Preview source={image.source} name={image.name} onUnavailable={setUnavailable} />
-        {showCaption(image.name) ? <span className="chat-image-name">{image.name}</span> : null}
+        <span className="sr-only">View </span>
+        <Preview source={image.source} name={image.name} />{" "}
+        <span className={showCaption(image.name) ? "chat-image-name" : "sr-only"}>
+          {image.name}
+        </span>
       </button>
       {onRemove ? (
         <button
