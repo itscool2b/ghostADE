@@ -61,7 +61,8 @@ export function Away() {
       <Disclosure className="expand" summary="How remote access works">
         <p>
           Remote access needs a free Ghost account, made in the app. Use Ghost for iPhone or a
-          browser to start a task or review a request.
+          browser to send photos, review a request or change models. You can also let a paired
+          device switch between saved Claude accounts in a chat.
         </p>
         <ul className="spec" id="pairing">
           {WAYS.map((way) => (

@@ -5,7 +5,7 @@ const views = [
     name: "browser",
     label: "Browser annotations",
     title: "Point to a change.",
-    copy: "Click Annotate to send a note with a screenshot and HTML.",
+    copy: "Drag the divider to resize the page. Click Annotate to send a note with a screenshot and HTML.",
     alt: "Ghost’s Annotate tool on Cadence, an audio editor. The note asks to show the file size when you hover over Download.",
   },
   {
