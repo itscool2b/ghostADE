@@ -606,8 +606,8 @@ export const commands = {
 	remotePair: () => typedError<RemotePairing, AppError>(__TAURI_INVOKE("remote_pair")),
 	remoteCancelPairing: () => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_cancel_pairing")),
 	/**  Removes a paired device. Its open sessions end and its key stops working. */
-	remoteAccountSwitching: (deviceId: string, enabled: boolean) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_account_switching", { deviceId, enabled })),
 	remoteRemoveDevice: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_remove_device", { id })),
+	remoteAccountSwitching: (deviceId: string, enabled: boolean) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_account_switching", { deviceId, enabled })),
 	/**
 	 *  Creates a bot link. Its address carries the bot's token and is returned only here. `level`
 	 *  is `read`, `chats` or `full`; `approve` lets its bot answer what an agent asks permission
@@ -748,9 +748,13 @@ export const commands = {
 	chatPin: (chatId: string, pinned: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_pin", { chatId, pinned })),
 	/**  The agent, model and thinking level a chat plans or builds with, or none to clear it. */
 	chatSetRole: (chatId: string, role: ChatRole, choice: RoleModel | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_set_role", { chatId, role, choice })),
+	chatArchive: (chatId: string, archived: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_archive", { chatId, archived })),
+	/**
+	 *  Only this desktop window can request maintenance. Keep the profile leased until the
+	 *  writer has finished, even if the invoking webview goes away.
+	 */
 	chatMaintenance: () => typedError<number, AppError>(__TAURI_INVOKE("chat_maintenance")),
 	chatDelete: (chatId: string, updatedAt: number) => typedError<null, AppError>(__TAURI_INVOKE("chat_delete", { chatId, updatedAt })),
-	chatArchive: (chatId: string, archived: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_archive", { chatId, archived })),
 	chatMove: (chatId: string, request: ChatMove) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_move", { chatId, request })),
 	chatCreatePreview: (folderId: string) => typedError<ChatCreatePreview, AppError>(__TAURI_INVOKE("chat_create_preview", { folderId })),
 	/**
@@ -2927,8 +2931,6 @@ export type GameTunables = {
  *  in the background. Full auto stays the default; an agent's own restrictions still apply.
  */
 export type GeneralPreferences = {
-	auto_archive_days: number,
-	auto_delete_days: number,
 	/**  The agent New chat selects first. `None`: the person picks each time. */
 	default_agent: string | null,
 	/**  The model new chats with `default_agent` start on. `None`: the agent's own default. */
@@ -2941,6 +2943,10 @@ export type GeneralPreferences = {
 	default_autonomy: Autonomy,
 	/**  Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled. */
 	automatic_checkpoints: boolean,
+	/**  Whole days since activity. Zero disables automatic archiving. */
+	auto_archive_days: number,
+	/**  Whole days to keep automatically archived chats. Zero keeps them forever. */
+	auto_delete_days: number,
 	/**  Notify when a background chat finishes, fails or needs you. */
 	notifications: boolean,
 	/**
@@ -3745,12 +3751,19 @@ export type MessageAnnotation = {
 	image: number | null,
 };
 
-export type MessageFile = { name: string, bytes: number, text_units: number };
+export type MessageFile = {
+	name: string,
+	bytes: number,
+	/**  Length of the file body in the displayed prompt, in JavaScript string units. */
+	text_units: number,
+};
+
 export type MessageMedia = {
-	files?: MessageFile[],
-	typed_units?: number | null,
 	images: ChatImage[],
 	annotations: MessageAnnotation[],
+	files?: MessageFile[],
+	/**  Only metadata travels here. The renderer takes file text from the visible transcript. */
+	typed_units?: number | null,
 };
 
 /**  Everything the pane shows, as one value. It is small, and sent whole on every change. */
@@ -4439,13 +4452,14 @@ export type RemoteBotLink = {
 };
 
 export type RemoteDevice = {
-	account_switching?: boolean,
 	id: string,
 	name: string,
 	created_at: number,
 	last_seen_at: number,
 	/**  It has a session open right now. */
 	connected: boolean,
+	/**  The person explicitly allowed this device to list and choose saved Claude accounts. */
+	account_switching?: boolean,
 	/**  A browser, or Ghost for iPhone. */
 	kind?: RemoteDeviceKind,
 	/**  The app's version, as Ghost for iPhone gave it when it paired. A browser has none. */
@@ -4842,7 +4856,7 @@ export type Setup = {
 	ios: IosSetup,
 };
 
-export type SetupAction = { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "theme"; value: ThemePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
+export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "theme"; value: ThemePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
 /**  Records tour stops as seen. Names already listed are kept once; the list only grows. */
 { type: "tour_seen"; stops: string[] } | 
 /**
@@ -4851,7 +4865,7 @@ export type SetupAction = { type: "auto_archive_days"; days: number } | { type: 
  */
 { type: "default_agent"; agent_id: string | null } | 
 /**  Changing the model clears the default thinking level, which was chosen for the old one. */
-{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
+{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
 /**  Turns on or off copying Git-ignored instruction files into new worktree chats. */
 { type: "copy_instructions_to_worktrees"; enabled: boolean } | 
 /**  Turns on or off agents' edits to project memory. Off leaves it read-only for them. */
@@ -5442,12 +5456,13 @@ export type WhatsNewStatus = {
 };
 
 export type WorkspaceChat = {
-	auto_archived_at?: number | null,
 	chat: ChatSummary,
 	project_id: string,
 	folder_id: string | null,
 	pinned: boolean,
 	archived: boolean,
+	/**  Set only for an automatic archive. Existing and manual archives are kept. */
+	auto_archived_at?: number | null,
 	/**  The agent, model and thinking level this chat plans and builds with, where chosen. */
 	roles?: ChatRoles,
 };
