@@ -130,11 +130,11 @@ async function workingLifecycle(page, engine, theme) {
     );
   // The reader can follow the newest words without extra rows shifting the chat.
   await step("think");
-  const reasoning = line.getByRole("button", { name: "Reasoning", exact: true });
-  await reasoning.waitFor();
-  assert.equal(await reasoning.getAttribute("aria-expanded"), "false");
+  const disclosure = line.getByRole("button", { name: "Reasoning", exact: true });
+  await disclosure.waitFor();
+  assert.equal(await disclosure.getAttribute("aria-expanded"), "false");
   assert.equal(await page.getByTestId("working-reasoning").isVisible(), false);
-  await reasoning.click();
+  await disclosure.click();
   await page
     .getByTestId("working-reasoning")
     .getByText("Weighing the narrow layout", { exact: true })

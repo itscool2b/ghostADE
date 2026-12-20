@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { ChatSnapshot } from "../../desktop/src/bindings.ts";
 import { Channel, decode, encode, importSecret, randomBytes } from "../app/remote/channel.ts";
 import { takePairingLink } from "../app/remote/link.ts";
 import {
@@ -12,7 +13,6 @@ import {
   validatePhotos,
   withPhotos,
 } from "../app/remote/messages.ts";
-import type { ChatSnapshot } from "../../desktop/src/bindings.ts";
 
 interface Vectors {
   secret: string;

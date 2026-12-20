@@ -132,23 +132,7 @@ function openChat(empty: boolean): OpenChat {
     ? []
     : [
         ev.turnStarted("t1"),
-        ev.user(
-          "u1",
-          photos
-            ? prompt + "\n\n[Image: Frames.png]\n\nAttached file: Notes.txt\n" + brief
-            : prompt,
-        ),
-        ...(photos
-          ? [
-              ev.toolCall("image", {
-                kind: "read",
-                title: "View Frames.png",
-                status: "completed",
-                tool_name: "view_image",
-                content: [{ type: "text", truncated: null, text: marker }],
-              }),
-            ]
-          : []),
+        ev.user("u1", prompt),
         ev.toolCall("read", {
           kind: "read",
           title: "Read FramePacer.ts",
@@ -266,7 +250,21 @@ function activity(view: string): OpenChat {
   };
   const events: GhostEvent[] = [
     ev.turnStarted("t1"),
-    ev.user("u1", "The frame pacing regressed on the settings page. Find why and fix it."),
+    ev.user(
+      "u1",
+      photos ? prompt + "\n\n[Image: Frames.png]\n\nAttached file: Notes.txt\n" + brief : prompt,
+    ),
+    ...(photos
+      ? [
+          ev.toolCall("image", {
+            kind: "read",
+            title: "View Frames.png",
+            status: "completed",
+            tool_name: "view_image",
+            content: [{ type: "text", truncated: null, text: marker }],
+          }),
+        ]
+      : []),
     ev.thought(
       "thought",
       "I’ll check whether the scroll handler requests more than one frame per event.",
