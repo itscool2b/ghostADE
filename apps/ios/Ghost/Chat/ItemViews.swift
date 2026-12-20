@@ -318,6 +318,7 @@ private struct EquatableBox<V: Equatable, Content: View>: View, Equatable {
 /// A thought: "Thinking" while it runs, "Thought for 8s" after; opens to its words, dimmed.
 struct ThoughtRow: View {
     @Environment(\.style) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let thought: ThoughtItem
     let thinking: Bool
     @State private var open = false
@@ -325,7 +326,7 @@ struct ThoughtRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(.snappy) { open.toggle() }
+                withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 8) {
                     if thinking {
@@ -338,6 +339,8 @@ struct ThoughtRow: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(style.fg4)
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             if open {
@@ -361,6 +364,7 @@ struct ThoughtRow: View {
 /// one runs and failures said at its end. It opens to one row per call.
 struct StepsGroup: View {
     @Environment(\.style) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 14
     let tools: [RenderedItem]
     let chat: ChatStore
@@ -381,7 +385,7 @@ struct StepsGroup: View {
                 if tools.count == 1, case .tool(let tool, _) = tools[0].content {
                     shown = tool
                 } else {
-                    withAnimation(.snappy) { open.toggle() }
+                    withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -405,7 +409,7 @@ struct StepsGroup: View {
                             .foregroundStyle(style.fg4)
                     }
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)

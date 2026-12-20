@@ -7,6 +7,7 @@ import SwiftUI
 /// under one "Worked for" row so the answer stands alone, as on the desktop (`workFold`).
 struct TurnView: View {
     @Environment(\.style) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let segment: RenderedSegment
     let chat: ChatStore
     @State private var unfolded = false
@@ -14,32 +15,37 @@ struct TurnView: View {
     var body: some View {
         let fold = workFold(segment)
         VStack(alignment: .leading, spacing: 10) {
-            if let fold, !unfolded {
-                ForEach(runs(Array(segment.items[..<fold.from]))) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
-                WorkedRow(
-                    label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
-                    files: changedFiles(segment)
-                ) {
-                    withAnimation(.smooth) { unfolded = true }
-                }
-                ForEach(runs(Array(segment.items[fold.to...]))) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
-            } else {
-                if fold != nil {
+            if let fold {
+                items(Array(segment.items[..<fold.from]))
+                if unfolded {
+                    items(Array(segment.items[fold.from..<fold.to]))
+                    // Stay next to the answer when expansion pushes the prompt behind the branch bar.
                     Button {
-                        withAnimation(.smooth) { unfolded = false }
+                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = false }
                     } label: {
                         Label("Fold the work", systemImage: "chevron.up")
                             .ghostFont(.meta)
-                            .foregroundStyle(style.fg3)
+                            .foregroundStyle(style.fg2)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                } else {
+                    WorkedRow(
+                        label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
+                        files: changedFiles(segment)
+                    ) {
+                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = true }
+                    }
                 }
-                ForEach(runs(segment.items)) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
+                items(Array(segment.items[fold.to...]))
+            } else {
+                items(segment.items)
             }
             if let plan = segment.plan, !plan.isEmpty, segment.end == nil {
                 PlanCard(entries: plan)
             }
-            if let end = segment.end, end.stopReason != .endTurn {
+            if let end = segment.end, end.stopReason != .endTurn && !(end.stopReason == .error && hasErrorCard) {
                 Text(stopReasonLabel(end))
                     .ghostFont(.meta)
                     .foregroundStyle(end.stopReason == .error ? style.red : style.fg3)
@@ -62,6 +68,17 @@ struct TurnView: View {
             parts.append(amount.formatted(.currency(code: cost.currency).precision(.fractionLength(2))))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var hasErrorCard: Bool {
+        segment.items.contains { item in
+            if case .error = item.content { return true }
+            return false
+        }
+    }
+
+    private func items(_ entries: [RenderedItem]) -> some View {
+        ForEach(runs(entries)) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
     }
 
     /// Items in order, with each stretch of tool calls gathered into one run, as the desktop
