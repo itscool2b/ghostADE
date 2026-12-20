@@ -532,8 +532,8 @@
 }
 .release-art {
   position: absolute;
-  inset: var(--sp-6) 0 0 23%;
-  mask-image: linear-gradient(to bottom, var(--s-bg) 42%, transparent 77%);
+  inset: var(--sp-6) 0 var(--sp-24) 23%;
+  mask-image: linear-gradient(to bottom, var(--s-bg) 48%, transparent 95%);
   transition: transform var(--d-soft) var(--s-out);
 }
 .release-art .shot {
@@ -541,8 +541,8 @@
   mask-image: linear-gradient(var(--s-bg) 80%, transparent);
 }
 .release-card:first-child .release-art {
-  inset: 8% 0 0;
-  mask-image: linear-gradient(var(--s-bg) 61%, transparent 84%);
+  inset: 8% 0 var(--sp-32);
+  mask-image: linear-gradient(var(--s-bg) 68%, transparent);
 }
 [data-preview="remote-chat"] .shot {
   width: min(80%, 390px);
@@ -590,10 +590,6 @@
   }
   .release-card:first-child {
     min-height: clamp(340px, 96vw, 520px);
-  }
-  .release-card:first-child .release-art {
-    bottom: var(--sp-32);
-    mask-image: linear-gradient(var(--s-bg) 65%, transparent);
   }
   .shipped .title {
     margin-bottom: var(--sp-12);

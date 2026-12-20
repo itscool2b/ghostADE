@@ -12,7 +12,7 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-19
 
-- Drag the divider to resize the browser beside your chat. Preview photos and documents, open images in an agent’s steps and see what to try when a task fails. From a paired phone, change agents, thinking levels or saved Claude accounts with permission. A shorter setup and guided tour help you get started. Ghost archives idle chats after 10 days. You can change that in Settings and opt into deleting automatically archived chats. ([#299](https://github.com/itscool2b/ghostADE/pull/299))
+- Chat history controls, attachment previews and a redesigned remote chat. Drag the divider to resize the browser. Open images in an agent’s steps and see what to try when a task fails. From a paired phone, change agents, thinking levels or saved Claude accounts with permission. A shorter setup and guided tour help you get started. Ghost archives idle chats after 10 days. You can change that in Settings and opt into deleting automatically archived chats. ([#299](https://github.com/itscool2b/ghostADE/pull/299))
 
 ## 2026-12-17
 
