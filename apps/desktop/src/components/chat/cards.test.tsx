@@ -415,7 +415,8 @@ describe("tool blocks and full outputs", () => {
         onLoadBlob={noop}
       />,
     );
-    expect(html).toContain('aria-label="View scene.jpg"');
+    expect(html).toContain('class="chat-image-open"');
+    expect(html).toContain('<span class="chat-image-name">scene.jpg</span>');
     expect(html).toContain('<details class="g-fold"><summary>Image details</summary>');
     expect(html).not.toContain("abcabcabc");
     expect(html).not.toContain('data-testid="file-listing"');

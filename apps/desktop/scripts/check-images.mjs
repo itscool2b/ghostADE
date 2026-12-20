@@ -21,7 +21,16 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       page.setDefaultTimeout(12000);
       const errors = [];
       const remote = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      // WebKit defers the virtualizer's follow-up measurement by a frame (see check-chat).
+      // Verify that the tiles actually settle after a resize, and keep every other error.
+      page.on("pageerror", (error) => {
+        if (
+          engine === "webkit" &&
+          error.message === "ResizeObserver loop completed with undelivered notifications."
+        )
+          return;
+        errors.push(error.message);
+      });
       page.on("request", (request) => {
         if (request.url().includes("example.invalid")) remote.push(request.url());
       });
@@ -158,10 +167,18 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       assert.equal(await page.getByTestId("prompt-text").last().innerText(), "Send the screen");
       for (const width of [1280, 960, 390]) {
         await page.setViewportSize({ width, height: 900 });
-        // The virtualizer measures wrapped rows over two frames after a width change.
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-        );
+        await page.waitForFunction(async () => {
+          const positions = () =>
+            Array.from(document.querySelectorAll(".chat-image-open"), (tile) => {
+              const { x, y, width, height } = tile.getBoundingClientRect();
+              return [x, y, width, height].join(",");
+            }).join(" ");
+          const before = positions();
+          await new Promise(requestAnimationFrame);
+          const next = positions();
+          await new Promise(requestAnimationFrame);
+          return before && before === next && next === positions();
+        });
         await page.waitForFunction(() =>
           document
             .getAnimations()
