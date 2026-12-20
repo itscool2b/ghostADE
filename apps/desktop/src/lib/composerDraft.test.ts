@@ -30,6 +30,22 @@ function fake(): ComposerTransport {
 }
 
 describe("durable composer draft coordination", () => {
+  it("keeps a failed first send and its files through an in-flight draft load", async () => {
+    const api = fake();
+    const store = new ComposerDraftStore("chat", api);
+    const file = await api.import("chat", "image.png");
+    const loading = new ComposerDraftStore("new", api);
+    for (const draft of [store, loading]) {
+      draft.recoverFirst("first", [file]);
+      await Promise.resolve();
+      await draft.flush();
+      expect(draft.input()).toEqual({
+        text: "first\n\nsaved",
+        attachments: ["image"],
+        mentions: [],
+      });
+    }
+  });
   it("clears an accepted steering draft only when the entire submitted draft still matches", async () => {
     const api = fake();
     const store = new ComposerDraftStore("chat", api);

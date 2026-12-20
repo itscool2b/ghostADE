@@ -167,11 +167,9 @@ pub(crate) fn execute(
             for turn in &mut turns {
                 // The person's words: a short prompt would otherwise be followed here by the
                 // heading of the memory attached to it.
+                let saved = read_turn(conn, &chat_id, &turn.turn_id)?;
                 turn.prompt_preview = cut(
-                    crate::chatstore::memory::without_context(
-                        &read_turn(conn, &chat_id, &turn.turn_id)?.prompt,
-                    )
-                    .trim_end(),
+                    super::composer::prompt_summary(&saved.prompt, &saved.parts).trim_end(),
                     256,
                 )
                 .to_owned();

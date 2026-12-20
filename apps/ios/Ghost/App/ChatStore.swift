@@ -4,13 +4,25 @@ import GhostClient
 import GhostTranscript
 import GhostWire
 
+/// Drafts live in memory on one paired computer, keyed by chat. A changed draft
+/// gets a new id. A manual retry of an unchanged draft retains the previous one.
+@Observable
+final class ChatDraft {
+    var text = "" { didSet { if text != oldValue { id = UUID(); problem = nil } } }
+    var photos: [PickedPhoto] = [] { didSet { if photos != oldValue { id = UUID(); problem = nil } } }
+    var problem: String?
+    var sending = false
+    private(set) var id = UUID()
+}
+
 /// One open chat: its history and live events folded by the desktop's own reducer, what the person
 /// sent that the computer has not shown yet, and the chat's actions (`client.ts` open, frame,
 /// loadEarlier).
 @Observable
 final class ChatStore {
     let chatId: String
-    unowned let computer: ComputerStore
+    let computer: ComputerStore
+    let draft: ChatDraft
 
     enum Load: Equatable {
         case opening
@@ -30,6 +42,12 @@ final class ChatStore {
     private(set) var loadingEarlier = false
     /// Messages sent from here and not yet in the transcript: "Sending", then maybe "Queued".
     private(set) var sending: [Sending] = []
+    private(set) var stopping = false
+    var queued: [QueuedPrompt] { snapshot?.queue ?? [] }
+    var awaitingTurn: [Sending] {
+        sending.filter { entry in !queued.contains(where: { $0.promptId == entry.promptId }) }
+    }
+    private var answering = Set<String>()
     /// A failure of something the person did here, said plainly.
     var problem: String?
     /// When the turn that runs now started, for the working line's clock.
@@ -38,12 +56,9 @@ final class ChatStore {
     struct Sending: Identifiable, Equatable {
         let id = UUID()
         let text: String
-        /// How many user messages with this text were already in the transcript when it was sent.
-        let before: Int
-        /// How many turns the transcript had when it was sent: a message of photos alone has no
-        /// words to find, so its turn starting settles it.
-        let turns: Int
+        let earlierTurns: Set<String>
         var photos: [PickedPhoto] = []
+        var promptId: String?
         var queued = false
     }
     /// Photos this phone sent, by the message they went with: the transcript carries words only.
@@ -55,7 +70,8 @@ final class ChatStore {
     private var expected: Int64 = 0
     /// Live frames that came while the history was on its way.
     private var early: [EventBatch] = []
-    private var opening = false
+    private var generation = 0
+    private(set) var opening = false
     private var gone = false
     private var pendingFold: [Entry] = []
     private var folding: Task<Void, Never>?
@@ -63,6 +79,7 @@ final class ChatStore {
     init(chatId: String, computer: ComputerStore) {
         self.chatId = chatId
         self.computer = computer
+        draft = computer.draft(for: chatId)
     }
 
     var summary: ChatSummary? { computer.summary(chatId)?.chat ?? snapshot?.chat }
@@ -91,21 +108,43 @@ final class ChatStore {
     /// Something in the chat waits on the person.
     var waiting: Bool { summary?.needsAttention ?? snapshot?.chat.needsAttention ?? false }
 
+    var ready: Bool { !gone && !opening && load == .open && computer.phase == .ready }
+
+    /// The same live step shown in the transcript. Never invent an action from elapsed time.
+    var activity: String {
+        guard let last = segments.last, last.end == nil else { return "Working" }
+        for item in last.items.reversed() {
+            switch item.content {
+            case .thought(_, true): return "Thinking"
+            case .tool(let tool, let state) where state == .pending || state == .inProgress:
+                let phrase = toolPhrase(tool.title, kind: tool.toolKind, display: state)
+                let label = [phrase.verb, phrase.object].compactMap { $0 }.joined(separator: " ")
+                return label.isEmpty ? "Using a tool" : label
+            default: continue
+            }
+        }
+        return "Working"
+    }
+
     // MARK: Opening
 
     func open() async {
         guard !gone else { return }
+        generation += 1
+        let ticket = generation
         opening = true
-        defer { opening = false }
+        defer { if generation == ticket { opening = false } }
         do {
             let attach = try await computer.connection.send(.open(chatId), as: ChatAttach.self)
-            guard !gone else { return }
+            guard !gone, generation == ticket else { return }
+            // Replaying queued frames while still opening would just enqueue them again.
+            opening = false
             attached(attach)
         } catch let failure as RemoteFailure where failure.code == "superseded" {
             return
         } catch {
             // The session may be coming up: it opens again once it is.
-            if case .ready = computer.phase {
+            if !gone, generation == ticket, computer.phase == .ready {
                 load = .failed((error as? LocalizedError)?.errorDescription ?? "The chat did not open.")
             }
         }
@@ -121,12 +160,25 @@ final class ChatStore {
         await reopen()
     }
 
+    func disconnected() {
+        generation += 1
+        opening = true
+        early.removeAll()
+        folding?.cancel()
+        folding = nil
+        pendingFold.removeAll()
+    }
+
     func dropped() {
         gone = true
+        generation += 1
         folding?.cancel()
     }
 
     private func attached(_ attach: ChatAttach) {
+        folding?.cancel()
+        folding = nil
+        pendingFold.removeAll()
         snapshot = attach.snapshot
         // The open turn's start, from when its first event was stored.
         if let open = attach.history.items.last(where: {
@@ -144,6 +196,7 @@ final class ChatStore {
         expected = attach.nextSeq
         transcript = Transcript.empty(cut: cut).applying(entries).withTasks(attach.snapshot.tasks ?? [])
         load = .open
+        settleSending()
         let waiting = early
         early.removeAll()
         for batch in waiting { received(batch) }
@@ -159,6 +212,7 @@ final class ChatStore {
         }
         // Events were missed: open the chat again rather than show a hole.
         if batch.seqStart > expected {
+            opening = true
             Task { await reopen() }
             return
         }
@@ -171,6 +225,11 @@ final class ChatStore {
                 snapshot?.chat.status = info.status
             }
             if case .turnStarted = event { turnStartedAt = .now }
+            snapshot?.updateQueue(event, at: Int64(Date().timeIntervalSince1970 * 1000))
+            if case .promptLifecycle(let prompt, let state, _, _) = event,
+                state == .cancelled || state == .failed {
+                sending.removeAll { $0.promptId == prompt }
+            }
             fresh.append(.event(seq: seq, turnId: nil, event: event))
         }
         guard !fresh.isEmpty else { return }
@@ -195,7 +254,8 @@ final class ChatStore {
     }
 
     func statusChanged(_ update: ChatStatusUpdate) {
-        guard update.chatId == chatId else { return }
+        guard update.chatId == chatId, update.updatedAt >= (snapshot?.chat.updatedAt ?? 0) else { return }
+        snapshot?.chat.updatedAt = update.updatedAt
         snapshot?.chat.status = update.status
         snapshot?.chat.needsAttention = update.needsAttention
         if let title = update.title { snapshot?.chat.title = title }
@@ -204,16 +264,22 @@ final class ChatStore {
     // MARK: Earlier history
 
     func loadEarlier() async {
-        guard hasMore, !loadingEarlier, let first = entries.first else { return }
+        let ticket = generation
+        guard ready, hasMore, !loadingEarlier, let first = entries.first else { return }
         loadingEarlier = true
         defer { loadingEarlier = false }
         do {
             let page = try await computer.connection.send(.history(chatId, before: first.seq), as: HistoryPage.self)
+            guard ready, ticket == generation else { return }
+            folding?.cancel()
+            folding = nil
+            pendingFold.removeAll()
             let older = page.items.map(Entry.init)
             entries = compactToolUpdates(older + entries)
             cut = page.cutTurnId
             hasMore = page.hasMore
-            transcript = Transcript.empty(cut: cut).applying(entries)
+            transcript = Transcript.empty(cut: cut).applying(entries).withTasks(snapshot?.tasks ?? [])
+            settleSending()
         } catch {
             problem = (error as? LocalizedError)?.errorDescription
         }
@@ -221,32 +287,49 @@ final class ChatStore {
 
     // MARK: Acting
 
-    /// Sends a message, with photos sent first. It shows at once; a refused one hands its words
-    /// and photos back.
-    func send(_ text: String, photos: [PickedPhoto] = []) async -> (String, [PickedPhoto])? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !photos.isEmpty else { return nil }
+    /// Keep text and photos in the draft until the computer takes the message.
+    func send() async -> Bool {
+        guard ready, !draft.sending else { return false }
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let photos = draft.photos
+        guard !text.isEmpty || !photos.isEmpty else { return false }
         if let tooMany = PickedPhoto.overBudget(photos) {
-            problem = tooMany
-            return (text, photos)
+            draft.problem = tooMany
+            return false
         }
-        let entry = Sending(text: trimmed, before: userCount(trimmed), turns: turnCount, photos: photos)
-        sending.append(entry)
+        let id = draft.id
+        let entry = Sending(text: text, earlierTurns: Set(transcript.segments.compactMap(\.turnId)), photos: photos)
+        let messageId = computer.features.contains("message_ids_v1") ? id : nil
+        draft.sending = true
+        draft.problem = nil
+        defer { draft.sending = false }
+        var ids: [String] = []
+        defer { computer.releaseUploads(ids) }
         do {
-            let ids = photos.isEmpty ? [] : try await computer.upload(photos)
-            let ack = try await computer.connection.send(
-                .send(chatId, text: trimmed, attachments: ids), as: PromptAck.self, timeout: .act)
-            if ack.queued, let at = sending.firstIndex(where: { $0.id == entry.id }) { sending[at].queued = true }
+            ids = photos.isEmpty ? [] : try await computer.upload(photos)
+            let op = RemoteOp.send(chatId, text: text, attachments: ids).identified(by: messageId)
+            let ack = try await computer.connection.send(op, as: PromptAck.self, timeout: .act)
+            if draft.id == id {
+                draft.text = ""
+                draft.photos = []
+            }
+            var accepted = entry
+            accepted.promptId = ack.promptId
+            accepted.queued = ack.queued
+            sending.append(accepted)
+            settleSending()
             problem = nil
-            return nil
+            return true
         } catch {
-            sending.removeAll { $0.id == entry.id }
-            problem = (error as? LocalizedError)?.errorDescription ?? "Not sent."
-            return (text, photos)
+            draft.problem = (error as? LocalizedError)?.errorDescription ?? "Delivery wasn’t confirmed. Check the chat before trying again."
+            return false
         }
     }
 
     func stop() async {
+        guard ready, running, !stopping, summary?.status != .cancelling else { return }
+        stopping = true
+        defer { stopping = false }
         do {
             try await computer.stopTurn(chatId)
         } catch {
@@ -255,6 +338,8 @@ final class ChatStore {
     }
 
     func permission(_ request: String, option: String?) async {
+        guard ready, answering.insert(request).inserted else { return }
+        defer { answering.remove(request) }
         do {
             try await computer.allow(chatId, request: request, option: option)
         } catch {
@@ -263,6 +348,8 @@ final class ChatStore {
     }
 
     func answer(_ request: String, _ answer: UiAnswer?) async {
+        guard ready, answering.insert(request).inserted else { return }
+        defer { answering.remove(request) }
         do {
             try await computer.connection.perform(.answer(chatId, request: request, answer: answer), timeout: .act)
         } catch {
@@ -270,41 +357,56 @@ final class ChatStore {
         }
     }
 
-    /// A sent message leaves "Sending" once the transcript shows it; its photos stay with it.
-    private func settleSending() {
-        let users = transcript.users
-        let turns = turnCount
-        sending.removeAll { entry in
-            let matching = users.filter { $0.text == entry.text }
-            let shown = matching.count > entry.before
-            guard shown || (entry.text.isEmpty && turns > entry.turns) else { return false }
-            if !entry.photos.isEmpty {
-                let key = shown ? matching[entry.before].key : users.last?.key
-                if let key { sentPhotos[key] = entry.photos }
-            }
-            return true
+    /// Serialize preview reads so a history full of images leaves room for interactive requests.
+    private var reading: Task<Void, Never>?
+    func photo<T: Decodable & Sendable>(_ op: RemoteOp, as type: T.Type) async throws -> T {
+        let previous = reading
+        let ticket = generation
+        let work = Task {
+            await previous?.value
+            try Task.checkCancellation()
+            guard ready, generation == ticket else { throw RemoteFailure.sessionRestarted }
+            return try await computer.connection.send(op, as: type)
         }
+        reading = Task { _ = try? await work.value }
+        return try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: { work.cancel() }
     }
 
-    private var turnCount: Int { segments.count { $0.turnId != nil } }
+    private var seenLegacy = Set<String>()
 
-    private func userCount(_ text: String) -> Int {
-        transcript.users.count { $0.text == text }
+    /// A prompt id also identifies messages with the same words and photo-only messages.
+    private func settleSending() {
+        guard !sending.isEmpty else { return }
+        var settled = Set<UUID>()
+        for entry in sending {
+            guard let prompt = entry.promptId else { continue }
+            // Older hosts may omit the prompt id. Match only a new, unclaimed turn,
+            // never a historical message containing the same words.
+            let turn = transcript.segments.first { $0.promptId == prompt }
+                ?? transcript.segments.first { candidate in
+                    guard candidate.promptId == nil, let id = candidate.turnId, !entry.earlierTurns.contains(id),
+                          !seenLegacy.contains(id) else { return false }
+                    return candidate.itemKeys.contains { key in
+                        guard case .user(let item) = transcript.items[key] else { return false }
+                        return item.text == entry.text || (!entry.photos.isEmpty && item.text.hasPrefix(entry.text))
+                    }
+                }
+            guard let turn else { continue }
+            if !entry.photos.isEmpty {
+                guard let key = turn.itemKeys.first(where: { $0.hasPrefix("user:") }) else { continue }
+                sentPhotos[key] = entry.photos
+            }
+            if turn.promptId == nil, let id = turn.turnId { seenLegacy.insert(id) }
+            settled.insert(entry.id)
+        }
+        sending.removeAll { settled.contains($0.id) }
     }
 }
 
 extension Entry {
     init(_ item: HistoryItem) {
         self = .event(seq: item.seq, turnId: item.turnId, event: item.event)
-    }
-}
-
-extension Transcript {
-    /// The person's messages, in order, as the transcript shows them.
-    var users: [UserItem] {
-        items.orderedValues.compactMap { item in
-            if case .user(let user) = item { return user }
-            return nil
-        }
     }
 }

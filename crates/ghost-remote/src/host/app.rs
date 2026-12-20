@@ -299,8 +299,8 @@ pub(super) async fn send(
 
 /// A new chat with its first message ([`wire::Op::Create`]). The photos are held and measured
 /// before the chat is made, so one that is not staged, or photos too large together, make no
-/// chat. For a session offered photos, a first message that fails once the chat exists is said
-/// in `unsent` beside the chat; a browser is answered with the error, as before.
+/// chat. Current clients can open the new chat and restore the unsent draft. Earlier
+/// browsers only expect a successful send here, so they still get the original error.
 pub(super) async fn create(
     backend: &Arc<dyn Backend>,
     context: &Context,
@@ -309,8 +309,8 @@ pub(super) async fn create(
     text: String,
     attachments: &[String],
 ) -> Result<Data, BackendError> {
-    let app = context.offered(wire::ATTACHMENTS);
-    let photos = app && !attachments.is_empty();
+    let photos = context.offered(wire::ATTACHMENTS) && !attachments.is_empty();
+    let knows_unsent = photos || context.versioned_message || context.offered(wire::CONTROL);
     if photos {
         photos_ok(&text, attachments)?;
     } else {
@@ -340,7 +340,7 @@ pub(super) async fn create(
                 sent,
             })
         }
-        Err(error) if app => Ok(Data::Unsent {
+        Err(error) if knows_unsent => Ok(Data::Unsent {
             chat: Box::new(chat),
             unsent: error.message,
         }),

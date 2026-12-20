@@ -1,54 +1,44 @@
 # Setup and agent management
 
-Setup progress is profile-local Rust state in `onboarding.json`. It contains only the current step,
-motion preference, completion, boot-seen marker and selected project ID. Commands are serialized,
+Setup progress is profile-local Rust state in `onboarding.json`. It includes the current step,
+appearance and motion preferences, settings, tour stops, completion, boot marker and selected project ID. Commands are serialized,
 revision checked and acknowledged after an atomic write. Invalid data is preserved separately;
 future formats are left unchanged. A failed save remains visible and can be retried or bypassed
 without claiming success. Re-running setup preserves the user's motion and project selection.
 
 The desktop loads cached detection while presenting the intro: the Ghost logo and wordmark,
-1.8 seconds on a cold start and 240 ms on a warm boot. Escape, Enter or Skip intro ends it early;
-reduced motion shows the formed mark at once, and notification chat navigation bypasses it.
+1.48 seconds on first launch, then a 640 ms flight to the current step. A warm boot holds the mark
+for 240 ms. Escape, Enter or Skip intro ends it early. Reduced motion bypasses the flight and
+notification chat navigation bypasses the intro.
 Smoke/stress launches do not enter setup. No vendor login, install, update or model prompt is
 triggered by opening setup or Agents; each installed agent's sign-in is checked with its own status
 command (owner, 17 November 2026: an agent that needed a sign-in did not say so until "Check
 sign-in" was found in a menu). Sign in opens the existing terminal sheet whose Start action is
 separately explicit, and the sign-in is checked again when the sheet closes.
 
-Setup is five pages (Welcome, Your agents, Your assistant, Your phone, First project) on one
-centred card (docs/design/visual-language.md). Where the window has room (1100 by 640 or more) the card has two
-panes: the steps' column, and one picture that is the same on every page and fills in as setup
-goes (`SetupMap.tsx`): the four assistants above Ghost's logo, the coding agents on this computer
-below it, the phone to its left and the first project to its right. An agent that is found, a bot
-that is linked, a phone that is ready and the project that is chosen each gain a settled line;
-the open page's lines run toward Ghost. Narrower, the card is the column alone. Every page is
-skippable: Continue never requires anything, the progress bars visit any step and Skip setup
-finishes from anywhere. The step is saved on every move, so quitting halfway resumes there. Motion is not a
-step: Full already follows the system's reduced motion and Settings changes it; a setup saved at
-the retired motion step resumes at First project. So does one saved at the sign-in step setup
-had while Ghost had accounts (removed on 16 November 2026). Keyboard focus moves to each step's heading.
-Enter advances except inside controls, editable content, menus and dialogs. Motion preferences
-also stop the shared frame clock, rather than merely hiding its animation with CSS.
+Setup has four named steps in a centred card. Welcome explains whose sign-in runs an agent.
+Agents shows this computer's installations first. Project offers a folder or a repository.
+Extras contains two optional tools. The progress buttons open any step. Back and the next
+action stay in place when the list scrolls. Skip setup is always in the top right.
+Moving to a step focuses its heading. Enter advances outside controls, menus and dialogs.
+For a chosen folder it adds the project. Skip project continues without adding it.
 
-Welcome says it plainly: the agents on this computer run side by side and can be steered from a
-phone or the person's own assistant, Ghost itself needs no account, and each agent keeps its own
-sign-in. Setup offers no account and no sign-in of Ghost's own.
+The illustration stays beside the steps down to 960 by 640. At higher zoom it moves below
+them. A solid link and check show a detected agent, a linked assistant, a phone that's ready
+or a saved project. A short trace follows the current step. Reduced motion keeps the finished
+picture and the current step visible.
 
-Your assistant (owner, 21 November 2026) names Grok Bot, Muse, Hermes and OpenClaw with their
-marks. Picking one opens Settings' own link dialog for it (docs/remote-sessions.md), which is
-where remote access turns on, when the link is made and not before; a link made here shows as
-linked on its button and in the picture. It is a page of the agents step, not a saved step of
-its own: a setup left there resumes at Your agents, and nothing new is written that a copy of the
-app from before it would misread.
+The existing saved steps remain valid. Extras belongs to Project, so leaving there resumes at
+Project. The retired motion and sign-in steps resume there too. Settings still controls motion.
 
-Your phone (owner, 24 November 2026: make the phone "more intuitive to the user. maybe add it to
-onboarding") says what the phone beside the chat is for: ask an agent to build or fix a phone app
-and it starts a phone there, runs the app and checks its own work, and the person watches and can
-use it too. Its Android row offers Set up, which shows Google's offer and the Android SDK licence in
-full, exactly as the Device pane does (`SetupPhone.tsx` reuses the pane's `FetchView`); nothing is
-fetched before Accept and download, and a download keeps going after setup moves on. On a Mac an
-iPhone row says what Xcode has or what is missing. Like Your assistant it is a page of the agents
-step, not a saved step. See docs/mobile.md.
+In Extras, Link an assistant lists Grok Bot, Muse, Hermes and OpenClaw with their marks.
+Choosing one opens the same link dialog as Settings (docs/remote-sessions.md).
+Creating the link enables remote access. Opening the dialog changes nothing.
+
+Test mobile apps offers Android setup through the Device pane's own `FetchView`.
+It shows Google's offer and Android SDK licence in full. Only Accept and download starts
+a download. It continues after setup ends. On a Mac, the iPhone row shows Xcode's status.
+See docs/mobile.md.
 
 First project offers a folder (chosen or dropped), an existing project, or Clone a repository,
 which replaces the step's content in place, X Money style: "Clone a repository." / "Git copies it

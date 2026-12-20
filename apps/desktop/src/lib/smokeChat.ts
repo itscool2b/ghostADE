@@ -205,7 +205,7 @@ export const PROMPTS = {
   heldAtCrash: "/echo held at crash",
   auth: "/auth",
   ignoreCancel: "/ignore-cancel",
-  restart: `${RESTART_INPUT}\n\n[Image: Pasted image.png]`,
+  restart: `${RESTART_INPUT}\n\n[Image: Smoke image.png]`,
   atQuit: "/ignore-cancel until Ghost quits",
   heldAtQuit: "/echo held at quit",
 } as const;
@@ -420,6 +420,8 @@ async function checkImagePreview(within: ParentNode, selector = ".chat-image-ope
 async function checkSentImage(): Promise<void> {
   const user = await revealTranscriptItem(PROMPTS.restart, "user");
   await checkImagePreview(user);
+  if (text(one("prompt-text", user)) !== RESTART_INPUT)
+    throw new StepError("the prompt showed an attachment label beside its thumbnail");
   one("jump-latest")?.click();
 }
 

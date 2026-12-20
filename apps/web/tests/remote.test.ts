@@ -2,8 +2,17 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { ChatSnapshot } from "../../desktop/src/bindings.ts";
 import { Channel, decode, encode, importSecret, randomBytes } from "../app/remote/channel.ts";
 import { takePairingLink } from "../app/remote/link.ts";
+import {
+  draftFor,
+  previewUrl,
+  storedPictures,
+  updateQueue,
+  validatePhotos,
+  withPhotos,
+} from "../app/remote/messages.ts";
 
 interface Vectors {
   secret: string;
@@ -131,4 +140,137 @@ test("every link is taken, not only the one the page loaded with", () => {
   // A bare `#` is no link.
   address.location.hash = "#";
   assert.equal(takePairingLink(address), "");
+});
+
+test("a draft stays with one computer and chat and retries reuse only the same message", () => {
+  const client = {};
+  const draft = draftFor(client, "one", "c");
+  assert.equal(draft.begin(), null);
+  draft.edit({ text: "hello" });
+  assert.equal(draftFor(client, "one", "c").read().text, "hello");
+  assert.equal(draftFor(client, "one", null).read().text, "");
+  assert.equal(draftFor(client, "one", "d").read().text, "");
+  assert.equal(draftFor(client, "two", "c").read().text, "");
+  const id = draft.begin()?.messageId;
+  assert.ok(id);
+  draft.edit({ text: "lost" });
+  assert.equal(draft.begin(), null);
+  draft.fail(new Error("Offline"));
+  assert.equal(draft.read().text, "hello");
+  assert.equal(draft.read().error, "Offline");
+  assert.equal(draft.begin()?.messageId, id);
+  draft.fail(new Error("Offline"));
+  draft.edit({ text: "changed" });
+  assert.notEqual(draft.begin()?.messageId, id);
+  draft.clear();
+  assert.equal(draft.read().text, "");
+});
+
+test("pictures travel in verified chunks before one send and clean up partial uploads", async () => {
+  const file = new File(["abc"], "frame.png", { type: "image/png" });
+  const calls: string[] = [];
+  const progress: number[] = [];
+  const request = async (body: Record<string, unknown>) => {
+    calls.push(String(body.op));
+    if (body.op === "upload_begin") {
+      assert.equal(body.size, 3);
+      assert.equal(body.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+      return { upload_id: "first", chunk: 2 };
+    }
+    assert.equal(body.upload_id, "first");
+    if (body.op === "upload_chunk") {
+      assert.equal(body.data, body.index === 0 ? "YWI=" : "Yw==");
+      return { received: body.index === 0 ? 2 : 3, complete: body.index === 1 };
+    }
+  };
+  const sent = await withPhotos(
+    [file],
+    request,
+    async (ids) => {
+      assert.deepEqual(ids, ["first"]);
+      calls.push("send");
+      return "sent";
+    },
+    (bytes) => progress.push(bytes),
+  );
+  assert.equal(sent, "sent");
+  assert.deepEqual(progress, [2, 3]);
+  assert.deepEqual(calls, ["upload_begin", "upload_chunk", "upload_chunk", "send", "upload_abort"]);
+  calls.length = 0;
+  await assert.rejects(
+    withPhotos(
+      [file],
+      async (body) => {
+        const answer = await request(body);
+        return body.op === "upload_chunk" ? { received: 2, complete: true } : answer;
+      },
+      async () => assert.fail("sent a partial image"),
+      () => {},
+    ),
+    /intact/,
+  );
+  assert.deepEqual(calls, ["upload_begin", "upload_chunk", "upload_abort"]);
+});
+
+test("photo limits and local-only previews reject invalid or active formats", () => {
+  const file = new File(["abc"], "frame.gif", { type: "image/gif" });
+  assert.throws(() => validatePhotos(Array(9).fill(file)), /8 images/);
+  assert.throws(
+    () => validatePhotos([new File(["svg"], "x.svg", { type: "image/svg+xml" })]),
+    /PNG/,
+  );
+  assert.throws(
+    () => validatePhotos([{ ...file, type: "image/jpeg", size: 8 * 1024 * 1024 + 1 } as File]),
+    /8 MB/,
+  );
+  const preview = { mime: "image/png" as const, width: 8, height: 8, data: "YQ==" };
+  assert.equal(previewUrl(preview), "data:image/png;base64,YQ==");
+  for (const data of ["file:///tmp/a", "https://untrusted.invalid/", "../project.png", ""]) {
+    assert.throws(() => previewUrl({ ...preview, data }), /invalid/);
+  }
+  assert.throws(() => previewUrl({ ...preview, width: 0 }), /invalid/);
+});
+
+test("identical queued messages keep distinct ids through holds and turn starts", () => {
+  let snapshot = { queue: [] } as unknown as ChatSnapshot;
+  for (const id of ["first", "second", "first"]) {
+    snapshot = updateQueue(snapshot, {
+      type: "prompt_lifecycle",
+      state: "queued",
+      prompt_id: id,
+      preview: "Again",
+      held: id === "second",
+    });
+  }
+  assert.equal(snapshot.queue.length, 2);
+  snapshot = updateQueue(snapshot, { type: "turn_started", turn_id: "turn", prompt_id: "first" });
+  assert.equal(snapshot.queue[0]?.prompt_id, "second");
+  assert.equal(snapshot.queue[0]?.held, true);
+  snapshot = updateQueue(snapshot, {
+    type: "prompt_lifecycle",
+    state: "cancelled",
+    prompt_id: "second",
+    preview: null,
+  });
+  assert.equal(snapshot.queue.length, 0);
+});
+
+test("step images recognize canonical saved Markdown and never load a file path or URL", () => {
+  const hash = "f".repeat(64);
+  const inline = `![Page](<aura-image:${hash}>)`;
+  const plain = `![Frame](aura-image:${hash})`;
+  const other = "![Remote](https://example.invalid/track.png) ![Path](file:///private/photo.png)";
+  const result = storedPictures(inline + other + plain);
+  assert.equal(result.body, other);
+  assert.deepEqual(result.pictures, [
+    { name: "Page", hash },
+    { name: "Frame", hash },
+  ]);
+  assert.equal(storedPictures(`![Invalid](<aura-image:${hash}x>)`).pictures.length, 0);
+  assert.deepEqual(storedPictures(inline.repeat(16)).pictures, [{ name: "Page", hash }]);
+  const many = storedPictures(
+    Array.from({ length: 16 }, (_, index) => inline.replace("Page", `Page ${index}`)).join("\n"),
+  );
+  assert.equal(many.pictures.length, 8);
+  assert.doesNotMatch(many.body, /aura-image/);
 });

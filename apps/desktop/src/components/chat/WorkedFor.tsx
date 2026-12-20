@@ -23,6 +23,7 @@ export function WorkedFor({
         type="button"
         className="chat-worked-toggle"
         data-testid="worked-for"
+        data-tour="tool-results"
         aria-expanded={open}
         onClick={onToggle}
       >

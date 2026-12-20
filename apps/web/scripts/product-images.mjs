@@ -22,7 +22,8 @@
  * Usage: node apps/web/scripts/product-images.mjs [--server http://127.0.0.1:1427] [--only name]
  *   [--png folder]   (--only og makes the card alone, from the existing handoff picture)
  * Without --server it starts the desktop's Vite on 127.0.0.1:1427 (strictPort) and stops it after.
- * Run the web dev server on localhost:1429 for remote. Use --only to recapture a subset.
+ * Run the web dev server on localhost:1429 for remote and remote-chat, or pass --web-server.
+ * --evidence puts the product shots under target/product-browser for inspection.
  * --png also writes each capture as PNG into a folder of your choice, to look at.
  */
 import { spawn } from "node:child_process";
@@ -44,6 +45,8 @@ import { cadence } from "./cadence.mjs";
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
+    "web-server": { type: "string" },
+    evidence: { type: "boolean" },
     only: { type: "string", multiple: true },
     png: { type: "string" },
   },
@@ -51,9 +54,14 @@ const { values } = parseArgs({
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(web, "../..");
 const desktop = resolve(root, "apps/desktop");
-const out = resolve(web, "public/product");
-const sizesFile = resolve(web, "app/product-images.json");
+const out = values.evidence
+  ? resolve(root, "target/product-browser")
+  : resolve(web, "public/product");
+const sizesFile = values.evidence
+  ? resolve(out, "product-images.json")
+  : resolve(web, "app/product-images.json");
 const url = values.server ?? "http://127.0.0.1:1427";
+const site = new URL("/remote", values["web-server"] ?? "http://localhost:1429");
 const PALETTE = "void";
 
 const wanted = (name) => !values.only || values.only.includes(name);
@@ -224,11 +232,23 @@ const SHOTS = [
     name: "remote",
     viewport: { width: 390, height: 844 },
     async stage(page) {
-      await page.goto(
-        `http://localhost:1429/remote?fixture&view=chat&theme=${PALETTE}&appearance=dark`,
-      );
+      await page.goto(`${site}?fixture&view=chat&theme=${PALETTE}&appearance=dark`);
       await page.getByRole("button", { name: "Allow once", exact: true }).waitFor();
       await page.evaluate(() => document.fonts.ready);
+    },
+  },
+  {
+    name: "remote-chat",
+    viewport: { width: 390, height: 844 },
+    async stage(page) {
+      await page.goto(`${site}?fixture&view=chat-images&theme=${PALETTE}&appearance=dark`);
+      await page.locator(".remote-document summary").click();
+      await page
+        .locator(".remote-user img")
+        .first()
+        .evaluate((image) => image.decode());
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));
     },
   },
   {
@@ -432,7 +452,7 @@ try {
     await context.close();
   }
   if (Object.keys(sizes).length > 0) await record(sizes);
-  if (wanted("og")) await socialCard();
+  if (!values.evidence && wanted("og")) await socialCard();
 } finally {
   await browser.close();
   server?.kill();

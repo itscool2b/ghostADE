@@ -21,7 +21,16 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       page.setDefaultTimeout(12000);
       const errors = [];
       const remote = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      // WebKit defers the virtualizer's follow-up measurement by a frame (see check-chat).
+      // Verify that the tiles actually settle after a resize, and keep every other error.
+      page.on("pageerror", (error) => {
+        if (
+          engine === "webkit" &&
+          error.message === "ResizeObserver loop completed with undelivered notifications."
+        )
+          return;
+        errors.push(error.message);
+      });
       page.on("request", (request) => {
         if (request.url().includes("example.invalid")) remote.push(request.url());
       });
@@ -32,7 +41,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         .locator("img")
         .waitFor();
       await page
-        .getByRole("button", { name: "View Attached image 1", exact: true })
+        .getByRole("button", { name: "View screen.png", exact: true })
         .locator("img")
         .waitFor();
       await page
@@ -44,6 +53,24 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         .getByText("Image unavailable")
         .waitFor();
       assert.equal(await input.inputValue(), "Keep the controls compact");
+      assert.equal(
+        await page.getByTestId("prompt-text").innerText(),
+        "Review the attached screen.",
+      );
+      await page.getByRole("button", { name: "View Brief.pdf", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Brief.pdf" })
+        .getByText("Make the controls easy to reach on a narrow screen.")
+        .waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByTestId("worked-for").click();
+      await page.getByTestId("tool-group").click();
+      await page
+        .getByRole("button", { name: "View controls.png", exact: true })
+        .locator("img")
+        .waitFor();
+      assert.equal(await page.getByText("![Agent image]", { exact: false }).isVisible(), false);
+      await page.getByTestId("worked-for").click();
       await page
         .getByRole("button", { name: "View Generated image", exact: true })
         .locator("img")
@@ -58,6 +85,13 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       const dialog = page.getByRole("dialog", { name: "Draft screen.png" });
       await dialog.locator("img").waitFor();
       assert.ok(await dialog.locator("img").evaluate((image) => image.naturalWidth > 0));
+      await dialog.getByRole("button", { name: /%, view at actual size$/ }).click();
+      await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+      assert.equal(
+        await dialog.getByRole("button", { name: "150%, view at actual size" }).innerText(),
+        "150%",
+      );
+      await dialog.getByRole("button", { name: "Fit to window", exact: true }).click();
       await page.waitForFunction(() =>
         document
           .getAnimations()
@@ -68,12 +102,38 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       await page.waitForFunction(
-        () => document.activeElement?.getAttribute("aria-label") === "View Draft screen.png",
+        (node) => document.activeElement === node,
+        await draft.elementHandle(),
       );
       assert.equal(await draft.evaluate((node) => node === document.activeElement), true);
       await page.getByRole("button", { name: "Remove Draft screen.png", exact: true }).click();
       assert.equal(await draft.count(), 0);
       assert.equal(await input.inputValue(), "Keep the controls compact");
+      const attachFiles = (type, names) =>
+        input.evaluate(
+          (node, { type, names }) => {
+            const event = new Event(type, { bubbles: true, cancelable: true });
+            const transfer = new DataTransfer();
+            for (const name of names)
+              transfer.items.add(new File(["hello"], name, { type: "text/plain" }));
+            Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", {
+              value: transfer,
+            });
+            node.dispatchEvent(event);
+          },
+          { type, names },
+        );
+      await attachFiles("paste", ["notes.txt", "report.docx"]);
+      await page.getByRole("button", { name: "Remove notes.txt" }).click();
+      await page.getByRole("button", { name: "Remove report.docx" }).click();
+      await page.getByRole("button", { name: "Fail image reads" }).click();
+      await attachFiles("drop", ["brief.txt", "other.txt"]);
+      await page.getByRole("button", { name: "Dismiss other.txt" }).click();
+      await page.getByRole("button", { name: "Recover image reads" }).click();
+      await attachFiles("paste", ["later.txt"]);
+      await page.getByRole("button", { name: "Remove later.txt" }).click();
+      await page.getByRole("button", { name: "Retry brief.txt" }).click();
+      await page.getByRole("button", { name: "Remove brief.txt" }).click();
       await page.locator('summary[aria-label="Add to message"]').click();
       await page.getByRole("button", { name: "Files and images", exact: true }).click();
       await draft.locator("img").waitFor();
@@ -100,16 +160,25 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.waitForFunction(() => !document.querySelector(".composer-context .chat-image"));
       await page.getByRole("button", { name: "Reattach chat", exact: true }).click();
       await page
-        .getByRole("button", { name: "View Attached image 1", exact: true })
+        .getByRole("button", { name: "View Draft screen.png", exact: true })
         .last()
         .locator("img")
         .waitFor();
+      assert.equal(await page.getByTestId("prompt-text").last().innerText(), "Send the screen");
       for (const width of [1280, 960, 390]) {
         await page.setViewportSize({ width, height: 900 });
-        // The virtualizer measures wrapped rows over two frames after a width change.
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-        );
+        await page.waitForFunction(async () => {
+          const positions = () =>
+            Array.from(document.querySelectorAll(".chat-image-open"), (tile) => {
+              const { x, y, width, height } = tile.getBoundingClientRect();
+              return [x, y, width, height].join(",");
+            }).join(" ");
+          const before = positions();
+          await new Promise(requestAnimationFrame);
+          const next = positions();
+          await new Promise(requestAnimationFrame);
+          return before && before === next && next === positions();
+        });
         await page.waitForFunction(() =>
           document
             .getAnimations()
@@ -124,6 +193,32 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         );
         await page.screenshot({ path: resolve(out, `${engine}-${theme}-${width}.png`) });
       }
+      await page.setViewportSize({ width: 960, height: 800 });
+      await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=new-plain`);
+      await page.getByRole("button", { name: "Files and images", exact: true }).click();
+      await page
+        .getByRole("button", { name: "View Screen.png", exact: true })
+        .locator("img")
+        .waitFor();
+      await page.getByRole("button", { name: "View Brief.docx", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Brief.docx" })
+        .getByText("Review the new screen.")
+        .waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Remove Brief.docx", exact: true }).click();
+      assert.equal(await page.getByTestId("new-chat-message").inputValue(), "");
+      await page.screenshot({ path: resolve(out, `${engine}-${theme}-new-chat.png`) });
+      await page.getByTestId("new-chat-create").click();
+      await page.waitForFunction(() =>
+        window.newChatFixture?.calls().includes("attach:local-chat:Screen.png"),
+      );
+      assert.equal(
+        await page.evaluate(
+          () => window.newChatFixture.calls().filter((value) => value.startsWith("attach:")).length,
+        ),
+        1,
+      );
       assert.deepEqual(errors, []);
       assert.deepEqual(remote, []);
       await context.close();

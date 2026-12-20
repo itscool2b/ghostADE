@@ -92,6 +92,23 @@ export class ComposerDraftStore {
       annotations: [...current.annotations, { ...note }],
     });
   }
+  /** An initial send can fail while the editor is opening or the next message is being typed. */
+  recoverFirst(text: string, files: readonly ComposerAttachment[]) {
+    if (!this.#state.ready) {
+      const stop = this.subscribe(() => {
+        if (!this.#state.ready) return;
+        stop();
+        this.recoverFirst(text, files);
+      });
+      return;
+    }
+    const items = new Map([...files, ...this.#state.attachments].map((item) => [item.id, item]));
+    this.update({
+      text: [text, this.#state.text].filter(Boolean).join("\n\n"),
+      attachments: [...items.values()],
+    });
+    void this.flush();
+  }
   input(): ComposerInput {
     return {
       text: this.#state.text,

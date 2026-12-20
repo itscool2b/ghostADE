@@ -227,6 +227,14 @@ let endpoint = RelayEndpoint(site: URL(string: "https://onghost.dev")!)!
         try await connection.send(.inbox, as: InboxSnapshot.self)
     }
     #expect(await !computer.asked.contains("inbox"))
+    await #expect(throws: RemoteFailure.notOffered) {
+        try await connection.send(.chatAccounts("c1"), as: ChatAccounts.self)
+    }
+    await #expect(throws: RemoteFailure.notOffered) {
+        try await connection.send(.messageImages("c1", context: .turn("t")), as: PhotoCount.self)
+    }
+    #expect(await !computer.asked.contains("chat_accounts"))
+    #expect(await !computer.asked.contains("message_images"))
     await connection.stop()
 }
 
@@ -251,4 +259,48 @@ let endpoint = RelayEndpoint(site: URL(string: "https://onghost.dev")!)!
 
 extension Int64 {
     var asInt: Int { Int(self) }
+}
+
+@Test func pickerChangesAreConfirmedAndAccountPermissionCanBeRevoked() async throws {
+    let computer = MockComputer()
+    let known = await computer.addDevice()
+    let device = DeviceCredential(hostId: computer.hostId, deviceId: known.id, key: known.key)
+    let connection = HostConnection(
+        credential: .device(device), endpoint: endpoint, transport: MockTransport(computer: computer),
+        client: phone, timing: quick())
+    let watcher = Watcher(connection)
+    await connection.start()
+    try await watcher.phase(.ready)
+    await #expect(throws: RemoteFailure.self) {
+        try await connection.send(.chatAccounts("c1"), as: ChatAccounts.self)
+    }
+    await computer.grantAccounts(device.deviceId, enabled: true)
+    let own = try await connection.send(.chatAccounts("c1"), as: ChatAccounts.self)
+    #expect(own.current == "own")
+    try await connection.perform(.switchAccount("c1", accountId: "work"))
+    await #expect(throws: RemoteFailure.self) {
+        try await connection.perform(.switchAccount("c1", accountId: "removed"))
+    }
+    let work = try await connection.send(.chatAccounts("c1"), as: ChatAccounts.self)
+    #expect(work.current == "work")
+    await computer.grantAccounts(device.deviceId, enabled: false)
+    await #expect(throws: RemoteFailure.self) {
+        try await connection.perform(.switchAccount("c1", accountId: "own"))
+    }
+    try await connection.perform(.setModel("c1", model: "sonnet"))
+    try await connection.perform(.setThinking("c1", level: "medium"))
+    await #expect(throws: RemoteFailure.self) {
+        try await connection.perform(.setModel("c1", model: "removed"))
+    }
+    let choices = try await connection.send(.options("c1"), as: Choices.self)
+    #expect(choices.model == "sonnet")
+    #expect(choices.thinkingLevel == "medium")
+    await #expect(throws: RemoteFailure.self) {
+        try await connection.perform(.switchAgent("c2", agentId: "claude-code"))
+    }
+    let next = try await connection.send(.switchAgent("c1", agentId: "codex"), as: Switched.self)
+    #expect(next.chatId == "c1")
+    let chat = try await connection.send(.open(next.chatId), as: ChatAttach.self)
+    #expect(chat.snapshot.chat.agentId == "codex")
+    await connection.stop()
 }

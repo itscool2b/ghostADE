@@ -1016,6 +1016,159 @@ async fn a_handoff_carries_the_failing_command_and_its_error_with_secrets_hidden
 }
 
 #[tokio::test]
+async fn new_chat_keeps_the_reviewed_content_and_exposes_only_sent_file_metadata() {
+    use ghost_protocol::composer::{ChatImageContext, ComposerInput};
+    let (driver, handle) = turn_driver("first", "done");
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let path = rig.folder.join("notes.txt");
+    let body = "Review 🌱\n\n[Image: literal.png]";
+    std::fs::write(&path, body).unwrap();
+    let staged = rig
+        .manager
+        .composer_stage(Some(path.clone()), None, None)
+        .await
+        .unwrap();
+    std::fs::write(&path, "changed since selection").unwrap();
+    assert_eq!(
+        rig.manager
+            .composer_text(None, staged.id.clone())
+            .await
+            .unwrap(),
+        body
+    );
+    let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let saved = rig
+        .manager
+        .composer_finish_staged(Some(&chat.id), staged.id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(rig.manager.composer_text(None, staged.id).await.is_err());
+    assert_eq!(
+        rig.manager
+            .composer_text(Some(&chat.id), saved.id.clone())
+            .await
+            .unwrap(),
+        body
+    );
+    let words = "📷\n\n[Image: mine.png]\n\nAttached file: literal";
+    rig.manager
+        .composer_send(
+            &chat.id,
+            ComposerInput {
+                text: words.into(),
+                attachments: vec![saved.id],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let command = handle.wait_for(CommandMatch::Prompt).await;
+    let LoggedCommand::Prompt { parts, .. } = command else {
+        panic!("expected prompt")
+    };
+    assert!(matches!(&parts[0], PromptPart::Text {text} if text == words));
+    assert!(
+        matches!(&parts[1], PromptPart::Text {text} if text == &format!("\n\nAttached file: notes.txt\n{body}"))
+    );
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let turn_id = rig
+        .manager
+        .conversation_turns(&chat.id, None)
+        .await
+        .unwrap()
+        .turns[0]
+        .turn_id
+        .clone();
+    let media = rig
+        .manager
+        .chat_message_images(&chat.id, ChatImageContext::Turn { turn_id })
+        .await
+        .unwrap();
+    assert_eq!(media.typed_units, Some(words.encode_utf16().count() as u32));
+    assert!(media.images.is_empty());
+    assert_eq!(media.files.len(), 1);
+    assert_eq!(media.files[0].name, "notes.txt");
+    assert_eq!(
+        media.files[0].text_units,
+        body.encode_utf16().count() as u32
+    );
+    assert_eq!(media.files[0].bytes as usize, body.len());
+    stop(&rig, &chat.id).await;
+}
+
+#[tokio::test]
+async fn archived_chats_keep_sent_image_previews_and_can_clear_drafts() {
+    use ghost_protocol::composer::{ChatImageContext, ComposerInput};
+    let (driver, handle) = turn_driver("archived-media", "done");
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(2, 3)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let image = rig
+        .manager
+        .composer_paste(&chat.id, png.into_inner(), None)
+        .await
+        .unwrap();
+    let input = ComposerInput {
+        text: "Review this".into(),
+        attachments: vec![image.id],
+        ..Default::default()
+    };
+    rig.manager
+        .composer_send(&chat.id, input.clone())
+        .await
+        .unwrap();
+    handle.wait_for(CommandMatch::Prompt).await;
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    stop(&rig, &chat.id).await;
+    let turn_id = rig
+        .manager
+        .conversation_turns(&chat.id, None)
+        .await
+        .unwrap()
+        .turns[0]
+        .turn_id
+        .clone();
+    rig.manager
+        .composer_save_draft(&chat.id, input.clone())
+        .await
+        .unwrap();
+    rig.manager.chat_archive(&chat.id, true).await.unwrap();
+    let media = rig
+        .manager
+        .chat_message_images(&chat.id, ChatImageContext::Turn { turn_id })
+        .await
+        .unwrap();
+    let picture = rig
+        .manager
+        .chat_image_preview(&chat.id, media.images[0].source.clone(), true)
+        .await
+        .unwrap();
+    assert_eq!((picture.width, picture.height), (2, 3));
+    assert_eq!(
+        rig.manager.composer_draft(&chat.id).await.unwrap().input,
+        input
+    );
+    rig.manager
+        .composer_save_draft(&chat.id, ComposerInput::default())
+        .await
+        .unwrap();
+    assert!(
+        rig.manager
+            .composer_draft(&chat.id)
+            .await
+            .unwrap()
+            .files
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn browser_selection_is_separate_from_the_editable_request_and_owns_its_image() {
     use ghost_protocol::composer::{ChatImageContext, ComposerAnnotation, ComposerInput};
     let (driver, handle) = turn_driver("selection", "done");

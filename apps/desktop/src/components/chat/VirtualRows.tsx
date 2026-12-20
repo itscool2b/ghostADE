@@ -11,19 +11,26 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import type { ChatImageContext } from "../../bindings";
+import { mayHaveAttachments, messageSummary } from "../../lib/chat/messageMedia";
 import {
   captureReadingAnchor,
   type ReadingAnchor,
   readingAnchorOffset,
 } from "../../lib/chat/readingAnchor";
 import type { StickToBottom } from "../../lib/stick";
+import { useMessageMedia } from "./ChatImages";
 
 export interface TranscriptRow {
   readonly key: string;
   readonly content: ReactNode;
   readonly estimate: number;
   readonly retain?: boolean;
-  readonly prompt?: { readonly key: string; readonly text: string };
+  readonly prompt?: {
+    readonly key: string;
+    readonly text: string;
+    readonly media?: ChatImageContext;
+  };
   /** A disclosure the reader just opened or closed: the row glides its height in or out. */
   readonly reveal?: "open" | "close";
   /** `false`: the row never fades in as new (the person's own message appears at once). */
@@ -252,6 +259,13 @@ export function VirtualRows({
   const prompt = firstVisible && rows[firstVisible.index]?.prompt;
   const promptIndex = prompt ? rows.findIndex((row) => row.key === prompt.key) : -1;
   const showPrompt = prompt && promptIndex >= 0 && firstVisible && promptIndex < firstVisible.index;
+  const attached = showPrompt && mayHaveAttachments(prompt.text);
+  const { media, pending } = useMessageMedia(attached ? prompt.media : undefined);
+  const summary = !showPrompt
+    ? ""
+    : attached && pending
+      ? "Loading attachments…"
+      : messageSummary(prompt.text, attached ? media : null);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -430,8 +444,8 @@ export function VirtualRows({
               type="button"
               className="chat-sticky-prompt"
               data-testid="sticky-prompt"
-              title={prompt.text}
-              aria-label={`Return to prompt: ${prompt.text}`}
+              title={summary}
+              aria-label={`Return to prompt: ${summary}`}
               onClick={() => {
                 returningToPrompt.current = prompt.key;
                 scroller.current?.focus({ preventScroll: true });
@@ -440,7 +454,7 @@ export function VirtualRows({
               }}
             >
               <span aria-hidden="true">↑</span>
-              <span>{prompt.text}</span>
+              <span>{summary}</span>
             </button>,
             promptHost,
           )

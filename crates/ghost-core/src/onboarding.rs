@@ -156,6 +156,10 @@ pub struct GeneralPreferences {
     pub default_autonomy: Autonomy,
     /// Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled.
     pub automatic_checkpoints: bool,
+    /// Whole days since activity. Zero disables automatic archiving.
+    pub auto_archive_days: u16,
+    /// Whole days to keep automatically archived chats. Zero keeps them forever.
+    pub auto_delete_days: u16,
     /// Notify when a background chat finishes, fails or needs you.
     pub notifications: bool,
     /// Play a short sound when a chat finishes, fails or needs you. Off unless the person turns
@@ -233,6 +237,8 @@ impl Default for GeneralPreferences {
             default_effort: None,
             default_autonomy: Autonomy::FullAuto,
             automatic_checkpoints: false,
+            auto_archive_days: 10,
+            auto_delete_days: 0,
             notifications: true,
             sounds: false,
             keep_awake: true,
@@ -305,6 +311,12 @@ pub enum SetupAction {
     },
     DefaultAutonomy {
         value: Autonomy,
+    },
+    AutoArchiveDays {
+        days: u16,
+    },
+    AutoDeleteDays {
+        days: u16,
     },
     AutomaticCheckpoints {
         enabled: bool,
@@ -646,6 +658,18 @@ impl OnboardingStore {
             SetupAction::DefaultAutonomy { value } => {
                 next.preferences.general.default_autonomy = value;
             }
+            SetupAction::AutoArchiveDays { days } => {
+                if !ARCHIVE_DAYS.contains(&days) {
+                    return Err(SetupError::Invalid("Choose an available archive period."));
+                }
+                next.preferences.general.auto_archive_days = days;
+            }
+            SetupAction::AutoDeleteDays { days } => {
+                if !DELETE_DAYS.contains(&days) {
+                    return Err(SetupError::Invalid("Choose an available deletion period."));
+                }
+                next.preferences.general.auto_delete_days = days;
+            }
             SetupAction::AutomaticCheckpoints { enabled } => {
                 next.preferences.general.automatic_checkpoints = enabled;
             }
@@ -821,6 +845,19 @@ fn fill_defaults(mut value: serde_json::Value) -> serde_json::Value {
         for (key, default) in defaults {
             general.entry(key).or_insert(default);
         }
+        // A future or damaged setting must never shorten a retention period.
+        for (key, choices) in [
+            ("auto_archive_days", ARCHIVE_DAYS),
+            ("auto_delete_days", DELETE_DAYS),
+        ] {
+            if let Some(value) = general.get_mut(key)
+                && !value
+                    .as_u64()
+                    .is_some_and(|v| choices.iter().any(|&days| u64::from(days) == v))
+            {
+                *value = serde_json::Value::from(0);
+            }
+        }
         // An editor a newer build added reads as none, the first detected, instead of failing
         // the whole file.
         if let Some(editor) = general.get_mut("editor")
@@ -913,6 +950,9 @@ fn factory_preferences(value: serde_json::Value) -> serde_json::Value {
 }
 
 /// A tour stop's name: lowercase letters, digits and dashes, as the interface names its stops.
+pub(crate) const ARCHIVE_DAYS: &[u16] = &[0, 3, 7, 10, 14, 30, 60, 90];
+pub(crate) const DELETE_DAYS: &[u16] = &[0, 7, 14, 30, 60, 90, 180];
+
 fn tour_stop(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_TOUR_STOP_NAME
@@ -1044,6 +1084,42 @@ mod tests {
                 .general
                 .copy_instructions_to_worktrees
         );
+    }
+
+    #[test]
+    fn retention_defaults_and_invalid_settings_do_not_enable_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut legacy = serde_json::to_value(Record::default()).unwrap();
+        let general = legacy["preferences"]["general"].as_object_mut().unwrap();
+        general.remove("auto_archive_days");
+        general.insert("auto_delete_days".into(), serde_json::json!(1));
+        std::fs::write(
+            dir.path().join("onboarding.json"),
+            serde_json::to_vec(&legacy).unwrap(),
+        )
+        .unwrap();
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let default = store.preferences().general;
+        assert_eq!(
+            (default.auto_archive_days, default.auto_delete_days),
+            (10, 0)
+        );
+        assert!(
+            store
+                .apply(0, SetupAction::AutoDeleteDays { days: 2 })
+                .is_err()
+        );
+        store
+            .apply(0, SetupAction::AutoArchiveDays { days: 0 })
+            .unwrap();
+        store
+            .apply(1, SetupAction::AutoDeleteDays { days: 30 })
+            .unwrap();
+        let saved = OnboardingStore::open(dir.path())
+            .unwrap()
+            .preferences()
+            .general;
+        assert_eq!((saved.auto_archive_days, saved.auto_delete_days), (0, 30));
     }
 
     /// The Browser plugin is on by default (owner, 9 November 2026), including for profiles saved
@@ -1784,6 +1860,8 @@ mod tests {
                 default_model: Some("gpt-5.5-codex".into()),
                 default_effort: None,
                 default_autonomy: Autonomy::Ask,
+                auto_archive_days: 10,
+                auto_delete_days: 0,
                 automatic_checkpoints: true,
                 notifications: false,
                 sounds: true,

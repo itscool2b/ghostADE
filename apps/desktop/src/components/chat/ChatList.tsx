@@ -27,6 +27,7 @@ import type {
 import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
+import { deletionDate } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
 import { commandKey, Keys } from "./Keys";
@@ -238,6 +239,7 @@ export function ChatList({
   onAutomations,
   onChatOptions,
   archived = false,
+  autoDeleteDays = 0,
   onShowArchived,
   onSearch,
   onFactory,
@@ -288,6 +290,7 @@ export function ChatList({
   readonly onAutomations?: () => void;
   readonly onChatOptions?: (chat: ChatSummary) => void;
   readonly archived?: boolean;
+  readonly autoDeleteDays?: number;
   readonly onShowArchived?: () => void;
   readonly onSearch?: () => void;
   /**
@@ -753,6 +756,11 @@ export function ChatList({
                                     : undefined
                                 }
                                 pinned={membership.get(chat.id)?.pinned === true}
+                                deletion={
+                                  archived
+                                    ? deletionDate(membership.get(chat.id), autoDeleteDays)
+                                    : null
+                                }
                                 now={now}
                               />
                               {onChatOptions ? (
@@ -776,7 +784,12 @@ export function ChatList({
             </>
           )}
           {onShowArchived ? (
-            <button type="button" className="chat-see-all" onClick={onShowArchived}>
+            <button
+              type="button"
+              className="chat-see-all"
+              data-tour="archived-chats"
+              onClick={onShowArchived}
+            >
               {archived ? <ArrowLeft size={16} /> : <Archive size={16} />}
               {archived ? "Back to projects" : "Archived chats"}
             </button>
@@ -992,6 +1005,7 @@ function ChatRow({
   member,
   workerCount = 0,
   pinned = false,
+  deletion,
   now,
 }: {
   readonly chat: ChatSummary;
@@ -1003,6 +1017,7 @@ function ChatRow({
   /** The row's place among the visible chats: the first nine open with Ctrl+1 to Ctrl+9. */
   readonly shortcut?: number;
   readonly pinned?: boolean;
+  readonly deletion?: Date | null;
   /** The time the rows' ages are counted from. */
   readonly now: number;
 }) {
@@ -1011,11 +1026,18 @@ function ChatRow({
     ? "Waiting for your answer"
     : (folder ?? statusWord(chat.status));
   const running = chat.status === "running" || chat.status === "starting";
-  const age = shortAgo(chat.updated_at, now);
+  const age = deletion
+    ? deletion.getTime() <= now
+      ? "Due"
+      : `Expires ${deletion.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+    : shortAgo(chat.updated_at, now);
   const activity = workerCount
     ? `${workerCount} ${workerCount === 1 ? "worker" : "workers"} active`
     : null;
-  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}`;
+  const expiry = deletion
+    ? `\nEligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep.`
+    : "";
+  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}${expiry}`;
   return (
     <button
       type="button"

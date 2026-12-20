@@ -182,6 +182,21 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await tab.getByText("The submit handler never checks the field. I can add a check.").waitFor();
     const box = tab.getByRole("textbox", { name: "Message" });
     await box.fill("Add the check and run the tests");
+    // A draft follows its chat, even before sending. The host speaks images in this
+    // pairing's first ready, without needing a reload or a second connection.
+    const photo = {
+      name: "sample.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    };
+    await tab.locator('.remote-composer input[type="file"]').setInputFiles(photo);
+    await tab.getByRole("button", { name: "All chats" }).click();
+    await row.click();
+    assert.equal(await box.inputValue(), "Add the check and run the tests");
+    await tab.getByRole("button", { name: "Remove sample.png" }).waitFor();
     await tab.getByRole("button", { name: "Send" }).click();
     await tab.locator(".remote-user", { hasText: "Add the check and run the tests" }).waitFor();
     // The box empties once the computer has taken the message.
@@ -194,12 +209,24 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await card.getByText("Run `npm test`").waitFor();
     await tab.getByText("Demo agent · Needs you").waitFor();
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-permission.png`) });
+    await tab.getByRole("button", { name: "Open sample.png" }).click();
+    const viewer = tab.getByRole("dialog", { name: "sample.png" });
+    await viewer.getByRole("img").waitFor();
+    await viewer.getByRole("button", { name: "Done" }).click();
+    await tab.getByRole("button", { name: "Model and agent" }).click();
+    const live = tab.getByRole("dialog", { name: "Model and agent" });
+    await live.getByRole("combobox", { name: "Agent" }).selectOption("other");
+    assert.ok(await live.getByRole("button", { name: "Switch to Other agent" }).isDisabled());
+    await live.getByRole("button", { name: "Done" }).click();
     await card.getByRole("button", { name: "Allow once" }).click();
-    await tab.getByText("Run `npm test`: Allow once").waitFor();
     await tab.getByText("Done. The form now checks the email before it submits:").waitFor();
     await tab.locator(".remote-markdown pre code", { hasText: 'email.includes("@")' }).waitFor();
     await tab.locator(".remote-markdown li code", { hasText: "a@b" }).waitFor();
     await tab.getByText("Demo agent · Idle").waitFor();
+    const worked = tab.locator(".remote-work > summary").last();
+    await worked.click();
+    await tab.getByText("Run `npm test`: Allow once").waitFor();
+    await worked.click();
     assert.equal(await card.count(), 0, "an answered request still asked");
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-chat.png`) });
 
@@ -327,13 +354,16 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await laptop.getByRole("region", { name: "The agent asks for permission" }).waitFor();
     await tab.getByRole("button", { name: /New chat.*Needs you/s }).click();
     await tab.getByRole("button", { name: "Reject" }).click();
-    await laptop.getByText("Run `npm test`: Reject").waitFor();
     await laptop.getByText("Done. The form now checks the email before it submits:").waitFor();
+
+    await laptop.locator(".remote-work > summary").last().click();
+    await laptop.getByText("Run `npm test`: Reject").waitFor();
 
     // Forgetting unpairs: this browser has nothing left, and its key opens nothing.
     await laptop.getByRole("button", { name: "All chats" }).click();
     await laptop.getByRole("button", { name: "This computer" }).click();
     await laptop.getByRole("button", { name: "Forget this computer" }).click();
+    await laptop.getByRole("button", { name: "Unpair" }).click();
     await laptop.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
     await laptop.reload();
     await laptop.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
@@ -360,9 +390,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     ]);
     assert.equal(await pickers.getByRole("button", { name: /^Switch to/ }).count(), 0);
     await agent.selectOption("other");
-    await pickers
-      .getByText("carries on with Other agent in a new chat", { exact: false })
-      .waitFor();
+    await pickers.getByText("Continue with Other agent.", { exact: false }).waitFor();
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-pickers.png`) });
     await pickers.getByRole("button", { name: "Switch to Other agent" }).click();
     await pickers.waitFor({ state: "detached" });
@@ -374,6 +402,16 @@ async function browserFlow(engine, launcher, host, first, shots) {
     assert.equal(await agent.inputValue(), "other");
     await pickers.getByRole("button", { name: "Done" }).click();
     await pickers.waitFor({ state: "detached" });
+
+    // A photo without a caption keeps its leading marker and a zero-length text boundary.
+    await tab.locator('.remote-composer input[type="file"]').setInputFiles(photo);
+    await tab.getByRole("button", { name: "Send" }).click();
+    const photoOnly = tab.locator(".remote-user").last();
+    await photoOnly.getByRole("button", { name: "Open sample.png" }).waitFor();
+    assert.equal((await photoOnly.innerText()).trim(), "");
+    await card.getByText("Run `npm test`").waitFor();
+    await tab.getByRole("button", { name: "Stop" }).click();
+    await tab.getByText("Stopped", { exact: true }).waitFor();
 
     // The first device is untouched by the second one leaving.
     await tab.getByRole("button", { name: "All chats" }).click();

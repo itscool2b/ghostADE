@@ -6,10 +6,20 @@ import {
   type ProjectCreate,
   type ProjectInput,
   type RoleModel,
+  type WorkspaceChat,
   type WorkspaceSnapshot,
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
+
+/** Earliest eligibility only. The host also checks open views, queued work and dependencies. */
+export function deletionDate(entry: WorkspaceChat | undefined, days: number): Date | null {
+  if (!entry?.archived || entry.pinned || !entry.auto_archived_at || !(days > 0)) return null;
+  const date = new Date(
+    Math.max(entry.auto_archived_at, entry.chat.updated_at) + days * 86_400_000,
+  );
+  return Number.isFinite(date.getTime()) ? date : null;
+}
 
 /** Presentation transport only. Rust owns validation, persistence and session/folder safeguards. */
 export const workspaceApi = {
@@ -23,6 +33,8 @@ export const workspaceApi = {
   setRole: (id: string, role: ChatRole, choice: RoleModel | null) =>
     settle(commands.chatSetRole(id, role, choice)),
   archive: (id: string, archived: boolean) => settle(commands.chatArchive(id, archived)),
+  maintain: () => settle(commands.chatMaintenance()),
+  deleteArchived: (id: string, updatedAt: number) => settle(commands.chatDelete(id, updatedAt)),
   move: (id: string, request: ChatMove) => settle(commands.chatMove(id, request)),
   preview: (folderId: string) => settle(commands.chatCreatePreview(folderId)),
   /** What a picked folder already is: its projects (Rust compares canonical folders) and
@@ -30,7 +42,9 @@ export const workspaceApi = {
   folderMatches: (path: string) => settle(commands.workspaceFolderMatches(path)),
   createChat: (request: ProjectChatCreate) => settle(commands.chatProjectCreate(request)),
 };
-export type WorkspaceApi = typeof workspaceApi;
+type Cleanup = "maintain" | "deleteArchived";
+export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup> &
+  Partial<Pick<typeof workspaceApi, Cleanup>>;
 export interface WorkspaceView {
   readonly data: WorkspaceSnapshot | null;
   /** Last project created from this window, once the snapshot includes it. */

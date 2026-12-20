@@ -87,39 +87,92 @@ pub async fn project_file_preview(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn composer_pick(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    chat_id: String,
-) -> Result<Option<ComposerAttachment>, AppError> {
+pub async fn composer_pick(app: AppHandle) -> Result<Vec<String>, AppError> {
     use tauri_plugin_dialog::DialogExt as _;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title("Attach an image or text file");
+    let mut dialog = app.dialog().file().set_title("Attach files and images");
     if let Some(window) = app.get_webview_window(crate::window::MAIN_WINDOW) {
         dialog = dialog.set_parent(&window);
     }
-    dialog.pick_file(move |picked| {
+    dialog.pick_files(move |picked| {
         let _ = tx.send(picked);
     });
-    let Some(picked) = rx.await.map_err(|_| {
-        AppError::new(
-            AppErrorCode::DialogFailed,
-            "The file picker could not be shown.",
-        )
-    })?
-    else {
-        return Ok(None);
-    };
-    let path = picked
-        .simplified()
-        .into_path()
-        .map_err(|_| AppError::new(AppErrorCode::DialogFailed, "Select a local file."))?;
-    Ok(Some(
-        state.sessions()?.composer_import(&chat_id, path).await?,
-    ))
+    let picked = rx
+        .await
+        .map_err(|_| {
+            AppError::new(
+                AppErrorCode::DialogFailed,
+                "The file picker could not be shown.",
+            )
+        })?
+        .unwrap_or_default();
+    // One extra path lets the message box explain an overflow.
+    picked
+        .into_iter()
+        .take(9)
+        .map(|file| {
+            file.simplified()
+                .into_path()
+                .ok()
+                .and_then(|path| path.into_os_string().into_string().ok())
+                .ok_or_else(|| {
+                    AppError::new(
+                        AppErrorCode::DialogFailed,
+                        "Select a local file with a readable name.",
+                    )
+                })
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn composer_stage(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    bytes: Option<Vec<u8>>,
+    name: Option<String>,
+) -> Result<ComposerAttachment, AppError> {
+    Ok(state
+        .sessions()?
+        .composer_stage(path.map(Into::into), bytes, name)
+        .await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn composer_finish_staged(
+    state: State<'_, AppState>,
+    chat_id: Option<String>,
+    id: String,
+) -> Result<Option<ComposerAttachment>, AppError> {
+    Ok(state
+        .sessions()?
+        .composer_finish_staged(chat_id.as_deref(), id)
+        .await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn composer_staged_preview(
+    state: State<'_, AppState>,
+    id: String,
+    full: bool,
+) -> Result<ghost_protocol::composer::ChatImagePreview, AppError> {
+    Ok(state.sessions()?.composer_staged_preview(id, full).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn composer_text(
+    state: State<'_, AppState>,
+    chat_id: Option<String>,
+    id: String,
+) -> Result<String, AppError> {
+    Ok(state
+        .sessions()?
+        .composer_text(chat_id.as_deref(), id)
+        .await?)
 }
 
 #[tauri::command]

@@ -252,9 +252,29 @@ describe("the error card", () => {
     const full = render(true, true);
     expect(full).toContain("Could not start hermes.");
     expect(full).toContain("<pre");
+    expect(full).toContain('<details class="g-fold"><summary>Show details</summary>');
     expect(full).toContain("hermes: permission denied");
     expect(buttons(full).map((b) => b.label)).toEqual(["Retry", "Start fresh", "Show log"]);
     expect(buttons(render(false, false)).map((b) => b.label)).toEqual(["Show log"]);
+  });
+
+  it("does not expose credentials or binary payloads from a failed start", () => {
+    const html = renderToStaticMarkup(
+      <ErrorCard
+        item={{
+          ...error,
+          message: "Failed to connect\nAuthorization: Bearer sensitive-header",
+          detail: `password=private-value\nhttps://name:private-value@example.invalid/\ndata:image/jpeg;base64,${"abc".repeat(800)}`,
+        }}
+        actions={{ retry: true, startFresh: false, recreate: false }}
+        onRetry={noop}
+        onStartFresh={noop}
+        onShowLog={noop}
+      />,
+    );
+    expect(html).toContain("Failed to connect");
+    expect(html).toContain("[redacted]");
+    expect(html).not.toMatch(/sensitive-header|private-value|abcabcabc/);
   });
 
   it("leads with Recreate folder when the chat's worktree folder was deleted", () => {
@@ -370,6 +390,88 @@ describe("tool blocks and full outputs", () => {
       />,
     );
     expect(unnamed).toContain(">Tool<");
+  });
+
+  it("opens a viewed image as a thumbnail, with the metadata folded and no encoded bytes", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          toolKind: "read",
+          title: "View image",
+          status: "completed",
+          locations: [],
+          rawInput: { type: "imageView", id: "t1", path: "art/scene.jpg" },
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ width: 320, data: "abc".repeat(4000) }),
+              truncated: null,
+            },
+          ],
+        }}
+        display="completed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain('class="chat-image-open"');
+    expect(html).toContain('<span class="chat-image-name">scene.jpg</span>');
+    expect(html).toContain('<details class="g-fold"><summary>Image details</summary>');
+    expect(html).not.toContain("abcabcabc");
+    expect(html).not.toContain('data-testid="file-listing"');
+  });
+
+  it("keeps a remote image reference inert and its metadata folded", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          toolKind: "read",
+          title: "View image",
+          status: "completed",
+          locations: [],
+          content: [
+            {
+              type: "text",
+              text: "![Agent image](<https://example.invalid/image.png>)",
+              truncated: null,
+            },
+          ],
+        }}
+        display="completed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain("No local image to preview");
+    expect(html).not.toContain('class="chat-image-open"');
+    expect(html).toContain('<details class="g-fold"><summary>Image details</summary>');
+  });
+
+  it("redacts sensitive values in failed input and output, leaving the useful reason", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          status: "failed",
+          rawInput: { command: "deploy --token=private-token" },
+          content: [
+            {
+              type: "terminal",
+              output: "Permission denied. API_KEY=private-value",
+              exit_code: 1,
+              truncated: null,
+            },
+          ],
+        }}
+        display="failed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain("Permission denied");
+    expect(html).not.toMatch(/private-token|private-value/);
   });
 
   it("load_full_output: offers the whole output, then the rest, then shows it all", () => {

@@ -44,6 +44,7 @@ struct Composer: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .disabled(!enabled)
                     .padding(.vertical, -8)
                     .accessibilityLabel("Model and agent: \(chip)")
                 }
@@ -77,6 +78,7 @@ struct Composer: View {
                                     .frame(width: 36, height: 36)
                             }
                             .answerStyle(acts: empty)
+                            .disabled(!enabled)
                             .buttonBorderShape(.circle)
                             .glassEffectID("stop", in: glass)
                             .accessibilityLabel("Stop")
@@ -114,17 +116,16 @@ struct Composer: View {
     }
 }
 
-/// While a turn runs and nothing waits on the person: a breathing dot, a verb that changes, and
-/// how long it has been.
+/// The activity the agent reports, and how long the current turn has been running.
 struct WorkingLine: View {
     @Environment(\.style) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let since: Date
-    private static let verbs = ["Working", "Thinking", "Reading", "Writing", "Checking"]
+    var activity = "Working"
 
     var body: some View {
         TimelineView(.periodic(from: since, by: 1)) { context in
-            let seconds = Int(context.date.timeIntervalSince(since))
+            let seconds = max(0, Int(context.date.timeIntervalSince(since)))
             HStack(spacing: 8) {
                 Circle()
                     .fill(style.fg2)
@@ -133,8 +134,7 @@ struct WorkingLine: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in
                         dot.opacity(reduceMotion ? 1 : (seconds % 2 == 0 ? 1 : 0.35))
                     }
-                Text(Self.verbs[(seconds / 4) % Self.verbs.count])
-                    .contentTransition(.numericText())
+                Text(activity).lineLimit(1).truncationMode(.middle)
                 if seconds >= 1 {
                     Text(elapsedWords(Int64(seconds) * 1000))
                         .monospacedDigit()

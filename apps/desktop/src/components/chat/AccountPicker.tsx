@@ -166,6 +166,7 @@ export function AccountPicker({
     <>
       <Popover
         label="Account"
+        tour="account-switch"
         triggerLabel={`Account: ${name}`}
         tip={`Account: ${name}${
           switching

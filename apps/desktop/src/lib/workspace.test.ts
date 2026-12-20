@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceSnapshot } from "../bindings";
-import { type WorkspaceApi, WorkspaceStore } from "./workspace";
+import { deletionDate, type WorkspaceApi, WorkspaceStore } from "./workspace";
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -14,6 +14,23 @@ function deferred<T>() {
 
 const snapshotOf = (name: string) =>
   ({ projects: [{ id: name }], chats: [] }) as unknown as WorkspaceSnapshot;
+
+describe("archive deadlines", () => {
+  it("only shows a deadline for automatic archives and uses the latest activity", () => {
+    const entry = {
+      chat: { updated_at: 10 },
+      archived: true,
+      auto_archived_at: 2,
+      pinned: false,
+    } as WorkspaceSnapshot["chats"][number];
+    expect(deletionDate(entry, 30)?.getTime()).toBe(10 + 30 * 86_400_000);
+    expect(deletionDate({ ...entry, pinned: true }, 30)).toBeNull();
+    expect(deletionDate({ ...entry, archived: false }, 30)).toBeNull();
+    expect(deletionDate({ ...entry, auto_archived_at: undefined }, 30)).toBeNull();
+    expect(deletionDate(entry, 0)).toBeNull();
+    expect(deletionDate(undefined, 30)).toBeNull();
+  });
+});
 
 describe("workspace operations", () => {
   it("reveals a local creation only after it appears in a snapshot", async () => {

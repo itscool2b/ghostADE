@@ -1230,7 +1230,7 @@ describe("turns and the transcript", () => {
       <Transcript state={state} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
     );
     expect(html).toContain('data-test-prompt-id="image-prompt"');
-    expect(html).toContain("Attached image (image/png)");
+    expect(html).not.toContain("Attached image (image/png)");
     expect(html).toContain("Mentioned file: src/main.rs");
     expect(html).toContain("Sending");
     expect(html.match(/data-test-kind="user"/g)).toHaveLength(1);
@@ -1325,6 +1325,51 @@ describe("turns and the transcript", () => {
     expect(html).not.toContain('data-testid="working-line"');
   });
 
+  it("keeps failed output folded, with a useful reason and a retry for the turn", async () => {
+    const page = historyPage(
+      "c1",
+      items(
+        numbered([
+          ["t1", ev.turnStarted("t1")],
+          ["t1", ev.user("t1.u", "Run the checks")],
+          ["t1", ev.notice("Checking the folder")],
+          ["t1", ev.notice("Checking the folder")],
+          [
+            "t1",
+            ev.toolCall("run", {
+              title: "Run checks",
+              kind: "execute",
+              status: "failed",
+              content: [
+                {
+                  type: "terminal",
+                  output: "Permission denied on private-file",
+                  exit_code: 1,
+                  truncated: null,
+                },
+              ],
+            }),
+          ],
+          ["t1", ev.turnEnded("t1", "error")],
+        ]),
+      ),
+    );
+    const html = renderToStaticMarkup(
+      <Transcript
+        state={await stateWith(page)}
+        live={false}
+        actions={{ ...ACTIONS, onContinue: noop }}
+        onLoadEarlier={noop}
+      />,
+    );
+    expect(html.match(/Checking the folder/g)).toHaveLength(1);
+    expect(html).toContain("Permission denied");
+    expect(html).not.toContain("private-file");
+    expect(html).not.toContain('data-testid="tool-output"');
+    expect(html).toContain('aria-label="Retry"');
+    expect(html).toContain('data-reason="error"');
+  });
+
   it("shows reasoning with no call in it as one row over the answer", async () => {
     const page = historyPage(
       "c1",
@@ -1334,6 +1379,8 @@ describe("turns and the transcript", () => {
           ["t1", ev.user("t1.u", "Name the layout")],
           ["t1", ev.thought("t1.th1", "Look at the grid.")],
           ["t1", ev.thoughtDone("t1.th1", 1400)],
+          ["t1", ev.thought("t1.th1-repeat", "Look at the grid.")],
+          ["t1", ev.thoughtDone("t1.th1-repeat", 0)],
           ["t1", ev.thought("t1.th2", "It is a two-column grid.")],
           ["t1", ev.thoughtDone("t1.th2", 1700)],
           ["t1", ev.message("t1.m1", "A two-column grid.")],
@@ -1354,6 +1401,7 @@ describe("turns and the transcript", () => {
     expect(
       [...html.matchAll(/class="chat-thought-label">([^<]*)</g)].map((match) => match[1]),
     ).toEqual(["Thought for 3 s"]);
+    expect(html.match(/Look at the grid\./g)).toHaveLength(1);
     expect(html.indexOf("Look at the grid.")).toBeLessThan(
       html.indexOf("It is a two-column grid."),
     );
@@ -1379,6 +1427,8 @@ describe("turns and the transcript", () => {
     expect(html).toContain('data-testid="working-line"');
     expect(html).not.toMatch(/data-testid="working-line" data-hidden=""/);
     expect(html).toContain("is working");
+    expect(html).toMatch(/hidden="" data-testid="working-reasoning"/);
+    expect(html).toContain("Reasoning</button>");
     expect(html).toMatch(/data-testid="working-reasoning">Checking the narrow layout</);
     expect(html).not.toContain('class="chat-thought-label"');
     expect(html).not.toContain('data-testid="thought-preview"');

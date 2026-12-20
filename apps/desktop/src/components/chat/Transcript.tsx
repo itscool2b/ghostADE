@@ -64,7 +64,7 @@ export function mergeThoughts(work: readonly WorkItem[]): RenderedThought | unde
     ...first,
     text: thoughts
       .map((thought) => thought.text.trim())
-      .filter((text) => text !== "")
+      .filter((text, index, all) => text !== "" && text !== all[index - 1])
       .join("\n\n"),
     completed: thoughts.every((thought) => thought.completed),
     durationMs: timed.length > 0 ? timed.reduce((sum, ms) => sum + ms, 0) : null,
@@ -306,7 +306,26 @@ export function Transcript({
       )
         continue;
       if (item.kind === "user")
-        prompt = { key: JSON.stringify([segment.key, item.key]), text: item.text };
+        prompt = {
+          key: JSON.stringify([segment.key, item.key]),
+          text: item.text,
+          media: item.steering
+            ? { type: "steering", message_id: item.key.slice("user:".length) }
+            : segment.turnId
+              ? { type: "turn", turn_id: segment.turnId }
+              : undefined,
+        };
+      // Repeated status notices can arrive with every poll. Keep one copy of an identical
+      // consecutive update. Warnings, errors, requests and messages each keep their own row.
+      if (item.kind === "notice" && item.level === "info") {
+        const previous = segment.items[index - 1];
+        if (
+          previous?.kind === "notice" &&
+          previous.level === item.level &&
+          previous.message === item.message
+        )
+          continue;
+      }
       if (item.kind !== "tool" && item.kind !== "thought") {
         addItem(index, item);
         continue;
@@ -346,8 +365,9 @@ export function Transcript({
         focusedGroupKey = key;
         focusedGroupPhase = phase;
       }
-      const expanded =
-        ownsFocus || (choice?.phase === phase || choice?.open === true ? choice.open : failed);
+      // A failing command can return pages of output. Its header shows the reason immediately.
+      // Never move the remaining work off screen as a side effect of a status change.
+      const expanded = ownsFocus || (choice?.open ?? (failed && keepStepsOpen));
       const reveal = reveals.get(key);
       const moving = reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
       rows.push({
@@ -448,12 +468,10 @@ export function Transcript({
             }}
             images={{ type: "queued", prompt_id: sending.prompt_id }}
           />
-          {sending.parts.some((part) => part.type !== "text") ? (
+          {sending.parts.some((part) => part.type === "mention") ? (
             <ul aria-label="Message attachments">
               {sending.parts.flatMap((part) =>
-                part.type === "image" ? (
-                  <li key={`image:${part.blob}`}>Attached image ({part.mime})</li>
-                ) : part.type === "mention" ? (
+                part.type === "mention" ? (
                   <li key={`mention:${part.path}`}>Mentioned file: {part.path}</li>
                 ) : (
                   []

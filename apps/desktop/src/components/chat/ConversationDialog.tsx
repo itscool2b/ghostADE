@@ -9,9 +9,11 @@ import type {
   SessionStatus,
 } from "../../bindings";
 import { splitMemoryContext, withoutMemory } from "../../lib/chat/memoryContext";
+import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { hasProcess } from "../../lib/chat/transcript";
 import type { ConversationTransport } from "../../lib/conversation";
 import { errorMessage } from "../../lib/errors";
+import { MessageImages, useMessageMedia } from "./ChatImages";
 import { HandoffView } from "./HandoffView";
 import { Modal } from "./Modal";
 
@@ -54,6 +56,19 @@ export function ConversationDialog({
   const live = hasProcess(status);
   const wasLive = useRef(live);
   const request = useRef(0);
+  const retryTurn = intent.type === "retry" || intent.type === "edit" ? intent.turn_id : null;
+  const prompt = splitMemoryContext(preview?.prompt ?? "");
+  const { media, pending } = useMessageMedia(
+    retryTurn && mayHaveAttachments(prompt.text) ? { type: "turn", turn_id: retryTurn } : undefined,
+  );
+  // On edit the attachment parts stay in place after a new prefix. This only changes
+  // the review. Applying still requires the native token bound to the exact preview.
+  const reviewed = presentMessage(
+    prompt.text,
+    media && intent.type === "edit" && prompt.text.startsWith(text)
+      ? { ...media, typed_units: text.length }
+      : media,
+  );
   useEffect(() => {
     const stopped = wasLive.current && !live;
     wasLive.current = live;
@@ -141,7 +156,7 @@ export function ConversationDialog({
     }
   };
   const apply = async () => {
-    if (!preview || applying || busy || live || queued) return;
+    if (!preview || applying || busy || live || queued || pending) return;
     setApplying(true);
     setError(null);
     let destination: string;
@@ -329,8 +344,17 @@ export function ConversationDialog({
               <>
                 <h3>Prompt to send</h3>
                 {/* The person's words. Memory Ghost attached goes again by itself, as one line. */}
-                <pre>{splitMemoryContext(preview.prompt).text}</pre>
-                {splitMemoryContext(preview.prompt).memory ? (
+                {pending ? (
+                  <p role="status">Loading attachments…</p>
+                ) : (
+                  <>
+                    {media && (reviewed.cards.length || media.annotations.length) ? (
+                      <MessageImages media={media} cards={reviewed.cards} />
+                    ) : null}
+                    {reviewed.prose ? <pre>{reviewed.prose}</pre> : null}
+                  </>
+                )}
+                {prompt.memory ? (
                   <p className="conversation-memory">
                     The project memory this message carried goes with it again.
                   </p>
@@ -364,7 +388,7 @@ export function ConversationDialog({
             <button
               type="button"
               className="g-button g-button-primary"
-              disabled={live || queued > 0 || applying || busy}
+              disabled={live || queued > 0 || applying || busy || pending}
               onClick={() => void apply()}
             >
               {applying ? "Applying…" : label}

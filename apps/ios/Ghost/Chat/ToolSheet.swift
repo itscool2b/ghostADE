@@ -8,6 +8,7 @@ struct ToolSheet: View {
     @Environment(\.style) private var style
     @Environment(\.dismiss) private var dismiss
     let tool: ToolItem
+    let chat: ChatStore
 
     var body: some View {
         NavigationStack {
@@ -43,7 +44,7 @@ struct ToolSheet: View {
                     ForEach(Array(tool.content.enumerated()), id: \.offset) { _, content in
                         switch content {
                         case .text(let text, _):
-                            section("Output") { MarkdownView(text) }
+                            section("Output") { StoredMessage(text: text, chat: chat) }
                         case .terminal(let output, let exitCode, _):
                             section(exitCode.map { $0 == 0 ? "Output" : "Output, exit code \($0)" } ?? "Output") {
                                 ScrollView(.horizontal, showsIndicators: false) {

@@ -32,6 +32,13 @@ export const WING_SIZE = 44;
 export const WING_RATIO = 440 / 1044;
 /** How long one flight takes, in ms (`--g-dur-flight`). */
 export const FLIGHT_MS = 640;
+/** Close controls need just a turn. Long trips have enough time to follow the arc. */
+export function flightTime(from: Point, to: Point): number {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (distance < 24) return 160;
+  return Math.min(FLIGHT_MS, Math.round(280 + distance * 0.36));
+}
+
 /** Space between a control and the wing, and between the wing and the card. */
 const GAP = 8;
 /** How far the window's edge keeps the card and the wing away. */
@@ -103,7 +110,8 @@ export function place(
       return target.top + target.height + reach + card.height + EDGE <= window.height;
     return target.top - reach - card.height - EDGE >= 0;
   };
-  const used = fits(side) || !fits(OPPOSITE[side]) ? side : OPPOSITE[side];
+  const candidates: TourSide[] = [side, OPPOSITE[side], "above", "below", "right", "left"];
+  const used = candidates.find(fits) ?? side;
   const centre = { x: target.left + target.width / 2, y: target.top + target.height / 2 };
   const across = used === "right" || used === "left";
   // The wing rides the control's middle, kept where the card can still stand beside it.
@@ -137,7 +145,20 @@ export function place(
         x: clamp(along - card.width / 2, EDGE, window.width - card.width - EDGE),
         y: used === "below" ? target.top + target.height + reach : target.top - reach - card.height,
       };
-  return { side: used, wing, card: cardAt };
+  // At high zoom there may be no free side. Keep navigation reachable either way.
+  const halfWing = WING_SIZE / 2;
+  return {
+    side: used,
+    wing: {
+      ...wing,
+      x: clamp(wing.x, halfWing, window.width - halfWing),
+      y: clamp(wing.y, halfWing, window.height - halfWing),
+    },
+    card: {
+      x: clamp(cardAt.x, EDGE, window.width - card.width - EDGE),
+      y: clamp(cardAt.y, EDGE, window.height - card.height - EDGE),
+    },
+  };
 }
 
 /**

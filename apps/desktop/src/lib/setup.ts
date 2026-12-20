@@ -68,6 +68,8 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   default_effort: null,
   default_autonomy: "full_auto",
   automatic_checkpoints: false,
+  auto_archive_days: 10,
+  auto_delete_days: 0,
   notifications: true,
   sounds: false,
   keep_awake: true,

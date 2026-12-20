@@ -25,6 +25,44 @@ fn invalid(message: impl Into<String>) -> SessionError {
 }
 
 impl SessionManager {
+    /// A remote handoff must never interrupt a turn, dismiss a request or stop background work.
+    /// The actor checks idleness at the point of stopping, even with a window attached.
+    pub async fn switch_idle_agent(
+        &self,
+        chat_id: &str,
+        agent_id: String,
+    ) -> Result<ContinuationResult, SessionError> {
+        if !self.agents(false).await.iter().any(|agent| {
+            agent.id == agent_id && matches!(agent.availability, Availability::Ready { .. })
+        }) {
+            return Err(SessionError::AgentUnavailable(
+                "That agent is no longer available. Choose another agent.".into(),
+            ));
+        }
+        let source = self
+            .chats()
+            .await?
+            .into_iter()
+            .find(|chat| chat.id == chat_id)
+            .ok_or_else(|| invalid("That chat is no longer available."))?;
+        if agent_of(&source.agent_id) == agent_of(&agent_id) {
+            return Err(invalid("This chat already uses that agent."));
+        }
+        let report = self
+            .stop_unless_working(StopScope::Chats(vec![chat_id.into()]))
+            .await;
+        if !report.kept.is_empty() || !report.stopping.is_empty() {
+            return Err(invalid(
+                "Wait for this chat and its background work to finish before switching agents.",
+            ));
+        }
+        // Stopping records events. The preview must include them to pass the revision check.
+        let preview = self
+            .continuation_preview(chat_id, ContinuationAction::SwitchAgent { agent_id })
+            .await?;
+        self.continuation_apply(chat_id, &preview.token).await
+    }
+
     pub async fn conversation_pending(
         &self,
         chat_id: &str,

@@ -18,7 +18,11 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
 3. **Use it.** The Inbox shows what needs you (with Allow and Deny right there), what works (with the
    step it is on), and what ended today. A chat reads as it does on the computer: messages, steps,
    thoughts, plans, requests, the working line. Send, queue, stop, answer, start a chat, choose the
-   model, thinking level or agent.
+   model, thinking level or agent. Ghost checks the choice on the computer before confirming
+   it and follows the chat the computer returns after a handoff. The computer must be idle in
+   that chat to switch agents or accounts. In **Settings > Remote access > Devices**, expand
+   the iPhone and turn on **Saved Claude accounts** to allow choosing a saved sign-in for one
+   Claude chat. Only names and opaque ids reach the picker. Tokens stay on the computer.
 4. **Look at the work.** In a chat, **Changes** lists the files the last turn changed, or for a chat
    on its own branch everything the branch changed; each opens as a diff (hunks with their line
    numbers, unchanged stretches folded, the changed words marked, the code in the theme's colours).
@@ -37,14 +41,17 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
 7. **Photos.** The composer's **+** (and New work's) adds photos from the library or the camera, up
    to 8 a message. Each goes as a JPEG at most 1,600 points on its longer side, without its
    location, in chunks the relay's limits allow, and is checked against its SHA-256 on the computer.
-   The message shows them at once and keeps them; the history the computer sends carries words only,
-   so photos sent from the computer show as "Images".
+   Open a stored image in a message or tool result for a larger preview. The app requests only
+   photos the computer can resolve in that chat. With an older computer, a photo sent elsewhere
+   may appear as an "Images" label.
 8. **More computers.** "Pair another computer" from the title's menu. Every paired computer keeps a
-   session while the app is in front; the switcher says which need you.
+   session while the app is in front. The switcher says which need you. Drafts and their photos
+   stay in memory with the paired computer and chat. A manual retry of an unchanged message
+   reuses its id when the host supports retry receipts.
 9. **Forget a computer** in Settings: its key is deleted here and the computer stops accepting it.
 
 Each of these needs the computer's Ghost to offer it (`ready.features`: `control`, `review`, `memory`,
-`screens`, `tasks`, `attachments`). With an older Ghost the app leaves the control out and never sends
+`screens`, `tasks`, `attachments`, `chat_images_v1`, `chat_accounts_v1`, `message_ids_v1`). With an older Ghost the app leaves the control out and never sends
 the operation.
 
 ## Notifications

@@ -86,11 +86,15 @@ fn limit() -> UsageLimit {
 }
 
 /// A ready agent that resumed the session it was asked to: it holds the stopped prompt.
-fn resumed_step(native: &str) -> Step {
-    Step::Emit(DriverEvent::Ready(ReadyInfo {
+fn resumed(native: &str) -> DriverEvent {
+    DriverEvent::Ready(ReadyInfo {
         resumed: ResumeOutcome::Resumed,
         ..ready_info(native)
-    }))
+    })
+}
+
+fn resumed_step(native: &str) -> Step {
+    Step::Emit(resumed(native))
 }
 
 /// The limit turn: the prompt, the account's windows full, the agent's limit report, the turn
@@ -189,6 +193,136 @@ fn prompt_text(command: &LoggedCommand) -> String {
 }
 
 const CONTINUATION: &str = "Your usage limit stopped the last turn";
+
+#[tokio::test(start_paused = true)]
+async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping() {
+    let (first, _) = ScriptedDriver::new(script(ready_step("n1"), Vec::new()));
+    let (second, _) = ScriptedDriver::new(script(ready_step("n2"), Vec::new()));
+    let h = Harness::with(vec![first, second], options());
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    h.status(&chat.id, SessionStatus::Ready).await;
+    h.manager.stop(&chat.id).await.expect("stop");
+    h.status(&chat.id, SessionStatus::Stopped).await;
+    let other = h.chat_with("claude").await;
+    h.status(&other.id, SessionStatus::Ready).await;
+    let starts = h.factory.setups().len();
+    h.manager
+        .switch_chat_claude_account(&chat.id, Some(work.clone()))
+        .await
+        .expect("choose");
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        Some(work.clone())
+    );
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&other.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
+    assert_eq!(
+        h.manager.agent_accounts("claude").await.unwrap().active,
+        None
+    );
+    h.manager
+        .switch_chat_claude_account(&chat.id, None)
+        .await
+        .expect("own sign-in");
+    vault.tokens().remove(&work);
+    let error = h
+        .manager
+        .switch_chat_claude_account(&chat.id, Some(work))
+        .await
+        .unwrap_err();
+    assert!(!error.to_string().contains(TOKEN));
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
+    assert_eq!(h.factory.setups().len(), starts);
+}
+
+#[tokio::test(start_paused = true)]
+async fn remote_switches_preserve_active_work_and_messages_held_by_stop() {
+    let (driver, handle) = ScriptedDriver::new(vec![
+        Step::Spawn(launch()),
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+        Step::Expect(CommandMatch::Interrupt),
+        Step::EndTurn {
+            stop_reason: StopReason::Cancelled,
+            usage: None,
+            error: None,
+        },
+        Step::Expect(CommandMatch::Shutdown),
+        Step::Exit(DriverExit::Closed),
+    ]);
+    let mut setup = options();
+    setup.agents.push(mock_agent());
+    let h = Harness::with(vec![driver], setup);
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    h.status(&chat.id, SessionStatus::Ready).await;
+    for agent in ["not-installed", "claude"] {
+        assert!(
+            h.manager
+                .switch_idle_agent(&chat.id, agent.into())
+                .await
+                .is_err()
+        );
+    }
+    h.manager.send(&chat.id, "work".into()).await.expect("send");
+    command(&handle, CommandMatch::Prompt).await;
+    assert!(
+        h.manager
+            .switch_idle_agent(&chat.id, "mock".into())
+            .await
+            .is_err()
+    );
+    assert!(
+        !handle
+            .commands()
+            .iter()
+            .any(|item| matches!(item, LoggedCommand::Shutdown | LoggedCommand::Interrupt))
+    );
+    let queued = h
+        .manager
+        .send(&chat.id, "held".into())
+        .await
+        .expect("queue");
+    assert!(queued.queued);
+    h.manager.stop(&chat.id).await.expect("stop");
+    h.status(&chat.id, SessionStatus::Stopped).await;
+
+    let result = h
+        .manager
+        .switch_chat_claude_account(&chat.id, Some(work))
+        .await;
+    assert!(result.is_err(), "switching must not send a held prompt");
+    let after = h
+        .manager
+        .attach(&chat.id, Sink::new("after"))
+        .await
+        .expect("attach");
+    assert_eq!(after.snapshot.queue.len(), 1);
+    assert!(after.snapshot.queue[0].held);
+    assert_eq!(after.snapshot.queue[0].prompt_id, queued.prompt_id);
+    assert!(after.snapshot.session.account_switch.is_none());
+    assert_eq!(h.factory.setups().len(), 1);
+}
 
 /// The limit holds the failed prompt, lists it and keeps the process. Continue on another account
 /// starts the agent again on that account's token, resuming the same session, and sends a short
@@ -949,9 +1083,11 @@ async fn a_message_typed_during_the_switch_goes_after_the_continuation() {
             ])
             .collect(),
     );
+    // The switch also persists the account choice. An immediately ready driver can finish
+    // the continuation during that write, before the test has typed anything.
     let (second, second_handle) = ScriptedDriver::new(
-        script(resumed_step("n1"), done_turn())
-            .into_iter()
+        std::iter::once(Step::Spawn(launch()))
+            .chain(done_turn())
             .chain(done_turn())
             .collect(),
     );
@@ -981,6 +1117,7 @@ async fn a_message_typed_during_the_switch_goes_after_the_continuation() {
         .await
         .expect("typed while it starts");
     assert!(typed.queued, "it waits behind the continuation");
+    second_handle.emit(resumed("n1"));
     sink.wait_for("the typed message listed", |event| {
         matches!(event, GhostEvent::PromptLifecycle { prompt_id, state: ghost_protocol::PromptState::Queued, .. } if *prompt_id == typed.prompt_id)
     })
@@ -1065,6 +1202,20 @@ async fn a_crash_that_ends_the_turn_ends_the_wait_for_the_switch() {
         matches!(event, GhostEvent::PermissionRequested(_))
     })
     .await;
+    assert!(
+        h.manager
+            .switch_chat_claude_account(&chat.id, Some(work.clone()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        h.manager
+            .chat_claude_accounts(&chat.id)
+            .await
+            .unwrap()
+            .active,
+        None
+    );
     h.manager
         .switch_chat_account(&chat.id, "claude", Some(work.clone()))
         .await

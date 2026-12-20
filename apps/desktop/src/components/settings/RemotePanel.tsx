@@ -561,6 +561,18 @@ export function RemotePanel({
                       <dt>Paired</dt>
                       <dd>{date(device.created_at)}</dd>
                     </dl>
+                    <Row
+                      title="Saved Claude accounts"
+                      detail="Let this device see account names and switch accounts in a chat. Tokens stay on this computer."
+                    >
+                      <Switch
+                        label={`Saved Claude accounts, ${device.name}`}
+                        checked={device.account_switching ?? false}
+                        disabled={status === null}
+                        testId="remote-account-switching"
+                        onChange={(value) => void run(() => api.accountSwitching(device.id, value))}
+                      />
+                    </Row>
                     <div className="g-actions">
                       {device.kind === "ios" && device.notifications ? (
                         <button

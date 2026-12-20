@@ -28,6 +28,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -43,6 +44,9 @@ import {
 import {
   type BrowserStore,
   clampShare,
+  DEFAULT_SHARE,
+  MAX_SHARE,
+  MIN_SHARE,
   type PanelPlacement,
   sameRect,
   shownAddress,
@@ -604,35 +608,9 @@ export function BrowserPanel({
       data-testid="browser-panel"
       data-full={full ? "" : undefined}
       data-narrow={narrow ? "" : undefined}
-      style={{ "--browser-share": String(placement.share) } as CSSProperties}
     >
       {!full ? (
-        <hr
-          className="browser-resizer"
-          tabIndex={0}
-          aria-label="Resize the browser"
-          aria-orientation="vertical"
-          aria-valuemin={28}
-          aria-valuemax={78}
-          aria-valuenow={Math.round(placement.share * 100)}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-              event.preventDefault();
-              onPlacement({
-                share: clampShare(placement.share + (event.key === "ArrowLeft" ? 0.04 : -0.04)),
-              });
-            }
-          }}
-          onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-          onPointerMove={(event) => {
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            const area = panel.current?.parentElement?.getBoundingClientRect();
-            const edge = panel.current?.getBoundingClientRect().right;
-            if (area && edge && area.width > 0)
-              onPlacement({ share: clampShare((edge - event.clientX) / area.width) });
-          }}
-          onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
-        />
+        <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
       <div className="browser-tabs-row">
         <div className="browser-tabs" role="tablist" aria-label="Tabs">
@@ -1175,5 +1153,137 @@ function TabButton({
         <X size={12} />
       </button>
     </div>
+  );
+}
+
+/** The panel's parent uses display: contents. Measure the grid that owns both columns.
+ * Preview width directly on that grid so a drag doesn't write storage or rerender the
+ * conversation at pointer frequency. Save the final share once. */
+function BrowserDivider({
+  share,
+  save,
+}: {
+  readonly share: number;
+  readonly save: (value: number) => void;
+}) {
+  const handle = useRef<HTMLHRElement>(null);
+  const drag = useRef<{
+    id: number;
+    start: number;
+    original: number;
+    next: number;
+    grid: HTMLElement;
+    width: number;
+  } | null>(null);
+  const [range, setRange] = useState({ min: MIN_SHARE, max: MAX_SHARE });
+  const bound = (value: number) => Math.min(range.max, Math.max(range.min, clampShare(value)));
+  const current = bound(share);
+  const describe = (value: number) => {
+    const browser = Math.round(value * 100);
+    return `Browser ${browser}%, chat ${100 - browser}%`;
+  };
+  useLayoutEffect(() => {
+    const grid = handle.current?.closest<HTMLElement>(".chat-view");
+    if (!grid) return;
+    const measure = () => {
+      const styles = getComputedStyle(grid);
+      const width = grid.getBoundingClientRect().width - Number.parseFloat(styles.columnGap);
+      if (!(width > 0)) return;
+      const minimum = Math.min(
+        0.5,
+        Number.parseFloat(styles.getPropertyValue("--browser-pane-min")) / width,
+      );
+      setRange({ min: Math.max(MIN_SHARE, minimum), max: Math.min(MAX_SHARE, 1 - minimum) });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => {
+      observer.disconnect();
+      grid.style.removeProperty("--browser-drag-share");
+      drag.current = null;
+    };
+  }, []);
+  const finish = (id: number, commit: boolean) => {
+    const gesture = drag.current;
+    if (!gesture || gesture.id !== id) return;
+    drag.current = null;
+    gesture.grid.style.removeProperty("--browser-drag-share");
+    const node = handle.current;
+    node?.removeAttribute("data-dragging");
+    if (node?.hasPointerCapture(id)) node.releasePointerCapture(id);
+    const value = commit ? gesture.next : current;
+    node?.setAttribute("aria-valuenow", String(Math.round(value * 100)));
+    node?.setAttribute("aria-valuetext", describe(value));
+    if (commit && value !== gesture.original) save(value);
+  };
+  return (
+    <hr
+      ref={handle}
+      className="browser-resizer"
+      tabIndex={0}
+      aria-label="Resize the browser"
+      title="Drag to resize. Double-click to split evenly."
+      aria-orientation="vertical"
+      aria-valuemin={Math.round(range.min * 100)}
+      aria-valuemax={Math.round(range.max * 100)}
+      aria-valuenow={Math.round(current * 100)}
+      aria-valuetext={describe(current)}
+      onDoubleClick={() => save(DEFAULT_SHARE)}
+      onKeyDown={(event) => {
+        if (drag.current && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(drag.current.id, false);
+          return;
+        }
+        if (event.altKey || event.metaKey || event.ctrlKey || drag.current) return;
+        const delta = event.shiftKey ? 0.01 : 0.04;
+        const next = (
+          {
+            ArrowLeft: current + delta,
+            ArrowRight: current - delta,
+            Home: range.min,
+            End: range.max,
+            Enter: DEFAULT_SHARE,
+          } as Record<string, number>
+        )[event.key];
+        if (typeof next !== "number") return;
+        event.preventDefault();
+        event.stopPropagation();
+        save(bound(next));
+      }}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0 || drag.current) return;
+        const grid = event.currentTarget.closest<HTMLElement>(".chat-view");
+        if (!grid) return;
+        const width =
+          grid.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(grid).columnGap);
+        if (!(width > 0)) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.dataset.dragging = "";
+        drag.current = {
+          id: event.pointerId,
+          start: event.clientX,
+          original: current,
+          next: current,
+          grid,
+          width,
+        };
+      }}
+      onPointerMove={(event) => {
+        const gesture = drag.current;
+        if (!gesture || gesture.id !== event.pointerId) return;
+        gesture.next = bound(gesture.original + (gesture.start - event.clientX) / gesture.width);
+        gesture.grid.style.setProperty("--browser-drag-share", String(gesture.next));
+        event.currentTarget.setAttribute("aria-valuenow", String(Math.round(gesture.next * 100)));
+        event.currentTarget.setAttribute("aria-valuetext", describe(gesture.next));
+      }}
+      onPointerUp={(event) => finish(event.pointerId, true)}
+      onPointerCancel={(event) => finish(event.pointerId, false)}
+      onLostPointerCapture={(event) => finish(event.pointerId, false)}
+    />
   );
 }

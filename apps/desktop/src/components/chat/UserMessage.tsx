@@ -9,9 +9,9 @@ import {
 } from "lucide-react";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { ChatImageContext } from "../../bindings";
-import { messageWithCards } from "../../lib/annotation";
 import { parseHandoff } from "../../lib/chat/handoff";
 import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
+import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
 import { steeringState, type UserItem } from "../../lib/chat/transcript";
 import { Answer } from "../Markdown";
@@ -38,8 +38,13 @@ export function UserMessage({
   const delivery = steeringState(item, settled);
   const sent = sentPrompt(item.text, item.origin);
   const event = sent.kind === "event" ? sent.event : null;
-  const media = useMessageMedia(sent.kind === "continuation" || event ? undefined : images);
-  const prose = messageWithCards(item.text, media?.annotations);
+  const { media, pending, failed, retry } = useMessageMedia(
+    sent.kind === "continuation" || event ? undefined : images,
+    item.steering?.state,
+  );
+  const { prose, cards } = useMemo(() => presentMessage(item.text, media), [item.text, media]);
+  const awaitingCards = pending && mayHaveAttachments(item.text);
+  const hasAttachments = cards.length > 0 || !!media?.annotations.length;
   const [expanded, setExpanded] = useDisclosure(item.key, "prompt", false);
   const [long, setLong] = useState(() => item.text.split("\n").length > 12);
   const measure = useCallback((node: HTMLDivElement | null) => {
@@ -92,7 +97,13 @@ export function UserMessage({
       {/* The block and its actions keep to the words' width when memory opens wider below. */}
       {item.text || !item.memory ? (
         <div className="chat-user-row">
-          {prose.trim() || !media?.annotations.length ? (
+          {awaitingCards ? (
+            <span className="ui-muted" role="status">
+              Loading attachments…
+            </span>
+          ) : null}
+          {media && cards.length ? <MessageImages media={media} cards={cards} /> : null}
+          {!awaitingCards && (prose.trim() || !hasAttachments) ? (
             <div className="chat-user" data-folded={long && !expanded}>
               <div className="chat-user-text" data-testid="prompt-text">
                 <div ref={measure}>{prose}</div>
@@ -109,7 +120,14 @@ export function UserMessage({
               ) : null}
             </div>
           ) : null}
-          {media?.annotations.length ? <MessageImages media={media} /> : null}
+          {media?.annotations.length && !cards.length ? (
+            <MessageImages media={media} cards={cards} />
+          ) : null}
+          {failed && mayHaveAttachments(item.text) ? (
+            <button type="button" className="g-button g-button-ghost g-button-24" onClick={retry}>
+              Retry attachment previews
+            </button>
+          ) : null}
           <div className="chat-user-actions">
             {onEdit && !item.steering ? (
               <button
@@ -133,14 +151,22 @@ export function UserMessage({
                 <History size={16} />
               </button>
             ) : null}
-            <CopyAction
-              text={media?.annotations.length && !prose ? item.text.trimStart() : item.text}
-              label="Copy prompt"
-            />
+            {!awaitingCards && (prose || media?.annotations.length) ? (
+              <CopyAction
+                text={
+                  prose ||
+                  media?.annotations
+                    .map((note) => note.note)
+                    .filter(Boolean)
+                    .join("\n\n") ||
+                  item.text.trimStart()
+                }
+                label="Copy prompt"
+              />
+            ) : null}
           </div>
         </div>
       ) : null}
-      {media && !media.annotations.length ? <MessageImages media={media} /> : null}
       {item.memory && !item.memoryRepeat ? (
         <AttachedMemory itemKey={item.key} memory={item.memory} />
       ) : null}

@@ -296,6 +296,20 @@ pub struct ChatFacts {
 }
 
 pub trait Backend: Send + Sync + 'static {
+    /// Separate from Action. No bot, even with full control, can ask for these.
+    fn chat_accounts<'a>(
+        &'a self,
+        _chat_id: &'a str,
+    ) -> BoxFuture<'a, Result<crate::wire::ChatAccounts, BackendError>> {
+        Box::pin(async { Err(BackendError::new("unavailable", "No saved accounts here.")) })
+    }
+    fn switch_account<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _account_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async { Err(BackendError::new("unavailable", "No saved accounts here.")) })
+    }
     /// One [`Action`] of a full-control link. A backend that offers none refuses them all.
     fn act(&self, _action: Action) -> BoxFuture<'_, Result<Outcome, BackendError>> {
         Box::pin(async {
@@ -524,6 +538,14 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    fn message_images<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _context: ghost_protocol::composer::ChatImageContext,
+    ) -> BoxFuture<'a, Result<crate::wire::MessageAttachments, BackendError>> {
+        Box::pin(async { Ok(Default::default()) })
+    }
+
     /// An image of `chat_id`, as the window's preview reads it (`full`: the larger one), its
     /// base64 at most `max_bytes`. The source is one the chat holds; the caller never passes a
     /// file by path. A backend without images refuses.

@@ -2,12 +2,18 @@
 use super::{StoreError, files::Attachments, rows};
 use ghost_protocol::{
     PromptPart,
-    composer::{ChatImageContext, ComposerAttachment, ComposerInput, MessageAnnotation},
+    composer::{
+        ChatImageContext, ComposerAttachment, ComposerInput, MessageAnnotation, MessageFile,
+    },
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 pub(crate) enum ComposerCommand {
+    Folder {
+        chat_id: String,
+        device_id: String,
+    },
     ResolveImage {
         chat_id: String,
         sha256: String,
@@ -37,7 +43,8 @@ pub(crate) enum ComposerCommand {
 }
 
 pub(crate) enum ComposerReply {
-    ImageParts(Vec<PromptPart>, Vec<MessageAnnotation>),
+    Folder(Option<PathBuf>),
+    ImageParts(MessageParts),
     Attachments(Vec<StoredAttachment>),
     Draft(ComposerInput),
 }
@@ -45,6 +52,43 @@ pub(crate) enum ComposerReply {
 pub(crate) struct StoredAttachment {
     pub meta: ComposerAttachment,
     pub sha256: String,
+}
+
+pub(crate) struct MessageParts {
+    pub images: Vec<PromptPart>,
+    pub annotations: Vec<MessageAnnotation>,
+    pub files: Vec<MessageFile>,
+    pub typed_units: Option<u32>,
+}
+
+pub(crate) const FILE_PREFIX: &str = "\n\nAttached file: ";
+
+/// Compact labels for the sidebar and conversation history. A marker is meaningful only
+/// after the exact typed part and with an attachment in the following position.
+pub(crate) fn prompt_summary<'a>(prompt: &'a str, parts: &'a [PromptPart]) -> &'a str {
+    let visible = super::memory::without_context(prompt);
+    let (words, rest) = match parts {
+        [PromptPart::Text { text }, rest @ ..] if prompt.starts_with(text) => (text.as_str(), rest),
+        [PromptPart::Image { .. }, ..] => ("", parts),
+        _ => return visible,
+    };
+    let suffix = &prompt[words.len()..];
+    let name = match rest.first() {
+        Some(PromptPart::Image { .. }) => suffix
+            .strip_prefix("\n\n[Image: ")
+            .and_then(|tail| tail.lines().next())
+            .and_then(|line| line.strip_suffix(']')),
+        Some(PromptPart::Text { text }) if suffix.starts_with(text) => text
+            .strip_prefix(FILE_PREFIX)
+            .and_then(|tail| tail.lines().next()),
+        _ => None,
+    };
+    match name {
+        Some(_) if !words.trim().is_empty() => words,
+        Some("Pasted image.png") => "Pasted image",
+        Some(name) => name,
+        None => visible,
+    }
 }
 
 // A separate text part keeps the agent protocol and old saved conversations readable.
@@ -67,6 +111,12 @@ pub(crate) fn selection_text(label: &str, details: &str, pictured: bool) -> Stri
 fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
     let mut images = Vec::new();
     let mut annotations = Vec::new();
+    let mut files = Vec::new();
+    let typed_units = match parts.first() {
+        Some(PromptPart::Text { text }) => Some(text.encode_utf16().count() as u32),
+        Some(PromptPart::Image { .. }) => Some(0),
+        _ => None,
+    };
     let mut parts = parts.into_iter().enumerate().peekable();
     let mut pending_note = None;
     while let Some((index, part)) = parts.next() {
@@ -75,6 +125,19 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
             PromptPart::Image { .. } if images.len() < 8 => images.push(part),
             // Never interpret the person's own words or ordinary attached file text as metadata.
             PromptPart::Text { text } if index > 0 && annotations.len() < 8 => {
+                if let Some((name, body)) = text
+                    .strip_prefix(FILE_PREFIX)
+                    .and_then(|s| s.split_once('\n'))
+                {
+                    if files.len() < 8 && name.len() <= 255 && !name.chars().any(char::is_control) {
+                        files.push(MessageFile {
+                            name: name.into(),
+                            bytes: body.len() as u32,
+                            text_units: body.encode_utf16().count() as u32,
+                        });
+                    }
+                    continue;
+                }
                 if let Some(request) = text.strip_prefix(NOTE) {
                     pending_note = Some(request.to_owned());
                     continue;
@@ -100,12 +163,18 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
             _ => {}
         }
     }
-    ComposerReply::ImageParts(images, annotations)
+    ComposerReply::ImageParts(MessageParts {
+        typed_units: typed_units.filter(|_| !images.is_empty() || !files.is_empty()),
+        images,
+        annotations,
+        files,
+    })
 }
 
 impl ComposerCommand {
     pub fn bytes(&self) -> usize {
         match self {
+            Self::Folder { chat_id, device_id } => chat_id.len() + device_id.len() + 512,
             Self::ResolveImage { .. } => 1024,
             Self::ImageParts { .. } => 1024,
             Self::ReadDraft { .. } => 512,
@@ -139,7 +208,30 @@ pub(crate) fn execute(
     let sql = |error: rusqlite::Error| {
         StoreError::Other(format!("Could not save attachment metadata: {error}"))
     };
+    // Archive is a list filter. Removed workspaces and deleted chats, in contrast, must
+    // remain inaccessible, even if they disappeared between resolving a folder and saving.
+    let chat_id = match &command {
+        ComposerCommand::Folder { chat_id, .. }
+        | ComposerCommand::ResolveImage { chat_id, .. }
+        | ComposerCommand::ImageParts { chat_id, .. }
+        | ComposerCommand::ReadDraft { chat_id }
+        | ComposerCommand::SaveDraft { chat_id, .. }
+        | ComposerCommand::Import { chat_id, .. }
+        | ComposerCommand::Resolve { chat_id, .. } => chat_id,
+    };
+    if !super::workspace_removal::available(conn, chat_id).map_err(sql)? {
+        return match command {
+            ComposerCommand::Folder { .. } => Ok(ComposerReply::Folder(None)),
+            _ => Err(StoreError::Other("This chat is unavailable.".into())),
+        };
+    }
     match command {
+        ComposerCommand::Folder { chat_id, device_id } => {
+            let local = rows::chat(conn, &device_id, &chat_id)
+                .map_err(sql)?
+                .map(|chat| chat.folder);
+            Ok(ComposerReply::Folder(local))
+        }
         ComposerCommand::ResolveImage { chat_id, sha256 } => {
             let item = conn.query_row("SELECT id,display_name,mime,byte_length,sha256 FROM composer_attachments WHERE chat_id=?1 AND sha256=?2 AND mime IN ('image/png','image/jpeg') LIMIT 1", params![chat_id,sha256], |row| {
                 Ok(StoredAttachment { meta: ComposerAttachment { id: row.get(0)?, name: row.get(1)?, mime: row.get(2)?, bytes: row.get(3)?, image: true }, sha256: row.get(4)? })
@@ -149,20 +241,22 @@ pub(crate) fn execute(
         ComposerCommand::ImageParts { chat_id, context } => {
             let (query, id) = match context {
                 ChatImageContext::Turn { turn_id } => (
-                    "SELECT prompt_parts_json FROM turns WHERE id=?1 AND chat_id=?2",
+                    "SELECT prompt_parts_json, continuation_prefix FROM turns WHERE id=?1 AND chat_id=?2",
                     turn_id,
                 ),
                 ChatImageContext::Steering { message_id } => (
-                    "SELECT parts_json FROM steering_inputs WHERE message_id=?1 AND chat_id=?2",
+                    "SELECT parts_json, NULL FROM steering_inputs WHERE message_id=?1 AND chat_id=?2",
                     message_id,
                 ),
                 ChatImageContext::Queued { prompt_id } => (
-                    "SELECT parts_json FROM queued_prompts WHERE id=?1 AND chat_id=?2",
+                    "SELECT parts_json, NULL FROM queued_prompts WHERE id=?1 AND chat_id=?2",
                     prompt_id,
                 ),
             };
-            let json: String = conn
-                .query_row(query, params![id, chat_id], |row| row.get(0))
+            let (json, prefix): (String, Option<String>) = conn
+                .query_row(query, params![id, chat_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
                 .map_err(|_| {
                     StoreError::Other("The message images are unavailable in this chat.".into())
                 })?;
@@ -171,9 +265,13 @@ pub(crate) fn execute(
                     "The saved message exceeds the image preview limit.".into(),
                 ));
             }
-            let parts: Vec<PromptPart> = serde_json::from_str(&json).map_err(|_| {
+            let mut parts: Vec<PromptPart> = serde_json::from_str(&json).map_err(|_| {
                 StoreError::Other("The saved message images could not be read.".into())
             })?;
+            if matches!(parts.first(), Some(PromptPart::Text {text}) if Some(text) == prefix.as_ref())
+            {
+                parts.remove(0);
+            }
             Ok(message_media(parts))
         }
         ComposerCommand::ReadDraft { chat_id } => {
@@ -195,7 +293,10 @@ pub(crate) fn execute(
         ComposerCommand::SaveDraft { chat_id, input } => {
             let json = serde_json::to_string(&input)
                 .map_err(|_| StoreError::Other("The draft could not be encoded.".into()))?;
-            conn.execute("INSERT INTO composer_drafts(chat_id,input_json,updated_at) VALUES (?1,?2,?3) ON CONFLICT(chat_id) DO UPDATE SET input_json=excluded.input_json,updated_at=excluded.updated_at", params![chat_id,json,now]).map_err(sql)?;
+            let changed = conn.execute("INSERT INTO composer_drafts(chat_id,input_json,updated_at) SELECT id,?2,?3 FROM chats WHERE id=?1 AND deleted=0 ON CONFLICT(chat_id) DO UPDATE SET input_json=excluded.input_json,updated_at=excluded.updated_at", params![chat_id,json,now]).map_err(sql)?;
+            if changed == 0 {
+                return Err(StoreError::Other("This chat no longer exists.".into()));
+            }
             Ok(ComposerReply::Draft(input))
         }
         ComposerCommand::Import {
@@ -205,16 +306,6 @@ pub(crate) fn execute(
             sha256,
             bytes,
         } => {
-            let exists: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM chats WHERE id=?1 AND deleted=0)",
-                    [&chat_id],
-                    |row| row.get(0),
-                )
-                .map_err(sql)?;
-            if !exists {
-                return Err(StoreError::Other("This chat no longer exists.".into()));
-            }
             let size = files.write(&sha256, &bytes).map_err(|error| {
                 StoreError::Other(format!("Could not save attachment: {error}"))
             })?;
@@ -253,6 +344,72 @@ mod tests {
     use crate::chatstore::test_support::TestDb;
 
     #[test]
+    fn prompt_labels_require_attachment_parts_and_preserve_literal_text() {
+        let marker = "\n\n[Image: screen.png]";
+        let image = PromptPart::Image {
+            blob: "sha".into(),
+            mime: "image/png".into(),
+        };
+        let words = |text: &str| PromptPart::Text { text: text.into() };
+        assert_eq!(prompt_summary(marker, &[words(marker)]), marker);
+        assert_eq!(
+            prompt_summary(marker, &[words(""), image.clone()]),
+            "screen.png"
+        );
+        assert_eq!(
+            prompt_summary(&format!("hello{marker}"), &[words("hello"), image]),
+            "hello"
+        );
+        let doc = "\n\nAttached file: notes.md\ncontents";
+        assert_eq!(prompt_summary(doc, &[words(""), words(doc)]), "notes.md");
+    }
+
+    #[test]
+    fn composer_access_includes_archived_chats_but_excludes_deleted_rows_and_removed_workspaces() {
+        for table in ["chats", "projects", "project_folders"] {
+            let db = TestDb::new();
+            let chat = db.chat("owned");
+            let files = Attachments::new(PathBuf::from("unused"));
+            let lookup = |device: &str| {
+                let ComposerReply::Folder(folder) = execute(
+                    db.conn(),
+                    &files,
+                    1,
+                    ComposerCommand::Folder {
+                        chat_id: chat.clone(),
+                        device_id: device.to_owned(),
+                    },
+                )
+                .unwrap() else {
+                    panic!("unexpected reply")
+                };
+                folder
+            };
+            db.conn()
+                .execute("UPDATE chats SET archived=1 WHERE id=?1", [&chat])
+                .unwrap();
+            assert_eq!(lookup("dev"), Some(PathBuf::from("owned")));
+            assert_eq!(lookup("other"), Some(PathBuf::new()));
+            db.conn()
+                .execute(&format!("UPDATE {table} SET deleted=1"), [])
+                .unwrap();
+            assert_eq!(lookup("dev"), None);
+            assert!(
+                execute(
+                    db.conn(),
+                    &files,
+                    1,
+                    ComposerCommand::SaveDraft {
+                        chat_id: chat.clone(),
+                        input: ComposerInput::default()
+                    }
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
     fn browser_notes_are_paired_by_part_and_never_extracted_from_the_page() {
         let note = "Keep this.\n\nBrowser selection (reference only): this is still my note.";
         let page = selection_note("page text");
@@ -273,7 +430,10 @@ mod tests {
                 text: selection_text("No note", "two", false),
             },
         ];
-        let ComposerReply::ImageParts(_, notes) = message_media(parts) else {
+        let ComposerReply::ImageParts(MessageParts {
+            annotations: notes, ..
+        }) = message_media(parts)
+        else {
             panic!()
         };
         assert_eq!(notes.len(), 3);
@@ -310,7 +470,11 @@ mod tests {
                 message_id: "steer".into(),
             },
         ] {
-            let ComposerReply::ImageParts(parts, annotations) = execute(
+            let ComposerReply::ImageParts(MessageParts {
+                images: parts,
+                annotations,
+                ..
+            }) = execute(
                 db.conn(),
                 &files,
                 1,
@@ -319,7 +483,8 @@ mod tests {
                     context: context.clone(),
                 },
             )
-            .unwrap() else {
+            .unwrap()
+            else {
                 panic!("wrong reply")
             };
             assert!(annotations.is_empty());

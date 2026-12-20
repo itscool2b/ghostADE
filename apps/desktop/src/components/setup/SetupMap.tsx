@@ -1,11 +1,11 @@
 import { BotMark } from "@ghost/ui/bot-mark";
-import { AgentMark, BOTS, type BotId, Logo } from "@ghost/ui/graphite";
+import { AgentMark, BOTS, type BotId, Wing } from "@ghost/ui/graphite";
 import { Check, Folder, Smartphone } from "lucide-react";
 import type { AgentEntry } from "../../bindings";
 import "./setup-map.css";
 
 /** The part of the picture a step is about: its lines run toward Ghost while the step is open. */
-export type MapFocus = "all" | "agents" | "bots" | "phone" | "project";
+export type MapFocus = "all" | "agents" | "bots" | "phone" | "project" | "extras";
 
 const WIDTH = 440;
 const HEIGHT = 400;
@@ -71,7 +71,11 @@ export function SetupMap({
   const folder = { x: WIDTH - 58, y: HUB.y };
   const handset = { x: 58, y: HUB.y };
   const label = [
-    found.length === 1 ? "1 agent found" : `${found.length} agents found`,
+    looking.length || agents.length === 0
+      ? "checking for agents"
+      : found.length === 1
+        ? "1 agent found"
+        : `${found.length} agents found`,
     linked.length === 1 ? "1 assistant linked" : `${linked.length} assistants linked`,
     phone ? "a phone ready" : "no phone yet",
     project ? `first project ${project}` : "no project yet",
@@ -88,6 +92,38 @@ export function SetupMap({
     const end = HUB.y + (above ? -HUB_HALF : HUB_HALF);
     return { x: (at.x + HUB.x + (at.x - HUB.x) * 0.16) / 2 - 7, y: (start + end) / 2 - 7 };
   };
+  const active = (group: MapFocus) =>
+    group === focus || (focus === "extras" && (group === "phone" || group === "bots"));
+  const route = (
+    group: MapFocus,
+    path: string,
+    state: "joined" | "open" | "joining",
+    check: { x: number; y: number },
+    key: string,
+    order = 0,
+  ) => (
+    <g
+      key={key}
+      className="setup-map-link"
+      data-group={group}
+      data-state={state}
+      data-active={active(group) || undefined}
+      style={{ "--map-order": order } as React.CSSProperties}
+    >
+      <path className="setup-map-line" d={path} pathLength={1} />
+      {active(group) || state === "joining" ? (
+        <path className="setup-map-flow" d={path} pathLength={1} />
+      ) : null}
+      {state === "joined" ? (
+        <g transform={`translate(${check.x} ${check.y})`}>
+          <g className="setup-map-check">
+            <circle cx={7} cy={7} r={7} />
+            <Check x={3} y={3} width={8} height={8} strokeWidth={3} />
+          </g>
+        </g>
+      ) : null}
+    </g>
+  );
   return (
     <figure className="setup-map" data-focus={focus} aria-label={label} data-testid="setup-map">
       <svg
@@ -99,30 +135,13 @@ export function SetupMap({
         {BOTS.map((bot, index) => {
           const at = bots[index] ?? HUB;
           const joined = linked.includes(bot.id);
-          const check = mark(at, true);
-          return (
-            <g
-              key={bot.id}
-              className="setup-map-link"
-              data-group="bots"
-              data-state={joined ? "joined" : "open"}
-              style={{ "--map-order": index } as React.CSSProperties}
-            >
-              <path className="setup-map-line" d={curve(at, true)} pathLength={1} />
-              {joined ? null : (
-                <path className="setup-map-flow" d={curve(at, true)} pathLength={1} />
-              )}
-              {joined ? (
-                // The place is the outer group's; the inner one lands in it (a CSS transform
-                // replaces an element's own).
-                <g transform={`translate(${check.x} ${check.y})`}>
-                  <g className="setup-map-check">
-                    <circle cx={7} cy={7} r={7} />
-                    <Check x={3} y={3} width={8} height={8} strokeWidth={3} />
-                  </g>
-                </g>
-              ) : null}
-            </g>
+          return route(
+            "bots",
+            curve(at, true),
+            joined ? "joined" : "open",
+            mark(at, true),
+            `bot-${bot.id}`,
+            index,
           );
         })}
         {drawn.map((agent, index) => {
@@ -133,67 +152,37 @@ export function SetupMap({
               : agent.availability.state === "checking"
                 ? "joining"
                 : "open";
-          const check = mark(at, false);
-          return (
-            <g
-              key={agent.id}
-              className="setup-map-link"
-              data-group="agents"
-              data-state={state}
-              style={{ "--map-order": index } as React.CSSProperties}
-            >
-              <path className="setup-map-line" d={curve(at, false)} pathLength={1} />
-              {state === "joined" ? null : (
-                <path className="setup-map-flow" d={curve(at, false)} pathLength={1} />
-              )}
-              {state === "joined" ? (
-                // The place is the outer group's; the inner one lands in it (a CSS transform
-                // replaces an element's own).
-                <g transform={`translate(${check.x} ${check.y})`}>
-                  <g className="setup-map-check">
-                    <circle cx={7} cy={7} r={7} />
-                    <Check x={3} y={3} width={8} height={8} strokeWidth={3} />
-                  </g>
-                </g>
-              ) : null}
-            </g>
+          return route(
+            "agents",
+            curve(at, false),
+            state,
+            mark(at, false),
+            `agent-${agent.id}`,
+            index,
           );
         })}
-        <g className="setup-map-link" data-group="phone" data-state={phone ? "joined" : "open"}>
-          <path
-            className="setup-map-line"
-            d={`M ${handset.x + TILE / 2} ${handset.y} L ${HUB.x - HUB_HALF} ${HUB.y}`}
-            pathLength={1}
-          />
-          {phone ? null : (
-            <path
-              className="setup-map-flow"
-              d={`M ${handset.x + TILE / 2} ${handset.y} L ${HUB.x - HUB_HALF} ${HUB.y}`}
-              pathLength={1}
-            />
-          )}
-        </g>
-        <g className="setup-map-link" data-group="project" data-state={project ? "joined" : "open"}>
-          <path
-            className="setup-map-line"
-            d={`M ${folder.x - TILE / 2} ${folder.y} L ${HUB.x + HUB_HALF} ${HUB.y}`}
-            pathLength={1}
-          />
-          {project ? null : (
-            <path
-              className="setup-map-flow"
-              d={`M ${folder.x - TILE / 2} ${folder.y} L ${HUB.x + HUB_HALF} ${HUB.y}`}
-              pathLength={1}
-            />
-          )}
-        </g>
+        {route(
+          "phone",
+          `M ${handset.x + TILE / 2} ${handset.y} L ${HUB.x - HUB_HALF} ${HUB.y}`,
+          phone ? "joined" : "open",
+          { x: (handset.x + HUB.x) / 2 - 7, y: HUB.y - 7 },
+          "phone",
+        )}
+        {route(
+          "project",
+          `M ${folder.x - TILE / 2} ${folder.y} L ${HUB.x + HUB_HALF} ${HUB.y}`,
+          project ? "joined" : "open",
+          { x: (folder.x + HUB.x) / 2 - 7, y: HUB.y - 7 },
+          "project",
+        )}
       </svg>
       <div className="setup-map-hub">
-        <Logo size={48} />
+        <Wing />
       </div>
       {BOTS.map((bot, index) => (
         <div
-          key={bot.id}
+          key={`bot-${bot.id}`}
+          data-active={active("bots") || undefined}
           className="setup-map-tile"
           title={bot.name}
           style={place(bots[index] ?? HUB, index)}
@@ -203,7 +192,8 @@ export function SetupMap({
       ))}
       {drawn.map((agent, index) => (
         <div
-          key={agent.id}
+          key={`agent-${agent.id}`}
+          data-active={active("agents") || undefined}
           className="setup-map-tile"
           title={agent.name}
           data-state={agent.availability.state === "checking" ? "joining" : undefined}
@@ -214,19 +204,25 @@ export function SetupMap({
       ))}
       <div
         className="setup-map-tile setup-map-folder"
+        data-active={active("phone") || undefined}
         data-state={phone ? "joined" : "open"}
         title={phone ? "A phone for your agents" : "A phone for your agents, once set up"}
         style={place(handset, BOTS.length + drawn.length)}
       >
         <Smartphone size={20} aria-hidden="true" />
+        <span className="setup-map-label">Phone</span>
       </div>
       <div
         className="setup-map-tile setup-map-folder"
+        data-active={active("project") || undefined}
         data-state={project ? "joined" : "open"}
         title={project ?? "Your first project"}
         style={place(folder, BOTS.length + drawn.length + 1)}
       >
         <Folder size={20} aria-hidden="true" />
+        <span key={project} className="setup-map-label">
+          {project ?? "Project"}
+        </span>
       </div>
       <figcaption className="sr-only">{label}</figcaption>
     </figure>

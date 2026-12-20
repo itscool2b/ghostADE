@@ -616,7 +616,7 @@ pub(crate) fn set_title(
 
 /// Moves the chat's `updated_at` forward to `at` (never back).
 pub(crate) fn touch_chat(conn: &Connection, chat_id: &str, at: Millis) -> rusqlite::Result<()> {
-    conn.prepare_cached("UPDATE chats SET updated_at = MAX(updated_at, ?2) WHERE id = ?1")?
+    conn.prepare_cached("UPDATE chats SET updated_at = MAX(updated_at, ?2), archived=CASE WHEN auto_archived_at IS NULL THEN archived ELSE 0 END, auto_archived_at=NULL WHERE id = ?1 AND deleted=0")?
         .execute(params![chat_id, at])?;
     Ok(())
 }
@@ -677,8 +677,12 @@ pub(crate) fn insert_attachment(
     size: u64,
     now: Millis,
 ) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM pending_attachment_cleanup WHERE sha256=?1",
+        [sha256],
+    )?;
     conn.prepare_cached(
-        "INSERT OR IGNORE INTO attachments (sha256, mime, size, created_at) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT OR IGNORE INTO attachments (sha256, mime, size, created_at, tool_blob) VALUES (?1, ?2, ?3, ?4, 0)",
     )?
     .execute(params![sha256, mime, i64::try_from(size).unwrap_or(i64::MAX), now])?;
     Ok(())

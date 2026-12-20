@@ -440,6 +440,25 @@ pub fn remote_remove_device(app: tauri::AppHandle, id: String) -> Result<RemoteS
     Ok(service.status())
 }
 
+#[tauri::command]
+#[specta::specta]
+pub fn remote_account_switching(
+    app: tauri::AppHandle,
+    device_id: String,
+    enabled: bool,
+) -> Result<RemoteStatus, AppError> {
+    let service = service(&app)?;
+    if !service
+        .set_account_switching(&device_id, enabled)
+        .map_err(refused)?
+    {
+        return Err(AppError::invalid_argument(
+            "This device is no longer paired here.",
+        ));
+    }
+    Ok(service.status())
+}
+
 /// Creates a bot link. Its address carries the bot's token and is returned only here. `level`
 /// is `read`, `chats` or `full`; `approve` lets its bot answer what an agent asks permission
 /// for, and `full_access` lets it turn on full access (full control only). Both are off unless
@@ -958,6 +977,54 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 }
 
 impl Backend for AppBackend {
+    fn chat_accounts<'a>(
+        &'a self,
+        chat_id: &'a str,
+    ) -> BoxFuture<'a, Result<ghost_remote::wire::ChatAccounts, BackendError>> {
+        Box::pin(async move {
+            use ghost_remote::wire::{ChatAccounts, Choice};
+            let accounts = self
+                .sessions()
+                .map_err(failed)?
+                .chat_claude_accounts(chat_id)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            if accounts.unavailable.is_some() && accounts.accounts.is_empty() {
+                return Err(BackendError::new(
+                    "unavailable",
+                    "Saved Claude accounts are unavailable on this computer.",
+                ));
+            }
+            let own = Choice {
+                value: "own".into(),
+                name: "Claude’s own sign-in".into(),
+            };
+            Ok(ChatAccounts {
+                current: accounts.active.unwrap_or_else(|| own.value.clone()),
+                accounts: std::iter::once(own)
+                    .chain(accounts.accounts.into_iter().map(|entry| Choice {
+                        value: entry.id,
+                        name: entry.name,
+                    }))
+                    .collect(),
+            })
+        })
+    }
+
+    fn switch_account<'a>(
+        &'a self,
+        chat_id: &'a str,
+        account_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let id = (account_id != "own").then(|| account_id.to_owned());
+            self.sessions()
+                .map_err(failed)?
+                .switch_chat_claude_account(chat_id, id)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         Arc::new(Self {
             app: self.app.clone(),
@@ -1119,21 +1186,8 @@ impl Backend for AppBackend {
                     Ok(Outcome::Done(format!("Access is now {access}.")))
                 }
                 Action::SwitchAgent { chat_id, agent_id } => {
-                    // As the window does: the agent stops, then the app's own handoff is prepared
-                    // and applied. A chat that is already stopped answers the stop with an error
-                    // that does not matter here; the handoff itself refuses a chat still working.
-                    let _ = sessions.stop(&chat_id).await;
-                    let preview = sessions
-                        .continuation_preview(
-                            &chat_id,
-                            ghost_protocol::conversation::ContinuationAction::SwitchAgent {
-                                agent_id,
-                            },
-                        )
-                        .await
-                        .map_err(|error| failed(error.into()))?;
                     let result = sessions
-                        .continuation_apply(&chat_id, &preview.token)
+                        .switch_idle_agent(&chat_id, agent_id)
                         .await
                         .map_err(|error| failed(error.into()))?;
                     Ok(Outcome::Chat { id: result.chat_id })
@@ -1757,6 +1811,25 @@ impl Backend for AppBackend {
                     },
                 )
                 .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn message_images<'a>(
+        &'a self,
+        chat_id: &'a str,
+        context: ghost_protocol::composer::ChatImageContext,
+    ) -> BoxFuture<'a, Result<ghost_remote::wire::MessageAttachments, BackendError>> {
+        Box::pin(async move {
+            self.sessions()
+                .map_err(failed)?
+                .chat_message_images(chat_id, context)
+                .await
+                .map(|media| ghost_remote::wire::MessageAttachments {
+                    count: media.images.len(),
+                    typed_units: media.typed_units,
+                    files: media.files,
+                })
                 .map_err(|error| failed(error.into()))
         })
     }

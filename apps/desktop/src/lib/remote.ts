@@ -44,6 +44,7 @@ export interface RemoteApi {
   ) => Promise<RemoteBotLink>;
   readonly cancelPairing: () => Promise<RemoteStatus>;
   readonly removeDevice: (id: string) => Promise<RemoteStatus>;
+  readonly accountSwitching: (id: string, enabled: boolean) => Promise<RemoteStatus>;
   /** A new bot link. Its address carries the bot's token and is returned only here. */
   readonly createBot: (name: string, rights: BotRights) => Promise<RemoteBotLink>;
   /** A new address for a link, shown once; the old one stops working. */
@@ -118,6 +119,7 @@ export const remoteApi: RemoteApi = {
     settle(commands.remoteCreateAutomation(name, project, instruction)),
   cancelPairing: () => settle(commands.remoteCancelPairing()),
   removeDevice: (id) => settle(commands.remoteRemoveDevice(id)),
+  accountSwitching: (id, enabled) => settle(commands.remoteAccountSwitching(id, enabled)),
   createBot: (name, rights) =>
     settle(
       commands.remoteCreateBot(

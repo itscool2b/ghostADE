@@ -1,14 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { Choices, RemoteAgent, RemoteClient } from "./client";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { Accounts, Choices, RemoteAgent, RemoteClient } from "./client";
+import { Sheet } from "./sheet";
 
 const words = (failure: unknown): string =>
   failure instanceof Error && failure.message ? failure.message : "The computer refused.";
 
-/**
- * A chat's model, thinking level and agent, chosen from the phone as the composer's picker does on
- * the computer. A model or a level applies as it is chosen. Another agent is a handoff: the chat
- * carries on in a new chat with its history, so it waits for its own button.
- */
+/** The selected value always comes from the computer. A rejected request or failed
+ * revalidation cannot leave an optimistic value behind or announce false success. */
 export function ChatPickers({
   client,
   chatId,
@@ -23,204 +21,256 @@ export function ChatPickers({
   readonly agentId: string;
   readonly agentName: string;
   readonly agents: readonly RemoteAgent[];
-  /** A turn is under way: a handoff waits for it. */
   readonly running: boolean;
   readonly onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<Choices | null>(null);
+  const [accounts, setAccounts] = useState<Accounts | null>(null);
+  const [account, setAccount] = useState("");
   const [agent, setAgent] = useState(agentId);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
+  const [accountHint, setAccountHint] = useState("");
+  const [loading, setLoading] = useState(true);
+  const sequence = useRef(0);
   const ids = useId();
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
-  useEffect(() => {
-    let live = true;
-    client.options(chatId).then(
-      (value) => {
-        if (live) setChoices(value);
-      },
-      (failure) => {
-        if (live) setError(words(failure));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, chatId]);
+  const offersAccounts =
+    (agentId === "claude" || agentId === "claude-code") &&
+    client.getState().features.includes("chat_accounts_v1");
 
-  /**
-   * Applies one choice, shown at once, then reads the chat's choices again: the computer has the
-   * last word, and the choice is announced once it has given it.
-   */
-  const choose = async (work: Promise<void>, done: string, shown: Partial<Choices>) => {
-    setBusy(true);
-    setError("");
-    setSaid("");
-    setChoices((current) => (current ? { ...current, ...shown } : current));
-    let failed = false;
-    try {
-      await work;
-    } catch (failure) {
-      failed = true;
-      setError(words(failure));
-    }
-    try {
-      setChoices(await client.options(chatId));
-    } catch {
-      // What is shown stays; the next choice says what is wrong.
-    }
-    if (!failed) setSaid(done);
-    setBusy(false);
-  };
-  const handOff = async () => {
-    setBusy(true);
-    setError("");
-    setSaid("");
-    try {
-      await client.switchAgent(chatId, agent);
-      onClose();
-    } catch (failure) {
-      setError(words(failure));
-      setBusy(false);
-    }
-  };
+  const load = useCallback(async () => {
+    const read = ++sequence.current;
+    setLoading(true);
+    const [options, saved] = await Promise.allSettled([
+      client.options(chatId),
+      offersAccounts ? client.accounts(chatId) : Promise.resolve(null),
+    ]);
+    if (read !== sequence.current) return;
+    setLoading(false);
+    if (options.status === "fulfilled") setChoices(options.value);
+    else setError(words(options.reason));
+    const current = saved.status === "fulfilled" ? saved.value : null;
+    setAccounts(current);
+    setAccount(current?.current ?? "");
+    setAccountHint(saved.status === "rejected" ? words(saved.reason) : "");
+    return { options: options.status === "fulfilled" ? options.value : null, accounts: current };
+  }, [client, chatId, offersAccounts]);
+
+  useEffect(() => {
+    void load();
+    return () => {
+      sequence.current++;
+    };
+  }, [load]);
 
   const others = agents.filter((entry) => entry.available || entry.id === agentId);
   const next = others.find((entry) => entry.id === agent);
-  const name = (list: Choices["models"], value: string) =>
-    list.find((entry) => entry.value === value)?.name ?? value;
-  return (
-    <dialog
-      ref={dialog}
-      className="remote-dialog"
-      aria-labelledby={`${ids}-title`}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (agent !== agentId && !busy && !running) void handOff();
-        }}
-      >
-        <h2 id={`${ids}-title`}>Model and agent</h2>
-        {choices === null && !error ? <p className="remote-hint">Asking the computer.</p> : null}
-        {choices && choices.models.length > 0 ? (
-          <>
-            <label htmlFor={`${ids}-model`}>Model</label>
-            <select
-              id={`${ids}-model`}
-              className="g-select"
-              value={choices.model ?? ""}
-              disabled={busy}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                void choose(
-                  client.setModel(chatId, value),
-                  `Model set to ${name(choices.models, value)}.`,
-                  { model: value },
-                );
-              }}
-            >
-              {choices.model === null ? <option value="">The agent's default</option> : null}
-              {choices.models.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : null}
-        {choices && choices.thinking.length > 0 ? (
-          <>
-            <label htmlFor={`${ids}-thinking`}>Thinking</label>
-            <select
-              id={`${ids}-thinking`}
-              className="g-select"
-              value={choices.thinking_level ?? ""}
-              disabled={busy}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                void choose(
-                  client.setThinking(chatId, value),
-                  `Thinking set to ${name(choices.thinking, value)}.`,
-                  { thinking_level: value },
-                );
-              }}
-            >
-              {choices.thinking_level === null ? <option value="">Default</option> : null}
-              {choices.thinking.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : null}
-        {choices && choices.models.length === 0 && choices.thinking.length === 0 ? (
-          <p className="remote-hint">
-            {agentName} offers no choice of model here. It may list them once it has started.
-          </p>
-        ) : null}
-        <label htmlFor={`${ids}-agent`}>Agent</label>
+  const handoff = agentId !== agent;
+  const changing = !handoff && accounts && account && account !== accounts.current;
+  const locked = busy || loading;
+  const apply = async (kind: "Model" | "Thinking" | "Account" | "Agent", value: string) => {
+    if (locked || !value || (running && (kind === "Agent" || kind === "Account"))) return;
+    setBusy(true);
+    setError("");
+    setSaid("");
+    let failure = "";
+    try {
+      if (kind === "Agent") {
+        await client.switchAgent(chatId, value);
+        onClose();
+        return;
+      }
+      if (kind === "Account") await client.switchAccount(chatId, value);
+      else if (kind === "Model") await client.setModel(chatId, value);
+      else await client.setThinking(chatId, value);
+    } catch (error) {
+      failure = words(error);
+    }
+    const fresh = await load();
+    if (!fresh) return;
+    const current =
+      kind === "Model"
+        ? fresh.options?.model
+        : kind === "Thinking"
+          ? fresh.options?.thinking_level
+          : fresh.accounts?.current;
+    const entries =
+      kind === "Model"
+        ? fresh.options?.models
+        : kind === "Thinking"
+          ? fresh.options?.thinking
+          : fresh.accounts?.accounts;
+    if (failure) setError(failure);
+    else if (current === value)
+      setSaid(`${kind} set to ${entries?.find((entry) => entry.value === value)?.name ?? value}.`);
+    else setError("The computer didn’t confirm this change. Refresh to check what it’s using.");
+    setBusy(false);
+  };
+  const select = (kind: "Model" | "Thinking", list: Choices["models"], value: string | null) =>
+    list.length > 0 ? (
+      <div className="g-card-row remote-picker-row">
+        <label htmlFor={`${ids}-${kind}`}>{kind}</label>
         <select
-          id={`${ids}-agent`}
+          id={`${ids}-${kind}`}
           className="g-select"
-          value={agent}
-          disabled={busy}
-          onChange={(event) => setAgent(event.currentTarget.value)}
+          value={value ?? ""}
+          disabled={locked || handoff || Boolean(changing) || Boolean(error && !choices)}
+          onChange={(event) => void apply(kind, event.currentTarget.value)}
         >
-          {others.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.id === agentId ? `${entry.name} (now)` : entry.name}
+          {!list.some((entry) => entry.value === value) ? (
+            <option disabled value={value ?? ""}>
+              {value || "Default"}
+            </option>
+          ) : null}
+          {list.map((entry) => (
+            <option key={entry.value} value={entry.value}>
+              {entry.name}
             </option>
           ))}
         </select>
-        {agent !== agentId ? (
+      </div>
+    ) : null;
+  return (
+    <Sheet busy={busy} onClose={onClose}>
+      {(titleId) => (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (handoff && next?.available) void apply("Agent", agent);
+            else if (changing) void apply("Account", account);
+          }}
+        >
+          <h2 id={titleId}>Model and agent</h2>
           <p className="remote-hint">
-            {running
-              ? `${agentName} is still working. Stop the turn, or wait for it, then switch.`
-              : `The chat carries on with ${next?.name ?? "the other agent"} in a new chat that starts from this one's history. ${agentName} stops.`}
+            Model and thinking changes apply to this chat as you choose them.
           </p>
-        ) : null}
-        {said ? (
-          <p className="remote-hint" role="status">
-            {said}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="remote-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div className="remote-dialog-actions">
-          <button
-            type="button"
-            className="g-button g-button-outline g-button-44"
-            disabled={busy}
-            onClick={onClose}
-          >
-            Done
-          </button>
-          {agent !== agentId ? (
-            <button
-              type="submit"
-              className="g-button g-button-primary g-button-44"
-              disabled={busy || running}
-            >
-              {busy ? "Switching" : `Switch to ${next?.name ?? "it"}`}
-            </button>
+          <div className="g-card">
+            <div className="g-card-row remote-picker-row">
+              <label htmlFor={`${ids}-agent`}>Agent</label>
+              <select
+                id={`${ids}-agent`}
+                className="g-select"
+                value={agent}
+                disabled={locked}
+                onChange={(event) => {
+                  setAgent(event.currentTarget.value);
+                  setAccount(accounts?.current ?? "");
+                  setSaid("");
+                }}
+              >
+                {others.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.id === agentId ? `${entry.name} (now)` : entry.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {accounts && accounts.accounts.length > 1 ? (
+              <div className="g-card-row remote-picker-row">
+                <label htmlFor={`${ids}-account`}>Account</label>
+                <select
+                  id={`${ids}-account`}
+                  className="g-select"
+                  value={account}
+                  disabled={locked || handoff}
+                  onChange={(event) => {
+                    setAccount(event.currentTarget.value);
+                    setSaid("");
+                  }}
+                >
+                  {!accounts.accounts.some((entry) => entry.value === account) ? (
+                    <option value={account} disabled>
+                      Removed account
+                    </option>
+                  ) : null}
+                  {accounts.accounts.map((entry) => (
+                    <option key={entry.value} value={entry.value}>
+                      {entry.name}
+                      {entry.value === accounts.current ? " (now)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            {choices && select("Model", choices.models, choices.model)}
+            {choices && select("Thinking", choices.thinking, choices.thinking_level)}
+          </div>
+          {offersAccounts && !loading && (!accounts || accounts.accounts.length < 2) ? (
+            <details className="remote-help">
+              <summary>Saved Claude accounts</summary>
+              <p className="remote-hint">
+                {accountHint || "On this computer, add another Claude account in Settings, Agents."}
+              </p>
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                disabled={locked}
+                onClick={() => void load()}
+              >
+                Check again
+              </button>
+            </details>
           ) : null}
-        </div>
-      </form>
-    </dialog>
+          {choices && !choices.models.length && !choices.thinking.length ? (
+            <p className="remote-hint">{agentName} offers no model or thinking choices here yet.</p>
+          ) : null}
+          {handoff || changing ? (
+            <p className="remote-hint">
+              {running
+                ? `${agentName} is still working. Wait for this turn to finish.`
+                : handoff
+                  ? `Continue with ${next?.name ?? "the other agent"}. It receives context from this chat. Your earlier messages stay available.`
+                  : "This chat will use the selected account. Claude may restart and continue any work held by a usage limit."}
+            </p>
+          ) : null}
+          {said || loading || busy ? (
+            <p className="remote-hint" role="status">
+              <span>{busy ? "Applying change…" : loading ? "Asking the computer…" : said}</span>
+            </p>
+          ) : null}
+          {error ? (
+            <div className="g-notice" data-tone="danger" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                disabled={locked}
+                onClick={() => {
+                  setError("");
+                  setSaid("");
+                  void load();
+                }}
+              >
+                Refresh
+              </button>
+            </div>
+          ) : null}
+          <div className="remote-dialog-actions">
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-44"
+              disabled={busy}
+              onClick={onClose}
+            >
+              Done
+            </button>
+            {handoff || changing ? (
+              <button
+                type="submit"
+                className="g-button g-button-primary g-button-44"
+                disabled={locked || running || (handoff && !next?.available)}
+              >
+                {busy
+                  ? "Switching"
+                  : handoff
+                    ? `Switch to ${next?.name ?? "agent"}`
+                    : "Switch account"}
+              </button>
+            ) : null}
+          </div>
+        </form>
+      )}
+    </Sheet>
   );
 }

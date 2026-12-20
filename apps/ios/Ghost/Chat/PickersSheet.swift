@@ -3,8 +3,7 @@ import GhostMarks
 import GhostWire
 import SwiftUI
 
-/// The chat's model and thinking level, which apply as they are chosen, and the agent: choosing
-/// another hands the chat over, into a new chat that starts from this one's history.
+/// The computer confirms each choice. A handoff follows the chat id the computer returns.
 struct PickersSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
@@ -18,25 +17,43 @@ struct PickersSheet: View {
     @State private var said: String?
     @State private var failure: String?
     @State private var agent: String?
-    @State private var switching = false
+    @State private var busy = false
+    @State private var accounts: ChatAccounts?
+    @State private var account: String?
+    @State private var accountHint: String?
+    @State private var read = 0
+
+    private var switching: Bool { running || chat.status.isWorking || chat.needsAttention }
+    private var offersAccounts: Bool {
+        ["claude", "claude-code"].contains(chat.agentId) && computer.features.contains("chat_accounts_v1")
+    }
+    private var changingAgent: Bool { agent != nil && agent != chat.agentId }
+    private var changingAccount: Bool { account != nil && account != accounts?.current }
     /// An access level that loosens what the agent may do, waiting for the person's yes.
     @State private var loosening: Choice?
 
     var body: some View {
         NavigationStack {
             Form {
+                if offersAccounts { accountSection }
                 if let choices {
                     if !choices.models.isEmpty {
                         Picker("Model", selection: binding(choices.model, set: setModel)) {
-                            if choices.model == nil { Text("The agent's default").tag("") }
+                            if !choices.models.contains(where: { $0.value == choices.model }) {
+                                Text(choices.model ?? "Default").tag(choices.model ?? "")
+                            }
                             ForEach(choices.models) { Text($0.name).tag($0.value) }
                         }
+                        .disabled(changingAccount || changingAgent)
                     }
                     if !choices.thinking.isEmpty {
                         Picker("Thinking", selection: binding(choices.thinkingLevel, set: setThinking)) {
-                            if choices.thinkingLevel == nil { Text("Default").tag("") }
+                            if !choices.thinking.contains(where: { $0.value == choices.thinkingLevel }) {
+                                Text(choices.thinkingLevel ?? "Default").tag(choices.thinkingLevel ?? "")
+                            }
                             ForEach(choices.thinking) { Text($0.name).tag($0.value) }
                         }
+                        .disabled(changingAccount || changingAgent)
                     }
                     if choices.models.isEmpty, choices.thinking.isEmpty {
                         Text("\(chat.agentName) offers no choice of model here. It may list them once it has started.")
@@ -71,6 +88,8 @@ struct PickersSheet: View {
                     ForEach((computer.overview?.agents ?? []).filter { $0.available || $0.id == chat.agentId }) { option in
                         Button {
                             agent = option.id
+                            account = nil
+                            said = nil
                         } label: {
                             HStack(spacing: 10) {
                                 AgentMark(agent: option.id, size: 24)
@@ -89,9 +108,9 @@ struct PickersSheet: View {
                     if let agent, agent != chat.agentId {
                         let name = computer.agentName(agent)
                         Text(
-                            running
-                                ? "\(chat.agentName) is still working. Stop the turn, or wait for it, then switch."
-                                : "The chat carries on with \(name) in a new chat that starts from this one's history.")
+                            switching
+                                ? "\(chat.agentName) is still working. Wait for this turn to finish."
+                                : "Continue with \(name). It receives context from this chat. Your earlier messages stay available.")
                     }
                 }
                 if let agent, agent != chat.agentId {
@@ -99,19 +118,22 @@ struct PickersSheet: View {
                         Task { await switchAgent(agent) }
                     } label: {
                         HStack {
-                            Text(switching ? "Switching" : "Switch to \(computer.agentName(agent))")
-                            if switching { Spacer(); ProgressView() }
+                            Text(busy ? "Switching" : "Switch to \(computer.agentName(agent))")
+                            if busy { Spacer(); ProgressView() }
                         }
                     }
-                    .disabled(running || switching)
+                    .disabled(switching)
                 }
                 if let said {
                     Text(said).ghostFont(.meta).foregroundStyle(style.fg3)
                 }
                 if let failure {
                     Text(failure).ghostFont(.meta).foregroundStyle(style.red)
+                    Button("Refresh choices") { Task { await load() } }
                 }
             }
+            .disabled(busy || computer.phase != .ready)
+            .interactiveDismissDisabled(busy)
             .ghostFont(.ui(16))
             .scrollContentBackground(.hidden)
             .background(style.pane.ignoresSafeArea())
@@ -119,10 +141,13 @@ struct PickersSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
+                    Button("Done", systemImage: "checkmark") { dismiss() }.disabled(busy)
                 }
             }
-            .task { await load() }
+            .task(id: computer.phase) {
+                if computer.phase == .ready { await load() }
+                else { read += 1; accounts = nil; account = nil; choices = nil; busy = false }
+            }
             .sensoryFeedback(.selection, trigger: said)
             .confirmationDialog(
                 loosening.map { Self.question($0.value, agent: chat.agentName) } ?? "",
@@ -151,11 +176,74 @@ struct PickersSheet: View {
         Binding(get: { value ?? "" }, set: { if !$0.isEmpty { set($0) } })
     }
 
+    @ViewBuilder private var accountSection: some View {
+        if let accounts, accounts.accounts.count > 1 {
+            Section {
+                Picker("Account", selection: Binding(
+                    get: { account ?? accounts.current },
+                    set: { account = $0; said = nil }
+                )) {
+                    if !accounts.accounts.contains(where: { $0.value == accounts.current }) {
+                        Text("Removed account").tag(accounts.current)
+                    }
+                    ForEach(accounts.accounts) { choice in
+                        Text(choice.name + (choice.value == accounts.current ? " (now)" : "")).tag(choice.value)
+                    }
+                }
+                .disabled(changingAgent)
+                if let account, changingAccount {
+                    Button("Switch account") {
+                        change(.switchAccount(chat.id, accountId: account), kind: .account, to: account)
+                    }
+                    .disabled(switching)
+                }
+            } footer: {
+                if changingAccount {
+                    Text(switching
+                        ? "Wait for the current turn to finish."
+                        : "This chat will use the selected account. Claude may restart and continue work held by a usage limit.")
+                }
+            }
+        } else if !busy {
+            DisclosureGroup("Saved Claude accounts") {
+                Text(accountHint ?? "Add another Claude account in Settings on the computer.")
+                    .ghostFont(.meta).foregroundStyle(style.fg3)
+                Button("Check again") { Task { await load() } }
+            }
+        }
+    }
+
     private func load() async {
+        guard !busy, computer.phase == .ready else { return }
+        busy = true
+        failure = nil
+        said = nil
+        read += 1
+        let ticket = read
+        await refresh(ticket)
+        if read == ticket { busy = false }
+    }
+
+    private func refresh(_ ticket: Int) async {
         do {
-            choices = try await computer.connection.send(.options(chat.id), as: Choices.self)
+            let current = try await computer.connection.send(.options(chat.id), as: Choices.self)
+            guard ticket == read else { return }
+            choices = current
         } catch {
+            guard ticket == read else { return }
+            choices = nil
             failure = (error as? LocalizedError)?.errorDescription ?? "The computer did not answer."
+        }
+        guard offersAccounts else { accounts = nil; return }
+        account = nil
+        accountHint = nil
+        do {
+            let saved = try await computer.connection.send(.chatAccounts(chat.id), as: ChatAccounts.self)
+            if ticket == read { accounts = saved }
+        } catch {
+            guard ticket == read else { return }
+            accounts = nil
+            accountHint = (error as? LocalizedError)?.errorDescription ?? "Saved accounts are unavailable."
         }
     }
 
@@ -173,57 +261,82 @@ struct PickersSheet: View {
             ? "Give \(agent) full access?" : "Let \(agent) edit files without asking?"
     }
 
-    private func setAccess(_ choice: Choice) {
-        let before = choices?.accessMode
-        choices?.accessMode = choice.value
+    private enum Setting: String {
+        case model = "Model"
+        case thinking = "Thinking"
+        case access = "Access"
+        case account = "Account"
+    }
+
+    private func change(_ op: RemoteOp, kind: Setting, to value: String) {
+        guard !busy, computer.phase == .ready, kind != .account || !switching else { return }
+        busy = true
+        failure = nil
+        said = nil
+        read += 1
+        let ticket = read
         Task {
+            var refused: String?
             do {
-                try await computer.connection.perform(.setAccess(chat.id, access: choice.value))
-                await load()
-                said = "Access set to \(choice.name)."
+                try await computer.connection.perform(op, timeout: kind == .account ? .slow : .act)
             } catch {
-                choices?.accessMode = before
-                failure = (error as? LocalizedError)?.errorDescription
+                refused = (error as? LocalizedError)?.errorDescription ?? "The computer refused the change."
             }
+            guard ticket == read else { return }
+            await refresh(ticket)
+            guard ticket == read else { return }
+            busy = false
+            if let refused { failure = refused; return }
+            let current: String?
+            let options: [Choice]?
+            switch kind {
+            case .model: (current, options) = (choices?.model, choices?.models)
+            case .thinking: (current, options) = (choices?.thinkingLevel, choices?.thinking)
+            case .access: (current, options) = (choices?.accessMode, choices?.access)
+            case .account: (current, options) = (accounts?.current, accounts?.accounts)
+            }
+            guard value == current else {
+                failure = failure ?? "The computer didn’t confirm this change. Refresh choices to check."
+                return
+            }
+            let name = options?.first { $0.value == value }?.name ?? value
+            said = "\(kind.rawValue) set to \(name)."
         }
+    }
+
+    private func setAccess(_ choice: Choice) {
+        change(.setAccess(chat.id, access: choice.value), kind: .access, to: choice.value)
     }
 
     private func setModel(_ value: String) {
-        choices?.model = value
-        Task {
-            do {
-                try await computer.connection.perform(.setModel(chat.id, model: value))
-                await load()
-                said = "Model set to \(choices?.models.first { $0.value == value }?.name ?? value)."
-            } catch {
-                failure = (error as? LocalizedError)?.errorDescription
-            }
-        }
+        change(.setModel(chat.id, model: value), kind: .model, to: value)
     }
 
     private func setThinking(_ value: String) {
-        choices?.thinkingLevel = value
-        Task {
-            do {
-                try await computer.connection.perform(.setThinking(chat.id, level: value))
-                await load()
-                said = "Thinking set to \(choices?.thinking.first { $0.value == value }?.name ?? value)."
-            } catch {
-                failure = (error as? LocalizedError)?.errorDescription
-            }
-        }
+        change(.setThinking(chat.id, level: value), kind: .thinking, to: value)
     }
 
     private func switchAgent(_ agentId: String) async {
-        switching = true
-        defer { switching = false }
+        guard !busy, !switching, computer.phase == .ready else { return }
+        busy = true
+        said = nil
+        failure = nil
+        read += 1
+        let ticket = read
+        defer { if read == ticket { busy = false } }
         do {
             let next = try await computer.connection.send(.switchAgent(chat.id, agentId: agentId), as: Switched.self, timeout: .slow)
             await computer.refresh()
+            guard read == ticket else { return }
             dismiss()
             switched(next.chatId)
         } catch {
-            failure = (error as? LocalizedError)?.errorDescription ?? "The agent did not take the chat."
+            guard read == ticket else { return }
+            agent = nil
+            await refresh(ticket)
+            if read == ticket {
+                failure = (error as? LocalizedError)?.errorDescription ?? "The agent did not take the chat."
+            }
         }
     }
 }

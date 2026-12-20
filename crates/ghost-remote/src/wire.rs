@@ -199,6 +199,9 @@ pub struct Refused {
 #[derive(Debug, Deserialize)]
 pub struct Request {
     pub id: u32,
+    /// A fresh random id for a message. Kept across connection loss and a manual retry.
+    #[serde(default)]
+    pub message_id: Option<String>,
     #[serde(flatten)]
     pub op: Op,
 }
@@ -276,6 +279,15 @@ pub enum Op {
     SwitchAgent {
         chat_id: String,
         agent_id: String,
+    },
+    /// These are device-only and require a separate grant in this computer's Settings.
+    ChatAccounts {
+        chat_id: String,
+    },
+    SwitchAccount {
+        chat_id: String,
+        /// The opaque account id or the explicit value "own" for Claude's own sign-in.
+        account_id: String,
     },
     /// This browser forgets the desktop: its device is removed.
     Forget,
@@ -383,6 +395,11 @@ pub enum Op {
     UploadAbort {
         upload_id: String,
     },
+    /// Count the photos and identify document boundaries in text already sent to the device.
+    MessageImages {
+        chat_id: String,
+        context: ghost_protocol::composer::ChatImageContext,
+    },
     /// An image of a chat: one it stored (`{"type":"stored","sha256"}`), an attachment of its
     /// message box (`{"type":"attachment","id"}`) or one a message carried
     /// (`{"type":"message","context","index"}`). Read as the window's own preview reads it.
@@ -478,6 +495,12 @@ pub const TASKS: &str = "tasks";
 /// [`Op::UploadAbort`], [`Op::Image`], and `attachments` in [`Op::Send`], [`Op::Create`] and
 /// [`Op::Task`].
 pub const ATTACHMENTS: &str = "attachments";
+/// The browser may use the same bounded attachment operations as the phone.
+pub const CHAT_IMAGES: &str = "chat_images_v1";
+/// Per-device account selection, subject to the desktop grant on each request.
+pub const CHAT_ACCOUNTS: &str = "chat_accounts_v1";
+/// A send or create retried after a lost acknowledgement may retain its message id.
+pub const MESSAGE_IDS: &str = "message_ids_v1";
 /// Notifications through Apple, sealed for the phone: [`Op::PushRegister`],
 /// [`Op::PushUnregister`], [`Op::PushTest`].
 pub const PUSH: &str = "push";
@@ -487,9 +510,14 @@ pub const ACTIVITY: &str = "activity";
 /// What this build offers a paired browser beyond the first version's requests, named in
 /// [`Event::Ready`] so a page shows only the controls this desktop answers. A request the build
 /// does not know ends the session, as anything outside the protocol does; one it knows but did
-/// not offer is answered `not_offered`. A browser's list stays as it is, so what it is sent
-/// does not change.
-pub const FEATURES: &[&str] = &[PICKERS];
+/// not offer is answered `not_offered`.
+pub const FEATURES: &[&str] = &[
+    PICKERS,
+    ATTACHMENTS,
+    CHAT_IMAGES,
+    CHAT_ACCOUNTS,
+    MESSAGE_IDS,
+];
 /// What Ghost for iPhone is offered: a session on the app's path (the relay's `k`) with a pairing
 /// link, or with a device recorded as the app. Each later part of the app adds its name here and
 /// the requests that need it to [`Op::feature`].
@@ -505,6 +533,9 @@ pub const APP_FEATURES: &[&str] = &[
     ATTACHMENTS,
     PUSH,
     ACTIVITY,
+    CHAT_IMAGES,
+    CHAT_ACCOUNTS,
+    MESSAGE_IDS,
 ];
 
 /// The longest search, in characters, and the most hits one returns.
@@ -546,6 +577,8 @@ impl Op {
             | Self::SetModel { .. }
             | Self::SetThinking { .. }
             | Self::SwitchAgent { .. } => Some(PICKERS),
+            Self::ChatAccounts { .. } | Self::SwitchAccount { .. } => Some(CHAT_ACCOUNTS),
+            Self::MessageImages { .. } => Some(CHAT_IMAGES),
             Self::Inbox => Some(INBOX),
             Self::Search { .. } => Some(SEARCH),
             Self::Archived { .. }
@@ -588,6 +621,16 @@ pub struct Look {
     pub appearance: String,
 }
 
+/// Presentation metadata only. No paths, attachment identifiers, contents or account details.
+#[derive(Debug, Default, Serialize)]
+pub struct MessageAttachments {
+    pub count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed_units: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ghost_protocol::composer::MessageFile>,
+}
+
 /// What an [`Op`] returns.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -603,12 +646,15 @@ pub enum Data {
         sent: PromptAck,
     },
     /// The chat was made, and its first message could not be sent: why, in words. Only for a
-    /// session offered [`ATTACHMENTS`]; a browser is answered with the error, as before.
+    /// client that sends a message id or photos, or the iPhone app.
     Unsent {
         chat: Box<WorkspaceChat>,
         unsent: String,
     },
     Options(Choices),
+    Accounts(ChatAccounts),
+    /// Only a previously serialized successful send/create for this device.
+    Receipt(serde_json::Value),
     /// The chat a handoff to another agent left the person with.
     Switched {
         chat_id: String,
@@ -643,6 +689,7 @@ pub enum Data {
         complete: bool,
     },
     Image(crate::backend::ImagePreview),
+    MessageImages(MessageAttachments),
     /// Whether the relay in front of this computer sends notifications ([`Op::PushRegister`]).
     Registered {
         relay: bool,
@@ -660,6 +707,13 @@ pub struct Choices {
     /// Left out for a browser, so its answer is as it was.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub access: Option<AccessChoices>,
+}
+
+/// Deliberately narrower than the desktop account store. Only display names and opaque ids.
+#[derive(Debug, Serialize)]
+pub struct ChatAccounts {
+    pub accounts: Vec<Choice>,
+    pub current: String,
 }
 
 /// A chat's access levels by the value [`Op::SetAccess`] takes, and its current one.
@@ -1199,11 +1253,20 @@ mod tests {
         }
     }
 
-    /// Every request names the feature it needs; a browser is offered what it always was, and
+    /// Every request names the feature it needs; the browser shares some with iPhone, and
     /// the iPhone app everything a browser is and more.
     #[test]
     fn each_request_belongs_to_a_feature_offered_by_name() {
-        assert_eq!(FEATURES, ["pickers"]);
+        assert_eq!(
+            FEATURES,
+            [
+                "pickers",
+                "attachments",
+                "chat_images_v1",
+                "chat_accounts_v1",
+                "message_ids_v1"
+            ]
+        );
         assert_eq!(
             APP_FEATURES,
             [
@@ -1217,7 +1280,10 @@ mod tests {
                 "tasks",
                 "attachments",
                 "push",
-                "activity"
+                "activity",
+                "chat_images_v1",
+                "chat_accounts_v1",
+                "message_ids_v1"
             ]
         );
         assert!(FEATURES.iter().all(|name| APP_FEATURES.contains(name)));
@@ -1256,7 +1322,19 @@ mod tests {
                 r#"{"id":1,"op":"switch_agent","chat_id":"c","agent_id":"a"}"#,
                 Some("pickers"),
             ),
+            (
+                r#"{"id":1,"op":"chat_accounts","chat_id":"c"}"#,
+                Some("chat_accounts_v1"),
+            ),
+            (
+                r#"{"id":1,"op":"switch_account","chat_id":"c","account_id":"own"}"#,
+                Some("chat_accounts_v1"),
+            ),
             (r#"{"id":1,"op":"inbox"}"#, Some("inbox")),
+            (
+                r#"{"id":1,"op":"message_images","chat_id":"c","context":{"type":"turn","turn_id":"t"}}"#,
+                Some("chat_images_v1"),
+            ),
             (r#"{"id":1,"op":"search","query":"x"}"#, Some("search")),
             (r#"{"id":1,"op":"archived"}"#, Some("control")),
             (
@@ -1368,7 +1446,7 @@ mod tests {
             serde_json::to_string(&reply).expect("reply"),
             r#"{"re":4,"ok":false,"error":{"code":"not_found","message":"No such chat."}}"#
         );
-        // A browser's `ready` is what it was before the iPhone app.
+        // A browser's ready excludes app-only features.
         assert_eq!(
             serde_json::to_string(&Event::Ready {
                 host_name: "Studio",
@@ -1379,7 +1457,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers"]}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
         );
         let look = Look {
             theme: "claude".into(),
@@ -1395,7 +1473,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers"],"look":{"theme":"claude","appearance":"system"}}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"claude","appearance":"system"}}"#
         );
         // The app's names its features, the site and whether notifications go.
         assert_eq!(
@@ -1408,7 +1486,7 @@ mod tests {
                 notifications: Some(true),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity"],"look":{"theme":"claude","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"claude","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),
@@ -1427,7 +1505,7 @@ mod tests {
         assert_eq!(paired(None), r#"{"device_id":"d1","device_key":"k1"}"#);
         assert_eq!(
             paired(Some(APP_FEATURES)),
-            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity"]}"#
+            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
         );
         assert_eq!(
             serde_json::to_string(&Data::Options(Choices {

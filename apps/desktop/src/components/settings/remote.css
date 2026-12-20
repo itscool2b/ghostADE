@@ -180,7 +180,7 @@
 }
 
 .remote-bot-pick strong + span {
-  color: var(--g-fg-3);
+  color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
 }

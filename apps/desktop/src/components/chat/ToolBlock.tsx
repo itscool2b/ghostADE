@@ -8,6 +8,7 @@ import {
   FilePenLine,
   FileText,
   Globe,
+  Image,
   ListTodo,
   Plug,
   Search,
@@ -18,6 +19,7 @@ import {
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ToolContent, ToolLocation, Truncation } from "../../bindings";
 import type { BlobState } from "../../lib/chat/chatStore";
+import { diagnosticText, withoutBinary } from "../../lib/chat/stepText";
 import {
   diffDelta,
   type InputField,
@@ -29,6 +31,10 @@ import {
 import {
   callArguments,
   fetchTarget,
+  imageResult,
+  imageToolTitle,
+  isImagePath,
+  isImageTool,
   parsePatch,
   patchKinds,
   readListing,
@@ -43,7 +49,7 @@ import {
 } from "../../lib/chat/toolViews";
 import { toolPhrase } from "../../lib/chat/toolWords";
 import type { ToolDisplayStatus, ToolItem } from "../../lib/chat/transcript";
-import { imageSource } from "../../lib/chatImages";
+import { imageSource, localImagePath } from "../../lib/chatImages";
 import { formatCount } from "../../lib/format";
 import { highlightCode } from "../../lib/highlight";
 import { type Inline, parseInline } from "../../lib/markdown";
@@ -57,7 +63,6 @@ import { TerminalOutput } from "./TerminalOutput";
 import {
   Checklist,
   FileMark,
-  isImagePath,
   ListingView,
   PageAddress,
   PatchView,
@@ -159,7 +164,7 @@ export function ToolPhraseText({
 
 /** A call's tooltip: its full title, and the path it acts on when that says more. */
 export function toolTooltip(tool: ToolItem): string {
-  const title = tool.title || tool.toolName || "Tool";
+  const title = diagnosticText(tool.title || tool.toolName || "Tool");
   const path = tool.locations[0]?.path;
   return path && !title.includes(path) ? `${title}\n${path}` : title;
 }
@@ -183,7 +188,13 @@ export function ToolBlock({
   const running = display === "pending" || display === "in_progress";
   const view = useMemo(() => toolView(tool), [tool]);
   // A to-do update and an MCP call say what they are with their own marks.
-  const Icon = view === "todo" ? ListTodo : view === "mcp" ? Plug : TOOL_ICON[tool.toolKind];
+  const Icon = isImageTool(tool)
+    ? Image
+    : view === "todo"
+      ? ListTodo
+      : view === "mcp"
+        ? Plug
+        : TOOL_ICON[tool.toolKind];
   const reveal = useContext(RevealContext);
   // A call that started a background task opens it beside the chat.
   const task = useContext(TaskLinkContext)?.(tool.id) ?? null;
@@ -203,8 +214,13 @@ export function ToolBlock({
   const [outputFocused, setOutputFocused] = useState(false);
   const [moving, setMoving] = useState<"open" | "close" | null>(null);
   const open = bare || expanded || outputFocused || moving === "close";
-  const title = tool.title || tool.toolName || "Tool";
-  const input = useMemo(() => toolInput(tool, shownElsewhere(tool, view)), [tool, view]);
+  const title = diagnosticText(imageToolTitle(tool));
+  const input = useMemo(() => {
+    const fields = toolInput(tool, shownElsewhere(tool, view));
+    return display === "failed"
+      ? fields.map((field) => ({ ...field, value: diagnosticText(field.value) }))
+      : fields;
+  }, [tool, view, display]);
   const links = useMemo(() => searchLinks(tool), [tool]);
   const todos = useMemo(() => (view === "todo" ? todoEntries(tool) : null), [tool, view]);
   const page = useMemo(() => (view === "fetch" ? fetchTarget(tool) : null), [tool, view]);
@@ -212,14 +228,23 @@ export function ToolBlock({
   // its tool's word to the agent, and the list shows instead.
   const contents = useMemo(() => {
     if (todos !== null) return tool.content.filter((content) => content.type !== "text");
-    if (links.length === 0) return tool.content;
-    return tool.content.map((content) =>
-      content.type === "text" && content.truncated === null
-        ? { ...content, text: withoutSearchLinks(content.text) }
-        : content,
-    );
-  }, [links, todos, tool.content]);
-  const readImage = view === "read" && !running && contents.length === 0 ? readPath(tool) : null;
+    const clean =
+      display === "failed"
+        ? diagnosticText
+        : (value: string) => withoutBinary(value, isImageTool(tool));
+    return tool.content.map((content) => {
+      if (content.type !== "text") return content;
+      const text = clean(content.text);
+      return {
+        ...content,
+        text: links.length && content.truncated === null ? withoutSearchLinks(text) : text,
+      };
+    });
+  }, [links, todos, tool, display]);
+  const readImage =
+    view === "read" && display === "completed" && contents.length === 0
+      ? localImagePath(readPath(tool) ?? "")
+      : null;
   // A path the call's own file head (or a search's scope) shows is not listed again above it.
   const located = useMemo(() => {
     const shown = new Set<string>();
@@ -282,6 +307,7 @@ export function ToolBlock({
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details element's own button (Enter and Space click it); the click is taken over only so the well can glide shut before the details close. */}
         <summary
           className="chat-tool-head"
+          data-tour="tool-results"
           title={toolTooltip(tool)}
           onClick={(event) => {
             event.preventDefault();
@@ -558,6 +584,48 @@ function ToolContentFor({
     if (content.type !== "text" || content.truncated !== null) return null;
     const text = content.text;
     if (text.length > VIEW_CHARS || text.trim() === "") return null;
+    const result = imageResult(tool, text);
+    if (result || (isImageTool(tool) && tool.status === "completed"))
+      return {
+        node: (
+          <>
+            {result ? (
+              <ul className="chat-image-gallery" aria-label="Tool images" data-testid="file-image">
+                {result.images.map((image) => (
+                  <li key={JSON.stringify(image.source)}>
+                    <ChatImageTile image={image} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="chat-tool-caption">
+                No local image to preview. Ask the agent to save it in this chat’s folder.
+              </p>
+            )}
+            {result?.caption &&
+            result.caption.length <= 240 &&
+            !result.caption.startsWith("{") &&
+            !result.caption.startsWith("[") ? (
+              <p className="chat-tool-caption">{diagnosticText(result.caption)}</p>
+            ) : null}
+            <details className="g-fold">
+              <summary>Image details</summary>
+              <div className="g-fold-body">
+                <pre className="ui-pre" data-testid="tool-text">
+                  {diagnosticText(text)}
+                </pre>
+                <CopyButton text={diagnosticText(text)} label="Copy output" caption="Copy output" />
+              </div>
+            </details>
+          </>
+        ),
+        copy: null,
+      };
+    if (view !== "read" && text.trim() === "[Image unavailable]")
+      return {
+        node: <p className="chat-tool-caption">The agent returned no image to preview.</p>,
+        copy: text,
+      };
     switch (view) {
       case "read": {
         const path = readPath(tool);
@@ -626,6 +694,7 @@ function ToolContentFor({
         content={content}
         disclosureKey={disclosureKey}
         running={running}
+        failed={tool.status === "failed"}
         line={line}
         blobs={blobs}
         onLoadBlob={onLoadBlob}
@@ -698,6 +767,7 @@ export function ToolContentView({
   content,
   disclosureKey = "output",
   running = false,
+  failed = false,
   line = null,
   blobs,
   onLoadBlob,
@@ -705,15 +775,17 @@ export function ToolContentView({
   readonly content: ToolContent;
   readonly disclosureKey?: string;
   readonly running?: boolean;
+  readonly failed?: boolean;
   /** Where in its file a diff's change is, as the agent said. */
   readonly line?: number | null;
 } & BlobProps) {
   const blob = content.truncated?.blob ? blobs.get(content.truncated.blob) : undefined;
+  const clean = failed ? diagnosticText : withoutBinary;
   switch (content.type) {
     case "text": {
       const unkept = unkeptBytes(content.truncated, blob);
       // JSON (an MCP server's reply, mostly) is set out over lines.
-      const raw = blob?.text || content.text;
+      const raw = clean(blob?.text || content.text);
       const shown = prettyJson(raw) ?? raw;
       return (
         <div
@@ -744,7 +816,11 @@ export function ToolContentView({
       );
     }
     case "terminal": {
-      const { head, between, tail } = terminalParts(content.output, content.truncated, blob);
+      // Keep the native byte offsets until the head and tail have been joined.
+      const parts = terminalParts(content.output, content.truncated, blob);
+      const between = parts.between;
+      const head = parts.head === null ? null : between ? clean(parts.head) : "";
+      const tail = clean((between ? "" : (parts.head ?? "")) + parts.tail);
       const visible =
         head === null || between === 0
           ? (head ?? "") + tail
@@ -922,7 +998,7 @@ export function EventDetails({
     } catch {
       // Not JSON after all: shown as it is.
     }
-    return <pre className="ui-pre">{pretty}</pre>;
+    return <pre className="ui-pre">{diagnosticText(pretty)}</pre>;
   }
   return (
     <div className="ui-row">

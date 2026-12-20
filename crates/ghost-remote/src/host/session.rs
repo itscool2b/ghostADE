@@ -411,6 +411,49 @@ pub(super) fn unexpected() -> BackendError {
     BackendError::new("failed", "This computer's Ghost answered unexpectedly.")
 }
 
+/// Per-pairing idempotency for manual retries. Only acknowledgements are cached, never
+/// prompts or attachment bytes. An in-flight call keeps its place until it finishes.
+#[derive(Default)]
+pub(super) struct Receipts {
+    entries: HashMap<(String, String), Receipt>,
+}
+
+type Receipt = (Instant, Option<serde_json::Value>);
+
+impl Receipts {
+    fn reserve(&mut self, key: &(String, String)) -> Result<Option<Data>, BackendError> {
+        self.entries
+            .retain(|_, (at, value)| value.is_none() || at.elapsed() < Duration::from_secs(600));
+        if let Some((_, value)) = self.entries.get(key) {
+            return value.clone().map(|data| Some(Data::Receipt(data))).ok_or_else(|| {
+                BackendError::new("in_progress", "The computer is still sending this message. Check the chat before retrying.")
+            });
+        }
+        if self.entries.len() >= 256 {
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, (_, data))| data.is_some())
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone())
+                .ok_or_else(|| BackendError::new("busy", "Too many messages at once."))?;
+            self.entries.remove(&oldest);
+        }
+        self.entries.insert(key.clone(), (Instant::now(), None));
+        Ok(None)
+    }
+
+    fn finish(&mut self, key: (String, String), result: &Result<Performed, BackendError>) {
+        if let Ok(Performed::Data(data)) = result
+            && let Ok(value) = serde_json::to_value(data)
+        {
+            self.entries.insert(key, (Instant::now(), Some(value)));
+        } else {
+            self.entries.remove(&key);
+        }
+    }
+}
+
 /// Starts a request. `Err` ends the session: the request broke the protocol.
 fn start(
     shared: &Arc<Shared>,
@@ -527,6 +570,37 @@ fn start(
         );
         return Ok(());
     }
+    let receipt = if let Some(message) = request.message_id {
+        if !matches!(request.op, Op::Create { .. } | Op::Send { .. })
+            || !(16..=64).contains(&message.len())
+            || !message
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            reply(
+                out,
+                cid,
+                id,
+                Err(BackendError::new("invalid", "Invalid message id.")),
+            );
+            return Ok(());
+        }
+        let key = (device.clone(), message);
+        match lock(&shared.receipts).reserve(&key) {
+            Ok(None) => Some(key),
+            result => {
+                reply(
+                    out,
+                    cid,
+                    id,
+                    result.and_then(|data| data.ok_or_else(unexpected)),
+                );
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
     // An open or a close takes the next number: only the newest one decides what is followed.
     let turn = if matches!(request.op, Op::Open { .. } | Op::Close) {
         session.backlog.store(0, Ordering::Relaxed);
@@ -543,6 +617,7 @@ fn start(
     let (calls, backlog) = (session.calls.clone(), session.backlog.clone());
     let opening = matches!(request.op, Op::Open { .. });
     let context = Context {
+        versioned_message: receipt.is_some(),
         device,
         scope: session.scope.clone(),
         features: session.features,
@@ -583,6 +658,9 @@ fn start(
                 None,
             ),
         };
+        if let Some(key) = receipt {
+            lock(&shared.receipts).finish(key, &result);
+        }
         calls.fetch_sub(1, Ordering::Relaxed);
         let forgot = matches!(result, Ok(Performed::Forgot));
         let whole = reply(&out, &cid, id, result.map(Performed::data));
@@ -624,6 +702,8 @@ impl Performed {
 
 /// What a request may use of its session, beside the call itself.
 pub(super) struct Context {
+    /// A browser capable of restoring an unsent first message names it for retries.
+    pub(super) versioned_message: bool,
     /// The device the session is.
     pub(super) device: String,
     /// The workspace its key was accepted under ([`Session::scope`]): what it reads and keeps
@@ -643,6 +723,28 @@ impl Context {
     }
 }
 
+/// Account metadata belongs to the separately authorized picker. A device may follow a
+/// chat without that grant, or lose the grant while receiving a stream.
+fn omit_account(info: &mut ghost_protocol::SessionInfo) {
+    info.account_id = None;
+    info.account_switch = None;
+    if let Some(ghost_protocol::QueueWait::Starting { account }) = &mut info.queue_wait {
+        *account = None;
+    }
+}
+
+fn omit_event_account(event: &mut ghost_protocol::GhostEvent) {
+    if let ghost_protocol::GhostEvent::SessionUpdated(info) = event {
+        omit_account(info);
+    }
+}
+
+fn omit_history_accounts(page: &mut HistoryPage) {
+    for item in &mut page.items {
+        omit_event_account(&mut item.event);
+    }
+}
+
 async fn perform(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
@@ -654,6 +756,22 @@ async fn perform(
 ) -> Result<Performed, BackendError> {
     use super::app;
     let done = |data| Ok(Performed::Data(data));
+    let accounts_allowed = || {
+        let registry = lock(&shared.registry);
+        if registry.scope() == context.scope
+            && registry
+                .devices()
+                .iter()
+                .any(|device| device.id == context.device && device.account_switching)
+        {
+            Ok(())
+        } else {
+            Err(BackendError::new(
+                "permission_required",
+                "On the computer, open Settings, Remote access, then this device. Turn on Saved Claude accounts.",
+            ))
+        }
+    };
     match op {
         Op::Pair { .. } => Err(BackendError::new(
             "paired",
@@ -663,7 +781,11 @@ async fn perform(
         Op::Open { chat_id } => {
             let (sender, to, following) = (out.clone(), cid.to_owned(), chat_id.clone());
             let frames: Frames = Arc::new(move |batch| {
-                let Ok(json) = serde_json::to_string(&Event::Frame { batch }) else {
+                let mut batch = batch.clone();
+                for event in &mut batch.events {
+                    omit_event_account(event);
+                }
+                let Ok(json) = serde_json::to_string(&Event::Frame { batch: &batch }) else {
                     return true;
                 };
                 let size = json.len();
@@ -683,7 +805,7 @@ async fn perform(
                 sender
                     .send(Out::Frame {
                         cid: to.clone(),
-                        batch: batch.clone(),
+                        batch,
                         json: Some(json),
                         backlog: size,
                     })
@@ -736,6 +858,8 @@ async fn perform(
                 attached = backend.attach(&chat_id, &mine, frames.clone()).await;
             }
             let mut attach = attached?;
+            omit_account(&mut attach.snapshot.session);
+            omit_history_accounts(&mut attach.history);
             fit_open(&mut attach);
             done(Data::Attach(Box::new(attach)))
         }
@@ -748,6 +872,7 @@ async fn perform(
             before_seq,
         } => {
             let mut page = backend.history(&chat_id, before_seq).await?;
+            omit_history_accounts(&mut page);
             fit(&mut page, MAX_PLAINTEXT - ENVELOPE);
             done(Data::History(Box::new(page)))
         }
@@ -840,6 +965,33 @@ async fn perform(
                 _ => Err(unexpected()),
             }
         }
+        Op::ChatAccounts { chat_id } => {
+            accounts_allowed()?;
+            let accounts = backend.chat_accounts(&chat_id).await?;
+            accounts_allowed()?;
+            done(Data::Accounts(accounts))
+        }
+        Op::SwitchAccount {
+            chat_id,
+            account_id,
+        } => {
+            accounts_allowed()?;
+            name_ok(&account_id)?;
+            let accounts = backend.chat_accounts(&chat_id).await?;
+            if !accounts
+                .accounts
+                .iter()
+                .any(|choice| choice.value == account_id)
+            {
+                return Err(BackendError::new(
+                    "invalid",
+                    "That account is no longer available.",
+                ));
+            }
+            accounts_allowed()?;
+            backend.switch_account(&chat_id, &account_id).await?;
+            done(Data::None {})
+        }
         Op::Forget => {
             lock(&shared.registry)
                 .remove_device(&context.device)
@@ -920,6 +1072,12 @@ async fn perform(
         }
         Op::Tasks => done(app::tasks(shared, context)?),
         Op::TaskCancel { queued_id } => done(app::task_cancel(shared, context, &queued_id)?),
+        Op::MessageImages { chat_id, context } => {
+            let mut media = backend.message_images(&chat_id, context).await?;
+            media.count = media.count.min(wire::MAX_ATTACHMENTS);
+            media.files.truncate(wire::MAX_ATTACHMENTS);
+            done(Data::MessageImages(media))
+        }
         Op::Image {
             chat_id,
             source,

@@ -2,9 +2,15 @@ import { Shot } from "./Shot";
 
 const releases = [
   {
+    name: "remote-chat",
+    title: "Remote chat",
+    text: "Open photos and read attached notes on your phone. Switch agents or adjust how long they think.",
+    pull: 299,
+  },
+  {
     name: "sidebar",
     title: "Project sidebar",
-    text: "New projects appear first. Use the arrow beside a project’s name for settings, variables and secrets.",
+    text: "Open project settings, variables and secrets from the sidebar.",
     pull: 293,
   },
   {
@@ -12,12 +18,6 @@ const releases = [
     title: "Browser annotations",
     text: "Point to an element and send your note with a screenshot and HTML.",
     pull: 291,
-  },
-  {
-    name: "plan",
-    title: "Plan review",
-    text: "Expand a plan, edit a step or send it back.",
-    pull: 290,
   },
 ] as const;
 

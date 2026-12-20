@@ -29,6 +29,7 @@ struct RootTabs: View {
             Tab("Inbox", systemImage: "tray.full", value: AppTab.inbox) {
                 NavigationStack(path: $inboxPath) {
                     InboxView(zoom: zoom, settings: $settings, newWork: $newWork) { inboxPath.append($0) }
+                        .id(model.selected?.record?.deviceId)
                         .navigationDestination(for: ChatRoute.self) { route in
                             ChatScreen(route: route, zoom: zoom)
                         }
@@ -38,6 +39,7 @@ struct RootTabs: View {
             Tab("Projects", systemImage: "folder", value: AppTab.projects) {
                 NavigationStack(path: $projectsPath) {
                     ProjectsView(zoom: zoom, settings: $settings, newWork: $newWork) { projectsPath.append($0) }
+                        .id(model.selected?.record?.deviceId)
                         .navigationDestination(for: ProjectsRoute.self) { route in
                             switch route {
                             case .project(let hostId, let projectId):
@@ -54,6 +56,7 @@ struct RootTabs: View {
                 Tab("Tonight", systemImage: "moon.stars", value: AppTab.tonight) {
                     NavigationStack(path: $tonightPath) {
                         TonightView(settings: $settings) { tonightPath.append($0) }
+                            .id(model.selected?.record?.deviceId)
                             .navigationDestination(for: ChatRoute.self) { route in
                                 ChatScreen(route: route, zoom: zoom)
                             }
@@ -80,6 +83,14 @@ struct RootTabs: View {
         }
         .sheet(isPresented: $settings) {
             SettingsView().ghostLook(style)
+        }
+        .onChange(of: model.selected?.record?.deviceId) { _, _ in
+            // The other tabs may still have screens on their old computer's navigation stacks.
+            if inboxPath.last?.hostId != model.selected?.hostId { inboxPath = [] }
+            projectsPath = []
+            tonightPath = []
+            if tab == .tonight, model.selected?.offersTasks != true { tab = .inbox }
+            newWork = false
         }
         .onChange(of: model.route) { _, route in
             // A notification or a widget names a chat: it opens over the Inbox.

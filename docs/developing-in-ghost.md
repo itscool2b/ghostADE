@@ -179,25 +179,27 @@ on a first launch and 8 ms on the next, and the work moved after startup takes a
 
 ## The tour
 
-The app has a tour that Ghost's wing flies: it lifts off from the logo at the sidebar's foot,
-settles beside one control after another, and a card says what each is. The rule (owner,
-22 November 2026): **every feature with a UI adds its stop to the tour in the same pull
-request.** The tour is how a person finds out what the app can do, so a feature that is not in it
-has not been introduced.
+Ghost's wing flies from the logo at the sidebar's foot to each control. A first visit offers
+five stops covering projects, New chat, agent choice, a first prompt and Search. From there,
+choose Agents, Tools or Organizing, or finish. Take the tour in Settings under General and in
+the command palette opens the same chooser, including the introduction. Escape ends a flight.
+In reduced motion the wing sits beside each control immediately.
 
-To add a stop:
+**Every feature with a UI adds its stop to the tour in the same pull request** (owner,
+22 November 2026).
 
 1. Put `data-tour="<id>"` on the real control. The id is lowercase letters, digits and dashes,
-   40 characters at most, and never changes afterwards: a profile saves the stops it has seen by
-   id, so a renamed stop is offered to everybody again.
-2. Add its entry to `TOUR_STOPS` in `apps/desktop/src/lib/tour/stops.ts`, where the tour should
-   visit it: its `place` (`window` when the control is always there, `new-chat` when it is on the
-   New chat page, `chat` when it needs an open chat), the `side` the wing settles on, a short
-   title and one or two sentences in plain words.
+   40 characters at most. Keep it stable because a profile saves the stops it has seen by id.
+   For a feature behind an existing button, give the stop its own id and set `target` to the
+   button's existing `data-tour` value.
+2. Add its entry to `TOUR_STOPS` in `apps/desktop/src/lib/tour/stops.ts` in order within its
+   `topic` (`agents`, `tools` or `organize`). Use `place` to identify a control that is always
+   present (`window`), one on the New chat page (`new-chat`) or one in an open chat (`chat`).
+   Set the `side` the wing settles on and write a short title and one or two plain sentences.
 
-Nothing else is needed. A profile that took the tour is offered a short flight of only the new
-stop ("One more thing to see"); a profile that never took it gets it with the rest. A control
-that a chat may lack (Run, the browser while its plugin is off) is passed, not waited for.
+Closing the chooser acknowledges the available topics. Profiles that have already taken the
+tour get a short offer for new stops. An experiment waits for its switch, and in-chat stops
+wait for a chat. The wing passes over controls that a particular chat lacks, such as Run.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
 `node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) flies every stop against

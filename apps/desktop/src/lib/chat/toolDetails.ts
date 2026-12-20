@@ -1,6 +1,7 @@
 import { diffLines } from "../diff";
 import { safeHref } from "../markdown";
-import { callArguments, parsePatch, patchKinds } from "./toolViews";
+import { withoutBinary } from "./stepText";
+import { callArguments, isImageTool, parsePatch, patchKinds } from "./toolViews";
 import type { ToolItem } from "./transcript";
 
 /**
@@ -49,7 +50,10 @@ export function toolInput(tool: ToolItem, omit: ReadonlySet<string> = NOTHING): 
     if (value === null || value === "" || omit.has(key) || (diffs && IN_THE_DIFF.has(key)))
       continue;
     if (typeof value === "string" && located.has(value)) continue;
-    const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+    const text = withoutBinary(
+      typeof value === "string" ? value : JSON.stringify(value, null, 2),
+      isImageTool(tool) || /^(?:data|base64|b64_json|image_data)$/i.test(key),
+    );
     const clipped = text.length > MAX_VALUE_CHARS ? `${text.slice(0, MAX_VALUE_CHARS)}…` : text;
     fields.push({
       key,

@@ -164,6 +164,7 @@ pub(crate) struct OrganizedChat {
     pub(crate) folder_id: Option<String>,
     pub(crate) pinned: bool,
     pub(crate) archived: bool,
+    pub(crate) auto_archived_at: Option<i64>,
     pub(crate) roles: ChatRoles,
 }
 
@@ -229,7 +230,7 @@ pub(crate) fn execute(
         }
         OrganizationCommand::ArchiveChat { id, archived } => {
             changed(conn.execute(
-                "UPDATE chats SET archived=?2,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
+                "UPDATE chats SET archived=?2,auto_archived_at=NULL,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
                 params![id, archived, now, device],
             )?)?;
             id
@@ -475,7 +476,7 @@ fn snapshot(
             project.folders.push(folder);
         }
     }
-    let mut statement = conn.prepare("SELECT c.id,c.project_id,c.folder_id,c.pinned,c.archived FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.deleted=0 AND p.deleted=0 AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) AND (?1 OR c.archived=0) AND (?2 IS NULL OR c.project_id=?2) ORDER BY c.pinned DESC,c.updated_at DESC,c.id DESC")?;
+    let mut statement = conn.prepare("SELECT c.id,c.project_id,c.folder_id,c.pinned,c.archived,c.auto_archived_at FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.deleted=0 AND p.deleted=0 AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) AND (?1 OR c.archived=0) AND (?2 IS NULL OR c.project_id=?2) ORDER BY c.pinned DESC,c.updated_at DESC,c.id DESC")?;
     let metadata = statement
         .query_map(params![filter.include_archived, filter.project_id], |row| {
             Ok((
@@ -484,13 +485,14 @@ fn snapshot(
                 row.get::<_, Option<String>>(2)?,
                 row.get::<_, bool>(3)?,
                 row.get::<_, bool>(4)?,
+                row.get::<_, Option<i64>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut chats = Vec::with_capacity(metadata.len());
     let mut roles =
         conn.prepare("SELECT role,agent,model,effort FROM chat_roles WHERE chat_id=?1")?;
-    for (id, project_id, folder_id, pinned, archived) in metadata {
+    for (id, project_id, folder_id, pinned, archived, auto_archived_at) in metadata {
         let chat = rows::chat(conn, device, &id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         chats.push(OrganizedChat {
             chat,
@@ -498,6 +500,7 @@ fn snapshot(
             folder_id,
             pinned,
             archived,
+            auto_archived_at,
             roles: chat_roles(&mut roles, &id)?,
         });
     }

@@ -110,6 +110,10 @@ pub(crate) enum ChatMsg {
     FolderContext {
         reply: oneshot::Sender<Result<FolderContextReply, SessionError>>,
     },
+    ReserveRetention {
+        id: String,
+        reply: oneshot::Sender<Result<(), SessionError>>,
+    },
     ReserveWorkspace {
         id: String,
         restoring: bool,
@@ -275,7 +279,11 @@ pub(crate) enum ChatMsg {
     ContinueOnAccount {
         account: crate::agent_accounts::ChatAccount,
         name: Option<String>,
+        remote: bool,
         reply: oneshot::Sender<Result<(), SessionError>>,
+    },
+    ClaudeAccount {
+        reply: oneshot::Sender<Result<Option<crate::agent_accounts::ChatAccount>, SessionError>>,
     },
     /// The chat's project's variables now, after they changed or the chat moved to another
     /// project (docs/project-environment.md).
@@ -344,9 +352,9 @@ impl ChatMsg {
     /// Answers the message with `error` (a chat that does not exist, a store that is gone).
     fn refuse(self, error: SessionError) {
         match self {
-            ChatMsg::ReserveWorkspace { reply, .. } | ChatMsg::ReserveGit { reply, .. } => {
-                drop(reply.send(Err(error)))
-            }
+            ChatMsg::ReserveRetention { reply, .. }
+            | ChatMsg::ReserveWorkspace { reply, .. }
+            | ChatMsg::ReserveGit { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } => {}
             ChatMsg::HoldQuiet { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::FolderLocated { reply, .. } => drop(reply.send(Err(error))),
@@ -392,6 +400,7 @@ impl ChatMsg {
             }
             ChatMsg::OpenTerminal { reply } => drop(reply.send(Err(error))),
             ChatMsg::StopIfIdle { reply, .. } => drop(reply.send(Err(error))),
+            ChatMsg::ClaudeAccount { reply } => drop(reply.send(Err(error))),
             ChatMsg::Detach { .. }
             | ChatMsg::DropOwner { .. }
             | ChatMsg::SetupChanged(_)
@@ -841,6 +850,7 @@ impl PromptTiming {
 /// One chat's actor.
 pub(crate) struct ChatActor {
     setup_reservation: bool,
+    retention_reservation: bool,
     worktree_setup: Option<ghost_protocol::worktree_setup::WorktreeSetupAttempt>,
     chat_id: String,
     shared: Arc<Shared>,
@@ -1217,6 +1227,7 @@ impl ChatActor {
             queue_wait: None,
             worktree_setup,
             setup_reservation: false,
+            retention_reservation: false,
             last_activity: Instant::now(),
             quitting: false,
             shutdown_reply: None,
@@ -1261,6 +1272,11 @@ impl ChatActor {
                 changed = workspace_changes.changed() => {
                     if changed.is_err() { break; }
                     if self.require_workspace().is_err() {
+                        // The chat was permanently removed while reserved and without subscribers.
+                        if self.retention_reservation {
+                            lock(&self.shared.chat_states).remove(&self.chat_id);
+                            break;
+                        }
                         self.hold_queue(HoldCause::WorkspaceRemoved);
                         self.stop();
                         self.set_detail(Some("This project or folder was removed. Restore it from Removed projects and folders to continue.".into()));
@@ -1457,6 +1473,22 @@ impl ChatActor {
                 self.reserve_workspace(id.clone(), true, reply);
                 self.setup_reservation = self.git_reservation.as_deref() == Some(&id);
             }
+            ChatMsg::ReserveRetention { id, reply } => {
+                if !self.subscribers.is_empty()
+                    || !self.queue.is_empty()
+                    || self.normalizer.has_open_requests()
+                    || self.works_in_background()
+                {
+                    let _ = reply.send(Err(SessionError::Organization(
+                        "Close this chat on all devices and finish pending work first.".into(),
+                    )));
+                } else {
+                    self.reserve_workspace(id.clone(), false, reply);
+                    if self.git_reservation.as_deref() == Some(&id) {
+                        self.retention_reservation = true;
+                    }
+                }
+            }
             ChatMsg::ReserveWorkspace {
                 id,
                 restoring,
@@ -1466,6 +1498,7 @@ impl ChatActor {
                 if self.git_reservation.as_deref() == Some(&id) {
                     let setup = self.setup_reservation;
                     self.setup_reservation = false;
+                    self.retention_reservation = false;
                     self.git_reservation = None;
                     self.organizing = false;
                     // A prompt queued meanwhile (a restore keeps the queue) goes once it may.
@@ -1683,9 +1716,26 @@ impl ChatActor {
             ChatMsg::ContinueOnAccount {
                 account,
                 name,
+                remote,
                 reply,
             } => {
-                let result = self.continue_on_account(account, name);
+                let result = if remote {
+                    self.remote_account(account, name)
+                } else {
+                    self.continue_on_account(account, name)
+                };
+                drop(reply.send(result));
+            }
+            ChatMsg::ClaudeAccount { reply } => {
+                let result = self.require_claude().map(|()| {
+                    self.chosen_account.clone().or_else(|| {
+                        self.driver.as_ref().map(|_| {
+                            crate::agent_accounts::ChatAccount::from_id(
+                                self.account.as_ref().map(|(id, _)| id.clone()),
+                            )
+                        })
+                    })
+                });
                 drop(reply.send(result));
             }
             ChatMsg::ProjectEnvChanged { env } => self.on_project_env(env),
@@ -1760,6 +1810,13 @@ impl ChatActor {
         reply: oneshot::Sender<Result<ChatAttach, SessionError>>,
     ) {
         let owner = sink.owner().to_owned();
+        if self.retention_reservation {
+            self.shared.forget_subscription(&subscription_id);
+            drop(reply.send(Err(SessionError::Organization(
+                "Chat cleanup is in progress. Reopen the chat in a moment.".into(),
+            ))));
+            return;
+        }
         // One view per chat per webview: a new attach replaces the webview's older subscription.
         let replaced: Vec<String> = self
             .subscribers
@@ -2965,6 +3022,13 @@ impl ChatActor {
             prompt.text.push_str(&block);
             prompt.parts.push(PromptPart::Text { text: block });
         }
+        // Title the chat from the editable words or first attachment, before the handoff.
+        let first_title = self.chat.title.is_none().then(|| {
+            first_line(crate::chatstore::composer::prompt_summary(
+                &prompt.text,
+                &prompt.parts,
+            ))
+        });
         let continuation_prefix = if let Some(continuation) = &mut self.continuation
             && !continuation.handoff.is_empty()
         {
@@ -3052,13 +3116,8 @@ impl ChatActor {
             },
             tagged,
         );
-        if self.chat.title.is_none() {
-            // From the person's words: a message that was only an image has none, and its
-            // first line would be the heading of the project memory attached to it.
-            let title = first_line(crate::chatstore::memory::without_context(&prompt.text));
-            if !title.is_empty() {
-                self.set_title(title, TitleSource::FirstLine);
-            }
+        if let Some(title) = first_title.filter(|title| !title.is_empty()) {
+            self.set_title(title, TitleSource::FirstLine);
         }
         self.queue_op(Op::TouchChat {
             chat_id: self.chat_id.clone(),
@@ -3582,6 +3641,53 @@ impl ChatActor {
             return value;
         }
         serde_json::from_value(json).unwrap_or(value)
+    }
+
+    fn require_claude(&self) -> Result<(), SessionError> {
+        if ghost_agents::agent_of(&self.chat.agent_id) != "claude" {
+            return Err(SessionError::OptionInvalid(
+                "Only a Claude chat can use a saved Claude account.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Check the actual chat again at admission. Another window may have sent a prompt or
+    /// changed agent while the phone was reading the account list.
+    fn remote_account(
+        &mut self,
+        account: crate::agent_accounts::ChatAccount,
+        name: Option<String>,
+    ) -> Result<(), SessionError> {
+        self.require_claude()?;
+        if !(self.idles_but_shown()
+            || matches!(
+                self.status,
+                SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
+            ))
+            || self.steering_pending
+            || self.room.is_some()
+            || self.account_restart
+            || self.pending_start.is_some()
+            || self.turn.is_some()
+            || self.normalizer.has_open_requests()
+            // Only a limit recovery may release messages held for that limit.
+            || (self.usage_limit.is_none() && !self.queue.is_empty())
+            || self.queue.iter().any(|row| !row.held)
+        {
+            return Err(SessionError::OptionInvalid(
+                "Wait for the chat to finish before switching accounts.".into(),
+            ));
+        }
+        let previous = (self.chosen_account.clone(), self.chosen_name.clone());
+        if let Err(error) = self.continue_on_account(account, name) {
+            (self.chosen_account, self.chosen_name) = previous;
+            self.save_chat_account();
+            self.info_dirty = true;
+            self.schedule_flush();
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// "Continue on ...": the chat signs in with `account` from now on and its agent starts again

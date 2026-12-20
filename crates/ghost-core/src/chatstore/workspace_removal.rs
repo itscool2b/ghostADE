@@ -1,4 +1,5 @@
 //! Reversible parent tombstones, written in the profile writer's transaction.
+use super::retention::{self, Candidate, Policy};
 use ghost_protocol::workspace_removal::{
     RemovedWorkspace, WorkspaceRemovalAction, WorkspaceRemovalTarget,
 };
@@ -16,6 +17,12 @@ pub(crate) struct Snapshot {
     pub chats: Vec<(String, i64)>,
 }
 pub(crate) enum Command {
+    Due(Policy),
+    Retain {
+        candidate: Candidate,
+        policy: Option<Policy>,
+        expected_loads: u64,
+    },
     List,
     Inspect(WorkspaceRemovalTarget),
     Apply {
@@ -24,17 +31,20 @@ pub(crate) enum Command {
     },
 }
 pub(crate) enum Reply {
+    Due(Vec<Candidate>),
+    Changed(bool),
     List(Vec<RemovedWorkspace>),
     Snapshot(Snapshot),
     Applied,
 }
 impl Command {
     pub fn writes(&self) -> bool {
-        matches!(self, Self::Apply { .. })
+        matches!(self, Self::Apply { .. } | Self::Retain { .. })
     }
     pub fn bytes(&self) -> usize {
         match self {
-            Self::List => 256,
+            Self::List | Self::Due(_) => 256,
+            Self::Retain { candidate, .. } => 256 + candidate.id.len(),
             Self::Inspect(target) => 256 + target_id(target).len(),
             Self::Apply { before, .. } => {
                 1024 + before
@@ -108,6 +118,10 @@ pub(crate) fn execute(
     command: Command,
 ) -> rusqlite::Result<Reply> {
     match command {
+        Command::Due(policy) => retention::due(conn, now, policy).map(Reply::Due),
+        Command::Retain {
+            candidate, policy, ..
+        } => retention::apply(conn, device, now, &candidate, policy).map(Reply::Changed),
         Command::Inspect(target) => Ok(Reply::Snapshot(inspect(conn, device, target)?)),
         Command::List => {
             let mut removed = Vec::new();

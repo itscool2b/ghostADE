@@ -44,6 +44,7 @@ mod policy;
 mod project_env;
 mod project_tools;
 mod repository_publication;
+mod retention;
 mod search;
 mod spawner;
 mod stopping;
@@ -359,6 +360,8 @@ pub(crate) struct Shared {
     worktree_chats: Mutex<HashMap<String, worktree_chat::Prepared>>,
     /// Settings' defaults for chats whose agent has never started.
     pub(crate) new_chat_defaults: Mutex<NewChatDefaults>,
+    /// New chat has no durable identity until the folder and any worktree are approved.
+    staged_attachments: Mutex<HashMap<String, composer::StagedAttachment>>,
     /// Read once at dispatch so changing the preference never changes an in-flight capture.
     pub(crate) automatic_checkpoints: AtomicBool,
     /// A usage limit moves the chat to the account with the most room by itself. Off unless the
@@ -580,6 +583,7 @@ impl SessionManager {
                     removals: Mutex::new(HashMap::new()),
                     worktree_chats: Mutex::new(HashMap::new()),
                     new_chat_defaults: Mutex::new(NewChatDefaults::default()),
+                    staged_attachments: Mutex::new(HashMap::new()),
                     automatic_checkpoints: AtomicBool::new(false),
                     continue_on_another_account: AtomicBool::new(false),
                     worktree_instruction_copies: AtomicBool::new(true),

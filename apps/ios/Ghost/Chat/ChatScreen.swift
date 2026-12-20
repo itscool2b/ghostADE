@@ -10,11 +10,19 @@ struct ChatScreen: View {
     @Environment(\.style) private var style
     let route: ChatRoute
     let zoom: Namespace.ID
+    @State private var handedOff: String?
+
+    private var active: ChatRoute { ChatRoute(hostId: route.hostId, chatId: handedOff ?? route.chatId) }
 
     var body: some View {
         Group {
             if let computer = model.computers.first(where: { $0.hostId == route.hostId }) {
-                ChatContent(computer: computer, chatId: route.chatId)
+                ChatContent(computer: computer, chatId: active.chatId) { next in
+                    handedOff = next
+                    model.visibleChat = ChatRoute(hostId: route.hostId, chatId: next)
+                }
+                .id(active)
+                .id(computer.record?.deviceId)
             } else {
                 EmptyState(drawing: .devices, title: "This computer is gone", line: "It is no longer paired with this iPhone.")
                     .frame(maxHeight: .infinity)
@@ -23,8 +31,8 @@ struct ChatScreen: View {
         }
         .navigationTransition(.zoom(sourceID: route.chatId, in: zoom))
         .toolbarVisibility(.hidden, for: .tabBar)
-        .onAppear { model.visibleChat = route }
-        .onDisappear { if model.visibleChat == route { model.visibleChat = nil } }
+        .onAppear { model.visibleChat = active }
+        .onDisappear { if model.visibleChat == active { model.visibleChat = nil } }
     }
 }
 
@@ -33,10 +41,9 @@ private struct ChatContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let computer: ComputerStore
     let chatId: String
+    let handedOff: (String) -> Void
     @State private var chat: ChatStore?
-    @State private var draft = ""
     @State private var pickers = false
-    @State private var photos: [PickedPhoto] = []
     @State private var picking = false
     @State private var shooting = false
     @State private var atBottom = true
@@ -51,8 +58,45 @@ private struct ChatContent: View {
     @State private var archiving = false
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
-        let summary = computer.summary(chatId)?.chat ?? chat?.snapshot?.chat
+    private func composer(_ chat: ChatStore) -> some View {
+        @Bindable var draft = chat.draft
+        return VStack(spacing: 8) {
+            let tasks = chat.stripTasks
+            if !tasks.isEmpty {
+                TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
+            }
+            if draft.sending {
+                Text(draft.photos.isEmpty ? "Sending…" : "Sending photos…")
+                    .ghostFont(.meta).foregroundStyle(style.fg3)
+            } else if let failure = draft.problem {
+                Text(failure).ghostFont(.meta).foregroundStyle(style.red).padding(.horizontal, 16)
+            }
+            Composer(
+                text: $draft.text, photos: $draft.photos, picking: $picking, shooting: $shooting,
+                running: chat.running, waiting: chat.waiting,
+                enabled: chat.ready, offersPhotos: computer.offersPhotos,
+                chip: computer.offersPickers ? chip(chat) : nil,
+                onSend: {
+                    guard !draft.sending else { return }
+                    Task {
+                        if await chat.send() {
+                            sentCount += 1
+                            position.scrollTo(edge: .bottom)
+                        }
+                    }
+                },
+                onStop: { Task { await chat.stop() } },
+                onChip: { pickers = true })
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+                .disabled(draft.sending)
+        }
+        .photoSources($draft.photos, picking: $picking, shooting: $shooting)
+    }
+
+    private var summary: ChatSummary? { computer.summary(chatId)?.chat ?? chat?.snapshot?.chat }
+
+    private var content: some View {
         ZStack(alignment: .bottom) {
             style.pane.ignoresSafeArea()
             if let chat {
@@ -65,29 +109,15 @@ private struct ChatContent: View {
                 BranchStrip(facts: facts) { showingChanges = facts.worktree ? .branch : .turn }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
+                    // Keep scrolled code from showing through multi-line status at larger text sizes.
+                    .background(style.pane.ignoresSafeArea(edges: .top))
             }
         }
         .safeAreaBar(edge: .bottom) {
             if let chat {
-                VStack(spacing: 8) {
-                    let tasks = chat.stripTasks
-                    if !tasks.isEmpty {
-                        TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
-                    }
-                    Composer(
-                        text: $draft, photos: $photos, picking: $picking, shooting: $shooting,
-                        running: chat.running, waiting: chat.waiting,
-                        enabled: computer.phase == .ready, offersPhotos: computer.offersPhotos,
-                        chip: computer.offersPickers ? chip(chat) : nil,
-                        onSend: { send(chat) },
-                        onStop: { Task { await chat.stop() } },
-                        onChip: { pickers = true })
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 6)
-                }
+                composer(chat)
             }
         }
-        .photoSources($photos, picking: $picking, shooting: $shooting)
         .navigationTitle(summary?.title ?? "Untitled chat")
         .navigationSubtitle(subtitle(summary))
         .toolbarTitleMenu {
@@ -147,10 +177,15 @@ private struct ChatContent: View {
                 .accessibilityLabel("More")
             }
         }
+    }
+
+    var body: some View {
+        content
         .sheet(isPresented: $pickers) {
             if let summary {
                 PickersSheet(computer: computer, chat: summary, running: chat?.running ?? false) { next in
-                    chat = computer.open(next)
+                    if next == chatId { Task { await chat?.reopen() } }
+                    else { handedOff(next) }
                 }
                 .presentationDetents([.medium, .large])
                 .ghostLook(style)
@@ -194,73 +229,99 @@ private struct ChatContent: View {
             if computer.offersReview { facts = try? await computer.connection.send(.facts(chatId), as: ChatFacts.self) }
         }
         .onAppear {
-            if chat == nil { chat = computer.open(chatId) }
-            if let unsent = computer.unsent, unsent.chatId == chatId {
-                draft = unsent.text
-                chat?.problem = "Not sent: \(unsent.reason)"
-                computer.unsent = nil
-            }
+            chat = computer.open(chatId)
         }
         .onDisappear {
             if let chat { computer.close(chat) }
         }
-        .onChange(of: chat?.running) { _, running in
-            if running == true { workingSince = .now }
+        .onChange(of: chat?.running ?? false) { _, running in
+            if running { workingSince = Date() }
         }
         .sensoryFeedback(.success, trigger: sentCount)
         .sensoryFeedback(.warning, trigger: chat?.waiting) { old, new in old == false && new == true }
     }
 
+    @ViewBuilder
+    private func earlierMessages(_ chat: ChatStore) -> some View {
+        if chat.hasMore {
+            Button {
+                Task { await chat.loadEarlier() }
+            } label: {
+                HStack(spacing: 8) {
+                    if chat.loadingEarlier { PixelLoader(size: 12, tempo: .thinking) }
+                    Text(chat.loadingEarlier ? "Loading" : "Earlier messages")
+                }
+                .ghostFont(.meta)
+                .foregroundStyle(style.fg3)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .onAppear { Task { await chat.loadEarlier() } }
+        }
+    }
+
+    @ViewBuilder
+    private func history(_ chat: ChatStore) -> some View {
+        switch chat.load {
+        case .opening:
+            HStack(spacing: 10) {
+                PixelLoader(size: 14, tempo: .thinking)
+                Text(computer.phase == .ready ? "Opening the chat." : "Waiting for \(computer.hostName).")
+                    .ghostFont(.meta)
+                    .foregroundStyle(style.fg3)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
+        case .failed(let reason):
+            Text(reason).ghostFont(.meta).foregroundStyle(style.red)
+            Button("Open again") { Task { await chat.reopen() } }.disabled(chat.opening || computer.phase != .ready)
+        case .open:
+            if chat.segments.isEmpty, chat.sending.isEmpty, chat.queued.isEmpty {
+                EmptyState(drawing: .chat, title: "Nothing here yet", line: "Send a message.")
+            }
+            ForEach(chat.segments) { segment in
+                TurnView(segment: segment, chat: chat)
+                    .id(segment.key)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pendingMessages(_ chat: ChatStore) -> some View {
+        ForEach(chat.queued) { prompt in
+            let pending = chat.sending.first { $0.promptId == prompt.id }
+            UserBubble(text: pending?.text ?? prompt.preview, photos: pending?.photos ?? [],
+                       pending: prompt.held ? "Held on the computer" : "Queued")
+        }
+        ForEach(chat.awaitingTurn) { sending in
+            UserBubble(
+                text: sending.text, photos: sending.photos,
+                pending: sending.queued ? "Queued until this turn ends" : "Sending")
+        }
+    }
+
+    @ViewBuilder
+    private func connectionStatus(_ chat: ChatStore) -> some View {
+        if computer.phase != .ready {
+            Text("Waiting for the computer. Your draft will stay here.")
+                .ghostFont(.meta).foregroundStyle(style.fg3)
+            Button("Reconnect") { computer.wake() }
+        } else if chat.ready, chat.running, !chat.waiting {
+            WorkingLine(since: chat.turnStartedAt ?? workingSince, activity: chat.activity)
+        }
+        if let problem = chat.problem {
+            Text(problem).ghostFont(.meta).foregroundStyle(style.red)
+            Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }.disabled(!chat.ready)
+        }
+    }
+
     private func transcript(_ chat: ChatStore) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                if chat.hasMore {
-                    Button {
-                        Task { await chat.loadEarlier() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if chat.loadingEarlier { PixelLoader(size: 12, tempo: .thinking) }
-                            Text(chat.loadingEarlier ? "Loading" : "Earlier messages")
-                        }
-                        .ghostFont(.meta)
-                        .foregroundStyle(style.fg3)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.plain)
-                    .onAppear { Task { await chat.loadEarlier() } }
-                }
-                switch chat.load {
-                case .opening:
-                    HStack(spacing: 10) {
-                        PixelLoader(size: 14, tempo: .thinking)
-                        Text(computer.phase == .ready ? "Opening the chat." : "Waiting for \(computer.hostName).")
-                            .ghostFont(.meta)
-                            .foregroundStyle(style.fg3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                case .failed(let reason):
-                    Text(reason).ghostFont(.meta).foregroundStyle(style.red)
-                case .open:
-                    if chat.segments.isEmpty, chat.sending.isEmpty {
-                        EmptyState(drawing: .chat, title: "Nothing here yet", line: "Send a message.")
-                    }
-                    ForEach(chat.segments) { segment in
-                        TurnView(segment: segment, chat: chat)
-                            .id(segment.key)
-                    }
-                }
-                ForEach(chat.sending) { sending in
-                    UserBubble(
-                        text: sending.text, photos: sending.photos,
-                        pending: sending.queued ? "Queued until this turn ends" : "Sending")
-                }
-                if chat.running, !chat.waiting {
-                    WorkingLine(since: chat.turnStartedAt ?? workingSince)
-                }
-                if let problem = chat.problem {
-                    Text(problem).ghostFont(.meta).foregroundStyle(style.red)
-                }
+                earlierMessages(chat)
+                history(chat)
+                pendingMessages(chat)
+                connectionStatus(chat)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -282,7 +343,7 @@ private struct ChatContent: View {
         .overlay(alignment: .bottomTrailing) {
             if !atBottom {
                 Button {
-                    withAnimation(.smooth) { position.scrollTo(edge: .bottom) }
+                    withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(edge: .bottom) }
                 } label: {
                     Label("Latest", systemImage: "arrow.down")
                         .ghostFont(.ui(13, weight: .medium))
@@ -293,20 +354,7 @@ private struct ChatContent: View {
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .animation(.snappy, value: atBottom)
-    }
-
-    private func send(_ chat: ChatStore) {
-        let text = draft
-        let sent = photos
-        draft = ""
-        photos = []
-        sentCount += 1
-        Task {
-            guard let (words, pictures) = await chat.send(text, photos: sent) else { return }
-            if draft.isEmpty { draft = words }
-            if photos.isEmpty { photos = pictures }
-        }
+        .animation(reduceMotion ? nil : .snappy, value: atBottom)
     }
 
     private func chip(_ chat: ChatStore) -> String? {

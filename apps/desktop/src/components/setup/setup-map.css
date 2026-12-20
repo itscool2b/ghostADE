@@ -5,6 +5,7 @@
  */
 .setup-map {
   position: relative;
+  container-type: inline-size;
   width: 100%;
   max-width: 440px;
   aspect-ratio: 440 / 400;
@@ -30,6 +31,7 @@
 .setup-map-line {
   stroke: var(--g-glass-rim-strong);
   stroke-dasharray: 0.02 0.03;
+  transition: stroke var(--g-dur-glide) var(--g-ease);
 }
 
 /* Joined: the line settles whole, at the ink's quiet tone, and draws itself in once. */
@@ -46,20 +48,19 @@
  * an agent still being looked for. Everywhere else it is not drawn.
  */
 .setup-map-flow {
-  display: none;
-  stroke: var(--g-fg-1);
+  stroke: var(--g-volt);
   stroke-width: 2;
-  stroke-dasharray: 0.14 0.86;
-  animation: setup-map-flow var(--g-dur-tick) linear infinite;
+  stroke-dasharray: 0.16 0.84;
+  animation: setup-map-flow var(--g-dur-draw) var(--g-ease-in-out) both;
   animation-delay: calc(var(--map-order, 0) * var(--g-dur-wave));
 }
 
-.setup-map:where([data-focus="bots"]) .setup-map-link[data-group="bots"] .setup-map-flow,
-.setup-map:where([data-focus="agents"]) .setup-map-link[data-group="agents"] .setup-map-flow,
-.setup-map:where([data-focus="phone"]) .setup-map-link[data-group="phone"] .setup-map-flow,
-.setup-map:where([data-focus="project"]) .setup-map-link[data-group="project"] .setup-map-flow,
 .setup-map-link[data-state="joining"] .setup-map-flow {
-  display: inline;
+  animation-iteration-count: infinite;
+}
+
+.setup-map-link[data-active] .setup-map-line {
+  stroke: var(--g-fg-3);
 }
 
 .setup-map-check > circle {
@@ -102,7 +103,9 @@
   height: 72px;
   border-radius: var(--g-radius-18);
   color: var(--g-fg-1);
+  padding-inline: var(--g-space-12);
   transform: translate(-50%, -50%);
+  animation: setup-map-rise var(--g-dur-land) var(--g-ease-expo) both;
 }
 
 .setup-map-tile {
@@ -111,8 +114,47 @@
   width: 44px;
   height: 44px;
   transform: translate(-50%, -50%);
-  animation: setup-map-rise var(--g-dur-glide) var(--g-ease-out) both;
-  animation-delay: calc(var(--map-order, 0) * var(--g-dur-wave));
+  transition:
+    left var(--g-dur-land) var(--g-ease-glide),
+    outline-color var(--g-dur-row) var(--g-ease);
+  animation: setup-map-rise var(--g-dur-land) var(--g-ease-expo) both;
+  animation-delay: calc(var(--map-order, 0) * var(--g-dur-wave) / 2);
+}
+
+/* Setup can be hidden while the wing arrives. Start the drawing when it is actually visible. */
+.setup-shell[data-cinematic]
+  .setup-map
+  :is(.setup-map-hub, .setup-map-check, .setup-map-tile, .setup-map-line, .setup-map-flow) {
+  animation-play-state: paused;
+}
+
+.setup-map[data-focus="phone"] {
+  --look-x: -1;
+}
+
+.setup-map[data-focus="project"] {
+  --look-x: 1;
+}
+
+.setup-map[data-focus="bots"] {
+  --look-y: -1;
+}
+
+.setup-map[data-focus="agents"] {
+  --look-y: 1;
+}
+
+.setup-map-label {
+  position: absolute;
+  top: calc(100% + var(--g-space-8));
+  max-width: 24cqw;
+  overflow: hidden;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: setup-land var(--g-dur-land) var(--g-ease-expo) backwards;
 }
 
 /* An agent still being looked for: its whole tile breathes, never its mark. */
@@ -137,6 +179,26 @@
 
 .setup-map-folder[data-state="joined"] {
   color: var(--g-fg-1);
+}
+
+.setup-map-tile[data-active] {
+  color: var(--g-fg-1);
+  outline: 1px solid var(--g-volt);
+  outline-offset: -1px;
+}
+
+@container (max-width: 390px) {
+  .setup-map-tile {
+    width: var(--g-tile);
+    height: var(--g-tile);
+    border-radius: var(--g-radius-10);
+  }
+
+  .setup-map-hub {
+    width: var(--g-band-window);
+    height: var(--g-band-window);
+    padding-inline: var(--g-space-8);
+  }
 }
 
 @keyframes setup-map-rise {
@@ -172,9 +234,15 @@
 @keyframes setup-map-flow {
   from {
     stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
   }
   to {
     stroke-dashoffset: 0;
+    opacity: 0;
   }
 }
 
@@ -191,7 +259,9 @@
 
 /* Reduced motion and the app's own setting: the picture as it stands, still. */
 @media (prefers-reduced-motion: reduce) {
-  .setup-map-line,
+  .setup-map-link[data-state="joined"] .setup-map-line,
+  .setup-map-hub,
+  .setup-map-label,
   .setup-map-check,
   .setup-map-tile,
   .setup-map-tile[data-state="joining"] {
@@ -204,7 +274,7 @@
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.setup-map-line, .setup-map-check, .setup-map-tile) {
+  :is(.setup-map-line, .setup-map-label, .setup-map-hub, .setup-map-check, .setup-map-tile) {
   animation: none;
 }
 

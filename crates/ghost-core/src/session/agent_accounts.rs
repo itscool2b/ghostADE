@@ -123,10 +123,56 @@ impl SessionManager {
         self.ask(chat_id, |reply| ChatMsg::ContinueOnAccount {
             account: account.clone(),
             name: name.clone(),
+            remote: false,
             reply,
         })
         .await?;
         self.use_agent_account(&agent, account_id).await
+    }
+
+    /// What this chat is using or will use on its next start, including an explicit choice
+    /// of Claude's own sign-in. Other chats may be using the profile default.
+    pub async fn chat_claude_accounts(&self, chat_id: &str) -> Result<AgentAccounts, SessionError> {
+        let chosen = self
+            .ask(chat_id, |reply| ChatMsg::ClaudeAccount { reply })
+            .await?;
+        let mut accounts = self.agent_accounts("claude").await?;
+        if let Some(chosen) = chosen {
+            accounts.active = chosen.id().map(str::to_owned);
+        }
+        Ok(accounts)
+    }
+
+    /// A paired device chooses for one chat only. Test the vault before touching a session,
+    /// keeping both the token and any error from the storage provider on this computer.
+    pub async fn switch_chat_claude_account(
+        &self,
+        chat_id: &str,
+        account_id: Option<String>,
+    ) -> Result<(), SessionError> {
+        self.ask(chat_id, |reply| ChatMsg::ClaudeAccount { reply })
+            .await?;
+        let account = ChatAccount::from_id(account_id);
+        let chosen = account.clone();
+        let name = self
+            .with_accounts(move |store| {
+                store
+                    .launch_with("claude", Some(&chosen))
+                    .map(|launch| launch.map(|it| it.name))
+            })
+            .await
+            .map_err(|_| {
+                SessionError::AgentUnavailable(
+                    "Check the saved Claude account in Settings on this computer.".into(),
+                )
+            })?;
+        self.ask(chat_id, |reply| ChatMsg::ContinueOnAccount {
+            account: account.clone(),
+            name: name.clone(),
+            remote: true,
+            reply,
+        })
+        .await
     }
 
     async fn with_accounts<T: Send + 'static>(

@@ -22,8 +22,15 @@ final class ComputerStore: Identifiable {
     private(set) var hostName: String
     /// The last thing that went wrong, said plainly; cleared by the next success.
     var problem: String?
-    /// A chat made without its first message: the words go back in its box, with why.
-    var unsent: (chatId: String, text: String, reason: String)?
+    private var drafts: [String: ChatDraft] = [:]
+    private var overviewRead = 0
+
+    func draft(for chatId: String) -> ChatDraft {
+        if let existing = drafts[chatId] { return existing }
+        let draft = ChatDraft()
+        drafts[chatId] = draft
+        return draft
+    }
     /// Notifications: where Apple delivers them and what the person wants; set by the app.
     weak var push: PushHub?
     /// Whether the relay in front of this computer sends notifications, as it last said.
@@ -31,7 +38,7 @@ final class ComputerStore: Identifiable {
     /// Called when what the lists show changed: the widgets and the badge follow.
     var changed: (() -> Void)?
     /// The chat open on this computer, if any. One per computer, as the protocol has it.
-    private(set) var chat: ChatStore?
+    private(set) weak var chat: ChatStore?
 
     let connection: HostConnection
     private let backend: Backend
@@ -100,7 +107,12 @@ final class ComputerStore: Identifiable {
         switch event {
         case .phase(let next):
             phase = next
-            if case .ready = next { problem = nil }
+            if case .ready = next {
+                problem = nil
+            } else {
+                overviewRead += 1
+                chat?.disconnected()
+            }
         case .step(let step):
             steps.insert(step == .relay ? .relay : .proved)
         case .paired(let device, let given):
@@ -111,10 +123,11 @@ final class ComputerStore: Identifiable {
             if !ready.hostName.isEmpty { hostName = ready.hostName }
             if let given = ready.look { look = given }
             save()
+            let following = chat
             Task {
+                if let following, chat === following { await following.sessionRestarted() }
                 await refresh()
                 await refreshInbox()
-                await chat?.sessionRestarted()
                 await preparePush()
             }
         case .chat(let update):
@@ -124,7 +137,7 @@ final class ComputerStore: Identifiable {
         case .frame(let batch):
             chat?.received(batch)
         case .lost(let chatId):
-            if chat?.chatId == chatId { Task { await chat?.reopen() } }
+            if let chat, chat.chatId == chatId { Task { await chat.reopen() } }
         case .reset:
             chat?.dropped()
             chat = nil
@@ -174,8 +187,18 @@ final class ComputerStore: Identifiable {
     // MARK: Reading
 
     func refresh() async {
+        overviewRead += 1
+        let read = overviewRead
         do {
-            let fresh = try await connection.send(.overview, as: Overview.self)
+            var fresh = try await connection.send(.overview, as: Overview.self)
+            guard overviewRead == read else { return }
+            // A live update can overtake a full list requested earlier.
+            for index in fresh.chats.indices {
+                let chat = fresh.chats[index].chat
+                if let newer = summary(chat.id)?.chat, newer.updatedAt > chat.updatedAt {
+                    fresh.chats[index].chat = newer
+                }
+            }
             overview = fresh
             changed?()
             if !fresh.hostName.isEmpty, fresh.hostName != hostName {
@@ -216,6 +239,7 @@ final class ComputerStore: Identifiable {
             }
             return
         }
+        guard current.chats[at].chat.updatedAt <= update.updatedAt else { return }
         current.chats[at].chat.status = update.status
         current.chats[at].chat.needsAttention = update.needsAttention
         if let title = update.title { current.chats[at].chat.title = title }
@@ -283,7 +307,10 @@ final class ComputerStore: Identifiable {
         guard chat === store else { return }
         chat = nil
         store.dropped()
-        Task { try? await connection.perform(.close) }
+        Task {
+            guard chat == nil else { return }
+            try? await connection.perform(.close)
+        }
     }
 
     /// Answers a permission request from wherever it is shown.
@@ -299,12 +326,13 @@ final class ComputerStore: Identifiable {
     /// Starts a chat with its first message and photos; returns its id, and why the message did
     /// not go when the chat was made without it.
     func create(
-        folderId: String, agentId: String?, text: String, photos: [PickedPhoto] = []
+        folderId: String, agentId: String?, text: String, photos: [PickedPhoto] = [], messageId: UUID? = nil
     ) async throws -> (chatId: String, unsent: String?) {
         let ids = photos.isEmpty ? [] : try await upload(photos)
-        let created = try await connection.send(
-            .create(folderId: folderId, agentId: agentId, text: text, attachments: ids), as: Created.self,
-            timeout: .slow)
+        defer { releaseUploads(ids) }
+        let op = RemoteOp.create(folderId: folderId, agentId: agentId, text: text, attachments: ids)
+            .identified(by: features.contains("message_ids_v1") ? messageId : nil)
+        let created = try await connection.send(op, as: Created.self, timeout: .slow)
         await refresh()
         return (created.chat.chat.id, created.unsent)
     }
@@ -315,6 +343,7 @@ final class ComputerStore: Identifiable {
         photos: [PickedPhoto] = []
     ) async throws -> StartedTask {
         let ids = photos.isEmpty ? [] : try await upload(photos)
+        defer { releaseUploads(ids) }
         let started = try await connection.send(
             .task(
                 goal: goal, projectId: projectId, agentId: agentId, review: review, tonight: tonight, access: access,

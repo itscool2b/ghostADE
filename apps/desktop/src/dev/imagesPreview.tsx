@@ -36,9 +36,17 @@ function Preview() {
     context.fillRect(244, 112, 320, 9);
     const png = canvas.toDataURL("image/png").split(",")[1] ?? "";
     const chat = chatSummary("images-chat", { status: "ready" });
+    const prompt = "Review the attached screen.";
+    const doc = "Make the controls easy to reach on a narrow screen.";
     const events: GhostEvent[] = [
       ev.turnStarted("saved"),
-      ev.user("saved.u", "Review the attached screen.\n\n[Image: screen.png]"),
+      ev.user("saved.u", `${prompt}\n\n[Image: screen.png]\n\nAttached file: Brief.pdf\n${doc}`),
+      ev.toolCall("view", {
+        title: "View image",
+        status: "completed",
+        raw_input: { type: "imageView", id: "view", path: "images/controls.png" },
+        content: [{ type: "text", text: "![Agent image](<images/controls.png>)", truncated: null }],
+      }),
       ev.message(
         "answer",
         `Here is the revised screen.\n\n![Revised screen](<images/revised (1).png>)\n\n![Generated image](<aura-image:${"ab".repeat(32)}>)\n\n![Missing output](missing.png)\n\n![Remote reference](https://example.invalid/tracker.png)`,
@@ -77,7 +85,15 @@ function Preview() {
     const images: ChatImagesApi = {
       list: async (_id, context) => ({
         annotations: [],
-        images: [{ source: { type: "message", context, index: 0 }, name: "Attached image 1" }],
+        typed_units:
+          context.type === "turn" && context.turn_id === "saved"
+            ? prompt.length
+            : sent[0]?.text.length,
+        files:
+          context.type === "turn" && context.turn_id === "saved"
+            ? [{ name: "Brief.pdf", bytes: doc.length, text_units: doc.length }]
+            : [],
+        images: [{ source: { type: "message", context, index: 0 }, name: "Image" }],
       }),
       preview: async (_id, source, full) => {
         calls.push({ source, full });
@@ -95,7 +111,12 @@ function Preview() {
         draft = input;
       },
       pick: async () => attachment,
-      paste: async () => attachment,
+      paste: async (_, bytes, name) => {
+        if (failing) throw new Error("The file could not be read.");
+        if (!name) return attachment;
+        return { id: name, name, bytes: bytes.length, image: false, mime: "text/plain" };
+      },
+      text: async () => doc,
       send: async (_id, input) => {
         sent.push(input);
         const update = [

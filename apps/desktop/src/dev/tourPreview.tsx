@@ -2,10 +2,11 @@
  * Development-only fixture of the tour (`?preview=tour`): the real chats screen over invented
  * projects and chats, with a browser and a device that are stand-ins. No native command runs.
  *
- * `&offer` lets the screen offer the tour by itself, as the app does; `&go` takes it at once;
+ * `&offer` lets the screen offer the tour by itself, as the app does; `&go` opens the topic list;
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the wing in as setup's end does. `window.tourFixture` reports what the
  * profile has seen and which controls the tour names, for `scripts/check-tour.mjs`.
+ * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
 import { StrictMode, useState } from "react";
@@ -35,9 +36,10 @@ import { type ProjectEnvApi, projectEnvApi } from "../lib/projectEnv";
 import { projectOverviewApi } from "../lib/projectOverview";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 import { speechPlayer } from "../lib/speech";
-import { NOT_TOURED, TOUR_STOPS } from "../lib/tour/stops";
+import { NOT_TOURED, TOUR_STOPS, TOUR_TOPICS } from "../lib/tour/stops";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
+import { createAccountsFixture } from "./accountsFixture";
 import { FixtureBrowser } from "./browserPreview";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
@@ -54,13 +56,15 @@ declare global {
       /** The stops the fixture's profile has saved as seen. */
       readonly seen: () => readonly string[];
       readonly stops: readonly string[];
+      readonly topics: readonly { id: string; stops: readonly string[] }[];
       readonly notToured: Readonly<Record<string, string>>;
     };
   }
 }
 
 const params = new URLSearchParams(location.search);
-const sidebar = params.has("sidebar");
+const historyDemo = params.has("history");
+const sidebar = params.has("sidebar") || historyDemo;
 const folder = (id: string, project: string, name: string): ProjectFolder => ({
   id,
   project_id: project,
@@ -121,7 +125,8 @@ const snapshot: WorkspaceSnapshot = {
     project_id: index === 2 ? "docs" : "shop",
     folder_id: index === 2 ? "docs-folder" : "shop-folder",
     pinned: false,
-    archived: false,
+    archived: historyDemo && index === 2,
+    ...(historyDemo && index === 2 ? { auto_archived_at: chat.updated_at } : {}),
   })),
 };
 const info: AppInfo = {
@@ -147,6 +152,19 @@ const info: AppInfo = {
 const answered = [
   ev.turnStarted("tour-turn"),
   ev.user("tour-turn.u", "Why is the checkout total a cent off?"),
+  ev.toolCall("checkout-test", {
+    kind: "execute",
+    title: "pnpm test checkout",
+    status: "failed",
+    content: [
+      {
+        type: "terminal",
+        output: "Expected $12.35, received $12.34",
+        exit_code: 1,
+        truncated: null,
+      },
+    ],
+  }),
   ev.message(
     "tour-answer",
     "The total was rounded per line before tax. It now rounds once, at the end, and the three totals that were a cent off match the receipts.",
@@ -174,7 +192,11 @@ const saved = () => ({
     first_project_id: "shop",
     tour_seen: [...seen],
     // Software Factory is on, so its row in the sidebar is flown to as well.
-    general: { ...DEFAULT_GENERAL, coordinated_projects: true },
+    general: {
+      ...DEFAULT_GENERAL,
+      coordinated_projects: true,
+      auto_delete_days: historyDemo ? 30 : 0,
+    },
   },
 });
 const setup: SetupApi = {
@@ -201,8 +223,12 @@ function Preview() {
     game ??= Object.assign(new FakeGame(), { everyChat: true });
     const transport = withPreviewContext(
       new FakeTransport({
+        accounts: createAccountsFixture(["Work"]),
         pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
-        chatsList: async () => structuredClone(chats),
+        chatsList: async () =>
+          structuredClone(
+            snapshot.chats.filter((entry) => !entry.archived).map((entry) => entry.chat),
+          ),
         attach: async (id) => {
           const chat = chats.find((entry) => entry.id === id);
           if (!chat) throw new Error("Unknown fixture chat.");
@@ -247,9 +273,38 @@ function Preview() {
       },
       addFolder: unavailable,
       rename: unavailable,
-      pin: unavailable,
+      pin: async (id, pinned) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!historyDemo || !entry) return unavailable();
+        entry.pinned = pinned;
+        entry.chat.updated_at = Date.now();
+        return structuredClone(entry);
+      },
       setRole: unavailable,
-      archive: unavailable,
+      archive: async (id, archived) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!historyDemo || !entry) return unavailable();
+        entry.archived = archived;
+        delete entry.auto_archived_at;
+        entry.chat.updated_at = Date.now();
+        return structuredClone(entry);
+      },
+      ...(historyDemo
+        ? {
+            deleteArchived: async (id: string, updatedAt: number) => {
+              const index = snapshot.chats.findIndex(
+                (row) =>
+                  row.chat.id === id &&
+                  row.archived &&
+                  !row.pinned &&
+                  row.chat.updated_at === updatedAt,
+              );
+              if (index < 0) return unavailable();
+              snapshot.chats.splice(index, 1);
+              return null;
+            },
+          }
+        : {}),
       move: unavailable,
       preview: unavailable,
       folderMatches: fixtureFolderMatches(() => snapshot),
@@ -343,6 +398,10 @@ export function mountTourPreview(container: HTMLElement): void {
   window.tourFixture = {
     seen: () => [...seen],
     stops: TOUR_STOPS.map((stop) => stop.id),
+    topics: TOUR_TOPICS.map(({ id }) => ({
+      id,
+      stops: TOUR_STOPS.filter((stop) => stop.topic === id).map((stop) => stop.id),
+    })),
     notToured: NOT_TOURED,
   };
   createRoot(container).render(

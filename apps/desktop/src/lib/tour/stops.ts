@@ -18,9 +18,21 @@ export type TourPlace = "window" | "new-chat" | "chat";
 /** Which side of its control the wing settles on; the card sits beyond the wing. */
 export type TourSide = "right" | "left" | "above" | "below";
 
+/** The introduction stands on its own. Every other stop belongs to one optional topic. */
+export const TOUR_TOPICS = [
+  { id: "intro", title: "Introduction", detail: "From your project to your first prompt" },
+  { id: "agents", title: "Agents", detail: "Accounts, handoffs and instructions" },
+  { id: "tools", title: "Tools", detail: "Browser, terminal, files and reviews" },
+  { id: "organize", title: "Organizing", detail: "Projects, archives and preferences" },
+] as const;
+export type TourTopic = (typeof TOUR_TOPICS)[number]["id"];
+
 export interface TourStop {
   /** The control's `data-tour` value and the name saved once seen: lowercase, digits, dashes. */
   readonly id: string;
+  readonly topic: TourTopic;
+  /** A second stop for a feature reached through an existing button. */
+  readonly target?: string;
   readonly place: TourPlace;
   readonly side: TourSide;
   readonly title: string;
@@ -35,187 +47,271 @@ export interface TourStop {
 export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "projects",
+    topic: "intro",
     place: "window",
     side: "right",
     title: "Projects and chats",
-    body: "Use the folder with a plus to add a project at the top. Click a folder to fold its chats, or the plus beside its name to start a chat there.",
-  },
-  {
-    id: "project-page",
-    place: "window",
-    side: "right",
-    title: "A project's page",
-    body: "Click a project's name to see its chats and activity. Use the arrow beside the name for variables, secrets and project settings.",
-  },
-  {
-    id: "search",
-    place: "window",
-    side: "right",
-    title: "Find anything",
-    body: "Search every chat or run a command by name. Open search from beside New chat, or press Ctrl+K (Command+K on Mac).",
-  },
-  {
-    id: "customize",
-    place: "window",
-    side: "right",
-    title: "Customize",
-    body: "One press opens an agent to manage its plugins and MCP servers, beside the instructions and memory your agents read.",
-  },
-  {
-    id: "dashboard",
-    place: "window",
-    side: "right",
-    title: "Dashboard",
-    body: "Every chat by what it needs from you, waiting on you, working or finished, over the window you are in. The number here counts the agents at work.",
-  },
-  {
-    id: "software-factory",
-    place: "window",
-    side: "right",
-    title: "Software Factory",
-    body: "Start with a task. Each project keeps one coordinator chat. Follow the workers, their models and their reports there. Send changes in that chat to steer the team.",
-    experiment: "software-factory",
-  },
-  {
-    id: "automations",
-    place: "window",
-    side: "right",
-    title: "Automations",
-    body: "Start a task from outside Ghost: a failed build, a new issue, an alert. A webhook from GitHub, your CI or a monitor hands an agent your instruction.",
+    body: "Add a folder with the plus here. Open its name to see the project, or use the plus beside it to start a chat.",
   },
   {
     id: "new-chat",
+    topic: "intro",
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "Each chat runs one agent in one folder. You can hand a chat over to another agent later.",
+    body: "New chat opens a blank message. Choose a project there or pick a folder on this computer.",
   },
   {
     id: "agents",
+    topic: "intro",
     place: "new-chat",
     side: "below",
-    title: "Pick the agent",
-    body: "Every coding agent installed on this computer is in this list. The folder it works in is chosen beside it.",
+    title: "Choose an agent",
+    body: "Pick the coding agent that should take the task. You can add more in Settings under Agents.",
   },
   {
     id: "first-message",
+    topic: "intro",
     place: "new-chat",
     side: "above",
-    title: "Say what you want",
-    body: "Write the task and send it. That creates the chat and starts the agent on it.",
+    title: "Write your first prompt",
+    body: "Try asking “Where does this project start?” Use the plus to add files or paste an image. Sending creates the chat and starts the agent.",
   },
   {
-    id: "chat-view",
-    place: "chat",
-    side: "below",
-    title: "Chat or Terminal",
-    body: "Read the agent through Ghost's chat, or switch to the agent's own interface in a terminal. You can switch back.",
-  },
-  {
-    id: "browser",
-    place: "chat",
-    side: "below",
-    title: "A browser beside the chat",
-    body: "Open a page, choose Annotate and pick an element. Add to chat keeps your note, screenshot and element details together. Use the pencil to edit the note.",
-  },
-  {
-    id: "device",
-    place: "chat",
-    side: "below",
-    title: "A phone beside the chat",
-    body: "An Android emulator, an iPhone simulator on a Mac, or your own phone on a cable, for building apps. Agents open it themselves when they work on an app; you both see it and use it.",
-  },
-  {
-    id: "game",
-    place: "chat",
-    side: "below",
-    title: "Your game beside the chat",
-    body: "In a game's chat, the game runs here. You play it, and so does the agent, with time frozen while it thinks. Point at what is wrong, or send it the last 15 seconds you played.",
-  },
-  {
-    id: "terminal",
-    place: "chat",
-    side: "below",
-    title: "Terminals",
-    body: "Your own shells in this chat's folder, docked under the conversation. When the agent runs a command here, it opens beside you: watch it, type into it or stop it.",
-  },
-  {
-    id: "run",
-    place: "chat",
-    side: "below",
-    title: "Run",
-    body: "Starts the command this worktree saved, such as its dev server, on a port of its own.",
-  },
-  {
-    id: "changes",
-    place: "chat",
-    side: "below",
-    title: "Changes",
-    body: "Every file the agent changed, as a diff. Comment on a line, send a review, or revert one change.",
-  },
-  {
-    id: "chat-more",
-    place: "chat",
-    side: "below",
-    title: "More",
-    body: "How much of the context is used, the version that runs, and the session's own controls.",
-  },
-  {
-    id: "composer",
-    place: "chat",
-    side: "above",
-    title: "The message box",
-    body: "+ adds files, images or a drawing. Dictate, and choose the model and how hard it thinks. A message sent while the agent works can wait its turn or steer it.",
-  },
-  {
-    id: "review-plans",
-    place: "chat",
-    side: "above",
-    title: "Review a plan",
-    body: "Choose Plan when your agent supports it. Expand the plan to read it, jump to a section, then accept it or ask for changes.",
+    id: "search",
+    topic: "intro",
+    place: "window",
+    side: "right",
+    title: "Find a chat or command",
+    body: "Search across conversations or type the name of an action. Press Ctrl+K to open Search, or Command+K on a Mac.",
   },
   {
     id: "chat-agent",
+    topic: "agents",
     place: "chat",
     side: "above",
-    title: "The chat's agent",
-    body: "Which agent answers here, and a dot when it is signed out or missing, with the way to fix it. Switch to another and it gets a summary of the chat, in Chat or Terminal.",
+    title: "Hand a chat to another agent",
+    body: "Choose another agent here. Ghost gives it a summary so it can pick up where the last agent left off.",
   },
   {
-    id: "read-aloud",
+    id: "account-switch",
+    topic: "agents",
     place: "chat",
     side: "above",
-    title: "Read aloud",
-    body: "The speaker under an answer reads it to you, in a voice that runs on this computer. Settings has the voices to choose from.",
+    title: "Switch accounts",
+    body: "Check usage and choose a saved Claude account for this chat and new chats. If Claude is working, it switches after the turn ends.",
   },
   {
-    id: "notifications",
-    place: "window",
-    side: "right",
-    title: "Notifications",
-    body: "Agent updates, edits to project memory and anything else that wants a look wait behind the bell.",
+    id: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Guide the next turn",
+    body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
   },
   {
-    id: "settings",
-    place: "window",
-    side: "right",
-    title: "Settings",
-    body: "Themes, agents, voices, a more accurate dictation model, phone access and updates. While phone access is on, a light beside the bell says who is connected. General has this tour again.",
+    id: "review-plans",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Review a plan",
+    body: "Choose Plan if your agent supports it. Expand the plan to read a section, accept it or ask for changes.",
   },
   {
-    // Was "colorways" until Gruvbox (14 December 2026): a new name, so everyone sees it once more.
-    id: "themes",
+    id: "chat-more",
+    topic: "agents",
+    place: "chat",
+    side: "below",
+    title: "Session details",
+    body: "Open More to check how much context the agent has used, see its version and find session controls.",
+  },
+  {
+    id: "customize",
+    topic: "agents",
     place: "window",
     side: "right",
-    title: "Themes",
-    body: "New installs start in Gruvbox Dark. In Settings, Appearance, choose a Ghost colorway or an agent theme and set Light, Dark or System.",
+    title: "Customize your agents",
+    body: "Manage plugins and MCP servers in the agent’s own interface. Edit instructions and project memory here too.",
+  },
+  {
+    id: "software-factory",
+    topic: "agents",
+    place: "window",
+    side: "right",
+    title: "Software Factory",
+    body: "Give the project coordinator a task. Follow each worker’s progress and send changes in the coordinator chat.",
+    experiment: "software-factory",
   },
   {
     id: "assistants",
+    topic: "agents",
     place: "window",
     side: "right",
-    title: "Your assistant",
-    body: "Link Grok Bot, Hermes, OpenClaw or Muse in Settings, Remote access. Hand it whole tasks from anywhere: Ghost runs each on its own branch, has it reviewed and reports back.",
+    title: "Link an assistant",
+    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
+  },
+  {
+    id: "device-accounts",
+    topic: "agents",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Allow remote account changes",
+    body: "Paired devices can send chat images. Choosing saved Claude accounts is off until you allow it for each device under Settings > Remote access > Devices.",
+  },
+  {
+    id: "chat-view",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Chat or Terminal",
+    body: "Switch between Ghost’s conversation and the agent’s own terminal interface. You can switch back at any time.",
+  },
+  {
+    id: "browser",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Annotate a page",
+    body: "Open the browser and choose Annotate. Pick an element and add a note to send it with a screenshot and details.",
+  },
+  {
+    id: "browser-divider",
+    topic: "tools",
+    target: "browser",
+    place: "chat",
+    side: "below",
+    title: "Resize the browser",
+    body: "Drag the divider beside the browser or focus it and use the left and right arrow keys. Double-click it for an even split.",
+  },
+  {
+    id: "device",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Test a mobile app",
+    body: "Open an Android emulator, an iPhone simulator on a Mac or a phone connected by cable. You and the agent can both use it.",
+  },
+  {
+    id: "game",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Play and review a game",
+    body: "In a game project, play beside the chat. Point out a problem or send the last 15 seconds of play to the agent.",
+  },
+  {
+    id: "terminal",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Open a shell",
+    body: "Run commands in the chat’s folder. When the agent opens a shell, you can follow its output, type into it or stop it.",
+  },
+  {
+    id: "run",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Run a project",
+    body: "Start the command saved for this worktree, such as its development server.",
+  },
+  {
+    id: "changes",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Review changes",
+    body: "View the files the agent changed. Comment on a line, send a review or revert a change.",
+  },
+  {
+    id: "tool-results",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Check a tool’s result",
+    body: "Failed calls stay visible in a folded list. Expand a call to inspect output and image previews. For a failed turn, use Retry when available.",
+  },
+  {
+    id: "read-aloud",
+    topic: "tools",
+    place: "chat",
+    side: "above",
+    title: "Listen to a reply",
+    body: "The speaker under a reply reads it aloud on this computer. Choose a voice in Settings.",
+  },
+  {
+    id: "attachments",
+    topic: "tools",
+    place: "chat",
+    side: "above",
+    title: "Attach and preview files",
+    body: "Choose, paste or drop up to eight files into a message. Zoom in on images or preview text from PDFs and Word documents before sending.",
+  },
+  {
+    id: "project-page",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Open a project",
+    body: "Select a project name for activity and chats. The arrow beside it opens variables, secrets and project settings.",
+  },
+  {
+    id: "archived-chats",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Find archived chats",
+    body: "Find old conversations here, including any marked for deletion. Use a chat’s menu to bring it back to your projects.",
+  },
+  {
+    id: "dashboard",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Dashboard",
+    body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
+  },
+  {
+    id: "automations",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Automate a task",
+    body: "Start work from an event such as a new GitHub issue or a failed build. A webhook sends the task to your agent.",
+  },
+  {
+    id: "notifications",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Check notifications",
+    body: "The bell collects agent updates, changes to project memory and other items that need your attention.",
+  },
+  {
+    id: "settings",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Settings",
+    body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
+  },
+  {
+    id: "themes",
+    topic: "organize",
+    place: "window",
+    side: "right",
+    title: "Change the appearance",
+    body: "Choose a Ghost colorway or an agent theme in Settings under Appearance. Follow your system or set Light or Dark.",
+  },
+  {
+    id: "chat-cleanup",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Clean up chat history",
+    body: "Ghost archives chats after 10 inactive days by default. In Settings > Chats > Chat history, change the delay or opt into permanent deletion for automatically archived chats.",
   },
 ];
 
@@ -230,14 +326,12 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "Collapse sidebar": "Its name and shortcut say all there is to it.",
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",
-  "remote-light":
-    "Shown only while remote access is on; its words say who is connected, and the Settings stop names it.",
+  "remote-light": "The Settings stop explains the light and who is connected.",
 };
 
 /** What the tour's card offers before a flight. */
 export interface TourOffer {
-  /** `full`: this profile never met the tour. `more`: stops added, or reachable, since. */
-  readonly kind: "full" | "more";
+  readonly kind: "intro" | "more";
   readonly stops: readonly TourStop[];
 }
 
@@ -258,7 +352,7 @@ export function reachable(
 
 /**
  * What to offer a profile that has seen `seen`: nothing once it has seen every stop it can be
- * shown, the whole tour when it has seen none, and otherwise the stops it has not met. A stop
+ * shown, the introduction when it has seen none, and otherwise the stops it has not met. A stop
  * inside a chat waits until there is a chat to show it in, and an experiment's until it is on.
  */
 export function tourOffer(
@@ -270,7 +364,9 @@ export function tourOffer(
   const stops = reachable(TOUR_STOPS, hasChat, factory).filter((stop) => !met.has(stop.id));
   if (stops.length === 0) return null;
   const known = TOUR_STOPS.some((stop) => met.has(stop.id));
-  return { kind: known ? "more" : "full", stops };
+  return known
+    ? { kind: "more", stops }
+    : { kind: "intro", stops: stops.filter((stop) => stop.topic === "intro") };
 }
 
 /** The offer's words. */
@@ -279,10 +375,10 @@ export function offerWords(offer: TourOffer): {
   readonly body: string;
   readonly take: string;
 } {
-  if (offer.kind === "full")
+  if (offer.kind === "intro")
     return {
-      title: "Want the tour?",
-      body: "About a minute. The wing shows you around, and you can stop it at any stop.",
+      title: "Take a quick tour?",
+      body: "Five stops show you how to start a chat, choose an agent and find your way back.",
       take: "Take the tour",
     };
   const count = offer.stops.length;
@@ -293,7 +389,7 @@ export function offerWords(offer: TourOffer): {
     body:
       count === 1
         ? `${offer.stops[0]?.title ?? "A new stop"} joined the tour since you last took it.`
-        : "A few stops joined the tour, or came within reach, since you last took it.",
+        : "See the features that are new to your tour. You can stop at any time.",
     take: "Show me",
   };
 }

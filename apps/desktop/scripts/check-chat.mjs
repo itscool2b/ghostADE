@@ -128,8 +128,13 @@ async function workingLifecycle(page, engine, theme) {
         window.dispatchEvent(new CustomEvent("auracode-preview-working-step", { detail })),
       name,
     );
-  // Reasoning streaming in shows on the working line, under its verb, and has no row of its own.
+  // The reader can follow the newest words without extra rows shifting the chat.
   await step("think");
+  const disclosure = line.getByRole("button", { name: "Reasoning", exact: true });
+  await disclosure.waitFor();
+  assert.equal(await disclosure.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.getByTestId("working-reasoning").isVisible(), false);
+  await disclosure.click();
   await page
     .getByTestId("working-reasoning")
     .getByText("Weighing the narrow layout", { exact: true })
@@ -789,31 +794,12 @@ async function fileLinks(page, theme) {
   // line the agent named: the file shows once, in the diff's head, never again above it.
   const card = page.getByTestId("changed-files").last();
   await card.getByTestId("file-link").click();
-  await openWork(page);
-  // Each step opens: its group, then the call itself. The edited step is in the last turn, at the
-  // end, where the virtual list renders it, and a group renders its calls a moment after it
-  // opens, so keep the end in view and open what shows until the step's diff is drawn. Then
-  // stop opening and bring it to the middle: whatever opened after it grows the transcript, and
-  // Chromium's scroll anchoring holds the view at the end, which carried the step out of the rows
-  // the virtual list keeps (WebKit has no scroll anchoring, so only Chromium failed).
-  await page.waitForFunction(() => {
-    const target = [...document.querySelectorAll('.chat-tool [data-testid="open-file"]')].find(
-      (button) => button.getAttribute("aria-label") === "Open src/styles.css, line 4, in Cursor",
-    );
-    if (target && target.getClientRects().length > 0) {
-      target.scrollIntoView({ block: "center" });
-      return true;
-    }
-    const transcript = document.querySelector('[data-testid="transcript"]');
-    if (transcript) transcript.scrollTop = transcript.scrollHeight;
-    for (const group of document.querySelectorAll(
-      '[data-testid="tool-group"][aria-expanded="false"]',
-    ))
-      group.click();
-    for (const summary of document.querySelectorAll(".chat-tool-head"))
-      if (summary.parentElement && !summary.parentElement.open) summary.click();
-    return false;
-  });
+  // Open only the final turn's single edit. Expanding unrelated work at the same
+  // time can move the target outside the virtual list before its diff mounts.
+  const work = page.getByTestId("worked-for").last();
+  if ((await work.getAttribute("aria-expanded")) === "false") await work.click();
+  const edit = page.getByTestId("tool-group").filter({ hasText: "src/styles.css" });
+  if ((await edit.getAttribute("aria-expanded")) === "false") await edit.click();
   const location = page
     .locator(".chat-tool")
     .getByRole("button", { name: "Open src/styles.css, line 4, in Cursor", exact: true });
@@ -1704,6 +1690,10 @@ async function inspect(engine, launcher) {
     await page.waitForFunction(() => window.queuePreview.calls().includes("resumeQueue"));
     // A failed start retries from the queue; a missing worktree opens Recreate folder's review.
     await page.goto(`${url}/?preview=queue-failed`);
+    await page.getByTestId("error-retry").waitFor();
+    const failedFooter = page.locator('[data-testid="turn-footer"][data-reason="error"]');
+    await failedFooter.getByRole("button", { name: "Review prompt" }).waitFor();
+    assert.equal(await failedFooter.getByRole("button", { name: "Retry" }).count(), 0);
     await page.getByTestId("queue-start").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("start"));
     await page.goto(`${url}/?preview=queue-missing`);
@@ -2044,6 +2034,11 @@ async function inspect(engine, launcher) {
     await page.evaluate(() => localStorage.removeItem("auracode.chat-interface.preview"));
 
     await page.goto(`${url}/?preview=long-output`);
+    const failed = page.getByTestId("tool-group").last();
+    await failed.waitFor();
+    assert.equal(await failed.getAttribute("aria-expanded"), "false");
+    assert.match((await failed.textContent()) ?? "", /[Ff]ailed/);
+    await failed.click();
     const output = page.getByTestId("terminal-output");
     await output.waitFor();
     await page.waitForTimeout(100);

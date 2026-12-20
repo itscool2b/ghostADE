@@ -7,6 +7,7 @@ import SwiftUI
 /// under one "Worked for" row so the answer stands alone, as on the desktop (`workFold`).
 struct TurnView: View {
     @Environment(\.style) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let segment: RenderedSegment
     let chat: ChatStore
     @State private var unfolded = false
@@ -14,32 +15,37 @@ struct TurnView: View {
     var body: some View {
         let fold = workFold(segment)
         VStack(alignment: .leading, spacing: 10) {
-            if let fold, !unfolded {
-                ForEach(runs(Array(segment.items[..<fold.from]))) { run in RunView(run: run, chat: chat) }
-                WorkedRow(
-                    label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
-                    files: changedFiles(segment)
-                ) {
-                    withAnimation(.smooth) { unfolded = true }
-                }
-                ForEach(runs(Array(segment.items[fold.to...]))) { run in RunView(run: run, chat: chat) }
-            } else {
-                if fold != nil {
+            if let fold {
+                items(Array(segment.items[..<fold.from]))
+                if unfolded {
+                    items(Array(segment.items[fold.from..<fold.to]))
+                    // Stay next to the answer when expansion pushes the prompt behind the branch bar.
                     Button {
-                        withAnimation(.smooth) { unfolded = false }
+                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = false }
                     } label: {
                         Label("Fold the work", systemImage: "chevron.up")
                             .ghostFont(.meta)
-                            .foregroundStyle(style.fg3)
+                            .foregroundStyle(style.fg2)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                } else {
+                    WorkedRow(
+                        label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
+                        files: changedFiles(segment)
+                    ) {
+                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = true }
+                    }
                 }
-                ForEach(runs(segment.items)) { run in RunView(run: run, chat: chat) }
+                items(Array(segment.items[fold.to...]))
+            } else {
+                items(segment.items)
             }
             if let plan = segment.plan, !plan.isEmpty, segment.end == nil {
                 PlanCard(entries: plan)
             }
-            if let end = segment.end, end.stopReason != .endTurn {
+            if let end = segment.end, end.stopReason != .endTurn && !(end.stopReason == .error && hasErrorCard) {
                 Text(stopReasonLabel(end))
                     .ghostFont(.meta)
                     .foregroundStyle(end.stopReason == .error ? style.red : style.fg3)
@@ -64,17 +70,34 @@ struct TurnView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    private var hasErrorCard: Bool {
+        segment.items.contains { item in
+            if case .error = item.content { return true }
+            return false
+        }
+    }
+
+    private func items(_ entries: [RenderedItem]) -> some View {
+        ForEach(runs(entries)) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
+    }
+
     /// Items in order, with each stretch of tool calls gathered into one run, as the desktop
     /// gathers them under one header.
     private func runs(_ items: [RenderedItem]) -> [Run] {
         var runs: [Run] = []
         for item in items {
-            if case .tool = item.content, case .tools(var tools) = runs.last?.kind {
-                tools.append(item)
-                runs[runs.count - 1] = Run(kind: .tools(tools))
-            } else if case .tool = item.content {
-                runs.append(Run(kind: .tools([item])))
-            } else {
+            switch item.content {
+            // Unfolding completed work restores its individually timed thought disclosures.
+            case .thought where unfolded:
+                runs.append(Run(kind: .item(item)))
+            case .tool, .thought:
+                if case .tools(var steps) = runs.last?.kind {
+                    steps.append(item)
+                    runs[runs.count - 1] = Run(kind: .tools(steps))
+                } else {
+                    runs.append(Run(kind: .tools([item])))
+                }
+            default:
                 runs.append(Run(kind: .item(item)))
             }
         }
@@ -99,11 +122,12 @@ struct Run: Identifiable {
 private struct RunView: View {
     let run: Run
     let chat: ChatStore
+    let turnId: String?
 
     var body: some View {
         switch run.kind {
-        case .tools(let tools): StepsGroup(tools: tools)
-        case .item(let item): ItemView(item: item, chat: chat)
+        case .tools(let tools): StepsGroup(tools: tools, chat: chat)
+        case .item(let item): ItemView(item: item, chat: chat, turnId: turnId)
         }
     }
 }

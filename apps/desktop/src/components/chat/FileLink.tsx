@@ -31,7 +31,7 @@ const KINDS: readonly (readonly [LucideIcon, ReadonlySet<string>])[] = [
       ),
     ),
   ],
-  [FileText, new Set(["md", "mdx", "txt", "rst", "adoc", "pdf", "csv", "tsv"])],
+  [FileText, new Set(["md", "mdx", "txt", "rst", "adoc", "pdf", "docx", "csv", "tsv"])],
   [FileImage, new Set(["svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "avif"])],
   [FileTerminal, new Set(["sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd"])],
 ];

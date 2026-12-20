@@ -111,6 +111,8 @@ const setup: SetupApi = {
     }
     if (action.type === "default_effort") general.default_effort = action.effort;
     if (action.type === "default_autonomy") general.default_autonomy = action.value;
+    if (action.type === "auto_archive_days") general.auto_archive_days = action.days;
+    if (action.type === "auto_delete_days") general.auto_delete_days = action.days;
     if (action.type === "automatic_checkpoints") general.automatic_checkpoints = action.enabled;
     if (action.type === "notifications") general.notifications = action.enabled;
     if (action.type === "sounds") general.sounds = action.enabled;

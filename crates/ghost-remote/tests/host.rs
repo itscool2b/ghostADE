@@ -35,7 +35,7 @@ use tokio_tungstenite::{
 };
 
 /// What Ghost for iPhone is offered, by name.
-const APP_FEATURES: [&str; 11] = [
+const APP_FEATURES: [&str; 14] = [
     "pickers",
     "inbox",
     "search",
@@ -47,6 +47,9 @@ const APP_FEATURES: [&str; 11] = [
     "attachments",
     "push",
     "activity",
+    "chat_images_v1",
+    "chat_accounts_v1",
+    "message_ids_v1",
 ];
 
 /// The links these tests make answer what agents ask, as links did before rights were chosen; the
@@ -64,6 +67,8 @@ const APPROVING_FULL: ghost_remote::bot::Rights = ghost_remote::bot::Rights {
 #[derive(Default)]
 struct App {
     frames: Mutex<HashMap<String, Frames>>,
+    /// A session update to include in both the snapshot and the attached page.
+    session: Mutex<Option<ghost_protocol::SessionInfo>>,
     statuses: Mutex<HashMap<String, Statuses>>,
     sent: Mutex<Vec<(String, String)>>,
     /// The full-control actions the app was asked for.
@@ -178,6 +183,42 @@ impl Bound {
 }
 
 impl Backend for Bound {
+    fn chat_accounts<'a>(
+        &'a self,
+        chat: &'a str,
+    ) -> BoxFuture<'a, Result<ghost_remote::wire::ChatAccounts, BackendError>> {
+        Box::pin(async move {
+            self.admitted()?;
+            if chat != "c1" {
+                return Err(BackendError::new(
+                    "invalid",
+                    "Only Claude chats have accounts.",
+                ));
+            }
+            Ok(ghost_remote::wire::ChatAccounts {
+                accounts: vec![ghost_remote::wire::Choice {
+                    name: "Work".into(),
+                    value: "a1".into(),
+                }],
+                current: "a1".into(),
+            })
+        })
+    }
+    fn switch_account<'a>(
+        &'a self,
+        chat: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            self.admitted()?;
+            self.app
+                .answered
+                .lock()
+                .expect("account")
+                .push(format!("switch {chat} {id}"));
+            Ok(())
+        })
+    }
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         self.app.clone().bound(profile)
     }
@@ -513,7 +554,7 @@ impl Backend for App {
                 .lock()
                 .expect("frames")
                 .insert(owner.into(), frames);
-            let items = match chat_id {
+            let mut items = match chat_id {
                 "big" | "wide" => (0..400).map(|seq| said(seq, &"x".repeat(4096))).collect(),
                 // One step larger than a sealed message carries: no page of it is small enough.
                 "huge" => vec![said(0, &"x".repeat(700 * 1024))],
@@ -521,6 +562,13 @@ impl Backend for App {
                 "edge" => (0..140).map(|seq| said(seq, &"x".repeat(4096))).collect(),
                 _ => vec![said(4, "Earlier answer")],
             };
+            let session = self.session.lock().expect("session").clone();
+            if let Some(info) = session.as_ref() {
+                items.push(HistoryItem {
+                    event: GhostEvent::SessionUpdated(info.clone()),
+                    ..said(5, "")
+                });
+            }
             // What the chat last failed with: nothing, a long text, a very long one.
             let failed = match chat_id {
                 "edge" => 40 * 1024,
@@ -531,10 +579,10 @@ impl Backend for App {
                 .then(|| json!({ "kind": "other", "message": "y".repeat(failed), "detail": null }));
             Ok(serde_json::from_value(json!({
                 "subscription_id": "s1",
-                "next_seq": 5,
+                "next_seq": if session.is_some() { 6 } else { 5 },
                 "snapshot": {
                     "chat": chat(chat_id, SessionStatus::Ready).chat,
-                    "session": ghost_protocol::SessionInfo::default(),
+                    "session": session.unwrap_or_default(),
                     "queue": [], "open_turn_id": null, "usage": null, "limits": null,
                     "last_error": last_error, "auth": null,
                     "storage": ghost_protocol::session::StorageStatus::default(),
@@ -1652,7 +1700,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
     assert_eq!(
         ready,
         json!({
-            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers"],
+            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],
             "look": { "theme": "claude", "appearance": "dark" },
         })
     );
@@ -4017,6 +4065,17 @@ async fn the_current_tools_send_and_wait_in_one_call_and_keep_a_links_level() {
     };
     let text = |answer: &Value| answer["text"].as_str().expect("text").to_owned();
 
+    for tool in ["chat_accounts", "switch_account"] {
+        let denied = call(
+            &mut relay,
+            &full,
+            tool,
+            json!({ "chat_id":"c1", "account_id":"a1" }),
+        )
+        .await;
+        assert_eq!(denied["error"], true);
+    }
+    assert!(rig.app.answered.lock().expect("accounts").is_empty());
     let listed = call(&mut relay, &chats, "chats", json!({})).await;
     assert_eq!(
         text(&listed),
@@ -4359,7 +4418,16 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
     // The same key on a browser's path is a browser's session, whatever the record says.
     let (mut tab, ready) =
         Browser::hello(&mut relay, "cccccccccccccccc", "device", &device, &key).await;
-    assert_eq!(ready["features"], json!(["pickers"]));
+    assert_eq!(
+        ready["features"],
+        json!([
+            "pickers",
+            "attachments",
+            "chat_images_v1",
+            "chat_accounts_v1",
+            "message_ids_v1"
+        ])
+    );
     assert!(ready.get("site").is_none(), "{ready}");
     let refused = tab.request(&mut relay, json!({ "op": "inbox" })).await;
     assert_eq!(refused["error"]["code"], "not_offered", "{refused}");
@@ -4413,7 +4481,16 @@ async fn a_browser_is_offered_what_it_was_whatever_it_says() {
     // A browser's path, so no mark from the relay: it only says it is the app.
     let (mut phone, ready) =
         Browser::hello(&mut relay, "aaaaaaaaaaaaaaaa", "pair", &pairing, &key).await;
-    assert_eq!(ready["features"], json!(["pickers"]));
+    assert_eq!(
+        ready["features"],
+        json!([
+            "pickers",
+            "attachments",
+            "chat_images_v1",
+            "chat_accounts_v1",
+            "message_ids_v1"
+        ])
+    );
     assert!(ready.get("site").is_none(), "{ready}");
     let paired = phone
         .request(
@@ -5104,10 +5181,6 @@ fn app_requests() -> Vec<Value> {
         json!({ "op": "task", "goal": "Fix it" }),
         json!({ "op": "tasks" }),
         json!({ "op": "task_cancel", "queued_id": "qabc" }),
-        json!({ "op": "upload_begin", "name": "a.png", "mime": "image/png", "size": 1, "sha256": "00" }),
-        json!({ "op": "upload_chunk", "upload_id": "u", "index": 0, "data": "QQ==" }),
-        json!({ "op": "upload_abort", "upload_id": "u" }),
-        json!({ "op": "image", "chat_id": "c1", "source": { "type": "stored", "sha256": "ab" } }),
         json!({ "op": "push_register", "token": "ab".repeat(32), "env": "sandbox" }),
         json!({ "op": "push_unregister" }),
         json!({ "op": "push_test" }),
@@ -5115,8 +5188,8 @@ fn app_requests() -> Vec<Value> {
     ]
 }
 
-/// A browser is offered none of the app's requests: each is answered `not_offered`, reaches
-/// nothing, and the session goes on. Photos it names with a message are not taken.
+/// A browser is offered none of the app's exclusive requests: each is answered `not_offered`, reaches
+/// nothing, and the session goes on. Photos are accepted only from this session.
 #[tokio::test]
 async fn a_browser_is_not_offered_what_only_the_app_is() {
     let rig = rig().await;
@@ -5132,25 +5205,22 @@ async fn a_browser_is_not_offered_what_only_the_app_is() {
         "{:?}",
         rig.app.answered.lock().expect("answered")
     );
-    // A message with photos is a message: its text must say something, and nothing is attached.
+    // No fallback to sending text alone for an invalid attachment.
     let empty = tab
         .request(
             &mut relay,
             json!({ "op": "send", "chat_id": "c1", "text": "", "attachments": ["u1"] }),
         )
         .await;
-    assert_eq!(empty["error"]["code"], "empty", "{empty}");
+    assert_eq!(empty["error"]["code"], "not_found", "{empty}");
     let sent = tab
         .request(
             &mut relay,
             json!({ "op": "send", "chat_id": "c1", "text": "Hi", "attachments": ["u1"] }),
         )
         .await;
-    assert_eq!(sent["ok"], true, "{sent}");
-    assert_eq!(
-        *rig.app.sent.lock().expect("sent"),
-        [("c1".to_owned(), "Hi".to_owned())]
-    );
+    assert_eq!(sent["error"]["code"], "not_found", "{sent}");
+    assert!(rig.app.sent.lock().expect("sent").is_empty());
     // Its pickers are what they were: no access levels.
     let options = tab
         .request(&mut relay, json!({ "op": "options", "chat_id": "c1" }))
@@ -5168,6 +5238,161 @@ async fn a_browser_is_not_offered_what_only_the_app_is() {
         true
     );
     relay.silent().await;
+}
+
+#[tokio::test]
+async fn sessions_never_expose_account_choices_in_snapshots_pages_or_frames() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, _, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let info = ghost_protocol::SessionInfo {
+        account_id: Some("private-id".into()),
+        account_switch: Some(Box::new(ghost_protocol::AccountSwitch {
+            account_id: Some("private-next-id".into()),
+            name: Some("private-name".into()),
+            waiting: true,
+        })),
+        queue_wait: Some(ghost_protocol::QueueWait::Starting {
+            account: Some("private-starting-name".into()),
+        }),
+        ..Default::default()
+    };
+    *rig.app.session.lock().expect("session") = Some(info.clone());
+    rig.app.listed.lock().expect("listed").push((
+        chat("c1", SessionStatus::Ready),
+        Some(vec![HistoryItem {
+            event: GhostEvent::SessionUpdated(info.clone()),
+            ..said(1, "")
+        }]),
+    ));
+    let opened = tab
+        .request(&mut relay, json!({ "op": "open", "chat_id": "c1" }))
+        .await;
+    assert_eq!(opened["data"]["history"]["items"][1]["seq"], 5);
+    assert_eq!(
+        opened["data"]["snapshot"]["session"]["queue_wait"]["reason"],
+        "starting"
+    );
+    assert!(!opened.to_string().contains("private-"));
+    let older = tab
+        .request(
+            &mut relay,
+            json!({ "op": "history", "chat_id": "c1", "before_seq": 4 }),
+        )
+        .await;
+    assert_eq!(older["data"]["items"][0]["seq"], 1);
+    assert!(!older.to_string().contains("private-"));
+    let frames = rig
+        .app
+        .frames
+        .lock()
+        .expect("frames")
+        .get("auracode-remote:aaaaaaaaaaaaaaaa")
+        .cloned()
+        .expect("following");
+    assert!(frames(&EventBatch {
+        chat_id: "c1".into(),
+        seq_start: 6,
+        events: vec![GhostEvent::SessionUpdated(info)],
+    }));
+    let live = tab.event(&mut relay).await;
+    assert_eq!(live["ev"], "frame");
+    assert!(live.to_string().contains("starting"));
+    assert!(!live.to_string().contains("private-"));
+}
+
+#[tokio::test]
+async fn only_a_granted_device_can_choose_saved_accounts_and_the_grant_is_live() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, id, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let (mut second, _, _) = pair_app(&rig, &mut relay, "bbbbbbbbbbbbbbbb").await;
+    let list = json!({ "op": "chat_accounts", "chat_id": "c1" });
+    let switch = json!({ "op": "switch_account", "chat_id": "c1", "account_id": "a1" });
+    for ask in [list.clone(), switch.clone()] {
+        assert_eq!(
+            tab.request(&mut relay, ask).await["error"]["code"],
+            "permission_required"
+        );
+    }
+    assert!(rig.service.set_account_switching(&id, true).expect("grant"));
+    assert_eq!(
+        second.request(&mut relay, list.clone()).await["error"]["code"],
+        "permission_required"
+    );
+    assert_eq!(
+        tab.request(&mut relay, list.clone()).await["data"],
+        json!({ "accounts": [{ "value": "a1", "name": "Work" }], "current": "a1" })
+    );
+    for invalid in [
+        json!({ "op": "switch_account", "chat_id": "c1", "account_id": "gone" }),
+        json!({ "op": "switch_account", "chat_id": "c2", "account_id": "a1" }),
+    ] {
+        assert_eq!(
+            tab.request(&mut relay, invalid).await["error"]["code"],
+            "invalid"
+        );
+    }
+    assert_eq!(tab.request(&mut relay, switch.clone()).await["ok"], true);
+    assert!(
+        rig.service
+            .set_account_switching(&id, false)
+            .expect("revoke")
+    );
+    for ask in [list, switch] {
+        assert_eq!(
+            tab.request(&mut relay, ask).await["error"]["code"],
+            "permission_required"
+        );
+    }
+    assert_eq!(*rig.app.answered.lock().expect("account"), ["switch c1 a1"]);
+}
+
+#[tokio::test]
+async fn browser_images_are_session_bound_and_retries_do_not_duplicate_messages() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, _, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let (mut other, _, _) = pair(&rig, &mut relay, "bbbbbbbbbbbbbbbb").await;
+    let id = stage(&mut tab, &mut relay, "photo.jpg", &vec![7; 60_000]).await;
+    let send = json!({ "op": "send", "chat_id": "c1", "text": "", "attachments": [id], "message_id": "M123456789012345" });
+    assert_eq!(
+        other.request(&mut relay, send.clone()).await["error"]["code"],
+        "not_found"
+    );
+    let sent = tab.request(&mut relay, send.clone()).await;
+    assert_eq!(sent["ok"], true, "{sent}");
+    assert_eq!(tab.request(&mut relay, send).await["data"], sent["data"]);
+    let source = json!({"type": "stored", "sha256": "ab"});
+    assert_eq!(
+        tab.request(
+            &mut relay,
+            json!({ "op": "image", "chat_id": "c1", "source": source })
+        )
+        .await["ok"],
+        true
+    );
+    for source in [
+        json!({"type":"project","path":"secret.png"}),
+        json!({"path":"other.png"}),
+    ] {
+        assert_eq!(
+            tab.request(
+                &mut relay,
+                json!({ "op": "image", "chat_id": "c1", "source": source })
+            )
+            .await["error"]["code"],
+            "invalid"
+        );
+    }
+    let create = json!({ "op": "create", "folder_id":"f1", "text":"Start", "message_id":"C123456789012345" });
+    let created = tab.request(&mut relay, create.clone()).await;
+    assert_eq!(created["ok"], true, "{created}");
+    assert_eq!(
+        tab.request(&mut relay, create).await["data"],
+        created["data"]
+    );
+    assert_eq!(rig.app.sent.lock().expect("sent").len(), 2);
 }
 
 /// What the app asks of a chat reaches the action the window's own control does, checked first:
