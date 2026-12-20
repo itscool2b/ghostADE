@@ -1,11 +1,17 @@
 import { WingSprite } from "../home/Sprite";
+import { pageMeta } from "../meta";
 import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Page } from "../ui";
 import { ConnectionsSketch } from "./sketches";
 
-export const meta = () => [{ title: "Ghost Plus · More remote connections" }];
+export const meta = () =>
+  pageMeta({
+    title: "Ghost Plus · More remote connections",
+    description: FREE_FOR_NOW,
+    path: "/plus",
+  });
 
-/** The account-gated page also handles a cancelled checkout. No billing actions on the web. */
+/** The public plan page also handles a cancelled checkout. No billing actions on the web. */
 export default function Plus() {
   return (
     <Page

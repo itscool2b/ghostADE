@@ -7,6 +7,22 @@ import { fileURLToPath } from "node:url";
 import { counted } from "../app/counted.ts";
 
 const root = new URL("../build/client/", import.meta.url);
+const site = "https://onghost.dev";
+const sitemapPaths = ["", "download", "changelog", "privacy", "terms", "third-party-notices"];
+const indexable = [...sitemapPaths, "plus"];
+const noindex = ["remote", "admin", "plus/done", "404"];
+const allPages = [...indexable, ...noindex];
+
+function pageHtml(path) {
+  return readFile(new URL(path ? `${path}/index.html` : "index.html", root), "utf8");
+}
+
+async function pageHead(path) {
+  const head = /<head>([\s\S]*?)<\/head>/.exec(await pageHtml(path))?.[1];
+  assert.ok(head, `/${path} has a head`);
+  return head;
+}
+
 /** The committed catalog: `{ release: null }` until installers are published, then one release. */
 const { release } = JSON.parse(
   await readFile(new URL("../app/release-catalog.json", import.meta.url), "utf8"),
@@ -421,7 +437,7 @@ test("every page links the public repository from its header, menu and footer", 
     );
   }
 });
-test("static CSP authorizes only the emitted inline framework scripts", async () => {
+test("static CSP hashes every inline script block, including JSON-LD", async () => {
   const headers = await readFile(new URL("_headers", root), "utf8");
   assert.match(headers, /frame-ancestors 'none'/);
   assert.doesNotMatch(headers, /script-src[^;]*'unsafe-inline'/);
@@ -437,47 +453,39 @@ test("static CSP authorizes only the emitted inline framework scripts", async ()
   assert.match(policy, /script-src 'self'(?: 'sha256-[A-Za-z0-9+/]+=*')*;/);
   assert.doesNotMatch(headers, /https?:\/\//);
   assert.ok(headers.split("\n").every((line) => line.length <= 2000));
-  for (const path of [
-    "",
-    "download/",
-    "privacy/",
-    "terms/",
-    "changelog/",
-    "remote/",
-    "plus/",
-    "plus/done/",
-    "third-party-notices/",
-    "404/",
-  ]) {
-    const html = await readFile(new URL(`${path}index.html`, root), "utf8");
+  for (const path of allPages) {
+    const html = await pageHtml(path);
     for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
       if (!/\bsrc\s*=/.test(match[1]) && match[2])
         assert.ok(
-          headers.includes(`'sha256-${createHash("sha256").update(match[2]).digest("base64")}'`),
+          policy.includes(`'sha256-${createHash("sha256").update(match[2]).digest("base64")}'`),
           path,
         );
     }
   }
 });
 
-test("the Ghost Plus pages say what the plan is and are linked from no other page", async () => {
-  const plus = await readFile(new URL("plus/index.html", root), "utf8");
+test("Ghost Plus describes both plans and has no links from pages served everywhere", async () => {
+  const plus = await pageHtml("plus");
+  const lead = /<p class="page-lead">([^<]+)<\/p>/.exec(plus)?.[1];
   // The numbers the site's Worker enforces (apps/web-worker/src/account.rs).
   assert.match(plus, /Connections at once<\/th><td>2<\/td><td>25<\/td>/);
   assert.match(
-    plus,
+    lead,
     /Remote access is free for now\. From late January or early February 2027, more than 2 connections at once will need a paid plan\./,
   );
+  assert.ok(plus.includes(`<meta name="description" content="${lead}"/>`));
   assert.match(plus, /free Ghost account gives you 25 connections at once/);
   assert.match(plus, /\$5/);
   assert.match(plus, /\$48 a year/);
   // Beside its title, the connections drawn by hand.
   assert.match(plus, /<span class="boil sketch plus-sketch" data-boil="always"/);
-  const done = await readFile(new URL("plus/done/index.html", root), "utf8");
+  const done = await pageHead("plus/done");
   assert.match(done, /<meta name="robots" content="noindex, nofollow"/);
   // They are served only where accounts are on, so no page that is always served leads to one.
-  for (const path of ["", "download/", "privacy/", "terms/", "changelog/", "404/"]) {
-    const html = await readFile(new URL(`${path}index.html`, root), "utf8");
+  for (const path of allPages) {
+    if (path === "plus" || path === "plus/done") continue;
+    const html = await pageHtml(path);
     assert.doesNotMatch(html, /href="\/plus\b/, path);
   }
   const headers = await readFile(new URL("_headers", root), "utf8");
@@ -620,38 +628,89 @@ test("link previews show the app, and each page gives its own title, line and ad
   // The card: the opening in miniature, a 1200x630 JPEG (scripts/product-images.mjs).
   const card = await readFile(new URL("og.jpg", root));
   assert.deepEqual(jpegSize(card), { width: 1200, height: 630 });
-  for (const [path, address] of [
-    ["", "https://onghost.dev/"],
-    ["download/", "https://onghost.dev/download"],
-    ["changelog/", "https://onghost.dev/changelog"],
-  ]) {
-    const html = await readFile(new URL(`${path}index.html`, root), "utf8");
-    assert.match(html, /<meta property="og:image" content="https:\/\/onghost\.dev\/og\.jpg"\/>/);
-    assert.match(html, /<meta property="og:image:width" content="1200"\/>/);
-    assert.match(html, /<meta property="og:image:height" content="630"\/>/);
-    assert.match(html, /<meta name="twitter:card" content="summary_large_image"\/>/);
-    const title = /<title>([^<]+)<\/title>/.exec(html)?.[1];
-    const line = /<meta name="description" content="([^"]+)"\/>/.exec(html)?.[1];
-    assert.ok(title && line, path);
-    assert.ok(html.includes(`<meta property="og:title" content="${title}"/>`), path);
-    assert.ok(html.includes(`<meta property="og:description" content="${line}"/>`), path);
-    assert.ok(html.includes(`<meta property="og:url" content="${address}"/>`), path);
-    assert.ok(html.includes(`<link rel="canonical" href="${address}"/>`), path);
+  for (const path of indexable) {
+    const head = await pageHead(path);
+    const address = `${site}/${path}`;
+    const one = (pattern) => {
+      const matches = [...head.matchAll(pattern)];
+      assert.equal(matches.length, 1, `${address} should have one ${pattern}`);
+      return matches[0][1];
+    };
+    const meta = (key) => {
+      const attr = key.startsWith("og:") ? "property" : "name";
+      return one(new RegExp(`<meta ${attr}="${key}" content="([^"]+)"/>`, "g"));
+    };
+    const title = one(/<title>([^<]+)<\/title>/g);
+    const description = meta("description");
+    assert.equal(one(/<link rel="canonical" href="([^"]+)"\/>/g), address);
+    assert.equal(meta("og:url"), address);
+    assert.equal(meta("og:site_name"), "Ghost ADE");
+    assert.equal(meta("og:type"), "website");
+    assert.equal(meta("og:image:width"), "1200");
+    assert.equal(meta("og:image:height"), "630");
+    assert.equal(meta("twitter:card"), "summary_large_image");
+    assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
+    for (const prefix of ["og", "twitter"]) {
+      assert.equal(meta(`${prefix}:title`), title);
+      assert.equal(meta(`${prefix}:description`), description);
+      assert.equal(meta(`${prefix}:image`), `${site}/og.jpg`);
+    }
   }
 });
 
-test("search engines get the site's pages and nothing else", async () => {
+test("the home page describes the site and desktop app in JSON-LD", async () => {
+  const head = await pageHead("");
+  const blocks = [...head.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  assert.equal(blocks.length, 1);
+  const json = blocks[0][1];
+  assert.doesNotMatch(json, /[<>&\u2028\u2029]/);
+  assert.deepEqual(JSON.parse(json), {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "Ghost ADE",
+    url: `${site}/`,
+    mainEntity: {
+      "@type": "SoftwareApplication",
+      name: "Ghost ADE",
+      url: `${site}/`,
+      description: /<meta name="description" content="([^"]+)"/.exec(head)[1],
+      image: `${site}/og.jpg`,
+      operatingSystem: ["Windows", "macOS", "Linux"],
+      isAccessibleForFree: true,
+      license: "https://github.com/itscool2b/ghostADE/blob/main/LICENSE",
+    },
+  });
+});
+
+test("the sitemap lists only indexable pages served everywhere", async () => {
+  // A new prerendered page needs an explicit decision about indexing.
+  const pages = (await readdir(root, { recursive: true })).filter((file) =>
+    file.endsWith("index.html"),
+  );
+  assert.deepEqual(pages.sort(), allPages.map((path) => join(path, "index.html")).sort());
   const robots = await readFile(new URL("robots.txt", root), "utf8");
   assert.equal(robots, "User-agent: *\nAllow: /\n\nSitemap: https://onghost.dev/sitemap.xml\n");
   const sitemap = await readFile(new URL("sitemap.xml", root), "utf8");
-  const listed = [...sitemap.matchAll(/<loc>https:\/\/onghost\.dev\/([^<]*)<\/loc>/g)].map(
-    (match) => match[1],
+  const listed = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(
+    listed,
+    sitemapPaths.map((path) => `${site}/${path}`),
   );
-  assert.deepEqual(listed, ["", "download", "changelog", "privacy", "terms"]);
-  // Each is a page the site builds, served to everyone and indexed.
-  for (const path of listed) {
-    const html = await readFile(new URL(`${path ? `${path}/` : ""}index.html`, root), "utf8");
-    assert.doesNotMatch(html, /<meta name="robots"/, path);
+  const headers = await readFile(new URL("_headers", root), "utf8");
+  const blocked = headers
+    .split("\n\n")
+    .filter((rule) => rule.includes("X-Robots-Tag: noindex"))
+    .map((rule) => rule.split("\n")[0]);
+  assert.deepEqual(blocked.sort(), ["/404*", "/admin*", "/plus/done*", "/remote*"]);
+  for (const path of indexable) {
+    const head = await pageHead(path);
+    assert.doesNotMatch(head, /<meta name="robots"/, path);
+    if (path) assert.doesNotMatch(head, /application\/ld\+json/, path);
+  }
+  for (const path of noindex) {
+    const head = await pageHead(path);
+    assert.match(head, /<meta name="robots" content="noindex(?:, nofollow)?"\/>/, path);
+    assert.doesNotMatch(head, /rel="canonical"|application\/ld\+json/, path);
   }
 });
 
