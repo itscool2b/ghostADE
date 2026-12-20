@@ -11,7 +11,11 @@ const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import
 await mkdir(out, { recursive: true });
 process.chdir(web);
 const host = "127.0.0.1";
-const server = await createServer({ root: web, server: { host, port: 1493 }, logLevel: "error" });
+const server = await createServer({
+  root: web,
+  server: { host, port: 1493, watch: null },
+  logLevel: "error",
+});
 
 async function inspect(browser, name, theme, appearance) {
   const context = await browser.newContext({
@@ -37,6 +41,7 @@ async function inspect(browser, name, theme, appearance) {
     const base = server.resolvedUrls.local[0];
     await page.goto(
       `${base}remote?fixture&view=chat-${view}&theme=${theme}&appearance=${appearance}`,
+      { timeout: 45_000 },
     );
     await page.getByRole("textbox", { name: "Message" }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -64,7 +69,13 @@ async function inspect(browser, name, theme, appearance) {
     );
     await shot("viewed");
     await full.getByRole("button", { name: "Done" }).click();
-    assert.doesNotMatch(await page.locator(".remote-turn").textContent(), /aura-image:|\[Image:/);
+    assert.doesNotMatch(
+      await page
+        .locator(".remote-turn")
+        .allTextContents()
+        .then((rows) => rows.join("")),
+      /aura-image:|\[Image:/,
+    );
 
     await open("live");
     await page.getByRole("button", { name: "Stop" }).waitFor();

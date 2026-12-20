@@ -8,15 +8,16 @@
  * five steps takes well under its 15 minutes on an ordinary runner and fits them on a slow one.
  * Part 5 also opens paired chat on the website's own fixture server.
  * Usage: node scripts/check-fixture-suite.mjs [--server URL] [--part 1|2|3|4|5]
+ *        node scripts/check-fixture-suite.mjs --only images,browser,remote-ui
  */
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, part: { type: "string" } },
+  options: { server: { type: "string" }, part: { type: "string" }, only: { type: "string" } },
 });
 const PARTS = { 1: [0, 7], 2: [7, 9], 3: [9, 10], 4: [10, 13], 5: [13, Infinity] };
 if (values.part !== undefined && !Object.hasOwn(PARTS, values.part))
@@ -72,7 +73,18 @@ try {
     "../../web/tests/remote-ui.mjs",
   ];
   const part = values.part === undefined ? scripts : scripts.slice(...PARTS[values.part]);
-  for (const script of part) {
+  const checks =
+    values.only === undefined
+      ? part
+      : values.only.split(",").map((name) => {
+          const script = part.find(
+            (path) => basename(path, ".mjs").replace(/^check-/, "") === name,
+          );
+          if (!script) throw new Error(`Unknown fixture: ${name}`);
+          return script;
+        });
+  for (const script of checks) {
+    console.log(`Running ${script}`);
     await new Promise((complete, reject) => {
       const check = spawn(process.execPath, [resolve(app, "scripts", script)], {
         cwd: app,
