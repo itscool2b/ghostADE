@@ -393,7 +393,7 @@ export function Tour({
   // Escape also works in the brief gap between stops. Let open controls own their own key.
   useEffect(() => {
     if (leaving) return;
-    const escape = (event: globalThis.KeyboardEvent) => {
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
@@ -407,8 +407,8 @@ export function Tour({
       if (phase === "flight") end("stopped");
       else onDecline();
     };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
   }, [phase, leaving, end, onDecline]);
 
   const over = { [OVER_BROWSER]: "" };

@@ -26,17 +26,17 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
-import { formatDuration } from "../../../desktop/src/lib/format";
+import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
-import { workFold, workedLabel } from "../../../desktop/src/lib/chat/workFold";
-import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import {
   type RenderedItem,
   type RenderedSegment,
   renderCache,
   stopReasonLabel,
 } from "../../../desktop/src/lib/chat/transcript";
+import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
+import { formatDuration } from "../../../desktop/src/lib/format";
 import {
   type Look,
   type OpenChat,
@@ -45,19 +45,19 @@ import {
   RemoteClient,
   type State,
 } from "../remote/client";
-import { takePairingLink } from "../remote/link";
-import { Markdown } from "../remote/markdown";
-import { ChatPickers } from "../remote/pickers";
-import { Sheet } from "../remote/sheet";
-import { draftFor, type Draft } from "../remote/messages";
 import {
+  AgentMessage,
   PhotoPicker,
   PhotoStrip,
   SentMessage,
   StepOutput,
-  AgentMessage,
   UploadProgress,
 } from "../remote/images";
+import { takePairingLink } from "../remote/link";
+import { Markdown } from "../remote/markdown";
+import { type Draft, draftFor } from "../remote/messages";
+import { ChatPickers } from "../remote/pickers";
+import { Sheet } from "../remote/sheet";
 import { keepsPairings, loadHosts, type SavedHost } from "../remote/storage";
 // The desktop's themes (Ghost's colorways and one per agent): the page wears its computer's.
 import "@ghost/ui/themes.css";
@@ -1559,6 +1559,8 @@ function Steps({
                 return content.output;
               case "diff":
                 return [content.path, content.new_text].join("\n");
+              default:
+                return "";
             }
           })
           .filter(Boolean)

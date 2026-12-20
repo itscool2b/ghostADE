@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { mayHaveAttachments, presentMessage } from "../../../desktop/src/lib/chat/messageMedia";
 import type { ChatImageContext } from "../../../desktop/src/bindings";
+import { mayHaveAttachments, presentMessage } from "../../../desktop/src/lib/chat/messageMedia";
 import { withoutBinary } from "../../../desktop/src/lib/chat/stepText";
 import type { RemoteClient } from "./client";
 import { Markdown } from "./markdown";
@@ -8,10 +8,10 @@ import {
   type Draft,
   type DraftValue,
   IMAGE_TYPES,
-  type PreviewSource,
   type MessageAttachments,
-  storedPictures,
+  type PreviewSource,
   previewUrl,
+  storedPictures,
 } from "./messages";
 import { Sheet } from "./sheet";
 
@@ -355,10 +355,9 @@ export function StepOutput({
       {body.trim() && <pre>{body}</pre>}
       {pictures.length > 0 && !images && <p>Image saved on the computer.</p>}
       {images &&
-        pictures.map(({ name, hash }, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: streamed entries only append
+        pictures.map(({ name, hash }) => (
           <Preview
-            key={`${hash}:${index}`}
+            key={`${hash}:${name}`}
             client={client}
             chatId={chatId}
             name={name}
@@ -385,10 +384,9 @@ export const AgentMessage = memo(function AgentMessage({
       {parts.body.trim() && <Markdown text={parts.body} />}
       {!images && parts.pictures.length > 0 && <p>Image saved on the computer.</p>}
       {images &&
-        parts.pictures.map(({ name, hash }, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: streamed entries only append
+        parts.pictures.map(({ name, hash }) => (
           <Preview
-            key={`${hash}:${index}`}
+            key={`${hash}:${name}`}
             client={client}
             chatId={chatId}
             name={name}

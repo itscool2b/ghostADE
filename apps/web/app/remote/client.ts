@@ -38,9 +38,9 @@ import {
 import { Channel, decode, encode, importSecret, randomBytes } from "./channel";
 import {
   type DraftValue,
+  type MessageAttachments,
   type Preview,
   type PreviewSource,
-  type MessageAttachments,
   updateQueue,
   withPhotos,
 } from "./messages";

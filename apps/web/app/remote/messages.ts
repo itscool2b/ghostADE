@@ -18,8 +18,12 @@ export function storedPictures(text: string) {
     /!\[([^\]\n]*)\]\((?:<aura-image:([a-f0-9]{64})>|aura-image:([a-f0-9]{64}))\)/g,
     (all: string, name: string, wrapped?: string, plain?: string) => {
       const hash = wrapped ?? plain;
-      if (!hash || pictures.length >= MAX_IMAGES) return all;
-      pictures.push({ name: name || "Image", hash });
+      if (!hash) return all;
+      const label = name || "Image";
+      // Drivers can repeat the same saved preview in their progress and result blocks.
+      if (pictures.some((item) => item.hash === hash && item.name === label)) return "";
+      if (pictures.length >= MAX_IMAGES) return "[Additional image saved on the computer]";
+      pictures.push({ name: label, hash });
       return "";
     },
   );

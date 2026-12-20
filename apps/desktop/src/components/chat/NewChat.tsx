@@ -37,7 +37,7 @@ import { holdFirstMessage } from "../../lib/chat/firstMessage";
 import { chosenMatch, projectSourceFolder } from "../../lib/chat/newChatContext";
 import { WorktreeChoice } from "../../lib/chat/worktreeChoice";
 import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib/chatInterface";
-import { stagingApi, type StagingTransport } from "../../lib/composer";
+import { type StagingTransport, stagingApi } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";

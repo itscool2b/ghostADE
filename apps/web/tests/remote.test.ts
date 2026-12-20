@@ -267,5 +267,10 @@ test("step images recognize canonical saved Markdown and never load a file path 
     { name: "Frame", hash },
   ]);
   assert.equal(storedPictures(`![Invalid](<aura-image:${hash}x>)`).pictures.length, 0);
-  assert.equal(storedPictures(inline.repeat(16)).pictures.length, 8);
+  assert.deepEqual(storedPictures(inline.repeat(16)).pictures, [{ name: "Page", hash }]);
+  const many = storedPictures(
+    Array.from({ length: 16 }, (_, index) => inline.replace("Page", `Page ${index}`)).join("\n"),
+  );
+  assert.equal(many.pictures.length, 8);
+  assert.doesNotMatch(many.body, /aura-image/);
 });
