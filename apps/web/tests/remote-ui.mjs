@@ -1,20 +1,25 @@
 // The paired browser's presentation over a synthetic host. No native profile or live relay.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
-import { createServer } from "vite";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
-process.chdir(web);
 const host = "127.0.0.1";
-const server = await createServer({
-  root: web,
-  server: { host, port: 1493, watch: null },
-  logLevel: "error",
+const base = `http://${host}:1493/`;
+// React Router's development plugins can keep Node alive after Vite closes. Give the
+// fixture its own process, like the desktop suite, and stop only that process on exit.
+const require = createRequire(import.meta.url);
+const vite = join(dirname(require.resolve("vite/package.json")), "bin/vite.js");
+const server = spawn(process.execPath, [vite, "--host", host, "--port", "1493", "--strictPort"], {
+  cwd: web,
+  windowsHide: true,
+  stdio: ["ignore", "inherit", "inherit"],
 });
 
 async function inspect(browser, name, theme, appearance) {
@@ -38,7 +43,6 @@ async function inspect(browser, name, theme, appearance) {
     });
   };
   const open = async (view) => {
-    const base = server.resolvedUrls.local[0];
     await page.goto(
       `${base}remote?fixture&view=chat-${view}&theme=${theme}&appearance=${appearance}`,
       { timeout: 45_000 },
@@ -111,7 +115,17 @@ async function inspect(browser, name, theme, appearance) {
 }
 
 try {
-  await server.listen();
+  const deadline = Date.now() + 45_000;
+  for (;;) {
+    if (server.exitCode !== null) throw new Error("The paired browser server stopped");
+    try {
+      if ((await fetch(base, { signal: AbortSignal.timeout(5000) })).ok) break;
+    } catch {
+      // Waiting for the dev server to bind.
+    }
+    if (Date.now() > deadline) throw new Error("The paired browser server did not start");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   for (const [name, launcher] of Object.entries({ chromium, webkit })) {
     const browser = await launcher.launch();
     try {
@@ -125,5 +139,5 @@ try {
     }
   }
 } finally {
-  await server.close();
+  server.kill();
 }
