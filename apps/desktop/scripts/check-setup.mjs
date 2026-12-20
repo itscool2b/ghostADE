@@ -237,6 +237,12 @@ try {
         "create-bot:Hermes",
       ]);
       await settled(page);
+      assert.ok(
+        await page
+          .locator(".setup-scroll")
+          .evaluate((box) => box.scrollHeight <= box.clientHeight + 1),
+        `${engine}: both optional tools fit when the assistant picker is open`,
+      );
       await page.screenshot({ path: resolve(out, `${engine}-assistant.png`) });
       assert.deepEqual(
         (await new AxeBuilder({ page }).analyze()).violations,

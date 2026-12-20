@@ -541,7 +541,9 @@ export function Onboarding({
                                   <BotMark bot={bot.id} size={36} />
                                   <span>
                                     <strong>{bot.name}</strong>
-                                    <span>{linked ? "Linked" : bot.maker}</span>
+                                    {linked || bot.maker !== bot.name ? (
+                                      <span>{linked ? "Linked" : bot.maker}</span>
+                                    ) : null}
                                   </span>
                                   {linked ? (
                                     <Check

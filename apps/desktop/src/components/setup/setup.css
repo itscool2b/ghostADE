@@ -57,7 +57,8 @@
 
 /* Keep the wing, drawing and actions anchored as the roster and the optional tools open. */
 .setup-column {
-  --setup-height: clamp(484px, calc(100dvh - var(--g-space-128)), 576px);
+  /* Leave room for both rows with the assistant picker open on taller displays. */
+  --setup-height: clamp(484px, calc(100dvh - var(--g-space-128)), 640px);
   --setup-pad: var(--g-space-32);
   position: relative;
   z-index: 1;
@@ -292,7 +293,7 @@
 @keyframes setup-land {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--g-space-8));
   }
   to {
     opacity: 1;
