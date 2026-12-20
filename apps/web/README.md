@@ -76,8 +76,14 @@ handoff is a real still and the agent list, seven workspace views, game frames, 
 in its frame like Privacy and Terms, the verified text prerendered from
 `virtual:third-party-notices`. The changelog page is built from the repository's `CHANGELOG.md` by
 `scripts/changelog.ts`, by month, each change linked to its pull request. Reduced motion holds
-everything in place. A missing page is the styled `/404`, which the Worker serves with status 404;
-`public/robots.txt` and `public/sitemap.xml` list the public pages.
+everything in place. The Worker serves the styled `/404` with status 404 for a missing page.
+
+`public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, download, changelog,
+privacy, terms and third-party notices pages. These pages and the public Ghost Plus plan page
+(`/plus`) use `pageMeta` for their canonical URLs and link previews. `/plus` is indexable but stays
+out of the sitemap because the Worker serves it only where accounts are on and no page served
+everywhere links to it. The confirmation page after payment (`/plus/done`), `/remote`, `/admin` and
+`/404` carry `noindex` in both the HTML and response headers.
 
 ## Deployment prerequisites
 
@@ -89,7 +95,7 @@ Installers are published by the `Publish` workflow, started once a piece of work
 `app/release-catalog.json`. Production styling deploys automatically from main after merge through Cloudflare Workers Builds;
 verify the deployment against the merged commit. Deploy only one website implementation per route
 and rebuild from the final integrated source. The generated `_headers` supplies a hash-based CSP
-for the exact prerendered framework scripts. Rebuild headers
+for all prerendered inline script blocks, including the home page's JSON-LD. Rebuild headers
 whenever HTML changes. No third-party script or frame origin is permitted; the only other origin
 the pages may connect to is the relay's WebSocket on the site's own hosts.
 

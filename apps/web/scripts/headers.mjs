@@ -1,4 +1,4 @@
-// Build-time platform glue: hash the framework's prerendered hydration scripts for a static CSP.
+// Hash every prerendered inline script block, including the home page's JSON-LD, for the static CSP.
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
