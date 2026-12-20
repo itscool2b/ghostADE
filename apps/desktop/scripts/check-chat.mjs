@@ -1709,6 +1709,10 @@ async function inspect(engine, launcher) {
     await page.waitForFunction(() => window.queuePreview.calls().includes("resumeQueue"));
     // A failed start retries from the queue; a missing worktree opens Recreate folder's review.
     await page.goto(`${url}/?preview=queue-failed`);
+    await page.getByTestId("error-retry").waitFor();
+    const failedFooter = page.locator('[data-testid="turn-footer"][data-reason="error"]');
+    await failedFooter.getByRole("button", { name: "Review prompt" }).waitFor();
+    assert.equal(await failedFooter.getByRole("button", { name: "Retry" }).count(), 0);
     await page.getByTestId("queue-start").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("start"));
     await page.goto(`${url}/?preview=queue-missing`);

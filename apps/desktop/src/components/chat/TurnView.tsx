@@ -358,10 +358,13 @@ function Footer({
     .map((item) => item.text)
     .join("\n\n");
   const receipt = [agentName, ...parts].join("\n");
-  // Grok's row: the actions as quiet icons, then the time. A turn that ended normally says only
-  // its time; any other ending says how it ended. Tokens and cost wait in the receipt and the hint.
-  const meta = [end.stopReason === "end_turn" ? null : reason, duration].filter(Boolean);
+  // The card offers to restart the session. Retrying the prompt opens a separate review.
+  const errorCard =
+    end.stopReason === "error" && segment.items.some((item) => item.kind === "error");
+  const retryLabel = errorCard ? "Review prompt" : "Retry";
   const endedEarly = end.stopReason !== "end_turn";
+  const showReason = endedEarly && !errorCard;
+  const meta = [showReason ? reason : null, duration].filter(Boolean);
   const StatusIcon =
     end.stopReason === "error" || end.stopReason === "refusal" ? CircleAlert : CircleStop;
   return (
@@ -378,12 +381,12 @@ function Footer({
           <button
             type="button"
             className={endedEarly ? "g-button g-button-ghost g-button-24" : "chat-action"}
-            aria-label="Retry"
+            aria-label={retryLabel}
             title="Review and retry this turn"
             onClick={() => onContinue({ type: "retry", turn_id: segment.turnId as string })}
           >
             <RotateCcw size={endedEarly ? 14 : 16} aria-hidden="true" />
-            {endedEarly ? "Retry" : null}
+            {endedEarly ? retryLabel : null}
           </button>
           <button
             type="button"
@@ -399,7 +402,7 @@ function Footer({
       <CopyAction text={receipt} label="Copy turn receipt" icon={<ReceiptText size={16} />} />
       {meta.length ? (
         <span className="chat-footer-meta" title={parts.join(" · ")}>
-          {endedEarly ? <StatusIcon size={14} aria-hidden="true" /> : null}
+          {showReason ? <StatusIcon size={14} aria-hidden="true" /> : null}
           {meta.join(" · ")}
         </span>
       ) : (
