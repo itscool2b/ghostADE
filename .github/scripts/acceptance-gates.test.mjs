@@ -176,6 +176,27 @@ test("unsigned packages use exact bindings and need no release secret or updater
   assert.equal(config.bundle.macOS.signingIdentity, undefined);
 });
 
+test("only the main Mac release job can request Apple credentials and attest notarization", () => {
+  const publish = read(".github/workflows/publish.yml");
+  const [before, rest] = publish.split("\n  macos:\n");
+  const [mac, after] = rest.split("\n  publish:\n");
+  assert.doesNotMatch(
+    [before, after, ci, build].join("\n"),
+    /secrets\.APPLE_|environment: apple-signing/u,
+  );
+  assert.match(mac, /if: github\.ref == 'refs\/heads\/main' && needs\.plan\.outputs\.publish/u);
+  assert.match(mac, /environment: apple-signing/u);
+  assert.doesNotMatch(mac, /APPLE_SIGNING_IDENTITY=-|--no-sign|--no-staple/u);
+  const compile = mac.indexOf("bundle --no-bundle");
+  const credential = mac.indexOf("APPLE_CERTIFICATE:");
+  const bundle = mac.indexOf("exec tauri bundle");
+  const verify = mac.indexOf("bash .github/scripts/verify-macos.sh");
+  assert.ok(compile > 0 && credential > compile && bundle > credential);
+  assert.ok(verify > bundle && mac.indexOf("*upload") > verify);
+  assert.match(after, /needs: \[plan, bundle, macos\]/u);
+  assert.match(after, /RELEASE_MACOS_NOTARIZED: "true"/u);
+});
+
 test("Windows uses a pinned external bridge, matching runtime and separate evidence", () => {
   assert.match(ci, /cargo install tauri-driver --version 2\.1\.0 --locked/u);
   assert.match(ci, /prepare-webdriver\.ps1 -OutputDirectory/u);
