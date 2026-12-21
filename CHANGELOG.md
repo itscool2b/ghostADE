@@ -10,6 +10,10 @@ that changes the app adds its own line in the same pull request; see "Changelog"
 [docs/developing-in-ghost.md](docs/developing-in-ghost.md). `node .github/scripts/check-changelog.mjs`
 checks the format, and with `--dates` checks each day against the time GitHub says it merged.
 
+## 2026-12-21
+
+- Comfortable is now the default chat text size. New profiles start with larger text and more space between lines. Ghost keeps your saved size. You can switch to Compact in Settings under Appearance. ([#301](https://github.com/itscool2b/ghostADE/pull/301))
+
 ## 2026-12-19
 
 - Chat history controls, attachment previews and a redesigned remote chat. Drag the divider to resize the browser. Open images in an agent’s steps and see what to try when a task fails. From a paired phone, change agents, thinking levels or saved Claude accounts with permission. A shorter setup and guided tour help you get started. Ghost archives idle chats after 10 days. You can change that in Settings and opt into deleting automatically archived chats. ([#299](https://github.com/itscool2b/ghostADE/pull/299))

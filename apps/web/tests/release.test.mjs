@@ -81,6 +81,7 @@ try {
   const home = await readFile(join(app, "build/client/index.html"), "utf8");
   assert.match(home, /data-preview="chat"/);
   assert.match(home, /Comfortable chat text/);
+  assert.ok(home.includes('href="/changelog#change-301"'));
   const catalog = JSON.parse(await readFile(join(stage, "downloads.json"), "utf8"));
   assert.match(html, /Staging preview/);
   assert.doesNotMatch(html, /Installer coming soon|Not published/);

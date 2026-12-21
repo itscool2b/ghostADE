@@ -6,7 +6,7 @@ const releases = [
     name: "chat",
     title: "Comfortable chat text",
     text: "New profiles start with larger text and more space between lines. Ghost keeps your saved size.",
-    pull: null,
+    pull: 301,
   },
   {
     name: "remote-chat",
@@ -45,7 +45,7 @@ export function Shipped() {
             key={name}
             className="release-card"
             data-preview={name}
-            href={pull ? `/changelog#change-${pull}` : "/changelog"}
+            href={`/changelog#change-${pull}`}
           >
             <div aria-hidden="true" className="release-art">
               <Shot name={name} alt="" />
