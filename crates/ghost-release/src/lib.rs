@@ -43,6 +43,9 @@ pub struct ReleasePlan {
     /// Set only after both Windows jobs verified the app and NSIS installer.
     #[serde(default)]
     pub windows_signed: bool,
+    /// Set only after the Mac job verified the updater app and the mounted disk image.
+    #[serde(default)]
+    pub macos_notarized: bool,
     pub artifacts: Vec<Artifact>,
 }
 
@@ -168,6 +171,8 @@ struct CatalogRelease<'a> {
     publisher_signed: bool,
     /// Whether both Windows architectures have verified Authenticode signatures.
     windows_signed: bool,
+    /// Whether the Mac app and disk image have verified notarization tickets.
+    macos_notarized: bool,
     version: &'a str,
     pub_date: &'a str,
     notes: &'a str,
@@ -471,6 +476,7 @@ fn assemble(
                     signed: true,
                     publisher_signed: plan.publisher_signed,
                     windows_signed: plan.windows_signed || plan.publisher_signed,
+                    macos_notarized: plan.macos_notarized,
                     version: &plan.version,
                     pub_date: &plan.pub_date,
                     notes: &plan.notes,

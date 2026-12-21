@@ -38,16 +38,15 @@ const PLATFORMS = [
   },
 ] as const;
 
-/**
- * How to open a build nobody has signed, system by system. Shown only for such a build: a signed
- * release opens without any of this.
- */
+/** Keep installation advice specific to the checks each platform passed for this release. */
 function InstallSteps({
   downloads,
   windowsSigned,
+  macosNotarized,
 }: {
   downloads: readonly { kind: string; file: string }[];
   windowsSigned: boolean;
+  macosNotarized: boolean;
 }) {
   const file = (kind: string) => downloads.find((download) => download.kind === kind)?.file;
   const deb = file("linux_x64_deb");
@@ -68,10 +67,17 @@ function InstallSteps({
           not turn it off for Ghost.
         </li>
       )}
-      <li>
-        <strong>macOS.</strong> The first time you open Ghost, macOS refuses. Open System Settings,
-        then Privacy &amp; Security, and choose Open Anyway beside the message about Ghost.
-      </li>
+      {macosNotarized ? (
+        <li>
+          <strong>macOS.</strong> Open the disk image and drag Ghost into Applications. Apple has
+          notarized the app and disk image.
+        </li>
+      ) : (
+        <li>
+          <strong>macOS.</strong> The first time you open Ghost, macOS refuses. Open System Settings,
+          then Privacy &amp; Security, and choose Open Anyway beside the message about Ghost.
+        </li>
+      )}
       <li>
         <strong>Linux.</strong> On Debian and Ubuntu, <code>sudo apt install ./{deb}</code>. On
         Fedora, <code>sudo dnf install ./{rpm}</code>. Anywhere else,{" "}
@@ -85,10 +91,17 @@ export default function Download() {
   const release = catalog.release;
   // Only the universal installer covers every architecture on its system.
   const platform = usePlatform();
-  // A missing Windows flag on an older catalog must never imply publisher signing.
+  // Older catalogs lack one or both platform checks.
   const updates = release?.signed === true;
   const windowsSigned = release?.windows_signed === true;
+  const macosNotarized = release?.macos_notarized === true;
   const warned = release !== null && release.publisher_signed !== true;
+  const windowsStatus = windowsSigned
+    ? "Windows installers are signed."
+    : "Windows installers are unsigned.";
+  const macStatus = macosNotarized
+    ? "Apple has notarized the Mac app."
+    : "Apple has not notarized the Mac app.";
   return (
     <Page
       wide
@@ -114,9 +127,7 @@ export default function Download() {
         <p className="note download-status" role="status">
           {!updates
             ? "Preview build. These installers are unsigned and do not update themselves."
-            : windowsSigned
-              ? "Windows installers are signed. Apple has not notarized the Mac app. Once installed, Ghost updates itself."
-              : "Your system warns about the missing publisher signature. Once installed, Ghost updates itself."}
+            : `${windowsStatus} ${macStatus} Once installed, Ghost updates itself.`}
         </p>
       ) : null}
       <div className="installers">
@@ -222,14 +233,17 @@ export default function Download() {
           {warned && release ? (
             <>
               <p>
-                {!windowsSigned && "These installers have no publisher signature. "}
                 Each installer is built from <a href={REPOSITORY}>the public source</a> by its own
                 workflow.{" "}
                 {updates
                   ? "Ghost shows Update when a new version is ready."
                   : "They do not update themselves: come back here for a newer one."}
               </p>
-              <InstallSteps downloads={release.downloads} windowsSigned={windowsSigned} />
+              <InstallSteps
+                downloads={release.downloads}
+                windowsSigned={windowsSigned}
+                macosNotarized={macosNotarized}
+              />
             </>
           ) : (
             <p>

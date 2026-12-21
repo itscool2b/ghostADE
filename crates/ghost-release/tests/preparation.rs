@@ -44,6 +44,7 @@ fn plan(root: &Path) -> ReleasePlan {
         public_key: fixture["public_key"].as_str().unwrap().into(),
         publisher_signed: false,
         windows_signed: false,
+        macos_notarized: false,
         artifacts,
     }
 }
@@ -61,6 +62,7 @@ fn staging_manifests_have_a_separate_prefix_and_visible_channel() {
         serde_json::from_slice(&fs::read(stage.join("downloads.json")).unwrap()).unwrap();
     assert_eq!(catalog["release"]["channel"], "staging");
     assert_eq!(catalog["release"]["windows_signed"], false);
+    assert_eq!(catalog["release"]["macos_notarized"], false);
     assert!(
         catalog["release"]["checksums_url"]
             .as_str()
@@ -78,6 +80,7 @@ fn complete_stage_has_exact_target_urls_and_no_private_paths() {
     let artifacts = temp.path().join("artifacts");
     let mut plan = plan(&artifacts);
     plan.windows_signed = true;
+    plan.macos_notarized = true;
     let stage = temp.path().join("stage");
     prepare(&plan, &artifacts, &stage).unwrap();
     verify(&stage, &plan.public_key).unwrap();
@@ -115,6 +118,7 @@ fn complete_stage_has_exact_target_urls_and_no_private_paths() {
     assert_eq!(catalog["release"]["signed"], true);
     assert_eq!(catalog["release"]["publisher_signed"], false);
     assert_eq!(catalog["release"]["windows_signed"], true);
+    assert_eq!(catalog["release"]["macos_notarized"], true);
     assert_eq!(
         catalog["release"]["checksums_url"],
         "https://github.com/itscool2b/ghostADE/releases/download/v0.1.0/SHA256SUMS"
