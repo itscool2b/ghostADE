@@ -78,6 +78,9 @@ run(cargo, [
 try {
   run(process.execPath, [router, "build"], { ...env, GHOST_RELEASE_STAGE: stage }, app);
   const html = await readFile(join(app, "build/client/download/index.html"), "utf8");
+  const home = await readFile(join(app, "build/client/index.html"), "utf8");
+  assert.match(home, /data-preview="chat"/);
+  assert.match(home, /Comfortable chat text/);
   const catalog = JSON.parse(await readFile(join(stage, "downloads.json"), "utf8"));
   assert.match(html, /Staging preview/);
   assert.doesNotMatch(html, /Installer coming soon|Not published/);

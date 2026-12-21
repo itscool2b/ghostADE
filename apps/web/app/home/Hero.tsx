@@ -2,6 +2,7 @@ import { type Platform, usePlatform } from "../platform";
 import { GitHubMark, REPOSITORY } from "../repo";
 import { Boil, SectionLink, WingLines } from "../ui";
 import { contours, flight, shading, tracks } from "./flight";
+import { announcement } from "./Shipped";
 import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
@@ -94,7 +95,7 @@ export function Hero() {
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
       <SectionLink className="announcement" href="#shipped">
-        <span>Photos and files in remote chat</span>
+        <span>{announcement}</span>
         <span className="btn btn-quiet btn-sm">
           See what’s new <span aria-hidden="true">›</span>
         </span>

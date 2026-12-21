@@ -358,6 +358,7 @@ test("every picture of the app is in the build at the size the page gives it", a
     "appearance",
     "browser",
     "changes",
+    "chat",
     "dashboard",
     "environment",
     "factory",
