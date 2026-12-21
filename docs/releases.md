@@ -3,7 +3,7 @@
 Two workflows build installers. `Publish` is started once a piece of work is finished and puts a
 version in front of people: see [Published builds and in-app updates](#published-builds-and-in-app-updates).
 `Build` is the manual one below, for trying a branch: its installers are never published and do
-not update themselves. Only `Publish` requests Windows publisher signatures.
+not update themselves. Only `Publish` requests Windows publisher signatures and Apple notarization.
 
 The manual `Build` workflow produces unsigned acceptance artifacts for four explicit targets:
 
@@ -55,9 +55,10 @@ The update includes everything merged since the last release.
    workspace version in `Cargo.toml` stays as it is. People see the number as it is, "Ghost 0.2.1".
    Until 23 November 2026 the number was `0.1.N`, N the count of commits on main (the last was
    0.1.1787); the first chosen version, 0.2.0, is newer than all of those.
-3. **Four targets build with their updater signatures** (`pnpm bundle --signed-updater`): the
+3. **Four targets build with their updater signatures** including the
    universal macOS app and DMG, Windows x64 and ARM64 NSIS installers, and the Linux AppImage, deb
-   and rpm. macOS is signed ad hoc. On Windows, Tauri calls the Azure signing hook on the app
+   and rpm. The Mac job signs with Developer ID and verifies notarization for both the disk
+   image and the updater app. On Windows, Tauri calls the Azure signing hook on the app
    before packaging and on the installer before it generates the updater signature.
 4. **`ghost-release prepare` and `verify` check every byte.** They refuse a missing or doubled
    package, a package without its signature, a signature that does not verify against the trusted
@@ -92,7 +93,9 @@ was built in US Eastern time.
   pinned to commits, and the cache is written only by main.
 - **Windows verifies the publisher separately.** Both Windows jobs check the app and NSIS
   installer for valid Authenticode signatures, timestamps and matching publishers before upload.
-  SmartScreen can still warn about a new download. The Mac build still needs notarization.
+  SmartScreen can still warn about a new download.
+- **The Mac job checks the Apple team and notarization.** It checks both copies of Ghost and
+  the disk image before upload. A failed check stops publication for every platform.
 - **Losing the private key ends updates** for every installed copy: a new key means a new public
   key, which old copies do not trust. They would have to be reinstalled by hand.
 
@@ -103,6 +106,34 @@ was built in US Eastern time.
 | Repository variable | `GHOST_UPDATER_PUBLIC_KEY` | The updater's public key, as `tauri signer generate` wrote it |
 | Repository secret | `TAURI_SIGNING_PRIVATE_KEY` | The updater's private key |
 | Repository secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password |
+
+### Apple signing and notarization
+
+In GitHub Actions, restrict the `apple-signing` environment to the **branch** `main` only.
+Use environment secrets for all six values. Any workflow on that branch that references the
+environment could use these credentials. Review workflow and dependency changes accordingly.
+Keep the original signing key and its password backed up outside the repository.
+
+| Environment secret | Value |
+|---|---|
+| `APPLE_CERTIFICATE` | Single-line base64 of the password-protected PKCS#12 export of the Developer ID Application certificate and its private key |
+| `APPLE_CERTIFICATE_PASSWORD` | Password for that export |
+| `APPLE_SIGNING_IDENTITY` | Full Developer ID Application common name, including the team ID |
+| `APPLE_TEAM_ID` | Apple Developer team that issued the certificate |
+| `APPLE_ID` | Apple Account email with access to that team |
+| `APPLE_PASSWORD` | [App-specific password](https://support.apple.com/en-us/102654) for notarization |
+
+Use [Developer ID Application](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+for both the app and disk image. Developer ID Installer is for PKG files. Rotate the app-specific
+password if revoked or after changing the Apple Account password.
+
+The Mac job compiles without signing secrets. [Tauri](https://v2.tauri.app/distribute/sign/macos/)
+imports the certificate for packaging, signs the app, submits it to Apple and staples the ticket
+before creating the signed update archive and disk image. The verification script leaves the
+archive untouched. It submits the signed disk image separately, requires acceptance and staples
+the image before checksums are computed. Both the extracted update and the mounted installer must
+pass signature, team, identifier, version, architecture, stapling and Gatekeeper checks.
+Only a successful Mac run establishes notarization. The manual Build workflow stays ad hoc.
 
 ### Windows publisher signing
 
@@ -233,8 +264,9 @@ version. It streams the exact verified bytes into the new stage. Missing or inva
   (`linux-x86_64-appimage` and the plain `linux-x86_64`, which the updater reads for an AppImage),
   the deb (`linux-x86_64-deb`) and the rpm (`linux-x86_64-rpm`).
 - `downloads.json`, the website's catalog: the version, notes, each installer's link, size and
-  hash, `signed` (updater signatures), `windows_signed` (both Windows targets) and
-  `publisher_signed` (all platforms). Earlier catalogs without `windows_signed` keep their warnings.
+  hash, `signed` (updater signatures), `windows_signed` (both Windows targets), `macos_notarized`
+  (both Mac packages) and `publisher_signed` (all platforms). Earlier catalogs keep warnings
+  for any missing platform checks.
 - `SHA256SUMS` and `releases/<version>/SHA256SUMS`, covering package and detached-signature bytes.
 - `releases/<version>/`, with copied packages and signatures: the files of the GitHub release.
 - `release-plan.json` and `COMPLETE`, local preparation records that are not public release objects.

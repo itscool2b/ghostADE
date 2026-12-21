@@ -173,7 +173,11 @@ async function checkPages(browser, engine) {
   const sizeAttribute = () =>
     page.evaluate(() => document.documentElement.dataset.textSize ?? "compact");
   const sizes = page.getByTestId("settings-text-size");
-  assert.equal(await textSize(), "compact");
+  assert.equal(await textSize(), "comfortable");
+  assert.equal(await sizeAttribute(), "comfortable");
+  assert.equal(await sizes.getByRole("radio", { name: "Comfortable" }).isChecked(), true);
+  await sizes.getByRole("radio", { name: "Compact", exact: true }).check();
+  await page.waitForFunction(() => window.settingsFixture.textSize() === "compact");
   await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "yes"));
   await sizes.getByRole("radio", { name: "Comfortable", exact: true }).check();
   assert.equal(await sizeAttribute(), "comfortable", "Comfortable applies before its save ends");

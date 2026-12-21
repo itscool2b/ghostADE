@@ -544,6 +544,10 @@
   inset: 8% 0 var(--sp-32);
   mask-image: linear-gradient(var(--s-bg) 68%, transparent);
 }
+[data-preview="chat"] .shot {
+  width: 92%;
+  margin-inline: auto;
+}
 [data-preview="remote-chat"] .shot {
   width: min(80%, 390px);
   margin-inline: auto;

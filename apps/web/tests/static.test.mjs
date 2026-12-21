@@ -126,12 +126,17 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
       if (release.windows_signed === true) {
         assert.doesNotMatch(downloads, /Run anyway|no publisher signature/);
         assert.match(downloads, /Digital Signatures/);
-        assert.match(downloads, /Apple has not notarized/);
       } else {
         assert.match(downloads, /Run anyway/);
         assert.doesNotMatch(downloads, /Windows installers are signed/);
       }
-      assert.match(downloads, /Open Anyway/);
+      if (release.macos_notarized === true) {
+        assert.match(downloads, /drag Ghost into Applications/);
+        assert.doesNotMatch(downloads, /Open Anyway|Apple has not notarized/);
+      } else {
+        if (release.signed) assert.match(downloads, /Apple has not notarized/);
+        assert.match(downloads, /Open Anyway/);
+      }
       assert.match(downloads, /sudo apt install/);
     }
   } else {
@@ -353,6 +358,7 @@ test("every picture of the app is in the build at the size the page gives it", a
     "appearance",
     "browser",
     "changes",
+    "chat",
     "dashboard",
     "environment",
     "factory",

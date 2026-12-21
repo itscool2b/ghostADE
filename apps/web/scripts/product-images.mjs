@@ -9,6 +9,7 @@
  * - appearance: Ghost’s six colorways. remote: the web client’s pending permission.
  * - window and terminal: a full desktop reference and the chat with its terminal for the gallery.
  * - sidebar: the Projects list, with one open chat.
+ * - chat: a finished answer with the default Comfortable text size.
  * - changes: the full diff card, with a comment on one line.
  * - browser: the browser beside a chat, a part of the page picked to send to the agent.
  * - project: a project's page, its overview.
@@ -192,6 +193,15 @@ const SHOTS = [
     },
   },
   ...teamPictures,
+  {
+    name: "chat",
+    viewport: { width: 960, height: 640 },
+    target: ".chat-main",
+    async stage(page) {
+      await open(page, "preview=settled");
+      await page.locator('html[data-text-size="comfortable"]').waitFor({ state: "attached" });
+    },
+  },
   {
     name: "sidebar",
     viewport: { width: 1120, height: 800 },

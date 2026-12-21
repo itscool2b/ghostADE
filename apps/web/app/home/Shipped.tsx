@@ -1,6 +1,13 @@
+import catalog from "#release-catalog";
 import { Shot } from "./Shot";
 
 const releases = [
+  {
+    name: "chat",
+    title: "Comfortable chat text",
+    text: "New profiles start with larger text and more space between lines. Ghost keeps your saved size.",
+    pull: 301,
+  },
   {
     name: "remote-chat",
     title: "Remote chat",
@@ -21,6 +28,11 @@ const releases = [
   },
 ] as const;
 
+// The website can deploy before the Mac release finishes.
+const published = catalog.release?.macos_notarized === true;
+const featured = published ? releases.slice(0, 3) : releases.slice(1);
+export const announcement = published ? releases[0].title : "Photos and files in remote chat";
+
 export function Shipped() {
   return (
     <section className="wrap shipped" id="shipped" aria-labelledby="shipped-title">
@@ -28,7 +40,7 @@ export function Shipped() {
         Recently shipped
       </h2>
       <div className="releases">
-        {releases.map(({ name, title, text, pull }) => (
+        {featured.map(({ name, title, text, pull }) => (
           <a
             key={name}
             className="release-card"

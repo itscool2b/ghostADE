@@ -85,6 +85,12 @@ test("a numbered build's plan takes its version, and refuses a package built as 
   assert.equal(result.windows_signed, false);
   const windows = plan({ ...base, names: NAMES, windowsSigned: true });
   assert.equal(windows.windows_signed, true);
+  assert.equal(windows.macos_notarized, false);
+  const mac = plan({ ...base, names: NAMES, macosNotarized: true });
+  assert.equal(mac.macos_notarized, true);
+  assert.equal(mac.windows_signed, false);
+  assert.equal(mac.publisher_signed, false);
+  assert.equal(plan({ ...base, names: NAMES, macosNotarized: "false" }).macos_notarized, false);
   assert.equal(windows.publisher_signed, false);
   assert.equal(
     plan({ ...base, names: numbered, version: "0.1.1570", publisherSigned: true }).publisher_signed,

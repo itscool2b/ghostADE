@@ -33,7 +33,7 @@ describe("appearance preferences", () => {
     const appearance = await import("./appearance");
     appearance.initializeAppearance();
     expect(root).toEqual({
-      dataset: { theme: "dark" },
+      dataset: { theme: "dark", textSize: "comfortable" },
       style: { colorScheme: "dark" },
     });
     appearance.applySetupAppearance({ revision: 4, appearance: "light" });
@@ -54,9 +54,9 @@ describe("appearance preferences", () => {
     expect(appearance.getAppearancePreference()).toBe("system");
     // The first frame wears the default theme, Ghost, before the profile answers: Ghost is the
     // base palette, so it names none.
-    expect(root.dataset).toEqual({ theme: "light" });
+    expect(root.dataset).toEqual({ theme: "light", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 0, appearance: "dark" });
-    expect(root.dataset).toEqual({ theme: "dark" });
+    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
     expect(localStorage.getItem).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
@@ -72,25 +72,25 @@ describe("appearance preferences", () => {
     appearance.subscribeTheme(() => seen.push(appearance.getThemePreference()));
     // Production starts on the default, Ghost, and never reads a theme from storage.
     expect(appearance.getThemePreference()).toBe("aura");
-    expect(root.dataset).toEqual({ theme: "dark" });
+    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 2, appearance: "light", theme: "grok" });
-    expect(root.dataset).toEqual({ theme: "light", palette: "grok" });
+    expect(root.dataset).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 1, appearance: "dark", theme: "codex" });
-    expect(root.dataset).toEqual({ theme: "light", palette: "grok" });
+    expect(root.dataset).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
     // A theme this build lacks, or none at all, reads as the default.
     appearance.applySetupAppearance({
       revision: 3,
       appearance: "light",
       theme: "future_agent" as never,
     });
-    expect(root.dataset).toEqual({ theme: "light" });
+    expect(root.dataset).toEqual({ theme: "light", textSize: "comfortable" });
     appearance.setThemePreference("oh_my_pi");
     expect(root.dataset.palette).toBe("oh_my_pi");
     appearance.applySetupAppearance({ revision: 4, appearance: "system" });
-    expect(root.dataset).toEqual({ theme: "dark" });
+    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
     // A saved agent theme is kept, and names its palette.
     appearance.applySetupAppearance({ revision: 5, appearance: "system", theme: "claude" });
-    expect(root.dataset).toEqual({ theme: "dark", palette: "claude" });
+    expect(root.dataset).toEqual({ theme: "dark", palette: "claude", textSize: "comfortable" });
     expect(seen).toEqual(["grok", "aura", "oh_my_pi", "aura", "claude"]);
     expect(appearance.getResolvedAppearance()).toBe("dark");
     expect(localStorage.getItem).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("appearance preferences", () => {
       return appearance;
     };
     expect((await start("?preview=settings")).getThemePreference()).toBe("hermes");
-    expect(root.dataset).toEqual({ theme: "light", palette: "hermes" });
+    expect(root.dataset).toEqual({ theme: "light", palette: "hermes", textSize: "comfortable" });
     const queried = await start("?preview=plan&palette=pi");
     expect(queried.getThemePreference()).toBe("pi");
     expect(root.dataset.palette).toBe("pi");
@@ -126,7 +126,7 @@ describe("appearance preferences", () => {
     expect((await start("?preview=settings&palette=nope")).getThemePreference()).toBe("cursor");
   });
 
-  it("sets the chat's text size from the profile, Compact as none, and previews Comfortable", async () => {
+  it("defaults to Comfortable, respects saved Compact and previews either size", async () => {
     vi.resetModules();
     const os = system(false);
     const root: { dataset: Record<string, string>; style: object } = { dataset: {}, style: {} };
@@ -135,28 +135,27 @@ describe("appearance preferences", () => {
     vi.stubGlobal("document", { documentElement: root });
     const appearance = await import("./appearance");
     appearance.initializeAppearance();
-    expect(appearance.getTextSizePreference()).toBe("compact");
-    expect(root.dataset.textSize).toBeUndefined();
-    appearance.applySetupAppearance({ revision: 1, appearance: "dark", text_size: "comfortable" });
-    expect(root.dataset.textSize).toBe("comfortable");
     expect(appearance.getTextSizePreference()).toBe("comfortable");
-    // A profile without the setting, or an older snapshot, reads as Compact.
-    appearance.applySetupAppearance({ revision: 2, appearance: "dark" });
-    expect(root.dataset.textSize).toBeUndefined();
+    expect(root.dataset.textSize).toBe("comfortable");
+    appearance.applySetupAppearance({ revision: 1, appearance: "dark", text_size: "compact" });
     expect(appearance.getTextSizePreference()).toBe("compact");
-    // Development previews take `&textSize=comfortable`.
+    expect(root.dataset.textSize).toBeUndefined();
+    appearance.applySetupAppearance({ revision: 2, appearance: "dark" });
+    expect(appearance.getTextSizePreference()).toBe("comfortable");
+    expect(root.dataset.textSize).toBe("comfortable");
+    // Development previews can still request Compact.
     vi.resetModules();
     vi.stubEnv("DEV", true);
     root.dataset = {};
     vi.stubGlobal("window", {
-      location: { search: "?preview=settled&textSize=comfortable" },
+      location: { search: "?preview=settled&textSize=compact" },
       localStorage,
       matchMedia: () => os.media,
     });
     const preview = await import("./appearance");
     preview.initializeAppearance();
-    expect(root.dataset.textSize).toBe("comfortable");
-    expect(preview.getTextSizePreference()).toBe("comfortable");
+    expect(root.dataset.textSize).toBeUndefined();
+    expect(preview.getTextSizePreference()).toBe("compact");
   });
 
   it("names every theme it knows and nothing else", () => {

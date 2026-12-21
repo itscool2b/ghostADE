@@ -18,6 +18,8 @@ export type CatalogRelease = {
 	publisher_signed: boolean,
 	/**  Whether both Windows architectures have verified Authenticode signatures. */
 	windows_signed: boolean,
+	/**  Whether the Mac app and disk image have verified notarization tickets. */
+	macos_notarized: boolean,
 	version: string,
 	pub_date: string,
 	notes: string,

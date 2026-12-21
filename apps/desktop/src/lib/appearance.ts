@@ -15,6 +15,7 @@ export function isTheme(value: unknown): value is ThemePreference {
  * A saved choice is kept.
  */
 export const DEFAULT_THEME: ThemePreference = "aura";
+export const DEFAULT_TEXT_SIZE: TextSizePreference = "comfortable";
 
 let theme: ThemePreference = DEFAULT_THEME;
 const themeListeners = new Set<() => void>();
@@ -37,8 +38,7 @@ export function setThemePreference(next: ThemePreference): void {
 }
 
 /**
- * The chat's text size (Settings > General > Text size). Compact, the default, is the tokens
- * themselves and sets no attribute; Comfortable sets the chat at the prose size (tokens.css).
+ * Comfortable uses the prose size. Compact uses the underlying chat tokens.
  */
 export function setTextSizePreference(next: TextSizePreference): void {
   textSize = next;
@@ -47,7 +47,7 @@ export function setTextSizePreference(next: TextSizePreference): void {
   else delete document.documentElement.dataset.textSize;
 }
 
-let textSize: TextSizePreference = "compact";
+let textSize: TextSizePreference = DEFAULT_TEXT_SIZE;
 
 /** The text size in effect; previews seed their saved preferences with it, as with the theme. */
 export function getTextSizePreference(): TextSizePreference {
@@ -149,12 +149,11 @@ export function initializeAppearance(): void {
     setThemePreference(
       isTheme(palette) ? palette : isTheme(savedPalette) ? savedPalette : DEFAULT_THEME,
     );
-    // `&textSize=comfortable` previews the larger chat text.
-    if (query.get("textSize") === "comfortable") setTextSizePreference("comfortable");
   } else {
     // The first frame already wears the default theme; the profile's choice follows it.
     paintPalette(theme);
   }
+  setTextSizePreference(preview && query.get("textSize") === "compact" ? "compact" : textSize);
   controller = createAppearanceController(
     window.matchMedia("(prefers-color-scheme: dark)"),
     initial,
@@ -200,7 +199,7 @@ export function applySetupAppearance(preferences: {
   appliedRevision = preferences.revision;
   setAppearancePreference(preferences.appearance);
   setThemePreference(isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME);
-  setTextSizePreference(preferences.text_size === "comfortable" ? "comfortable" : "compact");
+  setTextSizePreference(preferences.text_size === "compact" ? "compact" : DEFAULT_TEXT_SIZE);
 }
 
 /** Previews keep the chosen theme across reloads, as they keep the appearance. */

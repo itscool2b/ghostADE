@@ -5,7 +5,8 @@
 #
 # Who can run it: a manual run (only people who can write to the repository), on main only.
 # A pull request never runs it, so a fork never sees the signing key. The key signs updater
-# packages only. Azure signs the Windows binaries before Tauri signs the update packages.
+# packages only. Azure signs Windows binaries. The main-only apple-signing environment supplies
+# the Developer ID and notarization credentials to the Mac job.
 name: Publish
 
 on:
@@ -120,10 +121,6 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - os: macos-26
-            target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundles: app,dmg
           - os: windows-2025
             target: x86_64-pc-windows-msvc
             rust-targets: x86_64-pc-windows-msvc
@@ -150,11 +147,13 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      - name: Check out
+      - &checkout
+        name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Rust
+      - &rust
+        name: Set up Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -166,7 +165,8 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev patchelf rpm
           # The AppImage carries GStreamer's base and good plugins (scripts/appimage-media.mjs).
           sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl gstreamer1.0-alsa gstreamer1.0-pulseaudio
-      - name: Cache Rust build
+      - &rust-cache
+        name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Only main writes it. The key is the Build workflow's, whose job has the same name, so
@@ -174,22 +174,23 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
           key: ${{ matrix.target }}
-      - name: Set up pnpm
+      - &pnpm
+        name: Set up pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - name: Set up Node.js
+      - &node
+        name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
 
-      - name: Install JS dependencies
+      - &dependencies
+        name: Install JS dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check committed Rust bindings before building the frontend
+      - &bindings
+        name: Check committed Rust bindings before building the frontend
         run: bash .github/scripts/export-bindings.sh check "$RUNNER_TEMP/bindings-build"
-      - name: Use an ad-hoc signature (macOS)
-        if: runner.os == 'macOS'
-        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
       - name: Select Clang for the Windows ARM64 speech engine
         if: matrix.target == 'aarch64-pc-windows-msvc'
         shell: pwsh
@@ -242,7 +243,8 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/sign-windows.ps1 -VerifyBundle
 
-      - name: Upload the packages
+      - &upload
+        name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: publish-${{ matrix.target }}-${{ github.sha }}
@@ -262,13 +264,76 @@ jobs:
           retention-days: 7
           compression-level: 0
           overwrite: true
-      - name: Keep a cancelled build out of the cache
+      - &cancel-cache
+        name: Keep a cancelled build out of the cache
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  macos:
+    name: bundle (universal-apple-darwin)
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
+    environment: apple-signing
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 240
+    strategy:
+      matrix:
+        include:
+          - target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+    env:
+      BUNDLE_TARGET: ${{ matrix.target }}
+      BUILD_VERSION: ${{ needs.plan.outputs.version }}
+      GHOST_UPDATER_CHANNEL: stable
+      GHOST_UPDATER_PUBLIC_KEY: ${{ vars.GHOST_UPDATER_PUBLIC_KEY }}
+    steps:
+      - *checkout
+      - name: Require Apple signing and notarization before compiling
+        env:
+          HAS_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [[ "$HAS_CERT" != true || "$HAS_NOTARY" != true ]]; then
+            echo "::error::Missing apple-signing secrets. See docs/releases.md."
+            exit 1
+          fi
+      - *rust
+      - *rust-cache
+      - *pnpm
+      - *node
+      - *dependencies
+      - *bindings
+      - name: Compile the universal app without release credentials
+        run: pnpm --filter @ghost/desktop bundle --no-bundle --app-version "$BUILD_VERSION" --target "$BUNDLE_TARGET"
+      - name: Sign with Developer ID, notarize the app and sign the updater
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          config=$(jq -nc --arg version "$BUILD_VERSION" --arg key "$GHOST_UPDATER_PUBLIC_KEY" \
+            '{version:$version, plugins:{updater:{pubkey:$key}}}')
+          pnpm --filter @ghost/desktop exec tauri bundle --target "$BUNDLE_TARGET" --bundles app,dmg \
+            --config "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.updater.conf.json" --config "$config"
+      - name: Notarize and staple the DMG and verify both distribution paths
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/verify-macos.sh
+      - *upload
+      - *cancel-cache
+
   publish:
     name: verify and publish
-    needs: [plan, bundle]
+    needs: [plan, bundle, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -305,6 +370,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           # Both Windows jobs must verify the app and installer before this job can run.
           RELEASE_WINDOWS_SIGNED: "true"
+          RELEASE_MACOS_NOTARIZED: "true"
         run: |
           mkdir "$RUNNER_TEMP/artifacts"
           find "$RUNNER_TEMP/downloaded" -type f -exec mv -n {} "$RUNNER_TEMP/artifacts/" \;
@@ -325,7 +391,7 @@ jobs:
             printf '%s\n\n' "$RELEASE_NOTES"
             echo "Installed copies show **Update** for this version by themselves. To install from scratch, use [onghost.dev/download](https://onghost.dev/download)."
             echo
-            echo "The Windows app and installers carry timestamped publisher signatures. Apple has not notarized the Mac app. Ghost checks a separate signature before installing an update."
+            echo "The Windows app and installers carry timestamped publisher signatures. Apple has notarized the Mac app and disk image. Ghost checks a separate signature before installing an update."
             echo
             echo '```'
             cat "$payload/SHA256SUMS"
@@ -339,7 +405,7 @@ jobs:
         run: |
           # The address is the one compiled into the app. It must answer with this version's
           # manifest, byte for byte, and one package must match its published checksum.
-          for attempt in 1 2 3 4 5 6; do
+          for _ in 1 2 3 4 5 6; do
             if curl -fsSL -o "$RUNNER_TEMP/served.json" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" &&
               cmp -s "$RUNNER_TEMP/served.json" "$RUNNER_TEMP/stage/latest.json"; then
               served=yes
