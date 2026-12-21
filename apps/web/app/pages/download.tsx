@@ -74,8 +74,9 @@ function InstallSteps({
         </li>
       ) : (
         <li>
-          <strong>macOS.</strong> The first time you open Ghost, macOS refuses. Open System Settings,
-          then Privacy &amp; Security, and choose Open Anyway beside the message about Ghost.
+          <strong>macOS.</strong> The first time you open Ghost, macOS refuses. Open System
+          Settings, then Privacy &amp; Security, and choose Open Anyway beside the message about
+          Ghost.
         </li>
       )}
       <li>
