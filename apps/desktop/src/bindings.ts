@@ -5176,9 +5176,7 @@ export type TerminalChunk = {
 	truncated: boolean,
 };
 
-/**
- *  Chat text size. New profiles and missing or unknown sizes use Comfortable.
- */
+/**  Chat text size. New profiles and missing or unknown sizes use Comfortable. */
 export type TextSizePreference = "compact" | "comfortable";
 
 /**
