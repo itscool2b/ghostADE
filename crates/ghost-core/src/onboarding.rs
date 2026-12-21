@@ -53,14 +53,12 @@ pub enum AppearancePreference {
     Dark,
 }
 
-/// How large the chat's text sets (owner, 4 November 2026: fit more text in, as Codex does).
-/// Compact is the default; Comfortable keeps the earlier, larger size. A file written before this
-/// setting existed, or naming a size this build lacks, reads as Compact ([`fill_defaults`]).
+/// Chat text size. New profiles and missing or unknown sizes use Comfortable.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TextSizePreference {
-    #[default]
     Compact,
+    #[default]
     Comfortable,
 }
 
@@ -808,15 +806,13 @@ fn fill_defaults(mut value: serde_json::Value) -> serde_json::Value {
     {
         *theme = default_theme();
     }
-    // No text size yet, or one a newer build added: Compact.
-    let text_size = preferences
-        .entry("text_size")
-        .or_insert_with(|| serde_json::Value::String("compact".into()));
+    let default_size = || serde_json::to_value(TextSizePreference::default()).unwrap_or_default();
+    let text_size = preferences.entry("text_size").or_insert_with(default_size);
     if !text_size
         .as_str()
         .is_some_and(|name| TextSizePreference::NAMES.contains(&name))
     {
-        *text_size = serde_json::Value::String("compact".into());
+        *text_size = default_size();
     }
     // No tour yet: nothing seen. A list this build cannot read (too long, or holding anything
     // but stop names) reads as empty too, so the tour is offered again instead of the whole
@@ -1430,8 +1426,15 @@ mod tests {
     }
 
     #[test]
-    fn text_size_defaults_to_compact_changes_and_survives_reopening() {
+    fn text_size_defaults_to_comfortable_and_keeps_saved_compact() {
         let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            OnboardingStore::open(dir.path())
+                .unwrap()
+                .preferences()
+                .text_size,
+            TextSizePreference::Comfortable
+        );
         std::fs::write(
             dir.path().join("onboarding.json"),
             br#"{"version":1,"boot_seen":true,"preferences":{"revision":2,"step":"project","motion":"full","appearance":"dark","theme":"cursor","completed":true,"first_project_id":null}}"#,
@@ -1440,25 +1443,25 @@ mod tests {
         let store = OnboardingStore::open(dir.path()).unwrap();
         assert_eq!(
             store.preferences().text_size,
-            TextSizePreference::Compact,
-            "files from before the setting read as Compact"
+            TextSizePreference::Comfortable,
+            "files from before the setting use the default"
         );
         let next = store
             .apply(
                 2,
                 SetupAction::TextSize {
-                    value: TextSizePreference::Comfortable,
+                    value: TextSizePreference::Compact,
                 },
             )
             .unwrap();
-        assert_eq!(next.preferences.text_size, TextSizePreference::Comfortable);
+        assert_eq!(next.preferences.text_size, TextSizePreference::Compact);
         assert_eq!(next.preferences.theme, ThemePreference::Cursor, "kept");
         assert_eq!(
             OnboardingStore::open(dir.path())
                 .unwrap()
                 .preferences()
                 .text_size,
-            TextSizePreference::Comfortable
+            TextSizePreference::Compact
         );
         for name in TextSizePreference::NAMES {
             let value: TextSizePreference =
@@ -1468,7 +1471,7 @@ mod tests {
                 serde_json::json!(name)
             );
         }
-        // A size from a newer build reads as Compact instead of failing the whole file.
+        // A size from a newer build falls back without failing the whole file.
         std::fs::write(
             dir.path().join("onboarding.json"),
             br#"{"version":1,"boot_seen":true,"preferences":{"revision":5,"step":"project","motion":"full","appearance":"light","text_size":"huge","completed":true,"first_project_id":null}}"#,
@@ -1479,7 +1482,7 @@ mod tests {
             .snapshot()
             .unwrap();
         assert!(snapshot.notice.is_none(), "{:?}", snapshot.notice);
-        assert_eq!(snapshot.preferences.text_size, TextSizePreference::Compact);
+        assert_eq!(snapshot.preferences.text_size, TextSizePreference::Comfortable);
     }
 
     #[test]

@@ -8,7 +8,7 @@ import type {
   DetectedEditors,
   ProjectEditor,
 } from "../../bindings";
-import { getThemePreference } from "../../lib/appearance";
+import { DEFAULT_TEXT_SIZE, getThemePreference } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
 import { chatInterfaces } from "../../lib/chatInterface";
 import { editorName } from "../../lib/projectTools";
@@ -445,7 +445,7 @@ export function AppearancePage({ prefs }: { readonly prefs: Preferences }) {
                     type="radio"
                     name="settings-text-size"
                     value={value}
-                    checked={(shown?.text_size ?? "compact") === value}
+                    checked={(shown?.text_size ?? DEFAULT_TEXT_SIZE) === value}
                     onChange={() => prefs.change({ type: "text_size", value })}
                   />
                   {value === "compact" ? "Compact" : "Comfortable"}

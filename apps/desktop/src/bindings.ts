@@ -5177,9 +5177,7 @@ export type TerminalChunk = {
 };
 
 /**
- *  How large the chat's text sets (owner, 4 November 2026: fit more text in, as Codex does).
- *  Compact is the default; Comfortable keeps the earlier, larger size. A file written before this
- *  setting existed, or naming a size this build lacks, reads as Compact ([`fill_defaults`]).
+ *  Chat text size. New profiles and missing or unknown sizes use Comfortable.
  */
 export type TextSizePreference = "compact" | "comfortable";
 
