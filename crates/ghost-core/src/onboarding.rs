@@ -1482,7 +1482,10 @@ mod tests {
             .snapshot()
             .unwrap();
         assert!(snapshot.notice.is_none(), "{:?}", snapshot.notice);
-        assert_eq!(snapshot.preferences.text_size, TextSizePreference::Comfortable);
+        assert_eq!(
+            snapshot.preferences.text_size,
+            TextSizePreference::Comfortable
+        );
     }
 
     #[test]
