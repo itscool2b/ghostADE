@@ -652,6 +652,7 @@ test("link previews show the app, and each page gives its own title, line and ad
     assert.equal(meta("og:url"), address);
     assert.equal(meta("og:site_name"), "Ghost ADE");
     assert.equal(meta("og:type"), "website");
+    assert.equal(meta("og:locale"), "en_US");
     assert.equal(meta("og:image:width"), "1200");
     assert.equal(meta("og:image:height"), "630");
     assert.equal(meta("twitter:card"), "summary_large_image");
@@ -661,6 +662,28 @@ test("link previews show the app, and each page gives its own title, line and ad
       assert.equal(meta(`${prefix}:description`), description);
       assert.equal(meta(`${prefix}:image`), `${site}/og.jpg`);
     }
+  }
+});
+
+test("the site manifest and raster icons point to the generated wing at each size", async () => {
+  const head = await pageHead("");
+  assert.ok(head.includes('<link rel="manifest" href="/manifest.json"/>'));
+  assert.ok(
+    head.includes('<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png"/>'),
+  );
+  const manifest = JSON.parse(await readFile(new URL("manifest.json", root), "utf8"));
+  assert.equal(manifest.name, "Ghost ADE");
+  assert.equal(manifest.short_name, "Ghost");
+  assert.equal(manifest.start_url, "/");
+  assert.equal(manifest.scope, "/");
+  assert.deepEqual(manifest.icons, [
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+  ]);
+  for (const { src, sizes } of [...manifest.icons, { src: "/favicon-48.png", sizes: "48x48" }]) {
+    const png = await readFile(new URL(src.slice(1), root));
+    assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a", src);
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
   }
 });
 
@@ -675,9 +698,23 @@ test("the home page describes the site and desktop app in JSON-LD", async () => 
     "@type": "WebSite",
     name: "Ghost ADE",
     url: `${site}/`,
+    inLanguage: "en",
+    publisher: {
+      "@type": "Organization",
+      "@id": `${site}/#publisher`,
+      name: "BASH.AI LLC",
+      url: `${site}/`,
+      logo: `${site}/icon-512.png`,
+    },
     mainEntity: {
       "@type": "SoftwareApplication",
       name: "Ghost ADE",
+      alternateName: "Ghost",
+      applicationCategory: "DeveloperApplication",
+      publisher: { "@id": `${site}/#publisher` },
+      downloadUrl: `${site}/download`,
+      ...(release ? { softwareVersion: release.version } : {}),
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       url: `${site}/`,
       description: /<meta name="description" content="([^"]+)"/.exec(head)[1],
       image: `${site}/og.jpg`,
