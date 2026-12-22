@@ -9,6 +9,7 @@
  * - appearance: Ghost’s six colorways. remote: the web client’s pending permission.
  * - window and terminal: a full desktop reference and the chat with its terminal for the gallery.
  * - sidebar: the Projects list, with one open chat.
+ * - models: the current model and thinking level in the open chat picker.
  * - chat: a finished answer with the default Comfortable text size.
  * - changes: the full diff card, with a comment on one line.
  * - browser: the browser beside a chat, a part of the page picked to send to the agent.
@@ -193,6 +194,16 @@ const SHOTS = [
     },
   },
   ...teamPictures,
+  {
+    name: "models",
+    viewport: { width: 1120, height: 800 },
+    target: ".chat-model-popover > .chat-popover-panel",
+    async stage(page) {
+      await open(page, "preview=settled&agents=lineup&model=opus");
+      await page.locator(".chat-model-popover > summary").first().click();
+      await page.locator('[data-picker-value="opus"][aria-pressed="true"]').first().waitFor();
+    },
+  },
   {
     name: "chat",
     viewport: { width: 960, height: 640 },

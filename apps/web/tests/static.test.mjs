@@ -146,6 +146,13 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
     assert.doesNotMatch(downloads, /Ghost updates itself/);
   }
   const home = await readFile(new URL("index.html", root), "utf8");
+  if (release?.version === "0.29.1") {
+    assert.doesNotMatch(home, /data-preview="models"/);
+  }
+  if (release?.version === "0.29.2") {
+    assert.match(home, /<a (?=[^>]*data-preview="models")[^>]*href="\/changelog#change-304"/);
+    assert.match(home, /Model list updates/);
+  }
   // Only the handoff loads eagerly. Four narrow variants retain their intrinsic aspect ratios.
   assert.doesNotMatch(home, /<canvas|class="hw"/);
   const pictures = [...home.matchAll(/<img ([^>]*)>/g)].map((match) => match[1]);
@@ -365,6 +372,7 @@ test("every picture of the app is in the build at the size the page gives it", a
     "factory-detail",
     "handoff",
     "handoff-detail",
+    "models",
     "picker",
     "plan",
     "project",

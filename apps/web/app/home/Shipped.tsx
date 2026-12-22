@@ -3,6 +3,12 @@ import { Shot } from "./Shot";
 
 const releases = [
   {
+    name: "models",
+    title: "Model list updates",
+    text: "Ghost refreshes your model choices after an agent update without interrupting the current turn.",
+    pull: 304,
+  },
+  {
     name: "chat",
     title: "Comfortable chat text",
     text: "New profiles start with larger text and more space between lines. Ghost keeps your saved size.",
@@ -28,10 +34,14 @@ const releases = [
   },
 ] as const;
 
-// The website can deploy before the Mac release finishes.
-const published = catalog.release?.macos_notarized === true;
-const featured = published ? releases.slice(0, 3) : releases.slice(1);
-export const announcement = published ? releases[0].title : "Photos and files in remote chat";
+// The website can deploy before the signed installers and their download catalog.
+const first = !catalog.release?.macos_notarized
+  ? 2
+  : catalog.release.version.localeCompare("0.29.2", "en", { numeric: true }) >= 0
+    ? 0
+    : 1;
+const featured = releases.slice(first, first + 3);
+export const announcement = first === 2 ? "Photos and files in remote chat" : releases[first].title;
 
 export function Shipped() {
   return (
