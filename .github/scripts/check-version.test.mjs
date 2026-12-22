@@ -32,9 +32,11 @@ test("a branch that changes the app raises the version", () => {
   assert.equal(inApp("apps/web/app/root.tsx"), false);
   assert.equal(inApp("docs/releases.md"), false);
   assert.equal(inApp("Cargo.toml.bak"), false);
-  // Tests and the browser checks never ship, so they alone need no new version; what the build
-  // runs (the What's new data, the bundling) does ship.
+  // Tests, the browser checks and the development previews never ship, so they alone need no new
+  // version; what the build runs (the What's new data, the bundling) does ship.
   assert.equal(inApp("apps/desktop/scripts/check-game.mjs"), false);
+  assert.equal(inApp("apps/desktop/src/dev/preview.tsx"), false);
+  assert.equal(inApp("apps/desktop/src/lib/device.ts"), true);
   assert.equal(inApp("apps/desktop/src/lib/whatsNew.test.ts"), false);
   assert.equal(inApp("apps/desktop/src/components/chat/cards.test.tsx"), false);
   assert.equal(inApp("crates/ghost-drivers/tests/fixtures/acp/hermes/probe.jsonl"), false);

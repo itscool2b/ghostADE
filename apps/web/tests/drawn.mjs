@@ -37,23 +37,30 @@ const redrawn = (page, selector, within) =>
 const REST = 600;
 const PATIENT = 8000;
 
-/** Every state a scene goes through while something is done to it, until the last one given. */
+/**
+ * Every state a scene goes through while something is done to it, until the last one given, or as
+ * far as it has come when patience ends.
+ */
 async function states(page, scene, attribute, last, act) {
   const [seen] = await Promise.all([
     page.evaluate(
-      ([scene, attribute, last]) =>
+      ([scene, attribute, last, within]) =>
         new Promise((done) => {
           const node = document.querySelector(scene);
           const seen = [];
+          const end = () => {
+            watch.disconnect();
+            clearTimeout(rest);
+            done(seen);
+          };
+          const rest = setTimeout(end, within);
           const watch = new MutationObserver(() => {
             seen.push(node.getAttribute(attribute));
-            if (seen.at(-1) !== last) return;
-            watch.disconnect();
-            done(seen);
+            if (seen.at(-1) === last) end();
           });
           watch.observe(node, { attributeFilter: [attribute] });
         }),
-      [scene, attribute, last],
+      [scene, attribute, last, 2 * PATIENT],
     ),
     act(),
   ]);
