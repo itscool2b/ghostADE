@@ -1117,30 +1117,31 @@ html.js .answer-press {
   align-self: end;
   container-type: inline-size;
 }
-/* The point the deck runs back to is above it, so the top of each window shows over the next. */
+/*
+ * The point the deck runs back to is above it, so the top of each window shows over the next. A
+ * flat window further off is only a smaller one, drawn in toward that point, so the deck needs no
+ * 3D: a window's size comes from how far it stands from the reader (--far). The one in front stands
+ * at 148, each one behind it 15 further off, and one that has flown past 34 nearer.
+ */
 .deck {
-  --rise: 62cqw;
-  --back: 15cqw;
-  --past: 34cqw;
   --room: 21cqw;
   position: relative;
+  isolation: isolate;
   padding-top: var(--room);
-  perspective: 148cqw;
-  perspective-origin: calc(50% + var(--look-x, 0) * 24cqw) calc(var(--room) - var(--rise));
 }
 .deck-window {
   --d: calc(var(--i) - var(--sel));
   --behind: max(var(--d), 0);
   --near: max(1 - max(var(--i) - var(--peek), var(--peek) - var(--i)), 0);
+  --far: calc(148 + var(--behind) * 15 - min(var(--behind) - var(--d), 2) * 34);
   position: absolute;
   inset: var(--room) 0 0;
   z-index: calc(20 - var(--i));
   border-radius: var(--r);
   background: var(--s-bg);
   opacity: calc(1 + var(--d));
-  transform: translateZ(
-    calc(var(--behind) * -1 * var(--back) + min(var(--behind) - var(--d), 2) * var(--past))
-  );
+  transform-origin: calc(50% + var(--look-x, 0) * 24cqw) -62cqw;
+  transform: scale(calc(148 / var(--far)));
   translate: 0 calc(var(--near) * min(var(--behind), 1) * -1cqw);
 }
 .deck-window:first-child {
@@ -1189,10 +1190,19 @@ html.js .answer-press {
     opacity: 1;
   }
   .deck-window {
+    will-change: transform;
     transition:
       transform var(--d-slow) var(--s-expo),
       translate var(--d-swap) var(--s-press),
       opacity var(--d-press) var(--s-out);
+  }
+  /* The one in front is drawn on the page's own pixels, so its words are as sharp as the page's. */
+  .shipped:has(.release:nth-child(1) :checked) .deck-window:nth-child(1),
+  .shipped:has(.release:nth-child(2) :checked) .deck-window:nth-child(2),
+  .shipped:has(.release:nth-child(3) :checked) .deck-window:nth-child(3),
+  .shipped:has(.release:nth-child(4) :checked) .deck-window:nth-child(4),
+  .shipped:has(.release:nth-child(5) :checked) .deck-window:nth-child(5) {
+    will-change: auto;
   }
   .deck-window::before {
     transition: opacity var(--d-slow) var(--s-expo);

@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { counted } from "../app/counted.ts";
+import { draw } from "../app/home/flight.ts";
 
 const root = new URL("../build/client/", import.meta.url);
 const site = "https://onghost.dev";
@@ -27,6 +28,21 @@ async function pageHead(path) {
 const { release } = JSON.parse(
   await readFile(new URL("../app/release-catalog.json", import.meta.url), "utf8"),
 );
+
+test("the wing is always drawn in plain numbers", () => {
+  // An instant before a fold is finished its easing rounded past 1, and the rest of the wing was
+  // not drawn. The first three are such instants.
+  const arriving = [0.859999958, 0.85999993, 0.859999916];
+  for (let i = 0; i <= 300; i++) arriving.push(i / 300);
+  const drawings = [
+    ...arriving.map((drawn) => [2, { drawn }]),
+    ...arriving.map((_, i) => [2.3 + i / 12, { rolls: [{ at: 9, way: 1 }], take: i % 5 }]),
+  ];
+  for (const [time, flight] of drawings)
+    for (const small of [{}, { heft: 2, sheds: false }])
+      for (const [part, line] of Object.entries(draw(time, { ...flight, ...small })))
+        assert.match(line, /^[MLlQqtZz\d .-]*$/, `${part} at ${time}, drawn ${flight.drawn ?? 1}`);
+});
 
 test("only this repository's current and earlier release URLs go through the counter", () => {
   const asset = "v0.28.2/Ghost_0.28.2_x64-setup.exe";

@@ -9,7 +9,7 @@ const bring = (page, selector) =>
   );
 
 /** Waits until the page answers yes. It is asked from here, so it works where scripts are off too. */
-async function until(page, ask, argument, what) {
+export async function until(page, ask, argument, what) {
   const end = Date.now() + PATIENT;
   while (!(await page.evaluate(ask, argument))) {
     assert.ok(Date.now() < end, what);
@@ -199,15 +199,24 @@ export async function releasesTurn(page) {
   for (let index = 0; index < count; index += 1) {
     if (index > 0) await page.keyboard.press("ArrowDown");
     assert.ok(await radios.nth(index).isChecked());
+    // It slides out from behind its first window when it is first seen, which can be a moment later.
     await until(
       page,
-      () =>
-        document
-          .querySelector(".shipped")
-          .getAnimations({ subtree: true })
-          .every((animation) => animation.playState !== "running"),
-      null,
-      "the deck comes to rest",
+      (index) => {
+        const deck = document.querySelector(".shipped");
+        const places = [...deck.querySelectorAll(".deck-window")]
+          .slice(index)
+          .map((each) => each.getBoundingClientRect());
+        return (
+          deck.getAnimations({ subtree: true }).every(({ playState }) => playState !== "running") &&
+          places.every(
+            ({ width, top }, i) =>
+              i === 0 || (width < places[i - 1].width && top < places[i - 1].top),
+          )
+        );
+      },
+      index,
+      `the deck runs back from release ${index + 1}, and rests`,
     );
     const now = await page.evaluate(() => {
       const front = document.querySelectorAll(".deck-window");
@@ -235,6 +244,20 @@ export async function releasesTurn(page) {
     );
   }
   await radios.first().check();
+}
+
+/** The far end of the deck runs up to the heading, and stays behind it. */
+export async function headingClear(page) {
+  await bring(page, "#shipped-title");
+  const covered = await page.evaluate(() => {
+    const title = document.querySelector("#shipped-title");
+    const { left, top, width, height } = title.getBoundingClientRect();
+    const spots = Array.from({ length: 24 }, (_, i) => [((i % 8) + 0.5) / 8, (i >> 3) / 3 + 1 / 6]);
+    return spots.filter(
+      ([x, y]) => document.elementFromPoint(left + x * width, top + y * height) !== title,
+    ).length;
+  });
+  assert.equal(covered, 0, "Recently shipped is covered by its own windows");
 }
 
 /** The same ink wing on every other page that has one, drawn as it arrives, with no 3D behind it. */

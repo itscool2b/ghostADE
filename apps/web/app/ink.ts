@@ -28,10 +28,10 @@ export interface Stroke {
 
 export const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value));
 export const lerp = (from: number, to: number, at: number) => from + (to - from) * at;
-/** From 0 to 1, at rest at both ends. */
+/** From 0 to 1, at rest at both ends. Held there: rounding would take it a hair past 1. */
 export const ease = (at: number) => {
   const t = clamp(at);
-  return t * t * t * (t * (6 * t - 15) + 10);
+  return clamp(t * t * t * (t * (6 * t - 15) + 10));
 };
 
 /** Which of the hand's few takes of every stroke stands at a moment, in seconds. */

@@ -8,9 +8,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import {
   handoffTurns,
+  headingClear,
   releasesTurn,
   storiesPlay,
   storiesRest,
+  until,
   wingsElsewhere,
   wingsFly,
   wingsRest,
@@ -117,6 +119,12 @@ async function checkButtonMotion(page, reduced) {
   }
 }
 
+/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
+async function decoded(photo) {
+  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
+  await photo.evaluate((el) => el.decode());
+}
+
 async function workspace(page) {
   const views = page.locator(".feature-option");
   assert.equal(await views.count(), 7);
@@ -127,7 +135,7 @@ async function workspace(page) {
     const img = view.locator("img");
     assert.ok(await img.isVisible());
     await img.scrollIntoViewIfNeeded();
-    await img.evaluate((el) => el.decode());
+    await decoded(img);
     assert.ok(
       await img.evaluate((el) => el.alt && el.naturalWidth === Number(el.getAttribute("width"))),
     );
@@ -318,7 +326,7 @@ async function picturesLoaded(page) {
     const waits = await photo.evaluate((el) => !!el.closest(".before-after > figure ~ figure"));
     assert.ok(waits || (await photo.isVisible()), source);
     await photo.scrollIntoViewIfNeeded();
-    await photo.evaluate((el) => el.decode());
+    await decoded(photo);
     assert.deepEqual(
       await photo.evaluate((img) => ({
         loaded: img.complete && img.naturalWidth > 0,
@@ -577,7 +585,7 @@ try {
         /Click Annotate/,
       );
       await annotation.scrollIntoViewIfNeeded();
-      await annotation.evaluate((picture) => picture.decode());
+      await decoded(annotation);
       assert.ok(await annotation.evaluate((picture) => picture.naturalWidth >= picture.width * 2));
       assert.equal(await page.locator("canvas").count(), 0);
       assert.deepEqual(await page.getByRole("button", { name: /pause|play/i }).allTextContents(), [
@@ -1013,6 +1021,7 @@ try {
         await toTop(motion);
         await roster(motion);
         assert.ok(await sideways(motion), `the moving home page scrolls sideways at ${width}px`);
+        await headingClear(motion);
       }
       await motion.setViewportSize({ width: 1440, height: 900 });
       await workspace(motion);
