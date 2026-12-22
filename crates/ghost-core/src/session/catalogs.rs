@@ -41,6 +41,10 @@ const MAX_MODELS: usize = 500;
 /// A save waits this long for more changes.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
+/// Providers can roll out a model without a binary update. Recheck on demand after this
+/// interval, or on the first read of a saved list in a new process.
+const MODEL_FRESHNESS: Duration = Duration::from_secs(15 * 60);
+
 /// Compare the exact executable and version (including the adapter version) without saving a
 /// user's path. Driver-reported versions need not name the same thing as the CLI's version.
 pub(super) fn installation(availability: &Availability) -> Option<String> {
@@ -120,6 +124,7 @@ struct State {
     /// Last successful detection of each connection, including inactive alternatives.
     installations: BTreeMap<String, String>,
     selected: BTreeMap<String, Option<String>>,
+    confirmed: BTreeMap<String, tokio::time::Instant>,
     probes: BTreeMap<&'static str, Arc<tokio::sync::Mutex<Probe>>>,
     /// Changed since the last save.
     dirty: bool,
@@ -158,8 +163,8 @@ impl SessionManager {
         let gate = lock(&book.state).probes.entry(spec.id).or_default().clone();
         let mut probe = gate.lock().await;
         let source = installation(&detector.detect(&spec).await)?;
-        book.observe(&detector.cached());
-        if book.get(spec.id).is_some()
+        book.refresh(detector);
+        if lock(&book.state).recent(spec.id)
             || probe
                 .failed
                 .as_ref()
@@ -181,7 +186,7 @@ impl SessionManager {
             &shared.deps.app_version,
         )
         .await?;
-        book.observe(&detector.cached());
+        book.refresh(detector);
         book.record(
             spec.id,
             spec.agent,
@@ -205,6 +210,14 @@ enum Report {
 }
 
 impl State {
+    fn recent(&self, connection: &str) -> bool {
+        self.current(connection).is_some()
+            && self
+                .confirmed
+                .get(connection)
+                .is_some_and(|at| at.elapsed() < MODEL_FRESHNESS)
+    }
+
     fn matches(&self, connection: &str, source: Option<&str>) -> bool {
         self.installations
             .get(connection)
@@ -254,7 +267,7 @@ impl Catalogs {
         rt: &Handle,
     ) {
         let changes = detector.changes();
-        self.observe(&detector.cached());
+        self.refresh(detector);
         let Some(mut changes) = changes else { return };
         let detector = Arc::downgrade(detector);
         let catalogs = Arc::downgrade(self);
@@ -264,18 +277,32 @@ impl Catalogs {
                 else {
                     break;
                 };
-                catalogs.observe(&detector.cached());
+                catalogs.refresh(&detector);
             }
         });
     }
 
+    /// Read and apply the detector snapshot in order, even when discovery, a watch event
+    /// and a chat launch all finish at once. The cached read never starts a probe.
+    pub(super) fn refresh(&self, detector: &ghost_agents::Detector) -> Vec<AgentEntry> {
+        let state = lock(&self.state);
+        let entries = detector.cached();
+        self.apply(state, &entries);
+        entries
+    }
+
+    #[cfg(test)]
     pub(super) fn observe(&self, entries: &[AgentEntry]) {
-        let mut state = lock(&self.state);
+        self.apply(lock(&self.state), entries);
+    }
+
+    fn apply(&self, mut state: std::sync::MutexGuard<'_, State>, entries: &[AgentEntry]) {
         let mut changed = false;
         let mut observe = |id: &str, availability: &Availability| {
             if let Some(source) = installation(availability)
                 && state.installations.get(id) != Some(&source)
             {
+                state.confirmed.remove(id);
                 state.installations.insert(id.to_owned(), source);
                 changed = true;
             }
@@ -377,14 +404,17 @@ impl Catalogs {
         if !state.matches(connection, source) {
             return;
         }
-        let known = state.current(connection);
         let shows_default = match report {
             Report::Session { shows_default } => shows_default,
             // A live chat may have won the race. It knows the actual account and native controls.
-            Report::Discovery if known.is_some() => return,
+            Report::Discovery if state.recent(connection) => return,
             Report::Discovery => true,
         };
-        let default = if shows_default {
+        state
+            .confirmed
+            .insert(connection.to_owned(), tokio::time::Instant::now());
+        let known = state.current(connection);
+        let default = if shows_default && !current.is_empty() {
             current.clone()
         } else {
             known
@@ -399,12 +429,17 @@ impl Catalogs {
         }
         // A model the agent no longer lists keeps no levels.
         efforts.retain(|value, _| choices.iter().any(|choice| choice.value == *value));
-        // Every list a driver sends is whole: one without native controls means it has none now.
-        let controls = options
-            .iter()
-            .filter(|option| is_control(&option.id))
-            .map(levels_only)
-            .collect();
+        // A metadata query reports models only. A live session supplies all controls.
+        let controls = match report {
+            Report::Discovery => known
+                .map(|catalog| catalog.controls.clone())
+                .unwrap_or_default(),
+            Report::Session { .. } => options
+                .iter()
+                .filter(|option| is_control(&option.id))
+                .map(levels_only)
+                .collect(),
+        };
         let next = Catalog {
             agent: agent.to_owned(),
             installation: source.map(str::to_owned),
@@ -437,6 +472,7 @@ impl Catalogs {
                 break;
             };
             state.catalogs.remove(&oldest);
+            state.confirmed.remove(&oldest);
         }
         state.dirty = true;
         drop(state);
@@ -664,6 +700,39 @@ mod tests {
         }
         options.push(select("mode", ConfigCategory::Mode, "ask", &["ask"]));
         options
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn discovery_refreshes_saved_and_older_lists_but_a_live_report_wins() {
+        let initial = read();
+        let mut options = lists("smart", None);
+        options.push(select(
+            "aura.access",
+            ConfigCategory::Other,
+            "ask",
+            &["ask", "allow"],
+        ));
+        initial.learn("agent", "agent", &options, true, None);
+        let book = read();
+        book.merge_saved(&initial.take_dirty().unwrap());
+        let discover = || {
+            book.record(
+                "agent",
+                "agent",
+                &lists("tiny", None),
+                None,
+                Report::Discovery,
+            )
+        };
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("tiny"));
+        assert!(book.get("agent").unwrap().control("aura.access").is_some());
+        book.learn("agent", "agent", &options, true, None);
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("smart"));
+        tokio::time::advance(MODEL_FRESHNESS).await;
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("tiny"));
     }
 
     #[test]

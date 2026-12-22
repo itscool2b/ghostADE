@@ -704,7 +704,7 @@ impl SessionManager {
     pub async fn agents(&self, refresh: bool) -> Vec<AgentEntry> {
         let agents = self.deps().detector.detect_all(refresh).await;
         if refresh {
-            self.shared().catalogs.observe(&agents);
+            return self.shared().catalogs.refresh(&self.deps().detector);
         }
         agents
     }
@@ -725,7 +725,7 @@ impl SessionManager {
             .set_connection(agent_id, connection)
             .await
             .map_err(SessionError::AgentUnavailable)?;
-        Ok(detector.cached())
+        Ok(self.shared().catalogs.refresh(detector))
     }
 
     pub async fn agent_maintenance(

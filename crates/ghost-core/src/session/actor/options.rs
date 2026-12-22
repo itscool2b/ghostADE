@@ -389,6 +389,7 @@ impl ChatActor {
             && self.terminal_request.is_none()
             && self.pending_start.is_none()
             && !self.account_restart
+            && self.continuation.is_none()
             && self.usage_limit.is_none()
             && self.native_session_id.is_some()
             && self.capabilities.as_ref().is_some_and(|caps| caps.resume)

@@ -4285,9 +4285,7 @@ impl ChatActor {
                 }
                 self.installation.clone_from(&prepared.installation);
                 self.revision = self.revision.wrapping_add(1);
-                self.shared
-                    .catalogs
-                    .observe(&self.shared.deps.detector.cached());
+                self.shared.catalogs.refresh(&self.shared.deps.detector);
                 self.agent_updated = self.installation_changed();
                 if self.terminal_request.is_some() {
                     self.spawn_terminal(prepared);
