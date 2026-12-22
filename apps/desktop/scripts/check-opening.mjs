@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -52,7 +53,7 @@ async function inspect(engine, launcher) {
         colorScheme: theme,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       // A row keeps its arrival mark for 700 ms. Reading it after the fact lost it on a slow
       // machine (GitHub's Macs, 1 December 2026), and so did noting it from the middle of the
       // kept lists' case (twice running on 10 December 2026): an audit, a picture and a click come
@@ -187,7 +188,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const page = await still.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     await page.goto(`${url}/?preview=opening&late=1500`);
     const skeleton = page.getByTestId("chats-skeleton");
     await skeleton.waitFor();

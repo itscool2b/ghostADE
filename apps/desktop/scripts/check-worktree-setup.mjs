@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -16,7 +17,7 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   try {
     const page = await context.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const prepare = async (scenario = "") => {

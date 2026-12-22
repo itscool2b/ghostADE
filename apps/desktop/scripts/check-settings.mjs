@@ -24,6 +24,7 @@ import { checkTerminalSettings } from "./check-terminal-settings.mjs";
 import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -89,6 +90,7 @@ async function checkPages(browser, engine) {
       : route.abort(),
   );
   const page = await context.newPage();
+  patience(page);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const theme of ["light", "dark"]) {

@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -58,7 +59,7 @@ async function inspect(engine, launcher) {
         colorScheme: theme,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const what = (text) => `${engine} ${theme}: ${text}`;
@@ -308,7 +309,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const calm = await still.newPage();
-    calm.setDefaultTimeout(12000);
+    patience(calm, 12000);
     await calm.goto(`${url}/?preview=settled`);
     const button = calm.getByTestId("read-aloud").last();
     await button.waitFor();

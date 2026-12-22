@@ -183,14 +183,16 @@ function refreshRate(ms) {
  * Measures the pane in `page`, which shows a live device for `chat` in the fixture: frames
  * painted a second at each rate in `rates`, then the delay from each of `inputs` to the first
  * changed frame. `input(index)` sends one input through the pane (a click or a key).
- * `answerRate` is a rate, or a function of the runs that picks one.
+ * A rate, there and in `answerRate`, is a number or a function of the runs so far that picks one.
  */
 export async function measureScreen(page, { chat, kind, rates, answerRate, inputs, input }) {
   const width = 576;
   const height = 1280;
   await page.evaluate(prepare, { kind, width, height, count: 60 });
   const runs = [];
-  for (const rate of rates) {
+  const pick = (rate) => (typeof rate === "function" ? rate(runs) : rate);
+  for (const each of rates) {
+    const rate = pick(each);
     await page.evaluate(play, { chat, rate, mode: "animate" });
     // A moment for the decoder to start before the clock does.
     await page.waitForTimeout(500);
@@ -200,7 +202,7 @@ export async function measureScreen(page, { chat, kind, rates, answerRate, input
     const sent = await page.evaluate(stop);
     runs.push({ rate, refresh, sent, ...reading });
   }
-  const rate = typeof answerRate === "function" ? answerRate(runs) : answerRate;
+  const rate = pick(answerRate);
   await page.evaluate(play, { chat, rate, mode: "answer" });
   await page.waitForTimeout(500);
   await page.evaluate(() => window.ghostScreenProbe.start());

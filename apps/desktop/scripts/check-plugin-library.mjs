@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/plugin-library-browser");
@@ -186,9 +187,7 @@ try {
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
       const page = await context.newPage();
-      page.setDefaultTimeout(10000);
-      // The first page from a new dev server compiles the app, which takes over 10 s on CI's macOS.
-      page.setDefaultNavigationTimeout(60000);
+      patience(page, 10000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await checkLibrary(page, engine);

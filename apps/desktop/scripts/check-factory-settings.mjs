@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, chosen, labels } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 
 /** A settings row's title: its strong, inside the badge's span when the row has a badge. */
 const ROW_TITLE =
@@ -44,7 +45,7 @@ export async function checkFactorySettings(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
-      page.setDefaultTimeout(10000);
+      patience(page, 10000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const what = (text) => `${engine} ${appearance}: ${text}`;

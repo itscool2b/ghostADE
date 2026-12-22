@@ -35,6 +35,8 @@ test("a branch that changes the app raises the version", () => {
   // Tests, the browser checks and the development previews never ship, so they alone need no new
   // version; what the build runs (the What's new data, the bundling) does ship.
   assert.equal(inApp("apps/desktop/scripts/check-game.mjs"), false);
+  for (const shared of ["choose", "device-stream", "patience"])
+    assert.equal(inApp(`apps/desktop/scripts/${shared}.mjs`), false, shared);
   assert.equal(inApp("apps/desktop/src/dev/preview.tsx"), false);
   assert.equal(inApp("apps/desktop/src/lib/device.ts"), true);
   assert.equal(inApp("apps/desktop/src/lib/whatsNew.test.ts"), false);

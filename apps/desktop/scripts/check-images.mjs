@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const out = fileURLToPath(new URL("../../../target/images-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
@@ -18,7 +19,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         reducedMotion: "reduce",
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       const errors = [];
       const remote = [];
       // WebKit defers the virtualizer's follow-up measurement by a frame (see check-chat).

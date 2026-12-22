@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -98,7 +99,7 @@ async function inspect(engine, launcher) {
       colorScheme: "dark",
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
 

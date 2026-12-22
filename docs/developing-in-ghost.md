@@ -325,8 +325,8 @@ the change is (owner, 23 November 2026):
 
 A pull request that only touches the website, the docs, the tests or the release tooling leaves
 it alone; the tests include `*.test.*` files, the crates' `tests/` folders, the browser checks
-(`apps/desktop/scripts/check-*.mjs`) and the previews a development server shows
-(`apps/desktop/src/dev`), none of which ship. One `pnpm-lock.yaml` serves every
+(`apps/desktop/scripts/check-*.mjs`) with the helpers they share, and the previews a development
+server shows (`apps/desktop/src/dev`), none of which ship. One `pnpm-lock.yaml` serves every
 workspace, so a change to it that only moves what the website, its Worker, the relay or the design
 lab depend on (a font for the site) is not a change to the app either: the check reads which
 workspaces a lockfile change is for. A build is made when a piece of work is finished, not on

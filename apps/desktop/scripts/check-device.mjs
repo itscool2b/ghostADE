@@ -43,87 +43,105 @@ const called = (page, call, label) =>
  * H.264 where the engine has WebCodecs, and an iPhone's pictures everywhere. The floors are loose
  * enough for a slow runner and tight enough that a drawing path which falls behind its stream (as
  * painting every frame in turn did) or stalls fails. Fixture numbers, never a device's.
+ *
+ * A runner can be swamped for a few seconds (GitHub's Macs are in one run of six: the window at 4
+ * to 19 a second, the decoder a second behind, and both well again ten seconds later), so numbers
+ * out of bounds are measured again on a new page, up to twice. A pane that falls behind its stream
+ * does so every time.
  */
 async function checkDrawing(page, engine, open) {
   const kinds = [["iphone", "jpeg", [12, 30], 30]];
-  if (await page.evaluate(() => typeof VideoEncoder !== "undefined"))
+  if (await page.evaluate(() => typeof VideoEncoder !== "undefined")) {
     // A window refreshing under 45 a second is a runner without a GPU, which decodes H.264 in
-    // software at about 40 frames a second (GitHub's macOS runner): at 120 a second the frames
-    // queue in its decoder and answers come seconds late. Inputs are measured at 30 there.
+    // software (GitHub's macOS runner): 120 frames a second can be more than it manages, and then
+    // they queue in its decoder and answers come seconds late. 60 is still twice what such a
+    // window paints. Inputs are measured at 30 there.
+    const slow = (runs) => Math.min(...runs.map((run) => run.refresh)) < 45;
     kinds.unshift([
       "live",
       "h264",
-      [30, 120],
-      (runs) => (Math.min(...runs.map((run) => run.refresh)) >= 45 ? 120 : 30),
+      [30, (runs) => (slow(runs) ? 60 : 120)],
+      (runs) => (slow(runs) ? 30 : 120),
     ]);
+  }
   for (const [state, kind, rates, answerRate] of kinds) {
     const label = `${engine} ${kind}`;
-    await open(state);
-    await called(page, "watch", label);
-    const canvas = page.getByTestId("device-panel").getByTestId("device-canvas");
-    const { runs, answer } = await measureScreen(page, {
-      chat: "device-fixture-chat",
-      kind,
-      rates,
-      answerRate,
-      inputs: 10,
-      input: async (index) => {
-        if (index % 2 === 0) {
-          const box = await canvas.boundingBox();
-          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        } else {
-          await canvas.focus();
-          await page.keyboard.press("x");
-        }
-      },
-    });
-    // A runner's window can refresh far below 60 a second (GitHub's macOS runner: 19 to 28): the
-    // timing bounds grow with its frame time there and are the plain ones at 60. Painting every
-    // frame in turn still fails by far (884 ms from arrival to paint).
-    // Under 45 a second (no GPU), WebKit's software decoder pauses once now and then (499 ms at
-    // 20 a second), so a stall there is 20 frames; falling behind still shows in arrival to paint.
-    const refresh = Math.min(...runs.map((run) => run.refresh));
-    const frameMs = 1000 / refresh;
-    const stallMs = Math.max(250, (refresh < 45 ? 20 : 10) * frameMs);
-    for (const run of runs) {
-      // Half the stream or the window: a runner without a GPU decodes H.264 in software and
-      // paints fewer (GitHub's macOS runner: 18.7 a second at 30). Falling behind the stream shows
-      // in arrival to paint and in stalls, which stay strict.
-      const floor = 0.5 * Math.min(run.rate, run.refresh);
-      console.log(
-        `${label}: ${run.sent} frames sent at ${run.rate}/s, window ${run.refresh.toFixed(0)}/s: ` +
-          `${run.fps.toFixed(1)} painted/s, ${run.decoded} decoded, ${run.skipped} skipped, ` +
-          `longest gap ${run.longestGapMs.toFixed(0)} ms, ` +
-          `arrival to paint median ${median(run.inPaneMs).toFixed(1)} ms`,
-      );
-      assert.ok(run.fps >= floor, `${label} at ${run.rate}/s: ${run.fps} painted/s < ${floor}`);
-      assert.ok(
-        run.longestGapMs < stallMs,
-        `${label} at ${run.rate}/s: a ${run.longestGapMs} ms stall`,
-      );
-      // Decoding and waiting for the next paint: a frame decoded or drawn on the page's own
-      // thread, or held for more than a paint or two, shows here.
-      assert.ok(
-        median(run.inPaneMs) < Math.max(60, 3 * frameMs),
-        `${label} at ${run.rate}/s: ${median(run.inPaneMs)} ms from arrival to paint`,
-      );
+    for (let again = 2; ; again -= 1) {
+      try {
+        await measureDrawing(page, label, open, { state, kind, rates, answerRate });
+        break;
+      } catch (error) {
+        if (error.code !== "ERR_ASSERTION" || again === 0) throw error;
+        console.log(`${error.message.split("\n")[0]}: measured again`);
+      }
     }
-    const delays = answer.delays;
+  }
+}
+
+/** One measurement of `checkDrawing`, held against its bounds. */
+async function measureDrawing(page, label, open, { state, kind, rates, answerRate }) {
+  await open(state);
+  await called(page, "watch", label);
+  const canvas = page.getByTestId("device-panel").getByTestId("device-canvas");
+  const { runs, answer } = await measureScreen(page, {
+    chat: "device-fixture-chat",
+    kind,
+    rates,
+    answerRate,
+    inputs: 10,
+    input: async (index) => {
+      if (index % 2 === 0) {
+        const box = await canvas.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      } else {
+        await canvas.focus();
+        await page.keyboard.press("x");
+      }
+    },
+  });
+  // A runner's window can refresh far below 60 a second (GitHub's macOS runner: 19 to 28): the
+  // timing bounds grow with its frame time there and are the plain ones at 60. Painting every
+  // frame in turn still fails by far (884 ms from arrival to paint).
+  // Under 45 a second (no GPU), WebKit's software decoder pauses once now and then (499 ms at
+  // 20 a second), so a stall there is 20 frames; falling behind still shows in arrival to paint.
+  const refresh = Math.min(...runs.map((run) => run.refresh));
+  const frameMs = 1000 / refresh;
+  const stallMs = Math.max(250, (refresh < 45 ? 20 : 10) * frameMs);
+  for (const run of runs) {
+    // Half the stream or the window: a runner without a GPU decodes H.264 in software and
+    // paints fewer (GitHub's macOS runner: 18.7 a second at 30). Falling behind the stream shows
+    // in arrival to paint and in stalls, which stay strict.
+    const floor = 0.5 * Math.min(run.rate, run.refresh);
     console.log(
-      `${label}: input to changed frame at ${answer.rate}/s: median ${median(delays).toFixed(1)} ms, ` +
-        `worst ${Math.max(...delays).toFixed(1)} ms, ${answer.unanswered} unanswered`,
+      `${label}: ${run.sent} frames sent at ${run.rate}/s, window ${run.refresh.toFixed(0)}/s: ` +
+        `${run.fps.toFixed(1)} painted/s, ${run.decoded} decoded, ${run.skipped} skipped, ` +
+        `longest gap ${run.longestGapMs.toFixed(0)} ms, ` +
+        `arrival to paint median ${median(run.inPaneMs).toFixed(1)} ms`,
     );
-    assert.equal(delays.length, 10, `${label}: every input answered: ${JSON.stringify(answer)}`);
-    assert.equal(answer.unanswered, 0, `${label}: no input left unanswered`);
+    assert.ok(run.fps >= floor, `${label} at ${run.rate}/s: ${run.fps} painted/s < ${floor}`);
     assert.ok(
-      median(delays) < Math.max(100, 4 * frameMs),
-      `${label}: median input delay ${median(delays)} ms`,
+      run.longestGapMs < stallMs,
+      `${label} at ${run.rate}/s: a ${run.longestGapMs} ms stall`,
     );
+    // Decoding and waiting for the next paint: a frame decoded or drawn on the page's own
+    // thread, or held for more than a paint or two, shows here.
     assert.ok(
-      Math.max(...delays) < stallMs,
-      `${label}: worst input delay ${Math.max(...delays)} ms`,
+      median(run.inPaneMs) < Math.max(60, 3 * frameMs),
+      `${label} at ${run.rate}/s: ${median(run.inPaneMs)} ms from arrival to paint`,
     );
   }
+  const delays = answer.delays;
+  console.log(
+    `${label}: input to changed frame at ${answer.rate}/s: median ${median(delays).toFixed(1)} ms, ` +
+      `worst ${Math.max(...delays).toFixed(1)} ms, ${answer.unanswered} unanswered`,
+  );
+  assert.equal(delays.length, 10, `${label}: every input answered: ${JSON.stringify(answer)}`);
+  assert.equal(answer.unanswered, 0, `${label}: no input left unanswered`);
+  assert.ok(
+    median(delays) < Math.max(100, 4 * frameMs),
+    `${label}: median input delay ${median(delays)} ms`,
+  );
+  assert.ok(Math.max(...delays) < stallMs, `${label}: worst input delay ${Math.max(...delays)} ms`);
 }
 
 export async function checkDevice(browser, url, out, engine) {

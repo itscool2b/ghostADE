@@ -8,6 +8,18 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 
+/** Updates started from now on run until `letGo`, so a check sees them running however slow it is. */
+const hold = (page) =>
+  page.evaluate(() => {
+    window.heldUpdates = [];
+  });
+const letGo = (page) =>
+  page.evaluate(() => {
+    const held = window.heldUpdates ?? [];
+    window.heldUpdates = undefined;
+    for (const go of held) go();
+  });
+
 export async function checkAgentUpdates(browser, url, out, engine) {
   for (const theme of ["light", "dark"]) {
     const context = await browser.newContext({
@@ -127,6 +139,7 @@ export async function checkAgentUpdates(browser, url, out, engine) {
       // Update, by keyboard: the row reads as updating while every other notice stays (owner,
       // 5 December 2026: "whenever I update one, like all the notifications disappear"), then
       // says it updated. The keyboard stays in the panel throughout.
+      await hold(page);
       await notice("claude").getByRole("button", { name: "Update", exact: true }).focus();
       await page.keyboard.press("Enter");
       await notice("claude").getByRole("button", { name: "Updating…" }).waitFor();
@@ -137,6 +150,7 @@ export async function checkAgentUpdates(browser, url, out, engine) {
       );
       for (const other of ["codex", "grok", "pi", "opencode"])
         assert.equal(await notice(other).count(), 1, `${other}'s notice stays while one updates`);
+      await letGo(page);
       await notice("claude").getByText("Claude Code updated to 2.1.400", { exact: true }).waitFor();
       await notice("claude").getByText("From 2.1.310.", { exact: true }).waitFor();
       for (const other of ["codex", "grok", "pi", "opencode"])
@@ -162,6 +176,7 @@ export async function checkAgentUpdates(browser, url, out, engine) {
       // Two at once: Claude Code and Grok Build update side by side; Pi and OpenCode share one
       // npm folder, so OpenCode waits for Pi instead of failing.
       await open();
+      await hold(page);
       await all.getByRole("button", { name: "Update all" }).click();
       await notice("claude").getByRole("button", { name: "Updating…" }).waitFor();
       await notice("grok").getByRole("button", { name: "Updating…" }).waitFor();
@@ -172,6 +187,7 @@ export async function checkAgentUpdates(browser, url, out, engine) {
         .waitFor();
       assert.equal(await all.count(), 0, "Update all goes once nothing more can start");
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-concurrent.png`) });
+      await letGo(page);
       for (const [agent, title] of [
         ["claude", "Claude Code updated to 2.1.400"],
         ["grok", "Grok Build updated to 0.1.42"],
@@ -292,12 +308,14 @@ export async function checkAgentRows(browser, url, out, engine) {
       // An update that worked says the version it reached, with its output as available. Pressed
       // from the keyboard, it keeps the keyboard in the row when Update goes.
       await page.goto(`${url}/?preview=agents&theme=${theme}`);
+      await hold(page);
       await update.focus();
       await page.keyboard.press("Enter");
       await row
         .getByRole("button", { name: "Update Claude Code" })
         .getByText("Updating…")
         .waitFor();
+      await letGo(page);
       await row.getByRole("status").getByText("Updated to 2.1.314.").waitFor();
       assert.equal(
         await page.evaluate(() => document.activeElement?.className),
