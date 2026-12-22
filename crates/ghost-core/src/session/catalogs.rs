@@ -47,7 +47,19 @@ const MODEL_FRESHNESS: Duration = Duration::from_secs(15 * 60);
 
 /// Compare the exact executable and version (including the adapter version) without saving a
 /// user's path. Driver-reported versions need not name the same thing as the CLI's version.
-pub(super) fn installation(availability: &Availability) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Installation {
+    executable: String,
+    version: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Change {
+    Version,
+    Executable,
+}
+
+pub(super) fn installation(availability: &Availability) -> Option<Installation> {
     let Availability::Ready {
         version: Some(version),
         path,
@@ -55,10 +67,10 @@ pub(super) fn installation(availability: &Availability) -> Option<String> {
     else {
         return None;
     };
-    Some(format!(
-        "{:x}",
-        Sha256::digest(format!("{path}\0{version}"))
-    ))
+    Some(Installation {
+        executable: format!("{:x}", Sha256::digest(path.as_bytes())),
+        version: format!("{:x}", Sha256::digest(version.as_bytes())),
+    })
 }
 
 /// One connection's catalog.
@@ -67,7 +79,7 @@ pub(crate) struct Catalog {
     /// The product agent (`claude` for both `claude` and `claude-acp`), for Settings.
     pub(crate) agent: String,
     #[serde(default)]
-    installation: Option<String>,
+    installation: Option<Installation>,
     pub(crate) updated_at: Millis,
     /// The Model option as last reported. Its `current` is the model the agent starts on when
     /// nothing is chosen, empty until a start without a chosen model showed it.
@@ -122,7 +134,7 @@ struct Record {
 struct State {
     catalogs: BTreeMap<String, Catalog>,
     /// Last successful detection of each connection, including inactive alternatives.
-    installations: BTreeMap<String, String>,
+    installations: BTreeMap<String, Installation>,
     selected: BTreeMap<String, Option<String>>,
     confirmed: BTreeMap<String, tokio::time::Instant>,
     probes: BTreeMap<&'static str, Arc<tokio::sync::Mutex<Probe>>>,
@@ -136,7 +148,7 @@ struct State {
 
 #[derive(Debug, Default)]
 struct Probe {
-    failed: Option<(String, tokio::time::Instant)>,
+    failed: Option<(Installation, tokio::time::Instant)>,
 }
 
 impl SessionManager {
@@ -218,16 +230,16 @@ impl State {
                 .is_some_and(|at| at.elapsed() < MODEL_FRESHNESS)
     }
 
-    fn matches(&self, connection: &str, source: Option<&str>) -> bool {
+    fn matches(&self, connection: &str, source: Option<&Installation>) -> bool {
         self.installations
             .get(connection)
-            .is_none_or(|current| Some(current.as_str()) == source)
+            .is_none_or(|current| Some(current) == source)
     }
 
     fn current(&self, connection: &str) -> Option<&Catalog> {
         self.catalogs
             .get(connection)
-            .filter(|catalog| self.matches(connection, catalog.installation.as_deref()))
+            .filter(|catalog| self.matches(connection, catalog.installation.as_ref()))
     }
 }
 
@@ -336,8 +348,18 @@ impl Catalogs {
         }
     }
 
-    pub(super) fn changed_since(&self, connection: &str, source: Option<&str>) -> bool {
-        !lock(&self.state).matches(connection, source)
+    /// Changing the executable in Settings applies to future starts only. A version change
+    /// at the same path can be picked up by an idle, resumable session.
+    pub(super) fn change(&self, connection: &str, source: &Installation) -> Option<Change> {
+        let state = lock(&self.state);
+        let current = state.installations.get(connection)?;
+        if current.executable != source.executable {
+            Some(Change::Executable)
+        } else if current.version != source.version {
+            Some(Change::Version)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn get(&self, connection: &str) -> Option<Catalog> {
@@ -362,13 +384,13 @@ impl Catalogs {
 
     /// Records what a running agent of `connection` listed. `shows_default`: these are the first
     /// lists of a start that chose no model, so their model is the one the agent starts on.
-    pub(crate) fn learn(
+    pub(super) fn learn(
         &self,
         connection: &str,
         agent: &str,
         options: &[ConfigOption],
         shows_default: bool,
-        source: Option<&str>,
+        source: Option<&Installation>,
     ) {
         self.record(
             connection,
@@ -384,7 +406,7 @@ impl Catalogs {
         connection: &str,
         agent: &str,
         options: &[ConfigOption],
-        source: Option<&str>,
+        source: Option<&Installation>,
         report: Report,
     ) {
         let Some(model) = options.iter().find(|option| {
@@ -442,7 +464,7 @@ impl Catalogs {
         };
         let next = Catalog {
             agent: agent.to_owned(),
-            installation: source.map(str::to_owned),
+            installation: source.cloned(),
             updated_at: now_millis(),
             model: ConfigOption {
                 pending: None,
@@ -482,7 +504,12 @@ impl Catalogs {
 
     /// Records the access levels a started agent of `connection` said it supports. A connection
     /// without a catalog (it listed no models) keeps none.
-    pub(crate) fn learn_levels(&self, connection: &str, levels: &[Autonomy], source: Option<&str>) {
+    pub(super) fn learn_levels(
+        &self,
+        connection: &str,
+        levels: &[Autonomy],
+        source: Option<&Installation>,
+    ) {
         let mut state = lock(&self.state);
         if !state.matches(connection, source) {
             return;
@@ -490,7 +517,7 @@ impl Catalogs {
         let Some(catalog) = state.catalogs.get_mut(connection) else {
             return;
         };
-        if catalog.installation.as_deref() != source || catalog.autonomy_levels == levels {
+        if catalog.installation.as_ref() != source || catalog.autonomy_levels == levels {
             return;
         }
         catalog.autonomy_levels = levels.to_vec();
@@ -757,7 +784,7 @@ mod tests {
             entries[0].id = spec.id.to_owned();
             catalogs.observe(&entries);
             let old_options = lists("smart", Some(("high", &["low", "high"])));
-            catalogs.learn(spec.id, spec.agent, &old_options, true, old.as_deref());
+            catalogs.learn(spec.id, spec.agent, &old_options, true, old.as_ref());
             let saved = catalogs.take_dirty().unwrap();
             let book = read();
             book.merge_saved(&saved);
@@ -769,23 +796,31 @@ mod tests {
             entries[0].availability = current;
             book.observe(&entries);
             assert!(book.get(spec.id).is_none());
+            assert_eq!(
+                book.change(spec.id, old.as_ref().unwrap()),
+                Some(Change::Version)
+            );
             book.learn(
                 spec.id,
                 spec.agent,
                 &lists("tiny", None),
                 false,
-                new.as_deref(),
+                new.as_ref(),
             );
-            book.learn(spec.id, spec.agent, &old_options, true, old.as_deref());
-            book.learn_levels(spec.id, &[Autonomy::FullAuto], old.as_deref());
+            book.learn(spec.id, spec.agent, &old_options, true, old.as_ref());
+            book.learn_levels(spec.id, &[Autonomy::FullAuto], old.as_ref());
             let updated = book.get(spec.id).unwrap();
             assert_eq!(updated.default_model(), None);
             assert_eq!(updated.effort("smart"), None);
             assert_eq!(updated.effort("tiny"), Some(None));
             assert!(updated.autonomy_levels.is_empty());
             assert!(book.for_agent(spec.agent, Some("another")).is_none());
-            entries[0].availability = ready("2", "/second/agent");
+            entries[0].availability = ready("3", "/second/agent");
             book.observe(&entries);
+            assert_eq!(
+                book.change(spec.id, new.as_ref().unwrap()),
+                Some(Change::Executable)
+            );
             assert!(book.get(spec.id).is_none());
         }
     }

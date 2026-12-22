@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::session::catalogs::Catalog;
+use crate::session::catalogs::{Catalog, Change};
 
 impl ChatActor {
     /// The agent runs and reads its options.
@@ -71,7 +71,7 @@ impl ChatActor {
             .map(|catalog| catalog.model.clone())
             .or_else(|| {
                 last(ConfigCategory::Model)
-                    .filter(|_| !self.installation_changed())
+                    .filter(|_| self.installation_change().is_none())
                     .cloned()
             });
         if let Some(mut model) = model {
@@ -287,7 +287,7 @@ impl ChatActor {
                 spec.agent,
                 &options,
                 first && self.default_shown,
-                self.installation.as_deref(),
+                self.installation.as_ref(),
             );
         }
         if let Some((generation, id, model)) = &self.model_change
@@ -358,18 +358,20 @@ impl ChatActor {
         }
     }
 
-    pub(super) fn installation_changed(&self) -> bool {
-        self.installation.as_deref().is_some_and(|source| {
-            self.spec
-                .as_ref()
-                .is_some_and(|spec| self.shared.catalogs.changed_since(spec.id, Some(source)))
-        })
+    fn installation_change(&self) -> Option<Change> {
+        self.shared
+            .catalogs
+            .change(self.spec.as_ref()?.id, self.installation.as_ref()?)
+    }
+
+    pub(super) fn version_changed(&self) -> bool {
+        self.installation_change() == Some(Change::Version)
     }
 
     /// A stopped chat reads the new catalog. A running process owns its option ids until it
     /// actually restarts, even if another chat has already listed the new models.
     pub(super) fn catalogs_changed(&mut self) {
-        let updated = self.installation_changed();
+        let updated = self.version_changed();
         if (self.agent_updated != updated || !self.options_live()) && !self.subscribers.is_empty() {
             self.revision = self.revision.wrapping_add(1);
             self.info_dirty = true;
@@ -393,7 +395,7 @@ impl ChatActor {
             && self.usage_limit.is_none()
             && self.native_session_id.is_some()
             && self.capabilities.as_ref().is_some_and(|caps| caps.resume)
-            && self.installation_changed()
+            && self.version_changed()
         {
             let _ = self.start(false, false);
         }

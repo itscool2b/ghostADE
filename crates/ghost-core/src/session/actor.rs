@@ -596,7 +596,7 @@ struct TerminalRead {
 
 /// What a preparation produces.
 struct Prepared {
-    installation: Option<String>,
+    installation: Option<super::catalogs::Installation>,
     memory_mcp_available: bool,
     /// The chat is a coordinated project's coordinator or one of its workers.
     coordinated: bool,
@@ -926,7 +926,7 @@ pub(crate) struct ChatActor {
     desired: BTreeMap<String, ConfigValue>,
     options: Vec<ConfigOption>,
     /// The exact installation this chat started, also for a terminal with no driver.
-    installation: Option<String>,
+    installation: Option<super::catalogs::Installation>,
     agent_updated: bool,
     /// The generation whose driver sent `options` last; 0 when none of this run's has.
     options_generation: u64,
@@ -4286,7 +4286,7 @@ impl ChatActor {
                 self.installation.clone_from(&prepared.installation);
                 self.revision = self.revision.wrapping_add(1);
                 self.shared.catalogs.refresh(&self.shared.deps.detector);
-                self.agent_updated = self.installation_changed();
+                self.agent_updated = self.version_changed();
                 if self.terminal_request.is_some() {
                     self.spawn_terminal(prepared);
                 } else {
@@ -6836,7 +6836,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         self.shared.catalogs.learn_levels(
             spec.id,
             &info.capabilities.autonomy_levels,
-            self.installation.as_deref(),
+            self.installation.as_ref(),
         );
         self.capabilities = Some(info.capabilities);
         self.revision = self.revision.wrapping_add(1);
