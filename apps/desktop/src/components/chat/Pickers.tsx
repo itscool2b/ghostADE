@@ -169,6 +169,7 @@ export function Pickers({
   const id = useId();
   const [query, setQuery] = useState("");
   // A long model list folds after its first few; "More models" opens the rest until it closes.
+  const [open, setOpen] = useState(false);
   const [allModels, setAllModels] = useState(false);
   const columns = useRef<HTMLDivElement>(null);
   useWheelChain(columns);
@@ -197,8 +198,11 @@ export function Pickers({
   const others = options.filter(
     (option) => option.category !== "model" && option.category !== "effort",
   );
-  const note =
-    target === "none"
+  const note = lists?.agent_updated
+    ? lists.capabilities?.resume
+      ? "The agent updated. Models refresh when this chat is idle."
+      : "The agent updated. Open a new chat to use its latest models."
+    : target === "none"
       ? status === "starting"
         ? "Changes open once the agent has started."
         : "Changes open once the agent has stopped."
@@ -246,8 +250,9 @@ export function Pickers({
           tip={compact ? "Model and thinking" : `Model and thinking (${shortcutKey} .)`}
           shortcut={compact ? undefined : "."}
           className="chat-model-popover"
-          onOpenChange={(open) => {
-            if (!open) {
+          onOpenChange={(show) => {
+            setOpen(show);
+            if (!show) {
               setQuery("");
               setAllModels(false);
             }
@@ -392,7 +397,7 @@ export function Pickers({
                 ))}
               </details>
             ) : null}
-            {compact ? null : roles}
+            {open && !compact ? roles : null}
           </div>
         </Popover>
       </div>

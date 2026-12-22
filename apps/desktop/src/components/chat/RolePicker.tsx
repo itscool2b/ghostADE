@@ -1,7 +1,8 @@
 import { AgentMark } from "@ghost/ui/graphite";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { AgentEntry, ChatRole, ChatRoles, ConfigChoice, RoleModel } from "../../bindings";
+import { useModelChoices } from "../../lib/modelChoices";
 import { planRole, type RoleCatalog, roleLabel } from "../../lib/roles";
 import { Select } from "../Select";
 import {
@@ -9,52 +10,6 @@ import {
   defaultLevelChoices,
   defaultModelChoices,
 } from "../settings/GeneralPanel";
-
-/**
- * An agent's models and the levels of one of them, as it last listed them (Plan and build, and
- * Settings > Software Factory's rules).
- */
-export function useModelChoices(
-  catalog: RoleCatalog,
-  agentId: string | null,
-  model: string | null,
-) {
-  const [models, setModels] = useState<readonly ConfigChoice[]>([]);
-  const [levels, setLevels] = useState<readonly ConfigChoice[]>([]);
-  useEffect(() => {
-    let live = true;
-    setModels([]);
-    if (agentId)
-      catalog.models(agentId).then(
-        (value) => {
-          if (live) setModels(value);
-        },
-        () => {
-          // No chat of this agent has run yet: it has not listed its models.
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [catalog, agentId]);
-  useEffect(() => {
-    let live = true;
-    setLevels([]);
-    if (agentId)
-      catalog.thinking(agentId, model).then(
-        (value) => {
-          if (live) setLevels(value);
-        },
-        () => {
-          // Not known until the agent has run that model.
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [catalog, agentId, model]);
-  return { models, levels };
-}
 
 /**
  * Plan and build, the model menu's last part (owner, 19 November 2026: models by role are "a chat

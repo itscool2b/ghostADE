@@ -12,6 +12,7 @@ import "./terminal-chat.css";
 export function TerminalChat({
   chatId,
   agentName,
+  agentUpdated = false,
   runtimes = terminalChats,
   setupPending = false,
   onChat,
@@ -19,6 +20,7 @@ export function TerminalChat({
 }: {
   readonly chatId: string;
   readonly agentName: string;
+  readonly agentUpdated?: boolean;
   readonly runtimes?: TerminalChats;
   /** The chat's new worktree is still setting up: the agent starts once setup succeeds. */
   readonly setupPending?: boolean;
@@ -58,6 +60,14 @@ export function TerminalChat({
       data-testid="terminal-chat"
       data-state={state.state}
     >
+      {agentUpdated && state.state === "running" ? (
+        <p className="chat-banner terminal-chat-note" role="status">
+          <span>
+            {agentName} updated. When you finish, exit the agent and choose Start again to load its
+            latest models.
+          </span>
+        </p>
+      ) : null}
       {snapshot.omitted.length > 0 ? (
         <p className="chat-banner terminal-chat-note" role="status">
           <span>
