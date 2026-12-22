@@ -2752,6 +2752,32 @@ async function inspect(engine, launcher) {
     );
     const failures = results.filter((result) => result.violations.length > 0);
     assert.deepEqual(failures, [], `${engine} accessibility violations`);
+    // Recreate a reopened chat whose scroll height is final before its last row mounts.
+    await page.setContent(`
+      <div data-testid="transcript">
+        <div data-testid="virtual-transcript" data-row-count="2">
+          <div data-row-key="prompt" data-index="0">
+            <div data-test-segment-key="last" data-test-kind="turn" data-test-stop-reason="interrupted">
+              <div data-testid="item" data-test-kind="user">Start</div>
+            </div>
+          </div>
+        </div>
+      </div>`);
+    const interrupted = await page.evaluate(async () => {
+      const { readFullTranscript } = await import("/src/lib/smokePage.ts");
+      const list = document.querySelector('[data-testid="virtual-transcript"]');
+      const answer = list.firstElementChild.cloneNode(true);
+      answer.dataset.index = "1";
+      answer.dataset.rowKey = "reply";
+      const item = answer.querySelector('[data-testid="item"]');
+      item.dataset.testKind = "message";
+      item.textContent = "Working on it";
+      const reading = readFullTranscript();
+      for (let frame = 0; frame < 5; frame++) await new Promise(requestAnimationFrame);
+      list.append(answer);
+      return (await reading).map((turn) => [turn.stopReason, ...turn.items]);
+    });
+    assert.deepEqual(interrupted, [["interrupted", "message"]]);
     console.log(
       `${engine}: ${results.length} accessibility scans, ${QUEUE_CASES.length} queue waits with their actions, recorded transcripts, idle prompt boundary and native smoke traversal, bounded 500-turn history and 1,000-tool turn, prepend/append anchors, draft/disclosure/focus retention, clipboard/folding/diff controls, motion and minimum window passed`,
     );

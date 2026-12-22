@@ -301,6 +301,26 @@ export async function clickInView(element: HTMLElement | null, what: string): Pr
   click(element, what);
 }
 
+function atBottom(transcript: HTMLElement): boolean {
+  return transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2;
+}
+
+/** The scroll offset can reach the bottom before React mounts the last virtual row. */
+async function waitForTranscriptRows(transcript: HTMLElement): Promise<void> {
+  await waitForPaint();
+  const closed = all("tool-group", transcript).filter(
+    (node) => node.getAttribute("aria-expanded") === "false",
+  );
+  for (const group of closed) group.click();
+  if (closed.length) await waitForPaint();
+  await waitFor("the final virtual transcript row to render", () => {
+    if (!atBottom(transcript)) return true;
+    const list = one("virtual-transcript", transcript);
+    const count = Number(list?.dataset.rowCount);
+    return !count || !!list?.querySelector(`[data-row-key][data-index="${count - 1}"]`);
+  });
+}
+
 /** Finds an actionable item by walking the loaded history, including offscreen virtual rows. */
 export async function revealTranscriptItem(prompt: string, kind: string): Promise<HTMLElement> {
   const transcript = one("transcript");
@@ -312,12 +332,7 @@ export async function revealTranscriptItem(prompt: string, kind: string): Promis
   transcript.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
   transcript.scrollTop = 0;
   for (let page = 0; page < 1000; page++) {
-    await waitForPaint();
-    const closed = all("tool-group", transcript).filter(
-      (node) => node.getAttribute("aria-expanded") === "false",
-    );
-    for (const group of closed) group.click();
-    if (closed.length) await waitForPaint();
+    await waitForTranscriptRows(transcript);
     const item = find();
     if (item) {
       item.scrollIntoView({ block: "center" });
@@ -325,7 +340,7 @@ export async function revealTranscriptItem(prompt: string, kind: string): Promis
       const shown = find();
       if (shown) return shown;
     }
-    if (transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2) break;
+    if (atBottom(transcript)) break;
     transcript.scrollTop += Math.max(100, transcript.clientHeight * 0.7);
   }
   throw new StepError(`the loaded history for "${prompt}" shows no ${kind}`);
@@ -340,12 +355,7 @@ export async function readFullTranscript(): Promise<SegmentView[]> {
   transcript.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
   transcript.scrollTop = 0;
   for (let page = 0; page < 1000; page++) {
-    await waitForPaint();
-    const closed = all("tool-group", transcript).filter(
-      (node) => node.getAttribute("aria-expanded") === "false",
-    );
-    for (const group of closed) group.click();
-    if (closed.length) await waitForPaint();
+    await waitForTranscriptRows(transcript);
     for (const row of transcript.querySelectorAll<HTMLElement>("[data-row-key]")) {
       const key = row.dataset.rowKey;
       if (key)
@@ -354,7 +364,7 @@ export async function readFullTranscript(): Promise<SegmentView[]> {
           element: row.cloneNode(true) as HTMLElement,
         });
     }
-    if (transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2) break;
+    if (atBottom(transcript)) break;
     if (page === 999)
       throw new StepError("the transcript did not reach its end in 1,000 scroll steps");
     transcript.scrollTop += Math.max(100, transcript.clientHeight * 0.7);
