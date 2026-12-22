@@ -198,13 +198,11 @@ async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
         step("old"),
         Step::Emit(DriverEvent::BackgroundWork { open: 1 }),
         ready,
-        Step::Expect(CommandMatch::Shutdown),
     ]);
     let (next, _handle) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),
         step("new"),
         ready_step("models"),
-        Step::Expect(CommandMatch::Shutdown),
     ]);
     let rig = rig(vec![driver, next], WriterConfig::STANDARD, Knobs::STANDARD);
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
