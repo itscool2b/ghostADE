@@ -165,21 +165,27 @@ const NATIVE_REWIND_CAPABILITIES: Capabilities = {
   autonomy_levels: ["full_auto", "auto_edit", "ask"],
 };
 
+// Claude Code 2.1.355's initialize response. The short aliases and the previous
+// versions' pinned ids must stay distinct when the picker renders and changes them.
 const PREVIEW_MODELS: readonly (readonly [string, string, string])[] = [
-  ["default", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks"],
-  ["opus", "Opus 5.5", "For complex work and everyday tasks"],
-  ["fable", "Fable 5.1", "For your toughest challenges"],
-  ["sonnet", "Sonnet 5.5", "Most efficient for simpler tasks"],
+  ["default", "Default (recommended)", "Opus 5.6 · For complex work and everyday tasks"],
+  ["opus", "Opus 5.6", "For complex work and everyday tasks"],
+  ["fable", "Fable 5.2", "For your toughest challenges"],
+  ["sonnet", "Sonnet 5.6", "Most efficient for simpler tasks"],
   ["haiku", "Haiku 5.5", "Fastest for quick answers"],
+  ["claude-opus-5-5", "Opus 5.5", "For complex work and everyday tasks"],
+  ["claude-sonnet-5-5", "Sonnet 5.5", "Most efficient for simpler tasks"],
+  ["claude-fable-5-1", "Fable 5.1", "For your toughest challenges"],
   ["claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers"],
-  ["claude-sonnet-5", "Sonnet 5", "Efficient for routine tasks"],
-  ["claude-opus-5", "Opus 5", "Best for everyday, complex tasks"],
-  ["claude-fable-5", "Fable 5", "Most capable for your hardest and longest-running tasks"],
-  ["claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks"],
-  ["claude-opus-4-7", "Opus 4.7", "Best for everyday, complex tasks"],
-  ["claude-opus-4-6", "Opus 4.6", "Best for everyday, complex tasks"],
-  ["claude-sonnet-4-6", "Sonnet 4.6", "Efficient for routine tasks"],
+  ["claude-sonnet-5", "Sonnet 5", "Most efficient for simpler tasks"],
+  ["claude-opus-5", "Opus 5", "For complex work and everyday tasks"],
+  ["claude-fable-5", "Fable 5", "For your toughest challenges"],
+  ["claude-opus-4-8", "Opus 4.8", "For complex work and everyday tasks"],
+  ["claude-opus-4-7", "Opus 4.7", "For complex work and everyday tasks"],
+  ["claude-opus-4-6", "Opus 4.6", "For complex work and everyday tasks"],
 ];
+const requestedModel = new URLSearchParams(location.search).get("model");
+const previewModel = PREVIEW_MODELS.find(([value]) => value === requestedModel)?.[0] ?? "sonnet";
 
 /**
  * `agents=lineup` offers a full lineup in the chat's picker (each agent's mark at 16px): four that
@@ -1609,9 +1615,8 @@ function Preview() {
           pending: null,
           kind: {
             type: "select",
-            current: "sonnet",
-            // Claude Code's list as its driver reports it: a dozen models, so the menu must keep
-            // the thinking level in view above a list that scrolls.
+            current: previewModel,
+            // Keep the thinking level in view while the model list scrolls.
             choices: PREVIEW_MODELS.map(([value, name, description]) => ({
               value,
               name,
