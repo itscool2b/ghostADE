@@ -38,6 +38,7 @@ export function Enhancements() {
   useEffect(() => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-model]"));
     if (!nodes.length || reduced || matchMedia(REDUCED).matches) return;
+    if (typeof IntersectionObserver === "undefined") return;
     const device = navigator as Navigator & {
       deviceMemory?: number;
       connection?: { saveData?: boolean };
@@ -45,9 +46,12 @@ export function Enhancements() {
     if (device.connection?.saveData || (device.deviceMemory && device.deviceMemory <= 2)) return;
     let gone = false;
     let dispose: (() => void) | undefined;
-    const afterPaint = requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (gone) return;
+    // Its library is larger than all the other scripts together, so it comes only once the fold the
+    // scene is in, open or not, is a screen away.
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        near.disconnect();
         import("./home/studio")
           .then(({ mountStudio }) => {
             if (!gone) dispose = mountStudio(nodes);
@@ -55,10 +59,12 @@ export function Enhancements() {
           .catch(() => {
             /* Static artwork is already visible. */
           });
-      }),
+      },
+      { rootMargin: "100% 0px" },
     );
+    for (const node of nodes) near.observe(node.closest("details") ?? node);
     return () => {
-      cancelAnimationFrame(afterPaint);
+      near.disconnect();
       gone = true;
       dispose?.();
     };

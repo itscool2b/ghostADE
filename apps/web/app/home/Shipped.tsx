@@ -111,7 +111,7 @@ export function Shipped() {
           {featured.map(({ name }, i) => (
             // A second, silent way to the radio its name labels.
             <label
-              className="plate"
+              className="deck-window"
               key={name}
               htmlFor={`release-${name}`}
               style={{ "--i": i } as CSSProperties}
@@ -120,7 +120,7 @@ export function Shipped() {
             </label>
           ))}
           {WAKE.map((i) => (
-            <span className="plate" key={i} style={{ "--i": i } as CSSProperties}>
+            <span className="deck-window" key={i} style={{ "--i": i } as CSSProperties}>
               <span className="shot" />
             </span>
           ))}

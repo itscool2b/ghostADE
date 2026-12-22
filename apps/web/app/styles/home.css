@@ -1020,19 +1020,19 @@ html.js .answer-press {
   --sel: 4;
 }
 @media (hover: hover) {
-  .shipped:has(:is(.release, .plate):nth-child(1):hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(1):hover) {
     --peek: 0;
   }
-  .shipped:has(:is(.release, .plate):nth-child(2):hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(2):hover) {
     --peek: 1;
   }
-  .shipped:has(:is(.release, .plate):nth-child(3):hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(3):hover) {
     --peek: 2;
   }
-  .shipped:has(:is(.release, .plate):nth-child(4):hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(4):hover) {
     --peek: 3;
   }
-  .shipped:has(:is(.release, .plate):nth-child(5):hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(5):hover) {
     --peek: 4;
   }
 }
@@ -1128,7 +1128,7 @@ html.js .answer-press {
   perspective: 148cqw;
   perspective-origin: calc(50% + var(--look-x, 0) * 24cqw) calc(var(--room) - var(--rise));
 }
-.plate {
+.deck-window {
   --d: calc(var(--i) - var(--sel));
   --behind: max(var(--d), 0);
   --near: max(1 - max(var(--i) - var(--peek), var(--peek) - var(--i)), 0);
@@ -1143,11 +1143,11 @@ html.js .answer-press {
   );
   translate: 0 calc(var(--near) * min(var(--behind), 1) * -1cqw);
 }
-.plate:first-child {
+.deck-window:first-child {
   position: relative;
   inset: auto;
 }
-.plate::before {
+.deck-window::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -1157,19 +1157,19 @@ html.js .answer-press {
   opacity: calc(var(--behind) * 0.14 - var(--near) * 0.14);
   pointer-events: none;
 }
-.plate:is(label) {
+.deck-window:is(label) {
   display: block;
   cursor: pointer;
 }
-.plate > span.shot {
+.deck-window > span.shot {
   position: absolute;
   inset: 0;
 }
 /* A window that has flown past is gone, whatever lies where it went. */
-.shipped:has(.release:nth-child(2) :checked) .plate:nth-child(-n + 1),
-.shipped:has(.release:nth-child(3) :checked) .plate:nth-child(-n + 2),
-.shipped:has(.release:nth-child(4) :checked) .plate:nth-child(-n + 3),
-.shipped:has(.release:nth-child(5) :checked) .plate:nth-child(-n + 4) {
+.shipped:has(.release:nth-child(2) :checked) .deck-window:nth-child(-n + 1),
+.shipped:has(.release:nth-child(3) :checked) .deck-window:nth-child(-n + 2),
+.shipped:has(.release:nth-child(4) :checked) .deck-window:nth-child(-n + 3),
+.shipped:has(.release:nth-child(5) :checked) .deck-window:nth-child(-n + 4) {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1188,24 +1188,24 @@ html.js .answer-press {
   .release:has(:checked) .release-more > div {
     opacity: 1;
   }
-  .plate {
+  .deck-window {
     transition:
       transform var(--d-slow) var(--s-expo),
       translate var(--d-swap) var(--s-press),
       opacity var(--d-press) var(--s-out);
   }
-  .plate::before {
+  .deck-window::before {
     transition: opacity var(--d-slow) var(--s-expo);
   }
   /* It arrives as one window, then the rest slide out from behind it. */
-  html.js .deck-stage:not([data-revealed]) .plate {
+  html.js .deck-stage:not([data-revealed]) .deck-window {
     transform: none;
   }
-  html.js .deck-stage[data-revealed] .plate {
-    animation: plate-back var(--d-arrive) var(--s-expo) calc(var(--i) * var(--s-stagger)) backwards;
+  html.js .deck-stage[data-revealed] .deck-window {
+    animation: deck-back var(--d-arrive) var(--s-expo) calc(var(--i) * var(--s-stagger)) backwards;
   }
 }
-@keyframes plate-back {
+@keyframes deck-back {
   from {
     transform: none;
   }

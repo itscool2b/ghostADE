@@ -233,7 +233,10 @@ export function Answer() {
       </div>
       <div className="answer-phone before-after">
         <Shot name="remote" alt="The same chat on a phone, with Allow once to press." />
-        <Shot name="remote-done" alt="The same answer on the phone." />
+        <Shot
+          name="remote-done"
+          alt="The phone shows the same reply, with nothing left to answer."
+        />
         <svg className="answer-ring" viewBox="0 0 390 844" aria-hidden="true" focusable="false">
           <path d={ringed()} />
         </svg>
