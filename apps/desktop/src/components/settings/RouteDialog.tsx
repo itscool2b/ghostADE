@@ -2,9 +2,9 @@ import { AgentMark } from "@ghost/ui/graphite";
 import { useState } from "react";
 import type { AgentEntry, FactoryKind, FactoryRoute } from "../../bindings";
 import { KIND_DETAILS, KIND_LABELS, routableAgents } from "../../lib/factory";
+import { useModelChoices } from "../../lib/modelChoices";
 import type { GeneralApi } from "../../lib/setup";
 import { Modal } from "../chat/Modal";
-import { useModelChoices } from "../chat/RolePicker";
 import { Select } from "../Select";
 import { defaultLevelChoices, defaultModelChoices } from "./GeneralPanel";
 

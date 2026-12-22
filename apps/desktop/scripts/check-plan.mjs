@@ -342,7 +342,7 @@ async function inspect(engine, launcher) {
       await page.locator(".chat-picker-error-dot").first().waitFor();
       assert.equal(
         await page.getByTestId("picker-current-model").first().textContent(),
-        "Sonnet 5.5",
+        "Sonnet 5.6",
       );
       await page.goto(`${url}/?preview=plan&connection=codex`);
       await waiting

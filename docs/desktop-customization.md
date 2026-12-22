@@ -44,6 +44,14 @@ New chat is type first (owner, 17 November 2026): it opens on a message box with
 
 These preferences live in additive versioned `controls_json` state per agent session. They do not overload legacy `Autonomy` or replace `config_json`. Unsupported saved preferences block dispatch until an offered value is chosen. Acknowledgements belong to the current generation; stale replies cannot overwrite a newly attached session.
 
+## Model lists after an update
+
+Ghost keeps a separate list for each agent connection on this device. When Ghost detects a new version or a different executable, it stops offering the previous list to new chats. An older process can finish its work without replacing the new list.
+
+- **Chat** keeps the running agent's choices. After an update to the same executable, Ghost can resume a visible chat once the agent is idle, its queue is empty and it supports resuming that session. If the agent cannot resume, start a new chat to use the new models. Choosing another executable in Settings leaves the current process alone.
+- **Terminal** runs the agent's own interface. When you finish your work, exit the agent and choose **Start again** to load the installed version.
+- **Settings, project defaults and Plan and build** can ask Claude Code, Codex and Pi for models without sending a prompt or creating a conversation. Ghost checks on first use and on the next read after 15 minutes, even if the version stays the same. ACP agents supply their choices when a chat starts. Ghost waits for a real session.
+
 ## Plugins and MCP servers
 
 [Customize](plugin-library.md) holds each agent with one press, Manage plugins and MCP servers, which opens the agent's own program in a terminal in the home folder (owner, 6 December 2026: "THATS IT"). An agent's plugins and MCP servers are its own, kept and changed by it. Until 1 December the page listed each agent's native inventory and ran reviewed management commands itself, and until 6 December Ghost also kept MCP servers shared with every agent and offered a project folder to open in; all of that was removed. Ghost's own tools for every agent have pages of their own: Settings > Browser, Mobile, Game and Terminal ([agent-terminal.md](agent-terminal.md)).

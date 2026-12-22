@@ -1,5 +1,5 @@
 //! Native Pi 1.x RPC adapter.
-mod metadata;
+pub(crate) mod metadata;
 mod session;
 #[cfg(test)]
 mod tests;

@@ -596,6 +596,7 @@ struct TerminalRead {
 
 /// What a preparation produces.
 struct Prepared {
+    installation: Option<super::catalogs::Installation>,
     memory_mcp_available: bool,
     /// The chat is a coordinated project's coordinator or one of its workers.
     coordinated: bool,
@@ -924,6 +925,9 @@ pub(crate) struct ChatActor {
     implementation_approved: bool,
     desired: BTreeMap<String, ConfigValue>,
     options: Vec<ConfigOption>,
+    /// The exact installation this chat started, also for a terminal with no driver.
+    installation: Option<super::catalogs::Installation>,
+    agent_updated: bool,
     /// The generation whose driver sent `options` last; 0 when none of this run's has.
     options_generation: u64,
     /// The current start chose no model, so its first lists show the model the agent starts on.
@@ -1178,6 +1182,8 @@ impl ChatActor {
             implementation_approved: false,
             desired,
             options: Vec::new(),
+            installation: None,
+            agent_updated: false,
             options_generation: 0,
             default_shown: false,
             model_change: None,
@@ -1311,6 +1317,9 @@ impl ChatActor {
                     Ok(()) => self.catalogs_changed(),
                     Err(_) => catalogs_open = false,
                 },
+            }
+            if self.agent_updated {
+                self.resume_updated_agent();
             }
             let workspace_busy = self.turn.is_some()
                 || self.checkpointing.is_some()
@@ -2096,6 +2105,8 @@ impl ChatActor {
             self.control_pending = None;
             self.autonomy_state = stopped_autonomy(self.autonomy, None);
             self.options.clear();
+            self.installation = None;
+            self.agent_updated = false;
             self.options_generation = 0;
             self.model_change = None;
             self.commands.clear();
@@ -2251,6 +2262,7 @@ impl ChatActor {
 
     fn lists(&self) -> SessionLists {
         SessionLists {
+            agent_updated: self.agent_updated && (self.options_live() || self.terminal.is_some()),
             revision: self.revision,
             capabilities: self.capabilities.clone(),
             options: self.shown_options(),
@@ -4267,6 +4279,14 @@ impl ChatActor {
                 }
                 self.folder_state = FolderState::Ok;
                 self.adopt_env(prepared.project_env.clone());
+                self.spec = Some((*prepared.spec).clone());
+                if self.installation != prepared.installation {
+                    self.options.clear();
+                }
+                self.installation.clone_from(&prepared.installation);
+                self.revision = self.revision.wrapping_add(1);
+                self.shared.catalogs.refresh(&self.shared.deps.detector);
+                self.agent_updated = self.version_changed();
                 if self.terminal_request.is_some() {
                     self.spawn_terminal(prepared);
                 } else {
@@ -4972,7 +4992,6 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         // The connection the preparation chose is the one this start runs and its session records.
         let spec = (*prepared.spec).clone();
-        self.spec = Some(spec.clone());
         // A new process reports what it loaded as it opens.
         self.loaded = None;
         // A new process: its own account, whose last known usage shows until it reports again. A
@@ -6814,9 +6833,11 @@ The person continues this conversation here, in your terminal. Reply only that y
         self.agent_name = info.agent_name;
         self.agent_version = info.agent_version;
         // The next chat on this connection names its access levels before its agent starts.
-        self.shared
-            .catalogs
-            .learn_levels(spec.id, &info.capabilities.autonomy_levels);
+        self.shared.catalogs.learn_levels(
+            spec.id,
+            &info.capabilities.autonomy_levels,
+            self.installation.as_ref(),
+        );
         self.capabilities = Some(info.capabilities);
         self.revision = self.revision.wrapping_add(1);
         if self
@@ -9032,7 +9053,9 @@ async fn prepare(
             false,
         ),
     };
-    match detector.detect(&spec).await {
+    let availability = detector.detect(&spec).await;
+    let installation = super::catalogs::installation(&availability);
+    match availability {
         Availability::Missing { reason } | Availability::Broken { reason } => {
             // A saved session cannot move to another connection, but a fresh session can.
             let other = if saved {
@@ -9147,6 +9170,7 @@ async fn prepare(
         folder: None,
     })?;
     Ok(Prepared {
+        installation,
         memory_mcp_available,
         coordinated,
         game,

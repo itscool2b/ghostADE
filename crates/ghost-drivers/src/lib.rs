@@ -27,6 +27,7 @@ pub mod jsonrpc;
 pub mod mcp;
 pub mod mock;
 pub mod mock_driver;
+pub mod model_discovery;
 pub mod pi;
 #[cfg(feature = "replay")]
 pub mod replay;

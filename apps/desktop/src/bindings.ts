@@ -813,10 +813,7 @@ export const commands = {
 	 *  its agent.
 	 */
 	chatSend: (chatId: string, text: string) => typedError<PromptAck, AppError>(__TAURI_INVOKE("chat_send", { chatId, text })),
-	/**
-	 *  The models `agent_id` listed the last time one of its chats ran on this device, for Settings'
-	 *  default model. Empty until then: agents list their models only from a running session.
-	 */
+	/**  The selected installation's models, from a chat or a conversation-free query when supported. */
 	agentModels: (agentId: string) => typedError<ConfigChoice[], AppError>(__TAURI_INVOKE("agent_models", { agentId })),
 	/**
 	 *  The thinking levels `model` of `agent_id` offered the last time it ran on this device (`None`:
@@ -4804,6 +4801,8 @@ export type SessionInfo = {
  *  [`SessionInfo::revision`] changes.
  */
 export type SessionLists = {
+	/**  The installed agent changed since this chat's process started. */
+	agent_updated?: boolean,
 	controls?: SessionControls,
 	revision: number,
 	/**  `None` until the agent has started once. */

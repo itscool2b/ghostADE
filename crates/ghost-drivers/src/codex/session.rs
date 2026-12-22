@@ -705,23 +705,14 @@ impl Session {
             }
             Purpose::Models => match serde_json::from_value::<wire::ModelListResponse>(value) {
                 Ok(page) => {
-                    for model in page.data {
-                        if !model.id.is_empty()
-                            && !model.model.is_empty()
-                            && !self.models.iter().any(|m| m.model == model.model)
-                        {
-                            self.models.push(model);
-                        }
-                    }
-                    if self.models.len() > 1000 {
-                        self.fail(protocol_error("Codex returned too many model entries."));
-                        return;
-                    }
-                    if let Some(cursor) = page.next_cursor {
-                        if self.cursors.len() >= 32 || !self.cursors.insert(cursor.clone()) {
-                            self.fail(protocol_error("Codex repeated a model-list cursor."));
+                    let next = match page.append(&mut self.models, &mut self.cursors) {
+                        Ok(next) => next,
+                        Err(message) => {
+                            self.fail(protocol_error(message));
                             return;
                         }
+                    };
+                    if let Some(cursor) = next {
                         self.request(
                             "model/list",
                             json!({"includeHidden":false,"cursor":cursor}),

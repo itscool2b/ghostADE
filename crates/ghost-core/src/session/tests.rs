@@ -10,6 +10,7 @@ mod customization_queue;
 mod folder_context;
 mod folder_resolution;
 mod memory;
+mod model_discovery;
 mod new_chat_defaults;
 mod project_tools;
 mod project_variables;
@@ -173,7 +174,7 @@ fn rig_from_store(
     let detector = Detector::fixed(vec![FixedAgent::new(
         spec,
         ghost_protocol::session::Availability::Ready {
-            version: None,
+            version: Some("1.0.0".into()),
             path: "built in".into(),
         },
         Some(launch()),

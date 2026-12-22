@@ -1712,6 +1712,7 @@ export function ChatView({
               ) : interfaceView === "terminal" ? (
                 <TerminalChat
                   chatId={chatId}
+                  agentUpdated={state.lists?.agent_updated}
                   agentName={agent?.name ?? state.chat.agent_name}
                   setupPending={setup?.state === "awaiting" || setup?.state === "running"}
                   onChat={() => {

@@ -994,11 +994,28 @@ async function liveReasoning(page) {
  * Build with takes an agent, then its model and thinking level, and takes an accepted plan.
  */
 async function planAndBuild(page) {
+  // The default names the current model. A pinned, older release has its own button and id.
+  await page.goto(`${url}/?preview=settled&agents=lineup&model=default`);
+  const chooser = page.locator(".chat-model-popover").first();
+  await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.6" }).waitFor();
+  await chooser.locator(":scope > summary").click();
+  const opus = chooser.locator('[data-picker-value="opus"]');
+  assert.match(await opus.textContent(), /^Opus 5\.6/);
+  await chooser.getByTestId("picker-more-models").click();
+  await chooser.locator('[data-picker-value="claude-opus-5-5"]').click();
+  await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.5" }).waitFor();
+  await opus.click();
+  await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.6" }).waitFor();
+  await page.goto(`${url}/?preview=settled&agents=lineup&agent-updated`);
+  const updated = page.locator(".chat-model-popover").first();
+  await updated.locator(":scope > summary").click();
+  assert.match(await updated.getByTestId("picker-note").textContent(), /Open a new chat/);
+  await updated.getByTestId("chat-picker-roles").waitFor();
   const pill = () => page.getByTestId("picker-current-model").first().textContent();
   await page.goto(`${url}/?preview=settled&agents=lineup`);
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Sonnet 5.5",
+      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Sonnet 5.6",
   );
   const menu = page.locator(".chat-model-popover").first();
   await menu.locator(":scope > summary").click();
@@ -1011,7 +1028,7 @@ async function planAndBuild(page) {
   assert.equal(await page.getByLabel("Plan with: thinking").count(), 0);
   await choose(page.getByLabel("Plan with: model"), "fable");
   await choose(page.getByLabel("Plan with: thinking"), "high");
-  await part.getByText("Plan: Fable 5.1 · High").waitFor();
+  await part.getByText("Plan: Fable 5.2 · High").waitFor();
   // Build with: no model until an agent is chosen; another model clears the thinking level.
   assert.equal(await page.getByLabel("Build with: model").count(), 0);
   await choose(page.getByLabel("Build with: agent"), "codex");
@@ -1021,10 +1038,10 @@ async function planAndBuild(page) {
   await page.waitForFunction(
     () =>
       document.querySelector('[data-testid="chat-picker-roles-summary"]')?.textContent ===
-      "Plan: Fable 5.1 · High, Build: Codex · GPT-5.5 Codex",
+      "Plan: Fable 5.2 · High, Build: Codex · GPT-5.5 Codex",
   );
   // Choosing what is set already changes nothing in the chat itself: it is still on Sonnet.
-  assert.equal(await pill(), "Sonnet 5.5");
+  assert.equal(await pill(), "Sonnet 5.6");
   await page.keyboard.press("Escape");
   // Turning Plan on puts the chat on its Plan with.
   await page.locator(".chat-workflow-popover > summary").first().click();
@@ -1035,7 +1052,7 @@ async function planAndBuild(page) {
     .click();
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Fable 5.1",
+      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Fable 5.2",
   );
   // The chat's model again clears Plan with; Build with stays.
   await menu.locator(":scope > summary").click();
@@ -1053,12 +1070,12 @@ async function planAndBuild(page) {
   await page.goto(`${url}/?preview=plan&roles=1`);
   const plan = page.locator('[data-kind="plan-approval"]').first();
   await plan
-    .getByRole("button", { name: "Accept and build with Claude Code · Opus 5.5 · Medium" })
+    .getByRole("button", { name: "Accept and build with Claude Code · Opus 5.6 · Medium" })
     .click();
   await page.getByText("Plan accepted.").first().waitFor();
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Opus 5.5",
+      document.querySelector('[data-testid="picker-current-model"]')?.textContent === "Opus 5.6",
   );
 }
 
@@ -2414,7 +2431,7 @@ async function inspect(engine, launcher) {
     await page.keyboard.press("Enter");
     const states = await shown;
     assert.deepEqual(
-      states[0] === "Sonnet 5.5|sonnet" ? states.slice(1) : states,
+      states[0] === "Sonnet 5.6|sonnet" ? states.slice(1) : states,
       ["Haiku 5.5|haiku"],
       `${engine}: the model switch snapped back or flickered: ${states.join(" > ")}`,
     );
@@ -2449,7 +2466,7 @@ async function inspect(engine, launcher) {
     );
     // "More models" opens the rest in place: the list scrolls on its own, the rest stay put.
     await page.getByTestId("picker-more-models").click();
-    await page.locator('[data-picker-value="claude-sonnet-4-6"]').waitFor();
+    await page.locator('[data-picker-value="claude-opus-4-6"]').waitFor();
     assert.deepEqual(
       await inView(),
       { thinking: true, agents: false, ordered: true, panelScrolled: 0, listScrolls: true },
@@ -2496,7 +2513,7 @@ async function inspect(engine, launcher) {
     await page.locator('[data-picker-value="low"]').click();
     await page.waitForFunction(
       () =>
-        document.querySelector(".chat-pill-model")?.textContent === "Opus 5.5" &&
+        document.querySelector(".chat-pill-model")?.textContent === "Opus 5.6" &&
         document.querySelector(".chat-pill-level")?.textContent === "Low",
     );
     await settled(page);

@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::session::catalogs::Catalog;
+use crate::session::catalogs::{Catalog, Change};
 
 impl ChatActor {
     /// The agent runs and reads its options.
@@ -69,7 +69,11 @@ impl ChatActor {
         let model = catalog
             .as_ref()
             .map(|catalog| catalog.model.clone())
-            .or_else(|| last(ConfigCategory::Model).cloned());
+            .or_else(|| {
+                last(ConfigCategory::Model)
+                    .filter(|_| self.installation_change().is_none())
+                    .cloned()
+            });
         if let Some(mut model) = model {
             if let Some(value) =
                 self.waiting_value(&model, session.and_then(|s| s.model.as_deref()))
@@ -278,9 +282,13 @@ impl ChatActor {
         let first = self.options_generation != self.generation;
         self.options_generation = self.generation;
         if let Some(spec) = &self.spec {
-            self.shared
-                .catalogs
-                .learn(spec.id, spec.agent, &options, first && self.default_shown);
+            self.shared.catalogs.learn(
+                spec.id,
+                spec.agent,
+                &options,
+                first && self.default_shown,
+                self.installation.as_ref(),
+            );
         }
         if let Some((generation, id, model)) = &self.model_change
             && *generation == self.generation
@@ -350,13 +358,46 @@ impl ChatActor {
         }
     }
 
-    /// A catalog changed or the saved ones arrived: a chat someone views and whose agent is not
-    /// running fetches its lists again.
+    fn installation_change(&self) -> Option<Change> {
+        self.shared
+            .catalogs
+            .change(self.spec.as_ref()?.id, self.installation.as_ref()?)
+    }
+
+    pub(super) fn version_changed(&self) -> bool {
+        self.installation_change() == Some(Change::Version)
+    }
+
+    /// A stopped chat reads the new catalog. A running process owns its option ids until it
+    /// actually restarts, even if another chat has already listed the new models.
     pub(super) fn catalogs_changed(&mut self) {
-        if !self.options_live() && !self.subscribers.is_empty() {
+        let updated = self.version_changed();
+        if (self.agent_updated != updated || !self.options_live()) && !self.subscribers.is_empty() {
             self.revision = self.revision.wrapping_add(1);
             self.info_dirty = true;
             self.schedule_flush();
+        }
+        self.agent_updated = updated;
+    }
+
+    /// A visible, resumable chat can pick up a CLI update the same way it returns from an idle
+    /// stop. Never end an interactive terminal or a non-resumable session to refresh a list.
+    pub(super) fn resume_updated_agent(&mut self) {
+        if !self.subscribers.is_empty()
+            && self.controls_idle()
+            && self.idles_but_shown()
+            && self.in_flight.is_empty()
+            && self.quiet_holds.is_empty()
+            && self.terminal_request.is_none()
+            && self.pending_start.is_none()
+            && !self.account_restart
+            && self.continuation.is_none()
+            && self.usage_limit.is_none()
+            && self.native_session_id.is_some()
+            && self.capabilities.as_ref().is_some_and(|caps| caps.resume)
+            && self.version_changed()
+        {
+            let _ = self.start(false, false);
         }
     }
 }

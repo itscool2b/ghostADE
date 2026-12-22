@@ -7,21 +7,24 @@
 //!
 //! Every list a running agent reports refreshes its connection's catalog, and the profile's
 //! database keeps the catalogs across restarts as one device-only setting (another device runs
-//! other agent versions). A catalog can go stale: the agent updates, an account loses a model. The
-//! running agent's own lists always win once it starts, models it no longer lists lose their
-//! levels, and a saved choice it no longer offers is left out by its driver with a notice.
+//! other agent versions). Each list belongs to the installation that supplied it. A process
+//! still finishing work after an update keeps its own options but cannot publish them to other
+//! chats. Detection failures leave the last good installation alone.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use ghost_protocol::session::{ConfigCategory, ConfigChoice, ConfigKind, ConfigOption};
+use ghost_protocol::session::{
+    AgentEntry, Availability, ConfigCategory, ConfigChoice, ConfigKind, ConfigOption,
+};
 use ghost_protocol::{Autonomy, Millis};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
-use super::lock;
+use super::{SessionManager, lock};
 use crate::chatstore::ChatStore;
 use crate::chatstore::agent_catalogs::{Command, MAX_BYTES};
 use crate::time::now_millis;
@@ -38,11 +41,45 @@ const MAX_MODELS: usize = 500;
 /// A save waits this long for more changes.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
+/// Providers can roll out a model without a binary update. Recheck on demand after this
+/// interval, or on the first read of a saved list in a new process.
+const MODEL_FRESHNESS: Duration = Duration::from_secs(15 * 60);
+
+/// Compare the exact executable and version (including the adapter version) without saving a
+/// user's path. Driver-reported versions need not name the same thing as the CLI's version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Installation {
+    executable: String,
+    version: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Change {
+    Version,
+    Executable,
+}
+
+pub(super) fn installation(availability: &Availability) -> Option<Installation> {
+    let Availability::Ready {
+        version: Some(version),
+        path,
+    } = availability
+    else {
+        return None;
+    };
+    Some(Installation {
+        executable: format!("{:x}", Sha256::digest(path.as_bytes())),
+        version: format!("{:x}", Sha256::digest(version.as_bytes())),
+    })
+}
+
 /// One connection's catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Catalog {
     /// The product agent (`claude` for both `claude` and `claude-acp`), for Settings.
     pub(crate) agent: String,
+    #[serde(default)]
+    installation: Option<Installation>,
     pub(crate) updated_at: Millis,
     /// The Model option as last reported. Its `current` is the model the agent starts on when
     /// nothing is chosen, empty until a start without a chosen model showed it.
@@ -96,12 +133,114 @@ struct Record {
 #[derive(Debug, Default)]
 struct State {
     catalogs: BTreeMap<String, Catalog>,
+    /// Last successful detection of each connection, including inactive alternatives.
+    installations: BTreeMap<String, Installation>,
+    selected: BTreeMap<String, Option<String>>,
+    confirmed: BTreeMap<String, tokio::time::Instant>,
+    probes: BTreeMap<&'static str, Arc<tokio::sync::Mutex<Probe>>>,
     /// Changed since the last save.
     dirty: bool,
     /// A newer Ghost wrote the saved record: it is read, never overwritten.
     keep_saved: bool,
     /// The saved record was read (or there was none): until then nothing is saved over it.
     loaded: bool,
+}
+
+#[derive(Debug, Default)]
+struct Probe {
+    failed: Option<(Installation, tokio::time::Instant)>,
+}
+
+impl SessionManager {
+    /// Settings, project defaults and roles can be opened without ever starting a chat.
+    /// Only use protocols with a conversation-free query. Never install an adapter, mount a
+    /// project's files, or send a prompt to discover models.
+    pub async fn ensure_models(&self, agent_id: &str) {
+        let _ = tokio::time::timeout(Duration::from_secs(10), self.discover_models(agent_id)).await;
+    }
+
+    async fn discover_models(&self, agent_id: &str) -> Option<()> {
+        let shared = self.shared();
+        let _guard = shared.live.try_maintenance()?;
+        if shared.is_shutting_down() {
+            return None;
+        }
+        let detector = &shared.deps.detector;
+        let agent = ghost_agents::agent_of(agent_id);
+        let spec = detector.choose_connection(agent).await.ok()?;
+        if !ghost_drivers::model_discovery::supported(spec.kind) {
+            return None;
+        }
+        let book = &shared.catalogs;
+        let gate = lock(&book.state).probes.entry(spec.id).or_default().clone();
+        let mut probe = gate.lock().await;
+        let source = installation(&detector.detect(&spec).await)?;
+        book.refresh(detector);
+        if lock(&book.state).recent(spec.id)
+            || probe
+                .failed
+                .as_ref()
+                .is_some_and(|(key, at)| key == &source && at.elapsed() < Duration::from_secs(15))
+        {
+            return None;
+        }
+        // Concurrent model and thinking reads share this attempt, including timeout/failure.
+        probe.failed = Some((source.clone(), tokio::time::Instant::now()));
+        let launch = detector
+            .prepare_launch(&spec, tokio::sync::mpsc::unbounded_channel().0)
+            .await
+            .ok()?;
+        let options = ghost_drivers::model_discovery::read(
+            spec.kind,
+            launch,
+            shared.deps.env.get().await,
+            shared.deps.spawner.as_ref(),
+            &shared.deps.app_version,
+        )
+        .await?;
+        book.refresh(detector);
+        book.record(
+            spec.id,
+            spec.agent,
+            &options,
+            Some(&source),
+            Report::Discovery,
+        );
+        probe.failed = None;
+        Some(())
+    }
+
+    /// Includes changes to the selected connection and the arrival of a previously unknown list.
+    pub fn model_changes(&self) -> watch::Receiver<u64> {
+        self.shared().catalogs.subscribe()
+    }
+}
+
+enum Report {
+    Session { shows_default: bool },
+    Discovery,
+}
+
+impl State {
+    fn recent(&self, connection: &str) -> bool {
+        self.current(connection).is_some()
+            && self
+                .confirmed
+                .get(connection)
+                .is_some_and(|at| at.elapsed() < MODEL_FRESHNESS)
+    }
+
+    fn matches(&self, connection: &str, source: Option<&Installation>) -> bool {
+        self.installations
+            .get(connection)
+            .is_none_or(|current| Some(current) == source)
+    }
+
+    fn current(&self, connection: &str) -> Option<&Catalog> {
+        self.catalogs
+            .get(connection)
+            .filter(|catalog| self.matches(connection, catalog.installation.as_ref()))
+    }
 }
 
 /// Every connection's catalog, shared by the chats of one manager.
@@ -134,34 +273,141 @@ impl Catalogs {
         self.changes.subscribe()
     }
 
-    pub(crate) fn get(&self, connection: &str) -> Option<Catalog> {
-        lock(&self.state).catalogs.get(connection).cloned()
+    pub(super) fn watch_installations(
+        self: &Arc<Self>,
+        detector: &Arc<ghost_agents::Detector>,
+        rt: &Handle,
+    ) {
+        let changes = detector.changes();
+        self.refresh(detector);
+        let Some(mut changes) = changes else { return };
+        let detector = Arc::downgrade(detector);
+        let catalogs = Arc::downgrade(self);
+        rt.spawn(async move {
+            while changes.changed().await.is_ok() {
+                let (Some(detector), Some(catalogs)) = (detector.upgrade(), catalogs.upgrade())
+                else {
+                    break;
+                };
+                catalogs.refresh(&detector);
+            }
+        });
     }
 
-    /// The catalog of `agent`: the one of `connection` when there is one, else the one of its
-    /// connections updated last.
+    /// Read and apply the detector snapshot in order, even when discovery, a watch event
+    /// and a chat launch all finish at once. The cached read never starts a probe.
+    pub(super) fn refresh(&self, detector: &ghost_agents::Detector) -> Vec<AgentEntry> {
+        let state = lock(&self.state);
+        let entries = detector.cached();
+        self.apply(state, &entries);
+        entries
+    }
+
+    #[cfg(test)]
+    pub(super) fn observe(&self, entries: &[AgentEntry]) {
+        self.apply(lock(&self.state), entries);
+    }
+
+    fn apply(&self, mut state: std::sync::MutexGuard<'_, State>, entries: &[AgentEntry]) {
+        let mut changed = false;
+        let mut observe = |id: &str, availability: &Availability| {
+            if let Some(source) = installation(availability)
+                && state.installations.get(id) != Some(&source)
+            {
+                state.confirmed.remove(id);
+                state.installations.insert(id.to_owned(), source);
+                changed = true;
+            }
+        };
+        for entry in entries {
+            if let Some(connections) = &entry.connections {
+                for connection in &connections.options {
+                    observe(&connection.id, &connection.availability);
+                }
+            } else {
+                observe(&entry.id, &entry.availability);
+            }
+        }
+        let selected = entries
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .connections
+                    .as_ref()
+                    .map(|connections| (entry.id.clone(), connections.active.clone()))
+            })
+            .collect();
+        if state.selected != selected {
+            state.selected = selected;
+            changed = true;
+        }
+        drop(state);
+        if changed {
+            self.changes
+                .send_modify(|count| *count = count.wrapping_add(1));
+        }
+    }
+
+    /// Changing the executable in Settings applies to future starts only. A version change
+    /// at the same path can be picked up by an idle, resumable session.
+    pub(super) fn change(&self, connection: &str, source: &Installation) -> Option<Change> {
+        let state = lock(&self.state);
+        let current = state.installations.get(connection)?;
+        if current.executable != source.executable {
+            Some(Change::Executable)
+        } else if current.version != source.version {
+            Some(Change::Version)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn get(&self, connection: &str) -> Option<Catalog> {
+        let state = lock(&self.state);
+        state.current(connection).cloned()
+    }
+
+    /// Never borrow another connection's ids or levels when the selected one has no list yet.
     pub(crate) fn for_agent(&self, agent: &str, connection: Option<&str>) -> Option<Catalog> {
         let state = lock(&self.state);
-        connection
-            .and_then(|connection| state.catalogs.get(connection))
-            .or_else(|| {
-                state
-                    .catalogs
-                    .values()
-                    .filter(|catalog| catalog.agent == agent)
-                    .max_by_key(|catalog| catalog.updated_at)
-            })
-            .cloned()
+        match connection {
+            Some(id) => state.current(id),
+            None => state
+                .catalogs
+                .keys()
+                .filter_map(|id| state.current(id))
+                .filter(|catalog| catalog.agent == agent)
+                .max_by_key(|catalog| catalog.updated_at),
+        }
+        .cloned()
     }
 
     /// Records what a running agent of `connection` listed. `shows_default`: these are the first
     /// lists of a start that chose no model, so their model is the one the agent starts on.
-    pub(crate) fn learn(
+    pub(super) fn learn(
         &self,
         connection: &str,
         agent: &str,
         options: &[ConfigOption],
         shows_default: bool,
+        source: Option<&Installation>,
+    ) {
+        self.record(
+            connection,
+            agent,
+            options,
+            source,
+            Report::Session { shows_default },
+        );
+    }
+
+    fn record(
+        &self,
+        connection: &str,
+        agent: &str,
+        options: &[ConfigOption],
+        source: Option<&Installation>,
+        report: Report,
     ) {
         let Some(model) = options.iter().find(|option| {
             option.category == ConfigCategory::Model
@@ -177,12 +423,25 @@ impl Catalogs {
             .find(|option| option.category == ConfigCategory::Effort)
             .map(levels_only);
         let mut state = lock(&self.state);
-        let known = state.catalogs.get(connection);
-        let default = if shows_default {
+        if !state.matches(connection, source) {
+            return;
+        }
+        let shows_default = match report {
+            Report::Session { shows_default } => shows_default,
+            // A live chat may have won the race. It knows the actual account and native controls.
+            Report::Discovery if state.recent(connection) => return,
+            Report::Discovery => true,
+        };
+        state
+            .confirmed
+            .insert(connection.to_owned(), tokio::time::Instant::now());
+        let known = state.current(connection);
+        let default = if shows_default && !current.is_empty() {
             current.clone()
         } else {
             known
                 .and_then(Catalog::default_model)
+                .filter(|value| choices.iter().any(|choice| choice.value == *value))
                 .unwrap_or_default()
                 .to_owned()
         };
@@ -192,14 +451,20 @@ impl Catalogs {
         }
         // A model the agent no longer lists keeps no levels.
         efforts.retain(|value, _| choices.iter().any(|choice| choice.value == *value));
-        // Every list a driver sends is whole: one without native controls means it has none now.
-        let controls = options
-            .iter()
-            .filter(|option| is_control(&option.id))
-            .map(levels_only)
-            .collect();
+        // A metadata query reports models only. A live session supplies all controls.
+        let controls = match report {
+            Report::Discovery => known
+                .map(|catalog| catalog.controls.clone())
+                .unwrap_or_default(),
+            Report::Session { .. } => options
+                .iter()
+                .filter(|option| is_control(&option.id))
+                .map(levels_only)
+                .collect(),
+        };
         let next = Catalog {
             agent: agent.to_owned(),
+            installation: source.cloned(),
             updated_at: now_millis(),
             model: ConfigOption {
                 pending: None,
@@ -229,6 +494,7 @@ impl Catalogs {
                 break;
             };
             state.catalogs.remove(&oldest);
+            state.confirmed.remove(&oldest);
         }
         state.dirty = true;
         drop(state);
@@ -238,12 +504,20 @@ impl Catalogs {
 
     /// Records the access levels a started agent of `connection` said it supports. A connection
     /// without a catalog (it listed no models) keeps none.
-    pub(crate) fn learn_levels(&self, connection: &str, levels: &[Autonomy]) {
+    pub(super) fn learn_levels(
+        &self,
+        connection: &str,
+        levels: &[Autonomy],
+        source: Option<&Installation>,
+    ) {
         let mut state = lock(&self.state);
+        if !state.matches(connection, source) {
+            return;
+        }
         let Some(catalog) = state.catalogs.get_mut(connection) else {
             return;
         };
-        if catalog.autonomy_levels == levels {
+        if catalog.installation.as_ref() != source || catalog.autonomy_levels == levels {
             return;
         }
         catalog.autonomy_levels = levels.to_vec();
@@ -399,6 +673,7 @@ fn levels_only(option: &ConfigOption) -> ConfigOption {
 
 fn same_but_time(a: &Catalog, b: &Catalog) -> bool {
     a.agent == b.agent
+        && a.installation == b.installation
         && a.model == b.model
         && a.efforts == b.efforts
         && a.controls == b.controls
@@ -454,6 +729,122 @@ mod tests {
         options
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn discovery_refreshes_saved_and_older_lists_but_a_live_report_wins() {
+        let initial = read();
+        let mut options = lists("smart", None);
+        options.push(select(
+            "aura.access",
+            ConfigCategory::Other,
+            "ask",
+            &["ask", "allow"],
+        ));
+        initial.learn("agent", "agent", &options, true, None);
+        let book = read();
+        book.merge_saved(&initial.take_dirty().unwrap());
+        let discover = || {
+            book.record(
+                "agent",
+                "agent",
+                &lists("tiny", None),
+                None,
+                Report::Discovery,
+            )
+        };
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("tiny"));
+        assert!(book.get("agent").unwrap().control("aura.access").is_some());
+        book.learn("agent", "agent", &options, true, None);
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("smart"));
+        tokio::time::advance(MODEL_FRESHNESS).await;
+        discover();
+        assert_eq!(book.get("agent").unwrap().default_model(), Some("tiny"));
+    }
+
+    #[test]
+    fn an_update_rejects_old_lists_even_after_restart_for_every_connection() {
+        for spec in ghost_agents::catalog() {
+            let catalogs = read();
+            let ready = |version: &str, path: &str| Availability::Ready {
+                version: Some(version.to_owned()),
+                path: path.to_owned(),
+            };
+            let previous = ready("1", "/first/agent");
+            let current = ready("2", "/first/agent");
+            let old = installation(&previous);
+            let new = installation(&current);
+            let detector = ghost_agents::Detector::fixed(vec![ghost_agents::FixedAgent::new(
+                spec.clone(),
+                previous,
+                None,
+            )]);
+            let mut entries = detector.cached();
+            // A singleton fixed detector groups even an alternate under the product name.
+            entries[0].id = spec.id.to_owned();
+            catalogs.observe(&entries);
+            let old_options = lists("smart", Some(("high", &["low", "high"])));
+            catalogs.learn(spec.id, spec.agent, &old_options, true, old.as_ref());
+            let saved = catalogs.take_dirty().unwrap();
+            let book = read();
+            book.merge_saved(&saved);
+            book.observe(&entries);
+            assert!(book.get(spec.id).is_some(), "{}", spec.id);
+            entries[0].availability = Availability::Checking;
+            book.observe(&entries);
+            assert!(book.get(spec.id).is_some());
+            entries[0].availability = current;
+            book.observe(&entries);
+            assert!(book.get(spec.id).is_none());
+            assert_eq!(
+                book.change(spec.id, old.as_ref().unwrap()),
+                Some(Change::Version)
+            );
+            book.learn(
+                spec.id,
+                spec.agent,
+                &lists("tiny", None),
+                false,
+                new.as_ref(),
+            );
+            book.learn(spec.id, spec.agent, &old_options, true, old.as_ref());
+            book.learn_levels(spec.id, &[Autonomy::FullAuto], old.as_ref());
+            let updated = book.get(spec.id).unwrap();
+            assert_eq!(updated.default_model(), None);
+            assert_eq!(updated.effort("smart"), None);
+            assert_eq!(updated.effort("tiny"), Some(None));
+            assert!(updated.autonomy_levels.is_empty());
+            assert!(book.for_agent(spec.agent, Some("another")).is_none());
+            entries[0].availability = ready("3", "/second/agent");
+            book.observe(&entries);
+            assert_eq!(
+                book.change(spec.id, new.as_ref().unwrap()),
+                Some(Change::Executable)
+            );
+            assert!(book.get(spec.id).is_none());
+        }
+    }
+
+    #[test]
+    fn an_unversioned_list_expires_on_detection_and_a_removed_default_is_forgotten() {
+        let catalogs = read();
+        catalogs.learn("claude", "claude", &lists("smart", None), true, None);
+        let mut options = lists("tiny", None);
+        options[0] = select("model", ConfigCategory::Model, "tiny", &["tiny"]);
+        catalogs.learn("claude", "claude", &options, false, None);
+        assert_eq!(catalogs.get("claude").unwrap().default_model(), None);
+        let detector = ghost_agents::Detector::fixed(vec![ghost_agents::FixedAgent::new(
+            ghost_agents::get("claude").unwrap().clone(),
+            Availability::Ready {
+                version: Some("2".into()),
+                path: "cli".into(),
+            },
+            None,
+        )]);
+        catalogs.observe(&detector.cached());
+        assert!(catalogs.get("claude").is_none());
+    }
+
     #[test]
     fn learns_each_models_levels_and_the_default_only_from_a_start_without_a_choice() {
         let catalogs = Catalogs::new();
@@ -463,6 +854,7 @@ mod tests {
             "mock",
             &lists("smart", Some(("high", &["low", "high"]))),
             false,
+            None,
         );
         assert!(changes.has_changed().unwrap());
         changes.mark_unchanged();
@@ -477,13 +869,14 @@ mod tests {
             matches!(&effort.kind, ConfigKind::Select { current, choices } if current.is_empty() && choices.len() == 2)
         );
         assert_eq!(catalog.effort("tiny"), None, "unknown");
-        catalogs.learn("mock", "mock", &lists("tiny", None), false);
+        catalogs.learn("mock", "mock", &lists("tiny", None), false, None);
         assert_eq!(catalogs.get("mock").unwrap().effort("tiny"), Some(None));
         catalogs.learn(
             "mock",
             "mock",
             &lists("fast", Some(("low", &["low"]))),
             true,
+            None,
         );
         let catalog = catalogs.get("mock").unwrap();
         assert_eq!(catalog.default_model(), Some("fast"));
@@ -495,13 +888,14 @@ mod tests {
             "mock",
             &lists("fast", Some(("high", &["low"]))),
             false,
+            None,
         );
         assert!(!changes.has_changed().unwrap());
         assert_eq!(catalogs.get("mock").unwrap().default_model(), Some("fast"));
         // A model the agent stopped listing loses its levels.
         let mut fewer = lists("fast", Some(("low", &["low"])));
         fewer[0] = select("model", ConfigCategory::Model, "fast", &["fast", "tiny"]);
-        catalogs.learn("mock", "mock", &fewer, false);
+        catalogs.learn("mock", "mock", &fewer, false, None);
         assert_eq!(catalogs.get("mock").unwrap().effort("smart"), None);
         // Lists without models teach nothing.
         catalogs.learn(
@@ -509,6 +903,7 @@ mod tests {
             "other",
             &[select("mode", ConfigCategory::Mode, "a", &["a"])],
             true,
+            None,
         );
         assert!(catalogs.get("other").is_none());
     }
@@ -523,12 +918,12 @@ mod tests {
             "bypassPermissions",
             &["default", "bypassPermissions"],
         ));
-        catalogs.learn_levels("mock", &[Autonomy::Ask]);
+        catalogs.learn_levels("mock", &[Autonomy::Ask], None);
         assert!(
             catalogs.get("mock").is_none(),
             "levels alone make no catalog"
         );
-        catalogs.learn("mock", "mock", &options, true);
+        catalogs.learn("mock", "mock", &options, true, None);
         let catalog = catalogs.get("mock").unwrap();
         let access = catalog
             .control(ghost_drivers::controls::ACCESS)
@@ -538,15 +933,15 @@ mod tests {
         );
         assert!(catalog.control("mode").is_none(), "only native controls");
         catalogs.take_dirty();
-        catalogs.learn_levels("mock", &[Autonomy::FullAuto, Autonomy::Ask]);
+        catalogs.learn_levels("mock", &[Autonomy::FullAuto, Autonomy::Ask], None);
         let saved = catalogs.take_dirty().expect("the levels are saved");
-        catalogs.learn_levels("mock", &[Autonomy::FullAuto, Autonomy::Ask]);
+        catalogs.learn_levels("mock", &[Autonomy::FullAuto, Autonomy::Ask], None);
         assert!(
             catalogs.take_dirty().is_none(),
             "the same levels change nothing"
         );
         // A later list keeps the levels; one without controls drops them.
-        catalogs.learn("mock", "mock", &lists("smart", None), false);
+        catalogs.learn("mock", "mock", &lists("smart", None), false, None);
         let catalog = catalogs.get("mock").unwrap();
         assert!(catalog.controls.is_empty());
         assert_eq!(catalog.autonomy_levels, [Autonomy::FullAuto, Autonomy::Ask]);
@@ -577,13 +972,13 @@ mod tests {
     #[test]
     fn saved_catalogs_round_trip_and_never_replace_newer_ones_or_a_newer_record() {
         let unread = Catalogs::new();
-        unread.learn("mock", "mock", &lists("smart", None), true);
+        unread.learn("mock", "mock", &lists("smart", None), true, None);
         assert!(
             unread.take_dirty().is_none(),
             "nothing is saved over an unread record"
         );
         let catalogs = read();
-        catalogs.learn("mock", "mock", &lists("smart", None), true);
+        catalogs.learn("mock", "mock", &lists("smart", None), true, None);
         let saved = catalogs.take_dirty().expect("dirty");
         assert!(catalogs.take_dirty().is_none(), "saved once");
         let restarted = read();
@@ -592,7 +987,7 @@ mod tests {
         assert!(restarted.take_dirty().is_none(), "nothing new to save");
         // A list learned before the saved ones arrived wins over them.
         let fresh = Catalogs::new();
-        fresh.learn("mock", "mock", &lists("tiny", None), true);
+        fresh.learn("mock", "mock", &lists("tiny", None), true, None);
         fresh.merge_saved(&saved);
         assert_eq!(fresh.get("mock").unwrap().default_model(), Some("tiny"));
         assert_eq!(
@@ -607,7 +1002,7 @@ mod tests {
         assert!(broken.get("mock").is_none());
         let newer = read();
         newer.merge_saved(r#"{"version":99,"catalogs":{}}"#);
-        newer.learn("mock", "mock", &lists("smart", None), true);
+        newer.learn("mock", "mock", &lists("smart", None), true, None);
         assert!(newer.take_dirty().is_none(), "a newer record is kept");
     }
 }

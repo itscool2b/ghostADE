@@ -30,7 +30,7 @@ pub(super) fn autonomy(requested: Autonomy) -> AutonomyState {
     }
 }
 
-pub(super) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Vec<ConfigOption> {
+pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Vec<ConfigOption> {
     if models.is_empty() {
         return Vec::new();
     }
@@ -43,7 +43,7 @@ pub(super) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Ve
             group: None,
         })
         .collect();
-    if !choices.iter().any(|choice| choice.value == model) {
+    if !model.is_empty() && !choices.iter().any(|choice| choice.value == model) {
         choices.push(ConfigChoice {
             value: model.into(),
             name: model.into(),

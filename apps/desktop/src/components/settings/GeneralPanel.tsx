@@ -11,6 +11,7 @@ import type {
 import { DEFAULT_TEXT_SIZE, getThemePreference } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
 import { chatInterfaces } from "../../lib/chatInterface";
+import { useModelChoices } from "../../lib/modelChoices";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
@@ -99,8 +100,6 @@ export function GeneralPage({
   readonly onTour?: () => void;
 }) {
   const [agents, setAgents] = useState<readonly AgentEntry[]>([]);
-  const [models, setModels] = useState<readonly ConfigChoice[]>([]);
-  const [levels, setLevels] = useState<readonly ConfigChoice[]>([]);
   useEffect(() => {
     let live = true;
     lists.agents().then(
@@ -117,39 +116,7 @@ export function GeneralPage({
   }, [lists]);
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const agentId = general.default_agent;
-  useEffect(() => {
-    let live = true;
-    setModels([]);
-    if (agentId)
-      lists.models(agentId).then(
-        (value) => {
-          if (live) setModels(value);
-        },
-        () => {
-          // No running chat of this agent yet: it has not listed its models.
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [lists, agentId]);
-  const defaultModel = general.default_model;
-  useEffect(() => {
-    let live = true;
-    setLevels([]);
-    if (agentId)
-      lists.thinking(agentId, defaultModel).then(
-        (value) => {
-          if (live) setLevels(value);
-        },
-        () => {
-          // Not known until the agent has run that model.
-        },
-      );
-    return () => {
-      live = false;
-    };
-  }, [lists, agentId, defaultModel]);
+  const { models, levels } = useModelChoices(lists, agentId, general.default_model);
   // Only loading disables a control: a save in flight never takes keyboard focus away.
   const disabled = !prefs.saved;
   const agentChoices = defaultAgentChoices(agents, agentId);

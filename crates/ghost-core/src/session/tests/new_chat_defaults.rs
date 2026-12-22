@@ -175,6 +175,71 @@ async fn without_settings_a_chat_starts_in_full_auto() {
 }
 
 #[tokio::test]
+async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
+    let step = |model: &str| {
+        Step::Emit(DriverEvent::Options(vec![ConfigOption {
+            id: "model".into(),
+            name: "Model".into(),
+            description: None,
+            category: ConfigCategory::Model,
+            kind: ConfigKind::Select {
+                current: model.into(),
+                choices: vec![choice(model)],
+            },
+            pending: None,
+        }]))
+    };
+    let mut ready = ready_step("models");
+    if let Step::Emit(DriverEvent::Ready(info)) = &mut ready {
+        info.capabilities.resume = true;
+    }
+    let (driver, handle) = ScriptedDriver::new(vec![
+        Step::Spawn(launch()),
+        step("old"),
+        Step::Emit(DriverEvent::BackgroundWork { open: 1 }),
+        ready,
+    ]);
+    let (next, _handle) = ScriptedDriver::new(vec![
+        Step::Spawn(launch()),
+        step("new"),
+        ready_step("models"),
+    ]);
+    let rig = rig(vec![driver, next], WriterConfig::STANDARD, Knobs::STANDARD);
+    let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    rig.manager
+        .attach(&chat.id, Arc::new(Sink::default()))
+        .await
+        .unwrap();
+    let mut entries = rig.manager.agents(false).await;
+    entries[0].availability = ghost_protocol::session::Availability::Ready {
+        version: Some("2.0.0".into()),
+        path: "built in".into(),
+    };
+    rig.manager.shared().catalogs.observe(&entries);
+    assert!(rig.manager.reported_models("mock").is_empty());
+    for _ in 0..100 {
+        if rig.manager.lists(&chat.id).await.unwrap().agent_updated {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    let lists = rig.manager.lists(&chat.id).await.unwrap();
+    assert!(lists.agent_updated);
+    assert!(
+        matches!(&lists.options[0].kind, ConfigKind::Select { current, .. } if current == "old")
+    );
+    assert!(handle.commands().is_empty());
+    handle.emit(DriverEvent::BackgroundWork { open: 0 });
+    eventually("resumed after the update", || {
+        rig.manager.reported_models("mock") == vec![choice("new")]
+    })
+    .await;
+    assert!(!rig.manager.lists(&chat.id).await.unwrap().agent_updated);
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+#[tokio::test]
 async fn the_models_an_agent_lists_are_kept_for_settings() {
     let models = ConfigOption {
         id: "model".into(),

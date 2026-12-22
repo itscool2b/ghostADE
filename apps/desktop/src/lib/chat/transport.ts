@@ -1,4 +1,3 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AgentAuthStatus,
   AgentEntry,
@@ -20,6 +19,7 @@ import type {
   UiAnswer,
 } from "../../bindings";
 import { type AgentAccountsApi, agentAccountsApi } from "../agentAccounts";
+import { onAgentsChanged } from "../agentChanges";
 import { type AgentTerminalApi, tauriAgentTerminalApi } from "../agentTerminal";
 import { type BrowserStore, browserStore } from "../browser";
 import { changesApi } from "../changes";
@@ -64,7 +64,6 @@ import {
   chatsList,
   envRefresh,
   envStatus,
-  inTauri,
   pickFolder,
   statusSubscribe,
   storageStatus,
@@ -175,28 +174,6 @@ export interface Transport {
   setAutonomy(chatId: string, autonomy: Autonomy): Promise<SessionLists>;
   blob(chatId: string, sha256: string, offset: number, len: number): Promise<BlobText>;
   revealLog(chatId: string): Promise<void>;
-}
-
-/** The window event Rust sends when an agent's entry may read differently (commands.rs). */
-export const AGENTS_CHANGED = "auracode-agents-changed";
-
-function onAgentsChanged(changed: () => void): () => void {
-  if (!inTauri()) return () => {};
-  let disposed = false;
-  let stop: UnlistenFn | null = null;
-  void listen(AGENTS_CHANGED, () => {
-    if (!disposed) changed();
-  })
-    .then((unlisten) => {
-      if (disposed) unlisten();
-      else stop = unlisten;
-    })
-    .catch(() => {});
-  return () => {
-    disposed = true;
-    stop?.();
-    stop = null;
-  };
 }
 
 /** The shell, through the typed command wrappers. */

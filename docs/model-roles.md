@@ -27,13 +27,13 @@ The offer needs the role's agent to be ready on this computer. If it stops being
 
 ## Limits
 
-- A model an agent has not listed yet (it has never run here) cannot be chosen; the row says the agent lists its models once one of its chats has started.
-- Thinking levels are listed per model once the agent has run that model.
+- The menu offers the models and thinking levels the [selected connection has reported](desktop-customization.md#model-lists-after-an-update). Some agents first list their models when a chat starts. A model's thinking levels may appear only after the agent runs it.
 - A role changes what a chat runs on. It does not change access: a builder runs with the chat's access level.
 - New chat has no Plan and build part: it appears once the chat exists.
 
 ## Verification
 
+- `cargo test -p ghost-core --test plugin_library a_cli_replaced_in_place` checks that replacing a CLI refreshes its models while Ghost is running.
 - `cargo test -p ghost-core --lib chatstore::organization` and `session::tests::workspace` (saved per chat, replaced not duplicated, cleared, refused when not an identifier or for a missing or deleted chat, a connection kept as its agent, the chat's place in the list unchanged) and `chatstore::conversation` (a fork keeps them).
 - `cargo test -p ghost-core --lib onboarding` (a profile saved with Settings roles still opens).
 - `pnpm --filter @ghost/desktop exec vitest run src/lib/roles.test.ts src/components/chat/PlanCard.test.tsx`.

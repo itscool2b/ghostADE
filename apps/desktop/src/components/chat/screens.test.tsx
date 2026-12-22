@@ -702,6 +702,21 @@ describe("the pickers", () => {
     expect(unknown).not.toContain("Applies when the agent starts.");
   });
 
+  it("explains how a running agent picks up a new version without replacing its live options", () => {
+    const html = renderToStaticMarkup(
+      <Pickers
+        lists={lists(1, { agent_updated: true, capabilities: null, options: [model] })}
+        autonomy="full_auto"
+        status="running"
+        error={null}
+        onSetAutonomy={noop}
+        onSetOption={noop}
+      />,
+    );
+    expect(html).toContain("Open a new chat to use its latest models.");
+    expect(html).toContain('data-picker-value="fast"');
+  });
+
   it("fold a long model list after five, keeping the chosen model in view", () => {
     const names = Array.from({ length: 13 }, (_, index) => `Model ${index + 1}`);
     const long: ConfigOption = {

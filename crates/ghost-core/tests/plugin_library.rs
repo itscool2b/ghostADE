@@ -288,6 +288,68 @@ async fn profile_drain_rejects_late_registration_and_abandoned_drain_reopens_adm
     fixture.finish().await;
 }
 
+/// The version watcher runs even when the plugin library stays closed. Use its real
+/// executable probes here, with the same temporary installation for both versions.
+#[tokio::test]
+async fn a_cli_replaced_in_place_refreshes_models_without_a_chat_or_manual_refresh() {
+    use ghost_process::testing::FakeLine;
+    use serde_json::{Value, json};
+
+    async fn check(fixture: &mut Fixture, label: &str) {
+        let manager = fixture.manager.clone();
+        let read = tokio::spawn(async move { manager.ensure_models("claude").await });
+        let mut agent = tokio::time::timeout(Duration::from_secs(5), fixture.harness.ends.recv())
+            .await
+            .unwrap()
+            .expect("model query");
+        let request: Value =
+            serde_json::from_str(&agent.from_client.recv().await.unwrap()).unwrap();
+        assert_eq!(request["request"]["subtype"], "initialize");
+        let response = json!({"type":"control_response","response":{
+            "request_id":request["request_id"],"subtype":"success",
+            "response":{"models":[{"value":"opus","displayName":label}]}
+        }});
+        agent
+            .to_client
+            .send(FakeLine::Line(response.to_string()))
+            .unwrap();
+        read.await.unwrap();
+        let models = fixture.manager.reported_models("claude");
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].name, label);
+    }
+
+    let mut fixture = Fixture::new();
+    fixture.detector.detect_all(true).await;
+    fixture.detector.refresh_changed_installations().await;
+    check(&mut fixture, "Previous").await;
+    let mut changes = fixture.manager.model_changes();
+
+    fixture.machine.version("claude", "2.1.355 (Claude Code)");
+    let executable = fixture
+        .machine
+        .home
+        .join(".local/share/claude/versions/fixture")
+        .join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+    let modified = std::fs::metadata(&executable).unwrap().modified().unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(executable)
+        .unwrap()
+        .set_modified(modified + Duration::from_secs(3))
+        .unwrap();
+    fixture.detector.refresh_changed_installations().await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !fixture.manager.reported_models("claude").is_empty() {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("automatic invalidation");
+    check(&mut fixture, "Updated").await;
+    fixture.finish().await;
+}
+
 #[tokio::test]
 async fn refresh_reprobes_providers_progressively_without_waiting_for_slow_detection() {
     let fixture = Fixture::new();
