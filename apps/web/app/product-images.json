@@ -1,34 +1,94 @@
 {
   "handoff": {
-    "width": 3060,
-    "height": 1890
+    "width": 2040,
+    "height": 1260
+  },
+  "handoff-detail": {
+    "width": 1296,
+    "height": 918
+  },
+  "handoff-codex": {
+    "width": 2040,
+    "height": 1260
+  },
+  "handoff-codex-detail": {
+    "width": 1296,
+    "height": 918
+  },
+  "handoff-cursor": {
+    "width": 2040,
+    "height": 332
+  },
+  "handoff-cursor-detail": {
+    "width": 1296,
+    "height": 410
+  },
+  "handoff-opencode": {
+    "width": 2040,
+    "height": 332
+  },
+  "handoff-opencode-detail": {
+    "width": 1296,
+    "height": 410
+  },
+  "handoff-pi": {
+    "width": 2040,
+    "height": 332
+  },
+  "handoff-pi-detail": {
+    "width": 1296,
+    "height": 410
   },
   "picker": {
     "width": 1280,
     "height": 1208
   },
-  "handoff-detail": {
-    "width": 1560,
-    "height": 1400
+  "factory-goal": {
+    "width": 2144,
+    "height": 886,
+    "parts": [[86.14, 41.31, 9.38, 6.32]]
+  },
+  "factory-goal-detail": {
+    "width": 1296,
+    "height": 1460,
+    "parts": [[77.44, 18.33, 18.22, 4.5]]
   },
   "factory": {
-    "width": 3216,
-    "height": 1980
+    "width": 2144,
+    "height": 1170,
+    "parts": [
+      [2.99, 16.92, 94.03, 21.2],
+      [3.73, 59.66, 20.9, 18.12],
+      [3.73, 79.15, 20.9, 14.02],
+      [27.61, 59.66, 20.9, 18.12],
+      [51.49, 59.66, 20.9, 14.7],
+      [75.37, 59.66, 20.9, 18.12]
+    ]
   },
   "factory-detail": {
-    "width": 1330,
-    "height": 950
+    "width": 1296,
+    "height": 1460,
+    "parts": [
+      [1.45, 1.29, 97.1, 19.94],
+      [2.9, 41.48, 94.2, 13.83],
+      [2.9, 56.59, 94.2, 9.97],
+      [2.9, 81.03, 94.2, 13.83]
+    ]
   },
   "team": {
-    "width": 2160,
-    "height": 516
-  },
-  "team-detail": {
     "width": 1876,
     "height": 688
   },
+  "routes": {
+    "width": 1959,
+    "height": 813
+  },
+  "routes-detail": {
+    "width": 1368,
+    "height": 1125
+  },
   "report": {
-    "width": 2160,
+    "width": 1692,
     "height": 516
   },
   "report-detail": {
@@ -36,16 +96,44 @@
     "height": 752
   },
   "models": {
-    "width": 1380,
-    "height": 1068
+    "width": 2040,
+    "height": 1260
+  },
+  "models-detail": {
+    "width": 1296,
+    "height": 1189
   },
   "chat": {
-    "width": 2088,
-    "height": 1872
+    "width": 2040,
+    "height": 1260
+  },
+  "chat-detail": {
+    "width": 1296,
+    "height": 1189
+  },
+  "remote-chat": {
+    "width": 2040,
+    "height": 1260
+  },
+  "remote-chat-detail": {
+    "width": 1296,
+    "height": 1188
   },
   "sidebar": {
-    "width": 1024,
-    "height": 1024
+    "width": 2040,
+    "height": 1260
+  },
+  "sidebar-detail": {
+    "width": 1296,
+    "height": 1188
+  },
+  "annotations": {
+    "width": 2040,
+    "height": 1260
+  },
+  "annotations-detail": {
+    "width": 1296,
+    "height": 1189
   },
   "plan": {
     "width": 2160,
@@ -55,13 +143,29 @@
     "width": 2880,
     "height": 1900
   },
-  "remote": {
-    "width": 1170,
-    "height": 2532
+  "remote-window": {
+    "width": 2040,
+    "height": 1260
   },
-  "remote-chat": {
-    "width": 1170,
-    "height": 2532
+  "remote-window-detail": {
+    "width": 1296,
+    "height": 1462
+  },
+  "remote": {
+    "width": 780,
+    "height": 1688
+  },
+  "remote-window-done": {
+    "width": 2040,
+    "height": 1260
+  },
+  "remote-window-done-detail": {
+    "width": 1296,
+    "height": 1462
+  },
+  "remote-done": {
+    "width": 780,
+    "height": 1688
   },
   "window": {
     "width": 2400,

@@ -3,8 +3,10 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission), `chat-idle`, `chat-live`, `chat-error`, `chat-images` and `chat-empty`. Nothing
- * connects anywhere, nothing is stored, and every action that would reach a computer is refused.
+ * waits on a permission), `chat-idle`, `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
+ * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer).
+ * Nothing connects anywhere, nothing is stored, and every action that would reach a computer is
+ * refused.
  * The page loads this module in development only (pages/remote.tsx), so no build ships it.
  */
 import type {
@@ -15,6 +17,7 @@ import type {
   SessionStatus,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
+import { layoutTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
 import { ev, numbered, snapshot } from "../../../desktop/src/lib/chat/testing";
 import { applyEntries, emptyTranscript } from "../../../desktop/src/lib/chat/transcript";
 import type { OpenChat, Phase, RemoteClient, State } from "./client";
@@ -120,6 +123,29 @@ function factoryChat(): OpenChat {
     id: summary.id,
     snapshot: snapshot(summary.id, { chat: summary, open_turn_id: null }),
     transcript: applyEntries(emptyTranscript(null), entries),
+    hasMore: false,
+    loadingEarlier: false,
+  };
+}
+
+/** The chat the desktop's preview opens on, which the website shows on both screens at once. */
+function sidebarChat(answered: boolean): OpenChat {
+  const { chat: summary } = chat(
+    "sidebar",
+    "Make the sidebar easier to scan",
+    CLAUDE,
+    answered ? "ready" : "running",
+    1,
+    !answered,
+  );
+  const events = [...sidebarTurn(), ...layoutTurn(answered)];
+  return {
+    id: summary.id,
+    snapshot: snapshot(summary.id, { chat: summary, open_turn_id: answered ? null : "next" }),
+    transcript: applyEntries(
+      emptyTranscript(null),
+      numbered(events.map((event) => [null, event] as const)),
+    ),
     hasMore: false,
     loadingEarlier: false,
   };
@@ -352,9 +378,11 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       ? openChat(view === "chat-empty")
       : view === "chat-factory"
         ? factoryChat()
-        : view?.startsWith("chat-")
-          ? activity(view)
-          : null;
+        : view === "chat-asking" || view === "chat-answered"
+          ? sidebarChat(view === "chat-answered")
+          : view?.startsWith("chat-")
+            ? activity(view)
+            : null;
   if (open && view === "chat-empty") {
     open.snapshot.chat = { ...open.snapshot.chat, status: "ready", needs_attention: false };
   }

@@ -252,50 +252,10 @@
   line-height: var(--l-9);
   translate: -0.04em 0;
 }
-.footer-signature svg {
-  width: 100%;
-  overflow: visible;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.footer-orbits {
-  stroke: var(--s-art);
-  stroke-width: 1.5;
-}
-.footer-route {
-  stroke: var(--s-thread);
-  stroke-width: 2;
-}
-.footer-wing {
-  stroke-width: 5;
-}
-.footer-wing .wing-outline {
-  fill: var(--s-bg);
-  stroke-width: 9;
-}
-.footer-wing .wing-eye {
-  fill: currentColor;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .footer-signature[data-revealed] .footer-route {
-    stroke-dasharray: 1;
-    animation: footer-trace var(--d-draw) var(--s-out);
-  }
-  .footer-wing,
-  .footer-orbits {
-    transition: transform var(--d-slow) var(--s-out);
-  }
-  .footer-signature:is(:hover, :focus-visible) .footer-wing {
-    transform: translate(5%, -4%) rotate(var(--s-bank));
-  }
-  .footer-signature:is(:hover, :focus-visible) .footer-orbits {
-    transform: rotate(calc(-1 * var(--s-bank)));
-  }
-}
-@keyframes footer-trace {
-  from {
-    stroke-dashoffset: 1;
-  }
+/* The hero's wing (paper.css), banked toward the word. It rolls when the word is pointed at. */
+.footer-signature .wing {
+  width: min(80%, 460px);
+  justify-self: end;
 }
 .footer-legal {
   border-top: 1px solid var(--s-line);
@@ -378,12 +338,29 @@
     top: var(--sp-10);
     right: 0;
   }
+}
+/* There is no room beside the word, so the wing flies over it. Its air goes by behind the letters. */
+@media (max-width: 767px) {
   .footer-signature {
-    margin-block: var(--sp-10);
-    gap: var(--sp-3);
+    grid-template-columns: 1fr;
+    margin-bottom: var(--sp-12);
   }
   .footer-signature .g-wordmark-text {
-    --t-9: 18vw;
+    --t-9: 34vw;
+    position: relative;
+    z-index: 1;
+  }
+  .footer-signature .wing {
+    order: -1;
+    width: 72%;
+  }
+}
+/* A small wing keeps its weight beside the letters. */
+@media (max-width: 1023px) {
+  .footer-signature .wing-ink {
+    stroke: var(--s-ink);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
   }
 }
 @media (pointer: coarse) {

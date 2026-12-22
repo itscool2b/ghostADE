@@ -1,5 +1,6 @@
+import { LOGO_VIEWBOX } from "@ghost/ui/graphite";
 import type { CSSProperties } from "react";
-import { Boil, LineWing } from "../ui";
+import { Boil } from "../ui";
 import { boxPath, ringPath } from "./lines";
 import { Punches, Sheet, Trace } from "./Paper";
 import { RooftopDemo } from "./RooftopDemo";
@@ -20,7 +21,10 @@ const WAYS: readonly { title: string; text: string }[] = [
   },
 ];
 
-/** The wing as the game's player, `width` wide. */
+/**
+ * The game's player (home/Sprite.tsx), `width` wide. Its own units are many times the drawing's, so
+ * its line is set to keep the drawing's weight (--line, in the drawing's units: paper.css, home.css).
+ */
 function Player({
   x,
   y,
@@ -32,13 +36,16 @@ function Player({
   width: number;
   faded?: boolean;
 }) {
+  const [wide, tall] = LOGO_VIEWBOX;
   return (
-    <LineWing
+    <use
       href="#skyhop-player"
+      className={faded ? "faded" : undefined}
       x={x}
       y={y}
       width={width}
-      className={faded ? "faded" : undefined}
+      height={(width * tall) / wide}
+      style={{ strokeWidth: `calc(var(--line) * ${(wide / width).toFixed(2)}px)` } as CSSProperties}
     />
   );
 }

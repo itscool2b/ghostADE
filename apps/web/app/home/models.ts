@@ -1,60 +1,5 @@
-import { LOGO_PATH, LOGO_VIEWBOX } from "@ghost/ui/graphite";
+import { LOGO_VIEWBOX } from "@ghost/ui/graphite";
 import * as T from "three";
-import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
-
-/** Cast the brand path as one piece. The two eyes are openings through the model.
- * Most of the edge radius sits inside the outline to preserve the original proportions. */
-function wing(width: number) {
-  const svg = new SVGLoader().parse(
-    `<svg xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`,
-  );
-  const path = svg.paths[0];
-  const shape = path && SVGLoader.createShapes(path)[0];
-  if (shape?.holes.length !== 2) throw new Error("Invalid wing outline");
-  const [w, h] = LOGO_VIEWBOX;
-  const depth = 54;
-  const geometry = new T.ExtrudeGeometry(shape, {
-    depth,
-    curveSegments: 6,
-    bevelSegments: 9,
-    bevelThickness: 10,
-    bevelSize: 7,
-    bevelOffset: -5,
-  });
-  geometry.translate(-w / 2, -h / 2, -depth / 2);
-  geometry.rotateX(Math.PI);
-  // A broad diffuse key across the face and a soft shadow inside the cutouts.
-  const material = new T.ShaderMaterial({
-    vertexShader: `
-      varying vec3 n, p;
-      void main() {
-        n = normalMatrix * normal;
-        p = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-      }`,
-    fragmentShader: `
-      varying vec3 n, p;
-      void main() {
-        vec3 N = normalize(n);
-        float light = dot(N, normalize(vec3(-.42, .76, .65)));
-        float face = smoothstep(27., 37., p.z);
-        float wash = smoothstep(-.95,.56, p.y/260.-p.x/920.);
-        vec3 paper = mix(vec3(.82,.81,.79),vec3(1.,.997,.99),wash);
-        vec3 side = mix(vec3(.32,.31,.29),vec3(.88,.87,.84),smoothstep(-1.,.73,light));
-        side *= .81+.19*smoothstep(-37.,26.,p.z);
-        float eye = (1.-smoothstep(116.,144.,abs(p.x))) * (1.-smoothstep(42.,68.,abs(p.y-23.)));
-        side *= 1.-.7*eye;
-        vec3 color = mix(side, paper*(.91+.16*light),face);
-        vec3 v=fract(p*.173);
-        v+=dot(v,v.yzx+31.32);
-        float grain=fract((v.x+v.y)*v.z)-.5;
-        gl_FragColor=vec4(color+.026*grain,1.);
-      }`,
-  });
-  const mark = new T.Mesh(geometry, material);
-  mark.scale.setScalar(width / w);
-  return mark;
-}
 
 /** Skyhop’s player keeps the peak, swept tips and three scallops of the wing.
  * Sections perpendicular to the span get progressively narrower toward each tip. */
@@ -371,7 +316,7 @@ function gameScene(root: T.Group): Frame {
   };
 }
 
-export function createModel(kind: string) {
+export function createModel() {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-280, 280, 200, -200, 1, 2000);
   camera.position.z = 900;
@@ -379,24 +324,5 @@ export function createModel(kind: string) {
   const key = new T.DirectionalLight(0xf1f6ff, 2.5);
   key.position.set(-4, 5, 2);
   scene.add(root, key, new T.HemisphereLight(0xffffff, 0x8a909a, 1.35));
-  let pose: Frame;
-  if (kind === "game") pose = gameScene(root);
-  else if (kind === "download" || kind === "relay") {
-    const mark = wing(414);
-    root.add(mark);
-    pose = (_p, t) => {
-      const k = 1 - T.MathUtils.smoothstep(t, 0, 1.25);
-      mark.position.y = kind === "download" ? k * 24 : 0;
-      mark.rotation.set(-0.1, 0.05, k * 0.08);
-    };
-  } else {
-    const mark = wing(490);
-    root.add(mark);
-    pose = (_p, t) => {
-      const intro = 1 - T.MathUtils.smoothstep(t, 0, 1.55);
-      mark.rotation.set(-0.15 - 0.22 * intro, -0.3 * intro, 0.08 * intro);
-      mark.position.y = 10 * intro;
-    };
-  }
-  return { scene, camera, pose };
+  return { scene, camera, pose: gameScene(root) };
 }

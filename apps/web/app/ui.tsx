@@ -1,6 +1,5 @@
 import { Boil } from "@ghost/ui/art";
-import { LOGO_EYE_PATHS, LOGO_OUTLINE_PATH, LOGO_VIEWBOX } from "@ghost/ui/graphite";
-import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
 /** The native disclosure works before hydration and in the static site. */
@@ -129,71 +128,6 @@ export function Page({
 // Boil, the drawing in hand-drawn line that boils, is the art kit's (@ghost/ui/art): the desktop
 // draws with the same hand. base.css (.boil) styles it here.
 export { Boil };
-
-/** The shared wing outline and both eye cutouts, in the logo's own units. */
-export function WingLines() {
-  return (
-    <>
-      <path className="wing-outline" d={LOGO_OUTLINE_PATH} pathLength={1} />
-      {LOGO_EYE_PATHS.map((d) => (
-        <path key={d} className="wing-eye" d={d} pathLength={1} />
-      ))}
-    </>
-  );
-}
-
-/**
- * The wing in one line, `width` wide, for a drawing made by hand to place wherever it flies: the
- * relay, whoever answers. Skyhop has a separate player symbol in the home page's sprite
- * (home/Sprite.tsx: the home page's, or WingSprite on another page). The wing's own units are many times a
- * small drawing's, so its line is set to keep the drawing's weight (--line, in the drawing's own
- * units: home.css, paper.css).
- */
-export function LineWing({
-  href = "#wing-line",
-  x,
-  y,
-  width,
-  className,
-}: {
-  href?: "#wing-line" | "#skyhop-player";
-  x: number;
-  y: number;
-  width: number;
-  className?: string;
-}) {
-  const [wide, tall] = LOGO_VIEWBOX;
-  return (
-    <use
-      href={href}
-      className={className}
-      x={x}
-      y={y}
-      width={width}
-      height={(width * tall) / wide}
-      style={{ strokeWidth: `calc(var(--line) * ${(wide / width).toFixed(2)}px)` } as CSSProperties}
-    />
-  );
-}
-
-/**
- * The wing drawn by hand, boiling (Boil): it draws itself as it arrives, its outline and then its
- * eyes, which blink now and then once drawn. Decorative.
- */
-export function BoilWing({ id = "boil" }: { id?: string }) {
-  const [width, height] = LOGO_VIEWBOX;
-  return (
-    <Boil
-      id={id}
-      className="boil-wing"
-      viewBox={`-24 -24 ${width + 48} ${height + 48}`}
-      wobble={18}
-      grain={0.012}
-    >
-      <WingLines />
-    </Boil>
-  );
-}
 
 /** A small arrow drawn on whole pixels, for links that move you somewhere. */
 export function Arrow({ direction = "right" }: { direction?: "right" | "up-right" }) {

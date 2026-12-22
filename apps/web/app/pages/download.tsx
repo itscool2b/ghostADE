@@ -1,7 +1,6 @@
 import catalog from "#release-catalog";
 import { counted } from "../counted";
 import { SystemGlyph } from "../home/Hero";
-import { WingSprite } from "../home/Sprite";
 import { pageMeta } from "../meta";
 import { usePlatform } from "../platform";
 import { REPOSITORY } from "../repo";
@@ -106,12 +105,7 @@ export default function Download() {
   return (
     <Page
       wide
-      art={
-        <>
-          <WingSprite />
-          <DownloadSketch />
-        </>
-      }
+      art={<DownloadSketch />}
       title="Download Ghost ADE."
       lead={
         release

@@ -1,7 +1,7 @@
 import { Wordmark } from "@ghost/ui/graphite";
-import { contours, flight, shading, tracks } from "./home/flight";
+import { Wing } from "./home/Wing";
 import { REPOSITORY } from "./repo";
-import { Arrow, SectionLink, WingLines } from "./ui";
+import { Arrow, SectionLink } from "./ui";
 
 const COLUMNS: readonly { heading: string; links: readonly { href: string; text: string }[] }[] = [
   {
@@ -45,28 +45,7 @@ function Signature() {
   return (
     <a className="footer-signature" href="/" aria-label="Ghost home" data-reveal="soft">
       <Wordmark mark={false} />
-      <svg viewBox="-600 -205 1200 410" fill="none" stroke="currentColor" aria-hidden="true">
-        <g className="footer-orbits">
-          {tracks.map(({ rx, ry, angle, opacity }) => (
-            <ellipse key={rx} rx={rx} ry={ry} transform={`rotate(${angle})`} opacity={opacity} />
-          ))}
-        </g>
-        <ellipse
-          className="footer-route"
-          rx="546"
-          ry="130"
-          transform="rotate(-12)"
-          pathLength="1"
-        />
-        <g className="footer-wing">
-          <g transform="rotate(-10) scale(.42) translate(-522 -215)">
-            <WingLines />
-            <path d={flight.crease} />
-            <path d={contours} />
-            <path d={shading} />
-          </g>
-        </g>
-      </svg>
+      <Wing bank={-9} />
     </a>
   );
 }

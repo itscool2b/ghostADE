@@ -1,18 +1,13 @@
 import { Disclosure, SectionLink } from "../ui";
-import { Shot, ShotDetail } from "./Shot";
+import { Goal } from "./Goal";
+import { Shot } from "./Shot";
 
 const beats = [
   {
-    name: "factory",
-    title: "Start with a goal.",
-    copy: "Move billing to a new queue with no downtime. The coordinator breaks the job into tasks.",
-    alt: "Software Factory shows the billing project with a worker writing contract tests.",
-  },
-  {
-    name: "team",
+    name: "routes",
     title: "Match each task to an agent.",
     copy: "Choose an agent and model for each kind of work, or let Ghost balance cost and quality.",
-    alt: "Codex is writing contract tests. Grok Build has reported on the runbook.",
+    alt: "Implementation runs on Claude Code, design and infrastructure on Codex, and writing on Grok Build. Three are the person’s rules and one is Ghost’s own pick.",
   },
   {
     name: "report",
@@ -29,10 +24,7 @@ export function Factory() {
         Put your agents to work together.
       </h2>
       <div className="story-grid">
-        <div className="story-media">
-          <Shot name="factory" detail="factory-detail" alt={beats[0].alt} />
-          <ShotDetail name="team" />
-        </div>
+        <Goal />
         <div className="story-copy">
           <p>
             <strong>Give Software Factory one goal.</strong> A coordinator splits it into tasks. You
@@ -43,7 +35,7 @@ export function Factory() {
               <SectionLink href="#worktrees">Parallel worktrees</SectionLink>
             </li>
             <li>
-              <SectionLink href="#team">Model routing</SectionLink>
+              <SectionLink href="#routes">Model routing</SectionLink>
             </li>
             <li>
               <SectionLink href="#report">Worker reports</SectionLink>
@@ -55,9 +47,12 @@ export function Factory() {
         </div>
       </div>
       <Disclosure className="expand" summary="Explore the Software Factory experiment">
-        <p>Turn on Software Factory in Settings under Experiments. {beats[0].copy}</p>
+        <p>
+          Turn on Software Factory in Settings under Experiments. Give it a goal, like moving
+          billing to a new queue with no downtime, and the coordinator breaks the job into tasks.
+        </p>
         <div className="worker-examples">
-          {beats.slice(1).map(({ name, title, copy, alt }) => (
+          {beats.map(({ name, title, copy, alt }) => (
             <article key={name} id={name}>
               <h3>{title}</h3>
               <p>{copy}</p>

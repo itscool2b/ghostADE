@@ -63,6 +63,90 @@ export function useInView(
 }
 
 /**
+ * Plays a scene once by itself, when it is well on screen and has its pictures, and answers with
+ * the way to play it again. Each time it stands still for a moment first, to be read. Where motion
+ * is not welcome it never plays by itself.
+ */
+export function useScene(
+  scene: RefObject<Element | null>,
+  play: RefObject<(() => void) | undefined>,
+  reduced: boolean,
+): () => void {
+  const [plays, setPlays] = useState(0);
+  const near = useInView(scene, { threshold: 0.45 });
+  useEffect(() => {
+    if (!near || plays > 0 || reduced) return;
+    let gone = false;
+    const pictures = Array.from(scene.current?.querySelectorAll("img") ?? []);
+    Promise.all(pictures.map((picture) => picture.decode().catch(() => undefined))).then(() => {
+      if (!gone) setPlays(1);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [scene, near, plays, reduced]);
+  useEffect(() => {
+    if (!plays) return;
+    const timer = setTimeout(() => play.current?.(), 600);
+    return () => clearTimeout(timer);
+  }, [play, plays]);
+  return () => setPlays(plays + 1);
+}
+
+/** Drawings a second: on twos, as animation is, and on ones where it is quick. */
+export const TWOS = 12;
+export const ONES = 24;
+
+/**
+ * Something drawn by hand, a drawing at a time, for as long as `node` is on screen (it carries
+ * `data-flying` meanwhile). `step` hears how many seconds went by and answers how many drawings a
+ * second it wants from here; after a 0 it rests until `wake`. A hidden tab draws nothing.
+ */
+export function drawings(node: Element, step: (passed: number) => number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
+  let last = 0;
+  let onScreen = false;
+  let resting = false;
+  const queue = () => {
+    frame = requestAnimationFrame((at) => {
+      // A frame is stamped when it began, which can be before the moment it was asked for.
+      const rate = step(Math.max(0, Math.min(0.12, (at - last) / 1000)));
+      last = at;
+      resting = !rate;
+      if (!resting) timer = setTimeout(queue, 1000 / rate - 9);
+    });
+  };
+  const halt = () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  };
+  const wake = () => {
+    halt();
+    resting = false;
+    last = performance.now();
+    if (onScreen) queue();
+  };
+  const observer = new IntersectionObserver((entries) => {
+    const here = entries[entries.length - 1]?.isIntersecting ?? false;
+    if (here === onScreen) return;
+    onScreen = here;
+    node.toggleAttribute("data-flying", here);
+    if (!here) halt();
+    else if (!resting) wake();
+  });
+  observer.observe(node);
+  return {
+    wake,
+    stop: () => {
+      halt();
+      observer.disconnect();
+      node.removeAttribute("data-flying");
+    },
+  };
+}
+
+/**
  * Points something's eyes at the pointer, as the desktop app's own wing looks (packages/ui,
  * Wing.tsx, the same measures): sets `--look-x` and `--look-y`, each from -1 to 1, on the element,
  * eased so the eyes follow instead of snapping. Does nothing for touch, where motion is not
