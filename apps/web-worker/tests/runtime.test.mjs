@@ -111,6 +111,7 @@ test("prerendered pretty, trailing-slash and index routes serve exact public HTM
 test("every public byte is embedded with its MIME and content-addressed cache policy", async () => {
   const mime = {
     js: "text/javascript; charset=utf-8",
+    json: "application/json",
     css: "text/css; charset=utf-8",
     png: "image/png",
     svg: "image/svg+xml",

@@ -1,3 +1,4 @@
+import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
 import { Away } from "../home/Away";
 import { Explore } from "../home/Explore";
@@ -26,9 +27,23 @@ export const meta = () => [
       "@type": "WebSite",
       name: SITE_NAME,
       url: `${SITE}/`,
+      inLanguage: "en",
+      publisher: {
+        "@type": "Organization",
+        "@id": `${SITE}/#publisher`,
+        name: "BASH.AI LLC",
+        url: `${SITE}/`,
+        logo: `${SITE}/icon-512.png`,
+      },
       mainEntity: {
         "@type": "SoftwareApplication",
         name: SITE_NAME,
+        alternateName: "Ghost",
+        applicationCategory: "DeveloperApplication",
+        publisher: { "@id": `${SITE}/#publisher` },
+        downloadUrl: `${SITE}/download`,
+        ...(catalog.release ? { softwareVersion: catalog.release.version } : {}),
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         url: `${SITE}/`,
         description,
         image: PREVIEW_IMAGE,

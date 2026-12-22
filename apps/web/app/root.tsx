@@ -43,11 +43,14 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta name="theme-color" content={tool ? "#131211" : "#000000"} />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+        <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        {!tool && <link rel="manifest" href="/manifest.json" />}
         {/* Link previews: the opening of the home page in miniature (public/og.jpg, made by
             scripts/product-images.mjs); each page adds its own title, line and address (meta.ts). */}
         <meta property="og:site_name" content={SITE_NAME} />
         <meta property="og:type" content="website" />
+        <meta property="og:locale" content="en_US" />
         <meta property="og:image" content={PREVIEW_IMAGE} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
