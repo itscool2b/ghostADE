@@ -30,7 +30,7 @@ pub(super) fn autonomy(requested: Autonomy) -> AutonomyState {
     }
 }
 
-pub(super) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Vec<ConfigOption> {
+pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Vec<ConfigOption> {
     if models.is_empty() {
         return Vec::new();
     }

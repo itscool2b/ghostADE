@@ -99,6 +99,33 @@ pub struct ModelListResponse {
     pub next_cursor: Option<String>,
 }
 
+impl ModelListResponse {
+    /// Live sessions and standalone discovery must follow exactly the same pages and bounds.
+    pub(crate) fn append(
+        self,
+        models: &mut Vec<Model>,
+        cursors: &mut std::collections::BTreeSet<String>,
+    ) -> Result<Option<String>, &'static str> {
+        for model in self.data {
+            if !model.id.is_empty()
+                && !model.model.is_empty()
+                && !models.iter().any(|m| m.model == model.model)
+            {
+                models.push(model);
+                if models.len() > 1000 {
+                    return Err("Codex returned too many model entries.");
+                }
+            }
+        }
+        if let Some(cursor) = &self.next_cursor
+            && (cursors.len() >= 32 || !cursors.insert(cursor.clone()))
+        {
+            return Err("Codex repeated a model-list cursor.");
+        }
+        Ok(self.next_cursor)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

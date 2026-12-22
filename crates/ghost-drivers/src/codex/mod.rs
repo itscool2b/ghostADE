@@ -1,6 +1,6 @@
 //! Native Codex app-server over an owned stdio process.
 
-mod options;
+pub(crate) mod options;
 mod requests;
 mod session;
 mod translate;

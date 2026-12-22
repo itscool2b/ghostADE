@@ -175,12 +175,21 @@ pub(crate) fn forward_agent_changes(app: &AppHandle) {
     let Some(mut changes) = chats.manager.agents_changes() else {
         return;
     };
+    let mut models = chats.manager.model_changes();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        while changes.changed().await.is_ok() {
+        loop {
+            let change = tokio::select! {
+                change = changes.changed() => change,
+                change = models.changed() => change,
+            };
+            if change.is_err() {
+                break;
+            }
             // Startup's detections end within moments of each other: one read covers them.
             tokio::time::sleep(Duration::from_millis(120)).await;
             changes.borrow_and_update();
+            models.borrow_and_update();
             let _ = app.emit(AGENTS_CHANGED, ());
         }
     });
@@ -464,15 +473,16 @@ pub async fn chat_cancel_queued(
         .await?)
 }
 
-/// The models `agent_id` listed the last time one of its chats ran on this device, for Settings'
-/// default model. Empty until then: agents list their models only from a running session.
+/// The selected installation's models, from a chat or a conversation-free query when supported.
 #[tauri::command]
 #[specta::specta]
 pub async fn agent_models(
     state: State<'_, AppState>,
     agent_id: String,
 ) -> Result<Vec<ConfigChoice>, AppError> {
-    Ok(state.sessions()?.reported_models(&agent_id))
+    let manager = state.sessions()?;
+    manager.ensure_models(&agent_id).await;
+    Ok(manager.reported_models(&agent_id))
 }
 
 /// The thinking levels `model` of `agent_id` offered the last time it ran on this device (`None`:
@@ -485,9 +495,9 @@ pub async fn agent_thinking_levels(
     agent_id: String,
     model: Option<String>,
 ) -> Result<Vec<ConfigChoice>, AppError> {
-    Ok(state
-        .sessions()?
-        .reported_thinking(&agent_id, model.as_deref()))
+    let manager = state.sessions()?;
+    manager.ensure_models(&agent_id).await;
+    Ok(manager.reported_thinking(&agent_id, model.as_deref()))
 }
 
 /// The words of a queued prompt as typed, for editing it in place.

@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
-use super::lock;
+use super::{SessionManager, lock};
 use crate::chatstore::ChatStore;
 use crate::chatstore::agent_catalogs::{Command, MAX_BYTES};
 use crate::time::now_millis;
@@ -119,12 +119,89 @@ struct State {
     catalogs: BTreeMap<String, Catalog>,
     /// Last successful detection of each connection, including inactive alternatives.
     installations: BTreeMap<String, String>,
+    selected: BTreeMap<String, Option<String>>,
+    probes: BTreeMap<&'static str, Arc<tokio::sync::Mutex<Probe>>>,
     /// Changed since the last save.
     dirty: bool,
     /// A newer Ghost wrote the saved record: it is read, never overwritten.
     keep_saved: bool,
     /// The saved record was read (or there was none): until then nothing is saved over it.
     loaded: bool,
+}
+
+#[derive(Debug, Default)]
+struct Probe {
+    failed: Option<(String, tokio::time::Instant)>,
+}
+
+impl SessionManager {
+    /// Settings, project defaults and roles can be opened without ever starting a chat.
+    /// Only use protocols with a conversation-free query. Never install an adapter, mount a
+    /// project's files, or send a prompt to discover models.
+    pub async fn ensure_models(&self, agent_id: &str) {
+        let _ = tokio::time::timeout(Duration::from_secs(10), self.discover_models(agent_id)).await;
+    }
+
+    async fn discover_models(&self, agent_id: &str) -> Option<()> {
+        let shared = self.shared();
+        let _guard = shared.live.try_maintenance()?;
+        if shared.is_shutting_down() {
+            return None;
+        }
+        let detector = &shared.deps.detector;
+        let agent = ghost_agents::agent_of(agent_id);
+        let spec = detector.choose_connection(agent).await.ok()?;
+        if !ghost_drivers::model_discovery::supported(spec.kind) {
+            return None;
+        }
+        let book = &shared.catalogs;
+        let gate = lock(&book.state).probes.entry(spec.id).or_default().clone();
+        let mut probe = gate.lock().await;
+        let source = installation(&detector.detect(&spec).await)?;
+        book.observe(&detector.cached());
+        if book.get(spec.id).is_some()
+            || probe
+                .failed
+                .as_ref()
+                .is_some_and(|(key, at)| key == &source && at.elapsed() < Duration::from_secs(15))
+        {
+            return None;
+        }
+        // Concurrent model and thinking reads share this attempt, including timeout/failure.
+        probe.failed = Some((source.clone(), tokio::time::Instant::now()));
+        let launch = detector
+            .prepare_launch(&spec, tokio::sync::mpsc::unbounded_channel().0)
+            .await
+            .ok()?;
+        let options = ghost_drivers::model_discovery::read(
+            spec.kind,
+            launch,
+            shared.deps.env.get().await,
+            shared.deps.spawner.as_ref(),
+            &shared.deps.app_version,
+        )
+        .await?;
+        book.observe(&detector.cached());
+        book.record(
+            spec.id,
+            spec.agent,
+            &options,
+            Some(&source),
+            Report::Discovery,
+        );
+        probe.failed = None;
+        Some(())
+    }
+
+    /// Includes changes to the selected connection and the arrival of a previously unknown list.
+    pub fn model_changes(&self) -> watch::Receiver<u64> {
+        self.shared().catalogs.subscribe()
+    }
+}
+
+enum Report {
+    Session { shows_default: bool },
+    Discovery,
 }
 
 impl State {
@@ -212,6 +289,19 @@ impl Catalogs {
                 observe(&entry.id, &entry.availability);
             }
         }
+        let selected = entries
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .connections
+                    .as_ref()
+                    .map(|connections| (entry.id.clone(), connections.active.clone()))
+            })
+            .collect();
+        if state.selected != selected {
+            state.selected = selected;
+            changed = true;
+        }
         drop(state);
         if changed {
             self.changes
@@ -253,6 +343,23 @@ impl Catalogs {
         shows_default: bool,
         source: Option<&str>,
     ) {
+        self.record(
+            connection,
+            agent,
+            options,
+            source,
+            Report::Session { shows_default },
+        );
+    }
+
+    fn record(
+        &self,
+        connection: &str,
+        agent: &str,
+        options: &[ConfigOption],
+        source: Option<&str>,
+        report: Report,
+    ) {
         let Some(model) = options.iter().find(|option| {
             option.category == ConfigCategory::Model
                 && matches!(&option.kind, ConfigKind::Select { choices, .. } if !choices.is_empty())
@@ -271,6 +378,12 @@ impl Catalogs {
             return;
         }
         let known = state.current(connection);
+        let shows_default = match report {
+            Report::Session { shows_default } => shows_default,
+            // A live chat may have won the race. It knows the actual account and native controls.
+            Report::Discovery if known.is_some() => return,
+            Report::Discovery => true,
+        };
         let default = if shows_default {
             current.clone()
         } else {

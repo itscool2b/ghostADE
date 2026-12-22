@@ -175,6 +175,58 @@ async fn without_settings_a_chat_starts_in_full_auto() {
 }
 
 #[tokio::test]
+async fn terminal_only_users_get_current_claude_choices_without_a_chat_or_prompt() {
+    use ghost_process::testing::FakeLine;
+    use serde_json::{Value, json};
+    let mut rig = rig_with_spec(
+        ghost_drivers::testing::ScriptedDriverFactory::new(vec![]),
+        WriterConfig::STANDARD,
+        Knobs::STANDARD,
+        ghost_agents::get("claude").unwrap().clone(),
+    );
+    let manager = rig.manager.clone();
+    let read = tokio::spawn(async move {
+        tokio::join!(
+            manager.ensure_models("claude"),
+            manager.ensure_models("claude")
+        );
+    });
+    let mut agent = tokio::time::timeout(Duration::from_secs(2), rig._ends.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(agent.spec.folder, rig.folder);
+    for flag in [
+        "--safe-mode",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+    ] {
+        assert!(agent.spec.launch.args.contains(&flag.into()));
+    }
+    let request: Value = serde_json::from_str(&agent.from_client.recv().await.unwrap()).unwrap();
+    assert_eq!(request["request"]["subtype"], "initialize");
+    agent.to_client.send(FakeLine::Line(json!({
+        "type":"control_response","response":{
+            "request_id":request["request_id"], "subtype":"success",
+            "response":{"models":[
+                {"value":"default","displayName":"Default","supportsEffort":true,"supportedEffortLevels":["high"]},
+                {"value":"opus","displayName":"Opus 5.6"}
+            ]}
+        }
+    }).to_string())).unwrap();
+    assert!(agent.from_client.recv().await.is_none(), "no prompt");
+    read.await.unwrap();
+    assert_eq!(rig.manager.reported_models("claude")[1].name, "Opus 5.6");
+    assert_eq!(
+        rig.manager.reported_thinking("claude", None)[1].value,
+        "high"
+    );
+    rig.manager.ensure_models("claude").await;
+    assert_eq!(rig.spawner.controls().len(), 1);
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+#[tokio::test]
 async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
     let step = |model: &str| {
         Step::Emit(DriverEvent::Options(vec![ConfigOption {
