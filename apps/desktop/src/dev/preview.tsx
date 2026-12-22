@@ -1521,6 +1521,7 @@ function Preview() {
     // The agent a switch in this fixture handed the chat to, once it is saved.
     let switchedTo: { agent_id: string; agent_name: string } | null = null;
     let choices = lists(1, {
+      agent_updated: new URLSearchParams(location.search).has("agent-updated"),
       // A plan comes from Claude Code, which takes a plan back as the person edited it;
       // `&edits=none` is an agent that does not.
       capabilities:

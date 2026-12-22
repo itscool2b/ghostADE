@@ -358,7 +358,7 @@ impl ChatActor {
         }
     }
 
-    fn installation_changed(&self) -> bool {
+    pub(super) fn installation_changed(&self) -> bool {
         self.installation.as_deref().is_some_and(|source| {
             self.spec
                 .as_ref()

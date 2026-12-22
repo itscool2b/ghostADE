@@ -994,6 +994,11 @@ async function liveReasoning(page) {
  * Build with takes an agent, then its model and thinking level, and takes an accepted plan.
  */
 async function planAndBuild(page) {
+  await page.goto(`${url}/?preview=settled&agents=lineup&agent-updated`);
+  const updated = page.locator(".chat-model-popover").first();
+  await updated.locator(":scope > summary").click();
+  assert.match(await updated.getByTestId("picker-note").textContent(), /Open a new chat/);
+  await updated.getByTestId("chat-picker-roles").waitFor();
   const pill = () => page.getByTestId("picker-current-model").first().textContent();
   await page.goto(`${url}/?preview=settled&agents=lineup`);
   await page.waitForFunction(

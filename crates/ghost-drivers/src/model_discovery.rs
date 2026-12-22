@@ -102,6 +102,14 @@ async fn claude_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
                 let init = &response["response"];
                 let models = init["models"].as_array()?;
                 let current = init["model"].as_str().unwrap_or("default");
+                let current = if models
+                    .iter()
+                    .any(|m| m["value"] == current || m["resolvedModel"] == current)
+                {
+                    current
+                } else {
+                    ""
+                };
                 if models.is_empty()
                     || models
                         .iter()
@@ -157,8 +165,11 @@ async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Vec<ConfigOptio
         };
         params["cursor"] = json!(next);
     }
-    let default = models.iter().find(|model| model.is_default)?;
-    Some(codex::options::options(&models, &default.model, None))
+    let default = models
+        .iter()
+        .find(|model| model.is_default)
+        .map_or("", |model| model.model.as_str());
+    (!models.is_empty()).then(|| codex::options::options(&models, default, None))
 }
 
 async fn pi_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {

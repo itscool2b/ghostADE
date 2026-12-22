@@ -10,6 +10,7 @@ mod customization_queue;
 mod folder_context;
 mod folder_resolution;
 mod memory;
+mod model_discovery;
 mod new_chat_defaults;
 mod project_tools;
 mod project_variables;

@@ -43,7 +43,7 @@ pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Ve
             group: None,
         })
         .collect();
-    if !choices.iter().any(|choice| choice.value == model) {
+    if !model.is_empty() && !choices.iter().any(|choice| choice.value == model) {
         choices.push(ConfigChoice {
             value: model.into(),
             name: model.into(),
