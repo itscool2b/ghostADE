@@ -562,6 +562,7 @@ impl SessionManager {
     pub(crate) fn with_knobs(deps: ManagerDeps, knobs: Knobs) -> SessionManager {
         let live = LiveAgents::new(deps.limits.max_live_agents);
         let catalogs = catalogs::Catalogs::new();
+        catalogs.watch_installations(&deps.detector, &deps.rt);
         catalogs.keep(Arc::clone(&deps.store), &deps.rt);
         SessionManager {
             inner: Arc::new(Inner {
@@ -701,7 +702,11 @@ impl SessionManager {
     /// `Checking`. `refresh: true` resolves the env again, probes every agent, and waits for the
     /// results (`agents_refresh`).
     pub async fn agents(&self, refresh: bool) -> Vec<AgentEntry> {
-        self.deps().detector.detect_all(refresh).await
+        let agents = self.deps().detector.detect_all(refresh).await;
+        if refresh {
+            self.shared().catalogs.observe(&agents);
+        }
+        agents
     }
 
     /// An agent's Connection setting on this device (`None`: Automatic), then every agent as

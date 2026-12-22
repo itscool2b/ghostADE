@@ -173,7 +173,7 @@ fn rig_from_store(
     let detector = Detector::fixed(vec![FixedAgent::new(
         spec,
         ghost_protocol::session::Availability::Ready {
-            version: None,
+            version: Some("1.0.0".into()),
             path: "built in".into(),
         },
         Some(launch()),

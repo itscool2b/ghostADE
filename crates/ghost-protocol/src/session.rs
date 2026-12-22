@@ -73,6 +73,9 @@ pub enum ConfigValue {
 /// [`SessionInfo::revision`] changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SessionLists {
+    /// The installed agent changed since this chat's process started.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_updated: bool,
     #[serde(default)]
     pub controls: SessionControls,
     pub revision: u32,
@@ -561,6 +564,7 @@ mod tests {
     #[test]
     fn options_and_lists_round_trip() {
         let lists = SessionLists {
+            agent_updated: false,
             loaded: None,
             controls: Default::default(),
             revision: 3,
