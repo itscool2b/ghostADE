@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -52,17 +53,27 @@ async function inspect(engine, launcher) {
         colorScheme: theme,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       // A row keeps its arrival mark for 700 ms. Reading it after the fact lost it on a slow
       // machine (GitHub's Macs, 1 December 2026), and so did noting it from the middle of the
       // kept lists' case (twice running on 10 December 2026): an audit, a picture and a click come
       // first there, and the mark can have come and gone by then. Every row that is ever marked is
-      // noted as it happens, by the page, from before its own scripts run.
+      // noted as it happens, by the page, from before its own scripts run. So is what the sidebar
+      // held when it was first there: its placeholders come 150 ms later, which a slow machine
+      // needs only to look (GitHub's Macs, twice in December 2026).
       await page.addInitScript(() => {
         window.__arrived = new Set();
+        window.__first = null;
         const note = () => {
           for (const node of document.querySelectorAll(".chat-row-container[data-arrived]"))
             window.__arrived.add(node.textContent ?? "");
+          const section = document.querySelector(".chat-project-section");
+          if (window.__first === null && section !== null)
+            window.__first = {
+              placeholders: document.querySelectorAll('[data-testid="chats-skeleton"]').length,
+              empty: section.textContent.includes("will appear here"),
+              busy: section.getAttribute("aria-busy"),
+            };
         };
         new MutationObserver(note).observe(document, {
           subtree: true,
@@ -88,13 +99,10 @@ async function inspect(engine, launcher) {
       // Nothing kept: placeholders after a beat, then the lists, and never a word of alarm.
       await page.goto(`${url}/?preview=opening&late=1500`);
       await page.getByRole("heading", { name: "Projects" }).waitFor();
-      assert.equal(await skeleton.count(), 0, "no placeholder on the first frame");
-      assert.equal(await page.getByText("will appear here").count(), 0, "not empty: not read yet");
-      assert.equal(
-        await page.locator('.chat-project-section[aria-busy="true"]').count(),
-        1,
-        "the section says it is busy",
-      );
+      const first = await page.evaluate(() => window.__first);
+      assert.equal(first.placeholders, 0, "no placeholder on the first frame");
+      assert.equal(first.empty, false, "not empty: not read yet");
+      assert.equal(first.busy, "true", "the section says it is busy");
       await skeleton.waitFor();
       assert.equal(await skeleton.locator("li").count(), 6);
       assert.equal(await skeleton.getAttribute("aria-hidden"), "true");
@@ -187,7 +195,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const page = await still.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     await page.goto(`${url}/?preview=opening&late=1500`);
     const skeleton = page.getByTestId("chats-skeleton");
     await skeleton.waitFor();

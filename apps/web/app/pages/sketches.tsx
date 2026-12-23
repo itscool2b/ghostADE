@@ -1,11 +1,13 @@
 import type { CSSProperties } from "react";
 import { boxPath, ringPath } from "../home/lines";
-import { Boil, LineWing } from "../ui";
+import { Wing } from "../home/Wing";
+import { Boil } from "../ui";
 
 /*
  * The inner pages' drawings made by hand (ui.tsx, Boil), standing beside a page's title in the
- * page's white line, as the home page's stand beside its words. Each needs the wing's symbol on
- * its page (home/Sprite.tsx, WingSprite). Decorative: the title says what the page is.
+ * page's white line, as the home page's stand beside its words. The wing flies in each of them, as
+ * it does in the hero (home/Wing.tsx); pages.css sets it in its place (.flown). Decorative: the
+ * title says what the page is.
  */
 
 const step = (index: number) => ({ "--i": index }) as CSSProperties;
@@ -13,8 +15,7 @@ const step = (index: number) => ({ "--i": index }) as CSSProperties;
 /** Ghost on its way down to your computer: the wing over an arrow into a tray. */
 export function DownloadSketch() {
   return (
-    <div className="install-art">
-      <span data-model="download" />
+    <div className="flown install-art">
       <Boil
         id="boil-download"
         className="sketch download-sketch"
@@ -22,9 +23,6 @@ export function DownloadSketch() {
         wobble={3}
         grain={0.06}
       >
-        <g className="drawn-mark" style={step(0)}>
-          <LineWing x={44} y={4} width={120} />
-        </g>
         <g style={step(2)}>
           <path
             pathLength={1}
@@ -37,6 +35,7 @@ export function DownloadSketch() {
           <path d="M44 112v18a10 10 0 0 0 10 10h100a10 10 0 0 0 10-10v-18" pathLength={1} />
         </g>
       </Boil>
+      <Wing heft={1.7} sheds={false} />
     </div>
   );
 }
@@ -44,32 +43,32 @@ export function DownloadSketch() {
 /** A new leaf lifted out of the open book, the wing just turning it over the spine. */
 export function ChangelogSketch() {
   return (
-    <Boil
-      id="boil-changelog"
-      className="sketch changelog-sketch"
-      viewBox="0 0 208 148"
-      wobble={3}
-      grain={0.06}
-    >
-      <g style={step(0)}>
-        <path
-          d="M104 74Q70 54 25 66L16 126Q63 116 104 135Q146 115 192 126L183 66Q159 60 139 64"
-          pathLength={1}
-        />
-        <path d="M16 78 8 133Q58 124 104 142Q150 124 200 133L192 78" pathLength={1} />
-      </g>
-      <g style={step(1)}>
-        <path d="M39 80Q56 76 78 82M37 91Q63 86 87 96M35 102Q47 99 61 101" pathLength={1} />
-        <path d="M143 80Q156 77 169 80M143 91Q157 88 171 91M142 102L155 101" pathLength={1} />
-      </g>
-      <g className="leaf" style={step(2)}>
-        <path d="M104 135V74Q119 52 119 37Q146 77 133 111Q116 120 104 135Z" pathLength={1} />
-        <path className="dash" d="M177 52Q165 29 139 30" />
-      </g>
-      <g style={step(3)}>
-        <LineWing x={42} y={5} width={92} />
-      </g>
-    </Boil>
+    <div className="flown changelog-art">
+      <Boil
+        id="boil-changelog"
+        className="sketch changelog-sketch"
+        viewBox="0 0 208 148"
+        wobble={3}
+        grain={0.06}
+      >
+        <g style={step(0)}>
+          <path
+            d="M104 74Q70 54 25 66L16 126Q63 116 104 135Q146 115 192 126L183 66Q159 60 139 64"
+            pathLength={1}
+          />
+          <path d="M16 78 8 133Q58 124 104 142Q150 124 200 133L192 78" pathLength={1} />
+        </g>
+        <g style={step(1)}>
+          <path d="M39 80Q56 76 78 82M37 91Q63 86 87 96M35 102Q47 99 61 101" pathLength={1} />
+          <path d="M143 80Q156 77 169 80M143 91Q157 88 171 91M142 102L155 101" pathLength={1} />
+        </g>
+        <g className="leaf" style={step(2)}>
+          <path d="M104 135V74Q119 52 119 37Q146 77 133 111Q116 120 104 135Z" pathLength={1} />
+          <path className="dash" d="M177 52Q165 29 139 30" />
+        </g>
+      </Boil>
+      <Wing heft={2} sheds={false} />
+    </div>
   );
 }
 
@@ -89,8 +88,7 @@ const LINKS: readonly { d: string; cx: number; cy: number }[] = [
  */
 export function ConnectionsSketch() {
   return (
-    <div className="connect-art">
-      <span data-model="relay" />
+    <div className="flown connect-art">
       <Boil
         id="boil-plus"
         className="sketch plus-sketch"
@@ -98,9 +96,6 @@ export function ConnectionsSketch() {
         wobble={3}
         grain={0.06}
       >
-        <g className="drawn-mark" style={step(0)}>
-          <LineWing x={106} y={4} width={88} />
-        </g>
         <g className="routes">
           {LINKS.map(({ cx, cy }, i) =>
             [-2, -1, 0, 1, 2].map((k) => (
@@ -138,6 +133,7 @@ export function ConnectionsSketch() {
           />
         ))}
       </Boil>
+      <Wing heft={2} sheds={false} />
     </div>
   );
 }

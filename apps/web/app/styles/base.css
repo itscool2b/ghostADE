@@ -17,8 +17,7 @@
   --s-faint: #919191;
   --s-line: #262626;
   --s-line-strong: #383838;
-  /* Blue is reserved for the wing’s orbit and the news arrow on the home page. */
-  --s-accent-line: #3c5e95;
+  /* The site's one blue: the news arrow on the home page. */
   --s-accent: #6888bf;
   --s-art: rgb(255 255 255 / 0.2);
   --s-art-strong: rgb(255 255 255 / 0.78);
@@ -52,7 +51,6 @@
   --s-medium: 450;
   --s-display-tracking: -0.06em;
   --s-tracking: -0.014em;
-  --s-thread: rgb(246 245 243 / 0.55);
   --s-engraving: rgb(246 245 243 / 0.12);
 
   /*
@@ -141,6 +139,7 @@
   --s-fold: 32px;
   --s-feed: 64px;
   --s-stagger: 42ms;
+  --s-roll: 24ms;
   --s-bank: 6deg;
   --s-boil: 540ms;
   --s-button-lift: 2px;
@@ -156,7 +155,6 @@
   --d-word: 980ms;
   --d-arrive: 1100ms;
   --d-draw: 2000ms;
-  --d-flight: 4800ms;
   --d-agents: 48000ms;
   /* An arrival: quick to leave, long to land. */
   --s-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -287,8 +285,12 @@
  * move is a block arriving (it rises into place by transform), and WebKit's anchoring, on in
  * Safari since 27, follows that as if the layout had moved: the page crept after it stopped, and
  * a glide ended part of the way to where it was going.
+ *
+ * The clip here is for the body's sake: a clip on the body alone is handed to the window, which
+ * hides what lies past its edge but can still be scrolled to it.
  */
 html {
+  overflow-x: clip;
   background-color: var(--s-bg);
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--s-nav-h) + var(--sp-6));
@@ -758,20 +760,9 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   stroke: none;
 }
 
-/* The wing: about 200px wide, so 8 of its own units are a little over a pixel. */
-.boil-wing {
-  width: 200px;
-  stroke-width: 8;
-}
-
-.wing-eye {
-  transform-box: fill-box;
-  transform-origin: 50% 50%;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   /* CSS optimizers lowercase pathLength selectors, which breaks SVG invalidation on arrival. */
-  html.js .boil[data-reveal] .boil-take path:not(.dash, .fill, .dot, .hatch, .punches path) {
+  html.js .boil[data-reveal] .boil-take path:not(.dash, .fill, .dot, .punches path) {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
   }
@@ -780,7 +771,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
     opacity: 0;
   }
 
-  html.js .boil[data-revealed] .boil-take path:not(.dash, .fill, .dot, .hatch, .punches path) {
+  html.js .boil[data-revealed] .boil-take path:not(.dash, .fill, .dot, .punches path) {
     stroke-dashoffset: 0;
     transition: stroke-dashoffset var(--d-arrive) var(--s-out) calc(var(--i, 0) * var(--s-stagger));
   }
@@ -810,10 +801,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   .boil-take:nth-of-type(3) {
     --third-take: 1;
   }
-
-  html.js .boil-wing[data-revealed] .wing-eye {
-    animation: wing-eye var(--d-draw) var(--s-swift) var(--d-rail) 1;
-  }
 }
 
 @keyframes boil {
@@ -826,18 +813,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   }
   66.667% {
     opacity: var(--third-take, 0);
-  }
-}
-
-@keyframes wing-eye {
-  0%,
-  94%,
-  100% {
-    transform: none;
-  }
-
-  97% {
-    transform: scaleY(0.1);
   }
 }
 
@@ -864,7 +839,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   border-radius: inherit;
 }
 
-.shot::after {
+.shot::after,
+.goal-frame::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -918,7 +894,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 }
 
 /* Offscreen zones, and the whole page in a hidden tab, hold their ambient loops (enhance.tsx). */
-:is([data-off], [data-hidden]) :is(.wing-eye, .boil-take, .punches, .leaf) {
+:is([data-off], [data-hidden]) :is(.boil-take, .punches, .leaf) {
   /* biome-ignore lint/complexity/noImportantStyles: A loop is started by a rule that outweighs this one, and that rule's shorthand sets it running again: the hold must win whatever started the loop. */
   animation-play-state: paused !important;
 }
@@ -939,18 +915,4 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 }
 [data-model][data-painted] > .boil {
   opacity: var(--ink-opacity, 0);
-}
-.sculpture {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1.65;
-  width: 100%;
-}
-.sculpture .boil-wing {
-  width: 92%;
-  stroke-width: 4;
-  transform: rotate(-12deg);
-}
-.error-page .sculpture {
-  max-width: 440px;
 }

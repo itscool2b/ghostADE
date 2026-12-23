@@ -8,38 +8,24 @@
   padding-top: var(--sp-24);
 }
 
-/* Anchor each sculpture in the illustration's own viewBox. The engraved strokes stay ink. */
-.install-art,
-.connect-art {
-  position: relative;
-  max-width: 100%;
-}
+/* A page's drawing beside its title (pages/sketches.tsx), and where the wing flies in it. */
 .install-art {
+  --wide: 74%;
+  --left: 13%;
+  --top: -1%;
   width: 220px;
 }
+.changelog-art {
+  --wide: 52%;
+  --left: 17%;
+  --top: -1%;
+  width: 208px;
+}
 .connect-art {
+  --wide: 42%;
+  --left: 29%;
+  --top: -1%;
   width: 300px;
-}
-:is(.install-art, .connect-art) .sketch {
-  width: 100%;
-}
-.page-art [data-model] {
-  position: absolute;
-  display: block;
-  aspect-ratio: 1.6;
-}
-.install-art [data-model] {
-  width: 76%;
-  left: 12%;
-  top: -13%;
-}
-.connect-art [data-model] {
-  width: 38%;
-  left: 31%;
-  top: -8%;
-}
-.page-art [data-painted] + .sketch .drawn-mark {
-  visibility: hidden;
 }
 .page-column {
   max-width: var(--s-text);
@@ -67,26 +53,15 @@
   gap: var(--sp-10);
 }
 
-/* A page's drawing made by hand (pages/sketches.tsx), in the page's white line beside its title. */
-.download-sketch,
-.changelog-sketch {
-  width: 208px;
-}
-
-.plus-sketch {
-  width: 300px;
-}
-.page-art > .sketch {
-  max-width: 100%;
-}
 .receipt-wing {
   position: relative;
   padding-block: var(--sp-4);
   width: 160px;
   max-width: 100%;
 }
-.receipt-wing .boil-wing {
-  width: 100%;
+/* The room under the wing is for its air, and it throws none here. */
+.receipt-wing .wing {
+  margin-bottom: -24%;
 }
 .page-title,
 .error-page .title,
@@ -709,11 +684,11 @@ html:has(.archive) {
   position: relative;
   width: 85%;
 }
-.error-illustration .sculpture {
+.error-illustration > .wing {
   position: absolute;
-  top: 18%;
-  left: 26%;
-  width: 48%;
+  top: 12%;
+  left: 18%;
+  width: 64%;
 }
 .error-page .wrap {
   align-items: center;
@@ -748,18 +723,10 @@ html:has(.archive) {
     transform-origin: 104px 104px;
     animation: page-turn var(--d-arrive) var(--s-out) both;
   }
-  html.js :is(.receipt-wing, .error-illustration) .boil-wing {
-    animation: settle var(--d-arrive) var(--s-expo) both;
-  }
 }
 @keyframes page-turn {
   from {
     transform: skewY(-8deg) scaleX(-1);
-  }
-}
-@keyframes settle {
-  from {
-    transform: translateY(calc(-1 * var(--sp-3))) rotate(var(--s-bank));
   }
 }
 @media (max-width: 1023px) {

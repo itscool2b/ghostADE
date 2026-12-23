@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { counted } from "../app/counted.ts";
+import { draw } from "../app/home/flight.ts";
 
 const root = new URL("../build/client/", import.meta.url);
 const site = "https://onghost.dev";
@@ -27,6 +28,21 @@ async function pageHead(path) {
 const { release } = JSON.parse(
   await readFile(new URL("../app/release-catalog.json", import.meta.url), "utf8"),
 );
+
+test("the wing is always drawn in plain numbers", () => {
+  // An instant before a fold is finished its easing rounded past 1, and the rest of the wing was
+  // not drawn. The first three are such instants.
+  const arriving = [0.859999958, 0.85999993, 0.859999916];
+  for (let i = 0; i <= 300; i++) arriving.push(i / 300);
+  const drawings = [
+    ...arriving.map((drawn) => [2, { drawn }]),
+    ...arriving.map((_, i) => [2.3 + i / 12, { rolls: [{ at: 9, way: 1 }], take: i % 5 }]),
+  ];
+  for (const [time, flight] of drawings)
+    for (const small of [{}, { heft: 2, sheds: false }])
+      for (const [part, line] of Object.entries(draw(time, { ...flight, ...small })))
+        assert.match(line, /^[MLlQqtZz\d .-]*$/, `${part} at ${time}, drawn ${flight.drawn ?? 1}`);
+});
 
 test("only this repository's current and earlier release URLs go through the counter", () => {
   const asset = "v0.28.2/Ghost_0.28.2_x64-setup.exe";
@@ -90,12 +106,11 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
   assert.doesNotMatch(remote, /<html[^>]*data-theme=/);
   assert.match(remote, /<meta name="color-scheme" content="dark light"/);
   const downloads = await readFile(new URL("download/index.html", root), "utf8");
-  // Beside its title the page has a drawing made by hand, with the wing's symbol it flies.
+  // Beside its title the page has a drawing made by hand, and the wing flies in it.
   assert.match(
     downloads,
-    /<div class="page-art" aria-hidden="true"><svg class="sprite"[^>]*><defs><symbol id="wing-line"/,
+    /<div class="page-art" aria-hidden="true"><div class="flown install-art"><span class="boil sketch download-sketch" data-boil="always"/,
   );
-  assert.match(downloads, /<span class="boil sketch download-sketch" data-boil="always"/);
   assert.match(downloads, /macOS/);
   assert.match(downloads, /Windows/);
   assert.match(downloads, /Linux/);
@@ -150,31 +165,44 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
     assert.doesNotMatch(home, /data-preview="models"/);
   }
   if (release?.version === "0.29.2") {
-    assert.match(home, /<a (?=[^>]*data-preview="models")[^>]*href="\/changelog#change-304"/);
-    assert.match(home, /Model list updates/);
+    assert.match(
+      home,
+      /data-preview="models">.*?Model list updates.*?href="\/changelog#change-304"/s,
+    );
   }
-  // Only the handoff loads eagerly. Four narrow variants retain their intrinsic aspect ratios.
+  // Only the first chat loads eagerly. Sixteen have a narrow variant with its own aspect ratio.
   assert.doesNotMatch(home, /<canvas|class="hw"/);
   const pictures = [...home.matchAll(/<img ([^>]*)>/g)].map((match) => match[1]);
-  assert.equal(pictures.length, 19);
-  assert.equal((home.match(/<source media="\(max-width: 767px\)"/g) ?? []).length, 4);
+  assert.equal(pictures.length, 27);
+  assert.equal((home.match(/<source media="\(max-width: 767px\)"/g) ?? []).length, 16);
   for (const [i, picture] of pictures.entries()) {
     assert.match(picture, /src="\/product\/[a-z]+(?:-[a-z]+)*\.webp" width="\d+" height="\d+"/);
     assert.match(picture, i === 0 ? /loading="eager".*fetchPriority="high"/i : /loading="lazy"/);
-    // Two enlargements and three release previews repeat the adjacent content.
-    assert.match(picture, [1, 3, 9, 10, 11].includes(i) ? /alt=""/ : /alt="[^"]{30,}"/);
+    // The chat again for three more agents, the menu whose names are the page's own radios, and
+    // the five releases' windows repeat the adjacent content.
+    assert.match(
+      picture,
+      [2, 3, 4, 5, 15, 16, 17, 18, 19].includes(i) ? /alt=""/ : /alt="[^"]{30,}"/,
+    );
   }
-  assert.match(home, /class="handoff-window story-media".*?handoff-detail.webp/);
+  assert.match(home, /class="handoff-window before-after".*?handoff-detail.webp/s);
+  // Whoever can take the chat's next turn is a radio, and has a picture of the chat with them.
+  const next = [...home.matchAll(/<input type="radio" name="next"[^>]*value="([a-z-]+)"/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(next, ["claude-code", "codex", "cursor", "opencode", "pi"]);
+  for (const agent of next.slice(1))
+    assert.match(home, new RegExp(`product/handoff-${agent}\\.webp`));
   assert.match(home, /Turn on Software Factory in Settings under Experiments/);
   assert.match(home, /Ghost for iPhone/);
   assert.match(home, /Ghost, Void, Bone, Obsidian, Moss and Orchid/);
   assert.match(home, /<h1 id="hero-title" class="hero-title">Many agents.<br\/> One window.<\/h1>/);
-  assert.match(home, /id="flight-1"/);
   assert.equal((home.match(/class="story-grid"/g) ?? []).length, 3);
   assert.doesNotMatch(home, /hero-perch|plate-flood|data-flood|data-blend/);
   const archive = await readFile(new URL("changelog/index.html", root), "utf8");
   const links = [...home.matchAll(/href="\/changelog#(change-\d+)"/g)];
-  assert.equal(links.length, 3);
+  assert.equal(links.length, (home.match(/class="release" data-preview=/g) ?? []).length);
+  assert.ok(links.length >= 3, `${links.length} releases`);
   for (const [, id] of links) assert.ok(archive.includes(`id="${id}"`), id);
   assert.match(home, /role="radiogroup" aria-label="Agents Ghost runs"/);
   const bands = [...home.matchAll(/<div class="candidate" data-stage="([a-z-]+)"/g)].map(
@@ -193,7 +221,8 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
     "generic",
   ]);
   assert.equal((home.match(/type="radio" name="agent"/g) ?? []).length, 10);
-  assert.equal((home.match(/type="radio"[^>]*checked=""/g) ?? []).length, 2);
+  // One agent, the chat's next turn, the newest release and one view.
+  assert.equal((home.match(/<input[^>]*type="radio"[^>]*checked=""/g) ?? []).length, 4);
   assert.equal((home.match(/name="frame"/g) ?? []).length, 4);
   assert.match(home, /Any agent that speaks ACP/);
   assert.doesNotMatch(home, /spectrum|feat-progress|class="band"/);
@@ -230,7 +259,10 @@ test("public pages are prerendered dark, whole without JavaScript", async () => 
   assert.equal((home.match(/<span class="boil get-glyph" data-boil="hover"/g) ?? []).length, 3);
   assert.match(home, /<section class="wrap faq" id="faq"/);
   assert.equal((home.match(/<div class="faq-group"/g) ?? []).length, 3);
-  assert.equal((home.match(/<details class="faq-item"/g) ?? []).length, 9);
+  assert.equal((home.match(/<details class="faq-item"/g) ?? []).length, 10);
+  // You bring your own subscription: the hero says it, whole without scripts, and the FAQ explains.
+  assert.match(home, /class="byo"/);
+  assert.match(home, /Can I use my own subscription\?/);
   assert.equal((home.match(/<details class="expand"/g) ?? []).length, 7);
   // No label stands over a heading (no eyebrows): from the start of each part to its heading there
   // is only markup, the hairline that opens a section included.
@@ -357,42 +389,104 @@ test("the illustrations keep desktop accents except for the two neutral ink subs
       `--c-${name} is ${stage}'s colour`,
     );
 });
+test("the wing is drawn whole in the HTML, by the one hand, on every page", async () => {
+  for (const path of indexable.concat("plus/done", "404")) {
+    const html = await pageHtml(path);
+    const wings = [...html.matchAll(/<svg class="wing" [^>]*>(.*?)<\/svg>/gs)].map(
+      (match) => match[1],
+    );
+    // The footer's, and one in the drawing beside the title or in the hero.
+    const drawn = ["privacy", "terms", "third-party-notices"].includes(path) ? 1 : 2;
+    assert.ok(wings.length >= drawn, `/${path}: ${wings.length} wings`);
+    for (const wing of wings) {
+      assert.match(wing, /<path class="wing-body" d="M[^"]{400,}"/, `/${path}`);
+      assert.match(wing, /<path class="wing-ink" d="M[^"]{2000,}"/, `/${path}`);
+    }
+    // No other wing stands beside it: neither the old outline nor the 3D one.
+    assert.doesNotMatch(html, /boil-wing|wing-line|wing-outline/, `/${path}`);
+    if (path) assert.doesNotMatch(html, /data-model=/, `/${path}`);
+  }
+});
+test("each release on the home page carries the day CHANGELOG.md files it under", async () => {
+  const home = await pageHtml("");
+  const source = await readFile(new URL("../../../CHANGELOG.md", import.meta.url), "utf8");
+  const filed = new Map();
+  for (const day of source.split(/^## /m).slice(1))
+    for (const [, pull] of day.matchAll(/\(\[#(\d+)\]\(https:/g)) filed.set(pull, day.slice(0, 10));
+  const shown = home.split(/class="release" data-preview=/).slice(1);
+  assert.ok(shown.length >= 3);
+  for (const release of shown) {
+    const pull = /href="\/changelog#change-(\d+)"/.exec(release)?.[1];
+    assert.equal(/<time dateTime="([\d-]+)"/i.exec(release)?.[1], filed.get(pull), `#${pull}`);
+  }
+});
 test("every picture of the app is in the build at the size the page gives it", async () => {
   const sizes = JSON.parse(
     await readFile(new URL("../app/product-images.json", import.meta.url), "utf8"),
   );
   assert.deepEqual(Object.keys(sizes).sort(), [
+    "annotations",
+    "annotations-detail",
     "appearance",
     "browser",
     "changes",
     "chat",
+    "chat-detail",
     "dashboard",
     "environment",
     "factory",
     "factory-detail",
+    "factory-goal",
+    "factory-goal-detail",
     "handoff",
+    "handoff-codex",
+    "handoff-codex-detail",
+    "handoff-cursor",
+    "handoff-cursor-detail",
     "handoff-detail",
+    "handoff-opencode",
+    "handoff-opencode-detail",
+    "handoff-pi",
+    "handoff-pi-detail",
     "models",
+    "models-detail",
     "picker",
     "plan",
     "project",
     "remote",
     "remote-chat",
+    "remote-chat-detail",
+    "remote-done",
+    "remote-window",
+    "remote-window-detail",
+    "remote-window-done",
+    "remote-window-done-detail",
     "report",
     "report-detail",
+    "routes",
+    "routes-detail",
     "sidebar",
+    "sidebar-detail",
     "team",
-    "team-detail",
     "terminal",
     "window",
   ]);
-  for (const [name, size] of Object.entries(sizes))
-    assert.deepEqual(webpSize(await readFile(new URL(`product/${name}.webp`, root))), size, name);
+  for (const [name, { width, height, parts = [] }] of Object.entries(sizes)) {
+    const size = webpSize(await readFile(new URL(`product/${name}.webp`, root)));
+    assert.deepEqual(size, { width, height }, name);
+    // A part is a place in the picture, in hundredths of its width and its height.
+    for (const [x, y, w, h] of parts)
+      assert.ok(x >= 0 && y >= 0 && x + w <= 100 && y + h <= 100, name);
+  }
   const home = await readFile(new URL("index.html", root), "utf8");
   for (const [, name, width, height] of home.matchAll(
     /<(?:img src|source media="[^"]+" srcSet)="\/product\/([a-z-]+)\.webp" width="(\d+)" height="(\d+)"/g,
   ))
-    assert.deepEqual({ width: Number(width), height: Number(height) }, sizes[name], name);
+    assert.deepEqual(
+      [Number(width), Number(height)],
+      [sizes[name]?.width, sizes[name]?.height],
+      name,
+    );
 });
 test("the changelog page lists every pull request in CHANGELOG.md, newest first", async () => {
   const source = await readFile(new URL("../../../CHANGELOG.md", import.meta.url), "utf8");
@@ -425,7 +519,8 @@ test("each release and platform link lands on its entry", async () => {
     const anchors = [...home.matchAll(new RegExp(`href="/${path}#([^"]+)"`, "g"))].map(
       (match) => match[1],
     );
-    assert.equal(new Set(anchors).size, 3, path);
+    if (path === "download") assert.equal(new Set(anchors).size, 3, path);
+    else assert.ok(new Set(anchors).size >= 3, path);
     for (const anchor of anchors) assert.ok(destination.includes(`id="${anchor}"`), anchor);
   }
 });
@@ -626,7 +721,10 @@ test("a page that is not there says so, on the site's own page", async () => {
     html,
     /<h1 class="title">This page does not exist\.(?:<!-- -->)? <span class="title-line">It may have moved\.<\/span><\/h1>/,
   );
-  assert.match(html, /<span class="boil boil-wing" data-boil="always"/);
+  assert.match(
+    html,
+    /<div class="error-illustration"><svg class="sheet break"[^>]*>.*?<svg class="wing"/s,
+  );
   assert.match(html, /<a class="btn btn-primary btn-lg" href="\/">Go home<\/a>/);
   assert.match(html, /<a class="btn btn-quiet btn-lg" href="\/download">Download Ghost<\/a>/);
   // The site's bar and foot are round it, as on any page.

@@ -1,7 +1,8 @@
 import type { AgentBrandId } from "@ghost/ui";
 import type { CSSProperties } from "react";
-import { Boil, LineWing } from "../ui";
+import { Boil } from "../ui";
 import { boxPath, ringPath } from "./lines";
+import { Wing } from "./Wing";
 
 /*
  * The page's smaller drawings made by hand (ui.tsx, Boil), each standing on the page in its white
@@ -35,54 +36,56 @@ function Spot({
  */
 export function PlanSketch() {
   return (
-    <Boil
-      id="boil-plan"
-      className="sketch thread-sketch"
-      viewBox="0 0 360 168"
-      wobble={3}
-      grain={0.06}
-      over={
-        <>
-          <text x="68" y="158" textAnchor="middle">
-            Codex plans
-          </text>
-          <text x="292" y="158" textAnchor="middle">
-            Claude Code builds
-          </text>
-        </>
-      }
-    >
-      <g style={step(0)}>
-        <path d="M20 31L95 27L116 49L116 136L22 133ZM95 27L96 50L116 49" pathLength={1} />
-        <path d="M48 44h40" pathLength={1} />
-      </g>
-      <Spot agent="codex" cx={35} cy={44} r={4.5} index={0} />
-      <g style={step(1)}>
-        {[66, 88, 110].map((y, row) => (
-          <g key={y}>
-            <path d={boxPath(31, y - 5, 10, 10, 2.5)} pathLength={1} />
-            <path d={`M49 ${y}h${[50, 38, 44][row]}`} pathLength={1} />
-          </g>
-        ))}
-      </g>
-      <g style={step(2)}>
-        <path className="dash" d="M126 76C158 46 202 46 234 76" />
-        <path d="M231.4 67.4 234 76 225.2 74" pathLength={1} />
-        <LineWing x={158} y={22} width={44} />
-      </g>
-      <g style={step(3)}>
-        <path d={boxPath(244, 28, 96, 108, 8)} pathLength={1} />
-        <path d="M244 56h96" pathLength={1} />
-        <path d="M272 44h40" pathLength={1} />
-      </g>
-      <Spot agent="claude-code" cx={259} cy={44} r={4.5} index={3} />
-      <g style={step(4)}>
-        <path d="M274 56v80" pathLength={1} />
-        <path d="M253 70h13M253 82h13M253 94h13" pathLength={1} />
-        <path d={boxPath(284, 66, 46, 22, 4)} pathLength={1} />
-        <path d={boxPath(284, 96, 46, 30, 4)} pathLength={1} />
-      </g>
-    </Boil>
+    <div className="flown plan-art">
+      <Boil
+        id="boil-plan"
+        className="sketch thread-sketch"
+        viewBox="0 0 360 168"
+        wobble={3}
+        grain={0.06}
+        over={
+          <>
+            <text x="68" y="158" textAnchor="middle">
+              Codex plans
+            </text>
+            <text x="292" y="158" textAnchor="middle">
+              Claude Code builds
+            </text>
+          </>
+        }
+      >
+        <g style={step(0)}>
+          <path d="M20 31L95 27L116 49L116 136L22 133ZM95 27L96 50L116 49" pathLength={1} />
+          <path d="M48 44h40" pathLength={1} />
+        </g>
+        <Spot agent="codex" cx={35} cy={44} r={4.5} index={0} />
+        <g style={step(1)}>
+          {[66, 88, 110].map((y, row) => (
+            <g key={y}>
+              <path d={boxPath(31, y - 5, 10, 10, 2.5)} pathLength={1} />
+              <path d={`M49 ${y}h${[50, 38, 44][row]}`} pathLength={1} />
+            </g>
+          ))}
+        </g>
+        <g style={step(2)}>
+          <path className="dash" d="M126 80C158 54 202 54 234 80" />
+          <path d="M231.4 71.4 234 80 225.2 78" pathLength={1} />
+        </g>
+        <g style={step(3)}>
+          <path d={boxPath(244, 28, 96, 108, 8)} pathLength={1} />
+          <path d="M244 56h96" pathLength={1} />
+          <path d="M272 44h40" pathLength={1} />
+        </g>
+        <Spot agent="claude-code" cx={259} cy={44} r={4.5} index={3} />
+        <g style={step(4)}>
+          <path d="M274 56v80" pathLength={1} />
+          <path d="M253 70h13M253 82h13M253 94h13" pathLength={1} />
+          <path d={boxPath(284, 66, 46, 22, 4)} pathLength={1} />
+          <path d={boxPath(284, 96, 46, 30, 4)} pathLength={1} />
+        </g>
+      </Boil>
+      <Wing heft={2.4} sheds={false} />
+    </div>
   );
 }
 

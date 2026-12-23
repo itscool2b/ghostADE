@@ -1212,12 +1212,20 @@ async function sidebarRail(page, engine, theme) {
   await rows.first().waitFor();
 }
 
-// Chromium now and then strands one of this check's rapid same-site navigations: the page leaves
-// its renderer for a new one that never takes it, no crash is reported and `load` never comes,
-// though the server sent every byte (a NetLog showed it) and nothing of the app ran in the new page
-// (12 December 2026, about once a run on Windows; macOS once timed out the same way). The same
-// navigation once more on the same page goes through, so a navigation that times out is tried once
-// more, and the check says so. A page that cannot load twice still fails.
+// Chromium strands a load when one tab opens this many pages this fast: the modules it kept from
+// the pages before stop arriving, though the server sent every byte (a NetLog showed it). Either
+// `load` never comes, or it comes and the preview is never drawn. Six tabs of six failed at their
+// 42nd to 44th page (22 December 2026); with the cache off none did in 850, for a quarter of a
+// second more a page.
+async function withoutCache(page) {
+  const session = await page.context().newCDPSession(page);
+  // Ignored until the session watches the network.
+  await session.send("Network.enable");
+  await session.send("Network.setCacheDisabled", { cacheDisabled: true });
+}
+
+// Before that was known, a navigation that timed out was tried once more. It still is, and the
+// check says so. A page that cannot load twice fails.
 const navigatesTwice = new WeakSet();
 function retryStrandedNavigation(page) {
   if (navigatesTwice.has(page)) return;
@@ -1260,6 +1268,7 @@ async function inspect(engine, launcher) {
         });
     });
     const page = await context.newPage();
+    if (engine === "chromium") await withoutCache(page);
     retryStrandedNavigation(page);
     // WebKit reports a ResizeObserver callback that changes layout again within its frame as an
     // error event, and delivers the remaining notifications next frame. That is the spec's notice,

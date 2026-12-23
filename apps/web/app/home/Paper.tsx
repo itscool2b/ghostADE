@@ -41,27 +41,6 @@ export function Trace({ d }: { d: string }) {
   return <path d={d} className="trace" pathLength={1} />;
 }
 
-export function Hatch({
-  x,
-  y,
-  n,
-  dx = 5,
-  dy = 0,
-  length = 16,
-}: {
-  x: number;
-  y: number;
-  n: number;
-  dx?: number;
-  dy?: number;
-  length?: number;
-}) {
-  let lines = "";
-  for (let i = 0; i < n; i++)
-    lines += `M${x + dx * i} ${y + dy * i}l${length} ${-length / 2 + (i % 3)}`;
-  return <path d={lines} className="hatch" />;
-}
-
 const details = {
   keys: [
     "M-8 73L79 74C102 69 93 34 135 34C181 34 188 86 150 101Q122 109 107 92L2 93M24 96v15h13V95m14-2v11h13V91",
@@ -108,9 +87,8 @@ export function Detail({ name }: { name: keyof typeof details }) {
 export function Break() {
   return (
     <Sheet name="break" size="480 256">
-      <Trace d="M-4 57Q74 38 152 95L166 81L160 114L133 107L144 135L126 145L131 164Q65 123 2 144M482 215Q360 226 277 152L281 134L294 137L288 103L308 107L315 75Q388 130 479 121" />
-      <Punches d="M2 73Q68 54 139 103M305 152Q366 205 470 197" />
-      <Hatch x={310} y={131} n={15} dx={5} dy={3} />
+      <Trace d="M-4 47Q58 34 112 71L126 58L121 92L94 86L105 114L87 124L92 143Q50 119 2 134M482 221Q404 230 347 184L352 163L366 168L359 133L380 138L387 106Q430 132 479 127" />
+      <Punches d="M2 63Q54 50 101 81M372 181Q418 210 472 203" />
     </Sheet>
   );
 }

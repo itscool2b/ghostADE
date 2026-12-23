@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { choose, chosen } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:1474";
 for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
@@ -14,7 +15,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
   try {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ colorScheme: theme, reducedMotion: "reduce" });
-      page.setDefaultTimeout(10000);
+      patience(page, 10000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`${url}/?preview=new-worktree`);

@@ -6,13 +6,28 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
-import { LOGO_OUTLINE_PATH, LOGO_PATH } from "../../../packages/ui/src/graphite/logoPaths.ts";
+import {
+  handoffTurns,
+  headingClear,
+  releasesTurn,
+  storiesPlay,
+  storiesRest,
+  until,
+  wingsElsewhere,
+  wingsFly,
+  wingsRest,
+} from "./drawn.mjs";
 
 // Graphite settles a control's colours over 300ms when its state changes; audit the settled page.
-const settled = (page) =>
-  page.waitForFunction(() =>
+// A frame later: WebKit calls a transition finished before it has drawn its end.
+const settled = async (page) => {
+  await page.waitForFunction(() =>
     document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
   );
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+};
 
 /** Marketing pages stay black under both system appearances. */
 const PAGE = "rgb(0, 0, 0)";
@@ -109,6 +124,34 @@ async function checkButtonMotion(page, reduced) {
   }
 }
 
+/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
+async function decoded(photo) {
+  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
+  await photo.evaluate((el) => el.decode());
+}
+
+/**
+ * Another size for a page that is open, and its pictures along with it. One that has a file for
+ * phones keeps its old shape until the file for the new width is in, and a lazy one asks for it only
+ * once it is near: on a slow machine the page then moved between a press and its release. A page
+ * opened at a width has every picture's place from the start.
+ */
+async function resize(page, width, height = 900) {
+  await page.setViewportSize({ width, height });
+  await until(
+    page,
+    () =>
+      [...document.querySelectorAll("picture > source")].every((source) => {
+        const photo = source.parentElement.querySelector("img");
+        photo.loading = "eager";
+        const file = matchMedia(source.media).matches ? source.srcset : photo.getAttribute("src");
+        return photo.complete && photo.currentSrc.endsWith(file);
+      }),
+    null,
+    `the pictures for ${width}px`,
+  );
+}
+
 async function workspace(page) {
   const views = page.locator(".feature-option");
   assert.equal(await views.count(), 7);
@@ -119,7 +162,7 @@ async function workspace(page) {
     const img = view.locator("img");
     assert.ok(await img.isVisible());
     await img.scrollIntoViewIfNeeded();
-    await img.evaluate((el) => el.decode());
+    await decoded(img);
     assert.ok(
       await img.evaluate((el) => el.alt && el.naturalWidth === Number(el.getAttribute("width"))),
     );
@@ -152,7 +195,7 @@ async function openTour(page) {
 async function checkOpening(page) {
   const metrics = await page.evaluate(() => {
     const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const mark = bounds(".hero .sculpture");
+    const mark = bounds(".hero-wing");
     const heading = bounds(".hero-copy");
     const facts = bounds(".capabilities");
     const image = bounds(".handoff-window img");
@@ -298,20 +341,30 @@ const arrived = (page) =>
       ),
     );
 
-/** Every picture on the page has loaded and has words for those who cannot see it. */
+/**
+ * Every picture on the page has loaded, has at least two of its own pixels for each it takes up,
+ * and has words for those who cannot see it. A later picture in a story waits unseen until its
+ * turn; the menu's picture and the other agents' feet say nothing their radios do not.
+ */
 async function picturesLoaded(page) {
   const photos = page.locator("main img:not(.feature-screen img)");
   for (const photo of await photos.all()) {
-    assert.ok(await photo.isVisible(), await photo.getAttribute("src"));
+    const source = await photo.getAttribute("src");
+    const waits = await photo.evaluate((el) => !!el.closest(".before-after > figure ~ figure"));
+    assert.ok(waits || (await photo.isVisible()), source);
     await photo.scrollIntoViewIfNeeded();
-    await photo.evaluate((el) => el.decode());
-    assert.ok(
-      await photo.evaluate(
-        (img) =>
-          img.complete &&
-          img.naturalWidth > 0 &&
-          (img.alt.length > 30 || (img.alt === "" && !!img.closest('[aria-hidden="true"]'))),
-      ),
+    await decoded(photo);
+    assert.deepEqual(
+      await photo.evaluate((img) => ({
+        loaded: img.complete && img.naturalWidth > 0,
+        sharp: img.naturalWidth >= img.width * 2,
+        told:
+          img.alt.length > 30 ||
+          (img.alt === "" &&
+            !!img.closest('[aria-hidden="true"], [role="radiogroup"], .handoff-foot')),
+      })),
+      { loaded: true, sharp: true, told: true },
+      source,
     );
   }
 }
@@ -415,10 +468,14 @@ try {
       });
       await page.addInitScript(() => localStorage.setItem("auracode-appearance", "light"));
       await page.goto(base);
-      const handoff = page.locator(".handoff-window > .shot img");
+      const handoff = page.locator(".handoff-window > .shot img").first();
       assert.ok(await handoff.isVisible());
-      assert.match(await handoff.getAttribute("alt"), /Codex.*Preview.*undo/);
-      assert.equal(await page.locator("#factory .shot").count(), 4);
+      assert.match(await handoff.getAttribute("alt"), /Claude Code has answered/);
+      assert.match(
+        await page.locator('.handoff-window img[src$="handoff-codex.webp"]').getAttribute("alt"),
+        /handed on.*Preview.*undo/,
+      );
+      assert.equal(await page.locator("#factory .shot").count(), 5);
       // The site is always dark: pinned on the root, with no switch and nothing read from
       // storage (the stored value above asks for light and changes nothing).
       assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
@@ -508,10 +565,13 @@ try {
         agents.filter((id) => id !== "generic"),
       );
       assert.equal(await strip.getByRole("button").count(), 0);
-      assert.equal(await page.locator(".releases a").count(), 3);
+      // Three releases at least: the newest two wait for their signed installers (Shipped.tsx).
+      const releases = await page.locator(".release").count();
+      assert.ok(releases >= 3);
+      assert.equal(await page.locator(".releases a").count(), releases);
       assert.equal(await page.locator(".announcement").getAttribute("href"), "/#shipped");
       assert.equal(await page.locator(".extras .explore-art").count(), 3);
-      assert.equal(await page.locator("#faq summary:visible").count(), 9);
+      assert.equal(await page.locator("#faq summary:visible").count(), 10);
       assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
         "Getting started",
         "Working with agents",
@@ -544,7 +604,7 @@ try {
       await page.locator('.choice input[value="claude-code"]').check();
       // Every section uses real pictures, with a description or a decorative copy.
       await openTour(page);
-      assert.equal(await page.locator("main img").count(), 19);
+      assert.equal(await page.locator("main img").count(), 19 + 3 + releases);
       const annotation = page.locator('.feature-option img[src="/product/browser.webp"]');
       assert.match(await annotation.getAttribute("alt"), /Annotate.*Cadence.*hover.*Download/);
       assert.match(
@@ -552,7 +612,7 @@ try {
         /Click Annotate/,
       );
       await annotation.scrollIntoViewIfNeeded();
-      await annotation.evaluate((picture) => picture.decode());
+      await decoded(annotation);
       assert.ok(await annotation.evaluate((picture) => picture.naturalWidth >= picture.width * 2));
       assert.equal(await page.locator("canvas").count(), 0);
       assert.deepEqual(await page.getByRole("button", { name: /pause|play/i }).allTextContents(), [
@@ -592,14 +652,6 @@ try {
       assert.equal(await page.locator("details.faq-item").nth(1).getAttribute("open"), "");
       await workspace(page);
       await picturesLoaded(page);
-      const layers = page.locator(".shot-detail img");
-      assert.equal(await layers.count(), 2);
-      for (const image of await layers.all()) {
-        assert.ok(
-          await image.evaluate((el) => el.naturalWidth >= el.width * 2),
-          "Full-size product details have at least two source pixels per CSS pixel",
-        );
-      }
       await settled(page);
       await audit(page, "expanded workspace", ".features");
       // Under reduced motion every drawing rests whole.
@@ -623,29 +675,17 @@ try {
       assert.equal(await page.locator(".transfer article:visible").count(), 2);
       // The wing, diagrams and desktop rest on the page.
       assert.equal(await page.locator(".plate, .plate-flood").count(), 0);
-      assert.equal(
-        await page.locator(".hero .sculpture .boil-take:first-of-type").isVisible(),
-        true,
-      );
-      assert.equal(
-        await page
-          .locator(".hero .sculpture .boil-take:first-of-type .wing-outline")
-          .getAttribute("d"),
-        LOGO_OUTLINE_PATH,
-      );
+      const html = await (await page.request.get(base)).text();
+      await wingsRest(page, html);
+      await storiesRest(page);
+      await handoffTurns(page);
+      await releasesTurn(page);
       assert.equal(await page.locator(".thread-sketch:visible").count(), 2);
       assert.equal(await page.locator(".replay").isVisible(), false);
       assert.equal(await page.locator(".feature-library li").count(), 11);
       assert.equal(await page.locator(".scene-art .scene-drawing:visible").count(), 1);
       assert.equal(await page.locator(".trust-art:visible").count(), 3);
       assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
-      for (const selector of ["#wing-line"]) {
-        const paths = page.locator(selector).first().locator(".wing-outline, .wing-eye");
-        assert.equal(
-          await paths.evaluateAll((parts) => parts.map((part) => part.getAttribute("d")).join("")),
-          LOGO_PATH,
-        );
-      }
       const players = page.locator('use[href="#skyhop-player"]');
       assert.ok((await players.count()) > 0);
       assert.ok(await players.evaluateAll((uses) => uses.every((use) => use.closest("#games"))));
@@ -656,14 +696,9 @@ try {
         .locator(".handoff-window")
         .screenshot({ path: join(artifacts, `${name}-handoff.png`) });
       await page.evaluate(() => document.activeElement?.blur());
-      await page.setViewportSize({ width: 390, height: 844 });
+      await resize(page, 390, 844);
       await page.locator(".handoff-window").scrollIntoViewIfNeeded();
-      assert.equal(await page.locator(".shot-detail:visible").count(), 0);
-      await page.waitForFunction(() =>
-        document
-          .querySelector(".handoff-window > .shot img")
-          .currentSrc.endsWith("handoff-detail.webp"),
-      );
+      assert.match(await handoff.evaluate((img) => img.currentSrc), /\/handoff-detail\.webp$/);
       await page
         .locator(".handoff-window")
         .screenshot({ path: join(artifacts, `${name}-handoff-mobile.png`) });
@@ -671,7 +706,7 @@ try {
       assert.ok(await sideways(page));
       await settled(page);
       // A measure in ch used to change by a line when Geist arrived on a slow phone.
-      const stable = await page.locator(".mobile-lead").evaluate((lead) => {
+      const stable = await page.locator(".byo").evaluate((lead) => {
         const frame = document.querySelector(".handoff-window");
         const top = () => frame.getBoundingClientRect().top + window.scrollY;
         const loaded = top();
@@ -935,36 +970,12 @@ try {
       }
       assert.ok(kept, "the page's scripts come alive in time for it to keep its motion");
 
-      await motion.waitForFunction(() => window.studioContext);
-      await motion.locator(".flight[data-revealed]").waitFor();
-      assert.ok(
-        await motion
-          .locator(".flight")
-          .evaluate((el) =>
-            el
-              .getAnimations({ subtree: true })
-              .some((a) => a.animationName === "soar" && a.playState === "running"),
-          ),
-      );
-      const contextState = await motion.evaluate(() => window.studioContext);
-      const webgl = contextState === "ready";
-      if (webgl) {
-        assert.equal(await motion.locator('canvas.studio[aria-hidden="true"]').count(), 1);
-      } else {
-        assert.equal(await motion.locator("[data-painted],canvas.studio").count(), 0);
-        assert.equal(
-          await motion.locator(".hero .sculpture .boil-take:first-of-type").isVisible(),
-          true,
-        );
-        assert.equal(await motion.locator(".replay").isVisible(), false);
-        // WebKit reports the loss at creation as a console error. Allow only that one.
-        const loss = motionFailures.indexOf("WebGL: context lost.");
-        if (name === "webkit" && contextState === "lost" && loss !== -1)
-          motionFailures.splice(loss, 1);
-      }
+      await motion.locator(".hero-wing .wing[data-drawn][data-flying]").waitFor();
       assert.equal(await pageColour(motion), PAGE);
       assert.equal(await motion.locator("html").getAttribute("data-theme"), "dark");
       await checkButtonMotion(motion, false);
+      // The 3D scene is far down, in a fold: a reader at the top of the page never fetches it.
+      assert.equal(await motion.evaluate(() => window.studioContext), undefined);
       assert.equal(await motion.locator(".agent-strip button").count(), 0);
       const lap = motion.locator(".agent-lap").first();
       await motion.locator(".agent-window").hover();
@@ -1024,16 +1035,34 @@ try {
       await motion.evaluate(() => document.activeElement.blur());
       await motion.waitForTimeout(1200);
       await motion.screenshot({ path: join(artifacts, `${name}-motion-hero.png`) });
+      await wingsFly(motion);
+      await storiesPlay(motion);
+      await handoffTurns(motion);
+      await releasesTurn(motion);
       for (const width of [1440, 2560, 1024, 768, 390, 320]) {
-        await motion.setViewportSize({ width, height: 900 });
+        await resize(motion, width);
         await toTop(motion);
         await roster(motion);
         assert.ok(await sideways(motion), `the moving home page scrolls sideways at ${width}px`);
+        await headingClear(motion);
       }
-      await motion.setViewportSize({ width: 1440, height: 900 });
+      await resize(motion, 1440);
       await workspace(motion);
-      if (webgl) {
-        await bring(motion, '[data-model="game"]');
+      await bring(motion, '[data-model="game"]');
+      await motion.waitForFunction(() => window.studioContext);
+      const contextState = await motion.evaluate(() => window.studioContext);
+      const webgl = contextState === "ready";
+      const drawing = motion.locator(".scene-art .scene-drawing");
+      if (!webgl) {
+        assert.equal(await motion.locator("[data-painted],canvas.studio").count(), 0);
+        assert.equal(await drawing.isVisible(), true);
+        assert.equal(await motion.locator(".replay").isVisible(), false);
+        // WebKit reports the loss at creation as a console error. Allow only that one.
+        const loss = motionFailures.indexOf("WebGL: context lost.");
+        if (name === "webkit" && contextState === "lost" && loss !== -1)
+          motionFailures.splice(loss, 1);
+      } else {
+        assert.equal(await motion.locator('canvas.studio[aria-hidden="true"]').count(), 1);
         const replay = motion.getByRole("button", { name: "Replay jump" });
         await motion.locator('[data-model="game"][data-painted]').waitFor({ state: "attached" });
         await inspectFrame(motion);
@@ -1085,7 +1114,7 @@ try {
       await audit(motion, "the home page with motion, under a light system");
       await bring(motion, ".close-actions");
       await motion.screenshot({ path: join(artifacts, `${name}-motion-end.png`) });
-      await motion.setViewportSize({ width: 390, height: 844 });
+      await resize(motion, 390, 844);
       await toTop(motion);
       await motion.waitForTimeout(600);
       await motion.screenshot({ path: join(artifacts, `${name}-motion-mobile.png`) });
@@ -1096,10 +1125,7 @@ try {
           .evaluate((canvas) => canvas.dispatchEvent(new Event("webglcontextlost")));
         assert.equal(await motion.locator("[data-painted],canvas.studio").count(), 0);
         assert.equal(await motion.locator(".replay").isVisible(), false);
-        assert.equal(
-          await motion.locator(".hero .sculpture .boil-take:first-of-type").isVisible(),
-          true,
-        );
+        assert.equal(await drawing.isVisible(), true);
       }
       await toTop(motion);
       await chooseSecond(motion, ".faq-item", 105);
@@ -1110,6 +1136,7 @@ try {
         null,
         { timeout: 1500 },
       );
+      await wingsRest(motion, html);
       assert.deepEqual(motionFailures, []);
       // A glide reaches the part it set out for, and the page then stands. On a page just opened
       // the blocks on the way arrive as the glide passes them, rising into place by transform.
@@ -1128,7 +1155,8 @@ try {
       await toTop(gliding);
       await bring(gliding, ".releases");
       const chapterAt = await gliding.evaluate(() => Math.round(window.scrollY));
-      assert.ok(Math.abs(chapterAt - rested) <= 2, "the glide lands on the release cards");
+      assert.ok(Math.abs(chapterAt - rested) <= 2, "the glide lands on the releases");
+      await wingsElsewhere(gliding, base);
       await moving.close();
       const nojs = await browser.newContext({ javaScriptEnabled: false, colorScheme: "light" });
       const staticPage = await nojs.newPage();
@@ -1137,13 +1165,13 @@ try {
       assert.equal(await staticPage.locator(".agent-lap:visible").count(), 1);
       assert.equal(await staticPage.locator(".agent-strip button").count(), 0);
       assert.equal(await staticPage.locator(".footer-top").getAttribute("href"), "#main");
-      assert.equal(await staticPage.locator("#faq summary:visible").count(), 9);
+      assert.equal(await staticPage.locator("#faq summary:visible").count(), 10);
       await openTour(staticPage);
       for (const width of [1440, 390]) {
-        await staticPage.setViewportSize({ width, height: 900 });
+        await resize(staticPage, width);
         await roster(staticPage, "claude-code");
       }
-      await staticPage.setViewportSize({ width: 1440, height: 900 });
+      await resize(staticPage, 1440);
       await checkOpening(staticPage);
       await staticPage.locator('.choice input[value="grok"]').click();
       await roster(staticPage, "grok");
@@ -1162,14 +1190,15 @@ try {
         "nothing waits for a script to arrive",
       );
       assert.equal(await staticPage.locator(".transfer .thread-sketch:visible").count(), 2);
+      assert.ok(await staticPage.locator(".hero-wing .wing").isVisible());
+      await handoffTurns(staticPage);
+      await releasesTurn(staticPage);
       assert.equal(
-        await staticPage
-          .locator(".hero .sculpture .boil-take:first-of-type .wing-outline")
-          .getAttribute("d"),
-        LOGO_OUTLINE_PATH,
+        await staticPage.locator(".goal-press:visible, .answer-press:visible").count(),
+        0,
       );
       assert.equal(await staticPage.locator("details.faq-item[open]").count(), 1);
-      await staticPage.setViewportSize({ width: 390, height: 844 });
+      await resize(staticPage, 390, 844);
       // Check the destination without depending on animation frames in a script-free context.
       await staticPage.emulateMedia({ reducedMotion: "reduce" });
       await toTop(staticPage);

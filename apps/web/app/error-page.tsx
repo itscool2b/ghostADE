@@ -1,5 +1,5 @@
 import { Break } from "./home/Paper";
-import { BoilWing } from "./ui";
+import { Wing } from "./home/Wing";
 
 /** A page that is not there, in the tab and to search engines. */
 export const MISSING_META = [
@@ -14,8 +14,8 @@ export const FAILED_META = [
 ];
 
 /**
- * What a page that is not there shows, and a page that failed: the wing drawn by hand and
- * boiling, what happened in two tones, and the way on. The Worker answers every page it does not have with the
+ * What a page that is not there shows, and a page that failed: the wing flying out through the
+ * paper it tore, what happened in two tones, and the way on. The Worker answers every page it does not have with the
  * prerendered /404 (pages/not-found.tsx) and status 404; the root's error boundary shows the same
  * page, so the one served for /anything hydrates as what the router finds there.
  */
@@ -25,9 +25,7 @@ export function ErrorPage({ missing }: { missing: boolean }) {
       <div className="wrap center-head">
         <div className="error-illustration">
           <Break />
-          <div className="sculpture" data-model="error">
-            <BoilWing id="boil-error" />
-          </div>
+          <Wing bank={-6} />
         </div>
         <h1 className="title">
           {missing ? "This page does not exist." : "This page could not load."}{" "}

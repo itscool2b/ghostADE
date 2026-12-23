@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose, chosen } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:1474";
 const out = resolve("target/customization-browser");
@@ -19,7 +20,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         reducedMotion: "reduce",
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(15000);
+      patience(page, 15000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const capture = async (name) => {

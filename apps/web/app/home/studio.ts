@@ -1,8 +1,8 @@
 import { MeshBasicMaterial, WebGLRenderer } from "three";
 import { createModel } from "./models";
 
-/** One transparent surface. Only the visible illustrations get a viewport, and only while
- * they change. The drawings stay in the HTML until a model has painted successfully. */
+/** The jump in Game development, in 3D, on one transparent surface. Only a scene on screen gets a
+ * viewport, and only while it changes. The drawings stay in the HTML until a model has painted successfully. */
 export function mountStudio(nodes: HTMLElement[]) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
@@ -72,7 +72,6 @@ export function mountStudio(nodes: HTMLElement[]) {
       for (const node of nodes) {
         // A closed disclosure can retain a layout box under content-visibility.
         if (node.closest("details:not([open])")) continue;
-        const kind = node.dataset.model ?? "";
         const rect = node.getBoundingClientRect();
         let { left, top, width: w, height: h } = rect;
         const p = (height - top) / (height + h);
@@ -95,15 +94,14 @@ export function mountStudio(nodes: HTMLElement[]) {
           renderer.clear();
           renderer.setScissorTest(true);
         }
-        const model = models.get(node) ?? createModel(kind);
+        const model = models.get(node) ?? createModel();
         models.set(node, model);
-        // Hold a scene's opening frame until the visitor can see the action.
+        // Hold the opening frame until the visitor can see the action.
         const start = firstSeen.get(node) ?? now;
-        if (kind !== "game" || rect.top < height * 0.74) firstSeen.set(node, start);
-        const sample =
-          kind === "game"
-            ? node.closest(".games")?.querySelector<HTMLInputElement>('input[name="frame"]:checked')
-            : null;
+        if (rect.top < height * 0.74) firstSeen.set(node, start);
+        const sample = node
+          .closest(".games")
+          ?.querySelector<HTMLInputElement>('input[name="frame"]:checked');
         const elapsed = sample
           ? ([0, 0.467, 1.633, 2.3][Number(sample.value)] ?? 0)
           : (now - start) / 1000;
@@ -118,7 +116,7 @@ export function mountStudio(nodes: HTMLElement[]) {
         visible = true;
         renderer.render(model.scene, model.camera);
         if (!renderer.getContext().isContextLost()) node.setAttribute("data-painted", "");
-        if (!sample && firstSeen.has(node) && elapsed < (kind === "game" ? 2.3 : 1.6)) wake();
+        if (!sample && firstSeen.has(node) && elapsed < 2.3) wake();
       }
       if (local && !visible) canvas.parentElement?.removeAttribute("data-painted");
       canvas.hidden = !visible;
@@ -153,17 +151,15 @@ export function mountStudio(nodes: HTMLElement[]) {
   for (const node of nodes) {
     resize.observe(node);
     node.closest("details")?.addEventListener("toggle", wake, options);
-    if (node.dataset.model === "game") {
-      node.closest(".games")?.addEventListener("change", wake, options);
-      node.addEventListener(
-        "replay",
-        () => {
-          firstSeen.delete(node);
-          wake();
-        },
-        options,
-      );
-    }
+    node.closest(".games")?.addEventListener("change", wake, options);
+    node.addEventListener(
+      "replay",
+      () => {
+        firstSeen.delete(node);
+        wake();
+      },
+      options,
+    );
   }
   resize.observe(document.body);
   window.addEventListener("scroll", scrolled, options);

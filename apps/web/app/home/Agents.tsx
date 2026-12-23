@@ -1,6 +1,6 @@
 import type { AgentBrandId } from "@ghost/ui";
 import { Disclosure, SectionLink } from "../ui";
-import { Shot, ShotDetail } from "./Shot";
+import { Handoff } from "./Handoff";
 import { LimitSketch, PlanSketch } from "./Sketch";
 import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
 
@@ -27,15 +27,7 @@ export function Agents() {
           Switch agents without starting over.
         </h2>
         <div className="story-grid">
-          <div className="handoff-window story-media" id="handoff">
-            <Shot
-              name="handoff"
-              detail="handoff-detail"
-              alt="Switch a Ghost chat from Claude Code to Codex. Preview the handoff or undo it before sending."
-              eager
-            />
-            <ShotDetail name="picker" />
-          </div>
+          <Handoff />
           <div className="story-copy">
             <p>
               <strong>Choose who takes the next turn.</strong> Your messages, commands and edits go

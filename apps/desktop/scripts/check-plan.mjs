@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -124,7 +125,7 @@ async function inspect(engine, launcher) {
         colorScheme: theme,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const what = (text) => `${engine} ${theme}: ${text}`;
@@ -370,7 +371,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const page = await still.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     await page.goto(`${url}/?preview=plan`);
     const card = page.locator(".chat-permission-dock .chat-plan");
     await card.waitFor();
@@ -384,7 +385,7 @@ async function inspect(engine, launcher) {
     // The smallest window: the answers are still in view and the editor fits.
     const small = await browser.newContext({ viewport: { width: 960, height: 640 } });
     const narrow = await small.newPage();
-    narrow.setDefaultTimeout(12000);
+    patience(narrow, 12000);
     await narrow.goto(`${url}/?preview=plan`);
     const plan = narrow.locator('[data-kind="plan-approval"]').first();
     await plan.getByRole("button", { name: "Edit" }).click();

@@ -1,4 +1,3 @@
-import { WingSprite } from "../home/Sprite";
 import { pageMeta } from "../meta";
 import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Page } from "../ui";
@@ -14,17 +13,7 @@ export const meta = () =>
 /** The public plan page also handles a cancelled checkout. No billing actions on the web. */
 export default function Plus() {
   return (
-    <Page
-      wide
-      art={
-        <>
-          <WingSprite />
-          <ConnectionsSketch />
-        </>
-      }
-      title="Ghost Plus."
-      lead={FREE_FOR_NOW}
-    >
+    <Page wide art={<ConnectionsSketch />} title="Ghost Plus." lead={FREE_FOR_NOW}>
       <section className="plans">
         <h2>When the plans start</h2>
         <p>

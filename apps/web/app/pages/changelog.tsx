@@ -5,7 +5,6 @@ import { useLocation } from "react-router";
 import catalog from "#release-catalog";
 import days from "../changelog-data";
 import type { ChangelogDay } from "../changelog-types";
-import { WingSprite } from "../home/Sprite";
 import { pageMeta } from "../meta";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
@@ -112,12 +111,7 @@ export default function Changelog() {
   return (
     <Page
       wide
-      art={
-        <>
-          <WingSprite />
-          <ChangelogSketch />
-        </>
-      }
+      art={<ChangelogSketch />}
       title="Changelog."
       lead={
         <>

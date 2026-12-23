@@ -1,9 +1,11 @@
+import { useCallback, useRef } from "react";
 import { type Platform, usePlatform } from "../platform";
 import { GitHubMark, REPOSITORY } from "../repo";
-import { Boil, SectionLink, WingLines } from "../ui";
-import { contours, flight, shading, tracks } from "./flight";
+import { SectionLink } from "../ui";
 import { announcement } from "./Shipped";
 import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
+import { Subscriptions } from "./Subscriptions";
+import { Wing, type WingHandle } from "./Wing";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -91,7 +93,12 @@ export function DownloadActions() {
   );
 }
 
+/** How long the wing keeps its eyes on a plan that has just rolled in, in seconds. */
+const GLANCE = 1.1;
+
 export function Hero() {
+  const wing = useRef<WingHandle>(null);
+  const glance = useCallback((line: Element) => wing.current?.watch(line, GLANCE), []);
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
       <SectionLink className="announcement" href="#shipped">
@@ -106,43 +113,13 @@ export function Hero() {
             Many agents.
             <br /> One window.
           </h1>
-          <p className="mobile-lead mono">Switch coding agents mid-chat.</p>
+          <Subscriptions onRoll={glance} />
           <div className="hero-actions">
             <DownloadActions />
           </div>
         </div>
-        <div className="sculpture" aria-hidden="true">
-          <svg
-            className="flight-tracks"
-            aria-hidden="true"
-            viewBox="-510 -300 1020 600"
-            focusable="false"
-          >
-            {tracks.map(({ rx, ry, angle, opacity }) => (
-              <ellipse key={rx} rx={rx} ry={ry} transform={`rotate(${angle})`} opacity={opacity} />
-            ))}
-          </svg>
-          <Boil
-            id="flight"
-            className="flight"
-            viewBox={flight.bounds}
-            wobble={7}
-            grain={0.012}
-            over={
-              <>
-                <path className="orbit" d={flight.orbit} />
-                <path className="satellite" d={flight.orbit} pathLength={100} />
-                <path className="guide" d={flight.guide} />
-              </>
-            }
-          >
-            <g className="airframe">
-              <WingLines />
-              <path className="crease" d={flight.crease} pathLength={1} />
-              <path className="hatch contours" d={contours} />
-              <path className="hatch" d={shading} />
-            </g>
-          </Boil>
+        <div className="hero-wing" aria-hidden="true">
+          <Wing ref={wing} />
         </div>
         <nav aria-label="What Ghost does" className="capabilities">
           {capabilities.map(([title, copy, url]) => (

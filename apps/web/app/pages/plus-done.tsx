@@ -1,4 +1,5 @@
-import { Arrow, BoilWing, Page } from "../ui";
+import { Wing } from "../home/Wing";
+import { Arrow, Page } from "../ui";
 
 export const meta = () => [
   { title: "Thank you · Ghost Plus" },
@@ -15,7 +16,7 @@ export default function PlusDone() {
     <Page
       art={
         <div className="receipt-wing">
-          <BoilWing id="receipt" />
+          <Wing heft={1.6} sheds={false} />
         </div>
       }
       title="Thank you."

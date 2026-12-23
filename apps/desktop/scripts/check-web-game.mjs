@@ -133,6 +133,13 @@ async function check(engine, launcher) {
     assert.deepEqual(later, still, what("nothing moves while frozen"));
     assert.ok(Math.abs(still.fresh - still.date) <= 1, what("new Date() reads the game's clock"));
 
+    // Halfway between two ticks of the game's timer: an action that begins on one ends on another,
+    // and rounding decides whether that one counts (a first frame that comes late starts the two
+    // in step, and GitHub's Macs counted 4 and 6 of the 5 below).
+    const ticked = await page.evaluate(() => window.ticks);
+    await job(`wait("window.ticks > ${ticked}", 500, 800)`);
+    await job("act([{ ms: 50 }], 0, 800)");
+
     // An action: half a second of ArrowRight is thirty frames and exactly 100 pixels, each time.
     for (const round of [1, 2]) {
       const before = await x();

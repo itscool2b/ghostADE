@@ -47,12 +47,14 @@ export function inApp(path) {
 }
 
 /**
- * Inside the app's folders but never shipped: its tests, and the browser checks CI runs against it.
- * A change to these alone needs no new version, as docs/developing-in-ghost.md ("Version") says of
- * the tests. Scripts the build runs (the What's new data, the bundling) are the app's.
+ * Inside the app's folders but never shipped: its tests, the browser checks CI runs against it with
+ * the helpers they share, and the previews a development server shows (main.tsx loads them only
+ * there). A change to these alone needs no new version, as docs/developing-in-ghost.md ("Version")
+ * says. Scripts the build runs (the What's new data, the bundling) are the app's.
  */
 export const NOT_SHIPPED = [
-  /^apps\/desktop\/scripts\/check-[^/]+\.mjs$/u,
+  /^apps\/desktop\/scripts\/(?:check-[^/]+|choose|device-stream|patience)\.mjs$/u,
+  /^apps\/desktop\/src\/dev\//u,
   /^(?:apps\/desktop|packages\/ui)\/.+\.test\.(?:ts|tsx|mts|mjs|js)$/u,
   /^crates\/[^/]+\/tests\//u,
 ];

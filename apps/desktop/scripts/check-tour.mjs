@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -108,7 +109,7 @@ async function inspect(engine, launcher) {
         colorScheme: theme,
       });
       const page = await context.newPage();
-      page.setDefaultTimeout(12000);
+      patience(page, 12000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -390,7 +391,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const page = await still.newPage();
-    page.setDefaultTimeout(12000);
+    patience(page, 12000);
     await page.goto(`${url}/?preview=tour&go`);
     await page.getByTestId("tour-topic-intro").click();
     const first = page.locator('[data-testid="tour-card"][data-placed]');
@@ -435,7 +436,7 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const narrow = await small.newPage();
-    narrow.setDefaultTimeout(12000);
+    patience(narrow, 12000);
     await narrow.goto(`${url}/?preview=tour&go`);
     const chooser = narrow.getByTestId("tour-topics");
     await chooser.waitFor();

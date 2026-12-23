@@ -3,8 +3,14 @@ import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Disclosure } from "../ui";
 import { keepSummary } from "./disclosures";
 import { AGENTS, SpriteMark } from "./Sprite";
+import { PLANS } from "./Subscriptions";
 
-const agentList = `${AGENT_NAMES.slice(0, -1).join(", ")} and ${AGENT_NAMES.at(-1) ?? ""}`;
+const list = (names: readonly string[], last: "and" | "or") =>
+  `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1) ?? ""}`;
+const plans = list(
+  PLANS.map(({ name }) => name),
+  "or",
+);
 
 type Question = { question: string; answer: string; agents?: boolean };
 
@@ -16,6 +22,10 @@ const groups: readonly { title: string; questions: Question[] }[] = [
         question: "Is Ghost free?",
         answer:
           "Yes. The desktop app is free, MIT licensed, and needs no account. Only remote access needs a free Ghost account.",
+      },
+      {
+        question: "Can I use my own subscription?",
+        answer: `Yes. Each agent signs in its own way, with the plan you already pay for: ${plans}. The desktop app adds nothing to the bill.`,
       },
       {
         question: "Is remote access free?",
@@ -35,7 +45,7 @@ const groups: readonly { title: string; questions: Question[] }[] = [
     questions: [
       {
         question: "Which agents does it run?",
-        answer: `${agentList}, plus any agent that speaks the Agent Client Protocol. Each one runs through its own harness.`,
+        answer: `${list(AGENT_NAMES, "and")}, plus any agent that speaks the Agent Client Protocol. Each one runs through its own harness.`,
         agents: true,
       },
       {

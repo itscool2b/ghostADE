@@ -3,6 +3,7 @@ import catalog from "#release-catalog";
 import { counted } from "../counted";
 import type { ArtifactKind } from "../release-types";
 import { Arrow, Boil, Disclosure } from "../ui";
+import { Flock } from "./Flock";
 import { DownloadActions } from "./Hero";
 import { boxPath } from "./lines";
 
@@ -42,7 +43,7 @@ export function GetIt() {
     <section className="section get" id="download" aria-labelledby="get-title" data-zone="">
       <div className="wrap">
         <div className="close">
-          <div className="close-text">
+          <Flock>
             <h2 id="get-title" className="title">
               Bring your agents together.
             </h2>
@@ -50,7 +51,7 @@ export function GetIt() {
             <div className="close-actions" data-reveal="soft">
               <DownloadActions />
             </div>
-          </div>
+          </Flock>
         </div>
         <Disclosure className="expand" summary="All installers">
           <ul className="get-cards">

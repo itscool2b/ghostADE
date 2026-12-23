@@ -129,6 +129,16 @@ reproduce. Give the owner a way to try the finished change before any remote run
   `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3`;
   the tour `check-tour.mjs`. A new surface gets a check of its own and a step in one of the
   browser groups of `.github/workflows/ci.yml`, or CI never runs it.
+- **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
+  twenty-eight frames a second, so what is true at once here comes later there. Give the page
+  `patience` (`apps/desktop/scripts/patience.mjs`). Let a page finish loading before it is loaded
+  again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
+  its list is whole: a press and a release on two different rows click neither. After a resize, let
+  the pictures that pick a file by width change over, for they keep their old shape until then
+  (`resize` in `apps/web/tests/browser.mjs`). Read what a script does about a changed preference
+  after the page's next frame, and ask for the end of a transition itself: WebKit calls it finished
+  before it has drawn it. And one Chromium tab strands a load at about its 45th quick page unless
+  its cache is off (`withoutCache` in `check-chat.mjs`).
 - **The native app:** `tauri build --debug --no-bundle`, then `target\debug\ghost.exe`. It
   opens the development folder. For a throwaway first launch, set `GHOST_DATA_DIR` to a new
   folder. `pnpm dev` works too, but its Vite port (1420) is fixed, so only one worktree can run it
@@ -286,19 +296,24 @@ have to change with every pull request; the question is asked with every one.
 What on the site follows the app:
 
 - **Recently shipped.** Always feature the latest shipped features in the homepage’s
-  [Recently shipped section](../apps/web/app/home/Shipped.tsx). Put the newest first, use a
-  current picture and link each card to its changelog entry. The top announcement links here.
-- **Pictures.** Check the agent picker, pending handoff, Factory agents, board, team and report, browser
-  annotation, terminal, diff, project, Variables, Appearance, dashboard and remote browser request.
-  Refresh with `apps/web/scripts/product-images.mjs` and include the narrow crops. See the
+  [Recently shipped section](../apps/web/app/home/Shipped.tsx). Put the newest first with
+  the day it merged, a current picture and a narrow crop, and link it to its changelog entry. Keep
+  five. The top announcement links here.
+- **Pictures.** Check the agent picker, the chat before and after each handoff, Factory’s goal,
+  board, team, routes and report, browser annotation, terminal, diff, project, Variables,
+  Appearance, dashboard, and one chat on the computer and on a phone, waiting and answered.
+  The three stories change from one picture to the next in place, so retake both ends of a story
+  together. Refresh with `apps/web/scripts/product-images.mjs` and include the narrow crops. See the
   [web instructions](../apps/web/README.md#design-and-pictures). The link preview pairs the
   handoff with the same wing. Never use a private session.
 - **Drawings.** Check the handoff, usage limit, worktrees, memory, permission and game against
   what the app does. The selector changes example prompts. Product UI comes from the app itself.
 - **Its lists.** Check `apps/web/app/home/Agents.tsx`, the chapters and index in
-  `apps/web/app/home/Features.tsx` and the questions in `Faq.tsx`. Keep the illustrations in
-  `home/models.ts` and their inline SVG alternatives consistent with each other and the app.
-- **What it claims.** The lines on games, remote access, sign-ins and approvals, the systems on
+  `apps/web/app/home/Features.tsx` and the questions in `Faq.tsx`. Keep the game’s jump in
+  `home/models.ts` and its drawing in `home/Games.tsx` consistent with each other and the app.
+- **What it claims.** The lines on games, remote access, sign-ins and approvals, the plans named
+  under the opening statement (`home/Subscriptions.tsx`;
+  [where each is from](design/checkpoint-2026-12-22-site.md#the-plans-it-names)), the systems on
   the download page, and the Ghost Plus pages. When what is true changes (a system, a limit, a
   price), the sentence changes.
 
@@ -319,8 +334,9 @@ the change is (owner, 23 November 2026):
 - The major number moves only when the owner says so (`1.0.0`).
 
 A pull request that only touches the website, the docs, the tests or the release tooling leaves
-it alone; the tests include `*.test.*` files, the crates' `tests/` folders and the browser checks
-(`apps/desktop/scripts/check-*.mjs`), none of which ship. One `pnpm-lock.yaml` serves every
+it alone; the tests include `*.test.*` files, the crates' `tests/` folders, the browser checks
+(`apps/desktop/scripts/check-*.mjs`) with the helpers they share, and the previews a development
+server shows (`apps/desktop/src/dev`), none of which ship. One `pnpm-lock.yaml` serves every
 workspace, so a change to it that only moves what the website, its Worker, the relay or the design
 lab depend on (a font for the site) is not a change to the app either: the check reads which
 workspaces a lockfile change is for. A build is made when a piece of work is finished, not on

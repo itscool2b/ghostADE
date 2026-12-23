@@ -47,6 +47,7 @@ import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
 import { withPreviewContext } from "./previewContext";
 import { remoteFixture } from "./remoteFixture";
+import { LAYOUT_REQUEST, layoutTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
 import { agentTerminalFixture, runFixture, terminalPanelFixture } from "./terminalPanelFixture";
@@ -730,43 +731,7 @@ function synthetic(mode: string): GhostEvent[] {
       ev.messageDone(`message-${index}`),
       ev.turnEnded(`history-${index}`),
     ]).flat();
-  const events = [
-    ev.turnStarted("first"),
-    ev.user("u1", "Make the project list easier to scan, and keep the active chat visible."),
-    ev.thought("thought", "I will check the sidebar layout and its existing keyboard behavior."),
-    ev.thoughtDone("thought", 2400),
-    ev.toolCall("read", {
-      title: "Read Sidebar.tsx",
-      status: "completed",
-      locations: [{ path: "src/components/Sidebar.tsx", line: 18 }],
-      content: [
-        {
-          type: "text",
-          text: 'export function Sidebar() {\n  return <nav aria-label="Projects">...</nav>;\n}',
-          truncated: null,
-        },
-      ],
-    }),
-    ev.toolCall("test", {
-      kind: "execute",
-      title: "pnpm test -- sidebar",
-      status: "completed",
-      content: [
-        {
-          type: "terminal",
-          output: "✓ keeps the selected chat visible\n✓ preserves keyboard focus\n\n2 tests passed",
-          exit_code: 0,
-          truncated: null,
-        },
-      ],
-    }),
-    ev.message(
-      "answer",
-      'The sidebar now keeps the active chat visible and gives each project a clearer heading.\n\n- **Keyboard focus** stays on the same chat when new activity arrives.\n- **Needs you** collects pending requests without duplicating chats.\n\n```tsx\n<nav aria-label="Projects">\n  <ProjectList selected={chat.id} />\n</nav>\n```\n\nBoth sidebar tests pass.',
-    ),
-    ev.messageDone("answer"),
-    ev.turnEnded("first", "end_turn", { durationMs: 18400 }),
-  ];
+  const events = sidebarTurn();
   if (mode === "settled") return events;
   // File names an agent writes, as links to the files (missing features D, owner's plan).
   if (mode === "file-links")
@@ -1039,7 +1004,9 @@ function synthetic(mode: string): GhostEvent[] {
         `The chat's folder ${MISSING_FOLDER} can't be found. Restore it (or reconnect its drive), then press Retry.`,
       ),
     ];
-  events.push(ev.turnStarted("next"), ev.user("u2", "Check the small window layout too."));
+  if (mode === "permission" || mode === "answered")
+    return [...events, ...layoutTurn(mode === "answered")];
+  events.push(ev.turnStarted("next"), ev.user("u2", LAYOUT_REQUEST));
   if (mode === "streaming") return events;
   if (mode === "plan")
     events.push({
@@ -1092,11 +1059,6 @@ function synthetic(mode: string): GhostEvent[] {
       ],
       truncated: null,
     });
-  else if (mode === "permission")
-    events.push(
-      ev.toolCall("cmd", { kind: "execute", title: "pnpm test -- sidebar" }),
-      ev.permission("permission"),
-    );
   else if (mode === "error")
     events.push(
       ev.error(
@@ -1270,6 +1232,7 @@ function Preview() {
     "streaming",
     "thinking",
     "permission",
+    "answered",
     "plan",
     "error",
     "new",

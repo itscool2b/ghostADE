@@ -1,5 +1,5 @@
 import { Disclosure, SectionLink } from "../ui";
-import { Shot } from "./Shot";
+import { Answer } from "./Answer";
 
 const WAYS: readonly { title: string; text: string }[] = [
   {
@@ -23,20 +23,7 @@ export function Away() {
         Review the work from anywhere.
       </h2>
       <div className="story-grid">
-        <div className="story-media review">
-          <Shot
-            name="browser"
-            alt="Ghost’s Annotate tool on Cadence. The Download button has a note for the agent."
-          />
-          <Shot
-            name="changes"
-            alt="A comment on the changed line asks to keep the active chat in view."
-          />
-          <Shot
-            name="remote"
-            alt="The remote browser client waits for you to allow or reject a frame test."
-          />
-        </div>
+        <Answer />
         <div className="story-copy">
           <p>
             <strong>Answer a request on your phone.</strong> Your agents keep working on your

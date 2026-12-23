@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 
 /** Every ?preview= mode main.tsx routes, the chat harness's own and the other screens'. */
 export const MODES = [
@@ -948,6 +949,7 @@ try {
             colorScheme: theme,
           });
           const page = await context.newPage();
+          patience(page);
           for (const mode of modes) {
             const [preview, view] = mode.split("#");
             // A fixture with its own page (an .html file) is opened by name.

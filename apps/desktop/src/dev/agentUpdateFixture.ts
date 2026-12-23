@@ -7,6 +7,17 @@
 import type { AgentEntry, AgentUpdateState } from "../bindings";
 import type { TerminalTransport } from "../lib/terminal";
 
+declare global {
+  interface Window {
+    /**
+     * While a check has put a list here, an update that has run its time waits in it to be let go,
+     * so what shows while it runs stays until the check has looked. A busy machine takes longer to
+     * look than the update takes (CI's Macs missed it).
+     */
+    heldUpdates?: (() => void)[];
+  }
+}
+
 /** How one agent's updates go. */
 export interface FakeUpdatePlan {
   /** The installer's lane: updates in one lane take turns, others run at the same time. */
@@ -79,6 +90,8 @@ export function fakeAgentUpdates(
       set(agent, { state: "updating", since: Date.now() });
       try {
         await new Promise((done) => setTimeout(done, plan.takes ?? 600));
+        const held = window.heldUpdates;
+        if (held) await new Promise<void>((go) => held.push(go));
         const outcome = outcomes.get(agentId)?.shift() ?? "pass";
         const from =
           agent.installation?.version ??

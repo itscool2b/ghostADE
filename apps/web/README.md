@@ -27,7 +27,10 @@ overflow down to 320px, keyboard focus and the skip link, every product picture 
 alt text, the navigation groups, the agent selector, four chapters and twelve index entries, the FAQ (one
 answer open at a time), the single primary action, the phone menu
 (links, solid sheet, Escape), the changelog's pull request links, the 404 page, every reveal
-settled and the drawings drawn under motion, and the page whole without JavaScript. Axe checks
+settled and the drawings drawn under motion, and the page whole without JavaScript.
+`tests/drawn.mjs` holds what the pages draw and play: the wing drawn only while it is on screen
+and still when motion is reduced, the three stories played, replayed and at rest, and every
+release chosen by keyboard. Axe checks
 every page. Chromium verifies native Tab order; Windows WebKit lacks the OS full-keyboard-access
 setting, so that harness explicitly focuses the skip link and verifies keyboard activation. Real
 Safari/macOS acceptance remains pending.
@@ -39,8 +42,12 @@ shared Geist font package and semantic tokens from `@ghost/ui`.
 ## Design and pictures
 
 See [Website composition](../../docs/design/visual-language.md#website-composition) and the
-[review record](../../docs/design/checkpoint-2026-12-16-site.md). The opening uses the shared hand-drawn wing and the strokes in `app/home/flight.ts`.
-The jump replay and interior models share a lazy WebGL renderer in `app/home/studio.ts`.
+[review record](../../docs/design/checkpoint-2026-12-22-site.md). Every page flies the same wing,
+`app/home/Wing.tsx`: `flight.ts` is how it flies and what the hand draws of it, `ink.ts` the line,
+`gaze.ts` its eyes, and `route.ts` a way for a small one to fly with a line behind it.
+`motion.ts` has the two clocks: `drawings` for anything drawn as you watch, `useScene` for a story
+that plays once and again when pressed.
+The jump replay is the one 3D scene (`app/home/studio.ts`), fetched when its fold is near.
 The SVG drawings remain available without scripts, WebGL or motion. Keep text, controls and product
 pictures in the document. The site takes its colour, type, layout and corner scales from
 `app/styles/base.css`. `.github/scripts/check-styles.mjs` holds the site's sheets to those scales
@@ -51,11 +58,12 @@ repository root, run `node apps/web/scripts/product-images.mjs`. It starts the d
 on port 1427 or accepts `--server http://127.0.0.1:1427`. Use the public fixture data only.
 Use Void in dark mode for every product picture. The script checks the palette before each capture. The homepage pictures use at least 3× capture density.
 Small crops use up to 6× to keep type clear when enlarged. Encode at the captured width.
-Capture the chat and picker separately with `--only handoff --only picker`. The picker
-sits above the chat on desktop. Capture the Factory Agents tab and the coordinator’s team
-with `--only factory --only team`.
-The narrow pictures show the pending handoff and the active task. Widen the Changes pane until its code fits before capturing it.
-The plan card comes from `?preview=plan` with the decision pending. The mobile crops of handoff, factory, team and report have a `-detail` suffix.
+Three stories change in place from one capture to the next, so take both ends together:
+`handoff` with `handoff-codex`, `-cursor`, `-opencode`, `-pi` and `picker`; `factory-goal` with
+`factory`; and `remote-window` and `remote` with their `-done` pictures. The page moves pieces cut
+from these captures. The script records where they are as `parts`, in hundredths of the picture.
+Widen the Changes pane until its code fits before capturing it.
+A picture with a crop for phones has a second one with a `-detail` suffix.
 Use repeated `--only` arguments for a subset. The script writes WebP to `public/product`
 and dimensions to `app/product-images.json` for `home/Shot.tsx`. Its `--only og` option
 renders the link card with the wing and `handoff.webp`. Regenerate whenever the app
@@ -72,7 +80,7 @@ Game development has a separate, optional platformer. The site loads `app/home/r
 when the visitor chooses Play Rooftop. The game pauses when it leaves the viewport.
 
 Without JavaScript the page is whole: every picture and every part's words are in the markup, the
-handoff is a real still and the agent list, seven workspace views, game frames, archive links and FAQ work natively. The notices page is the site's own too,
+handoff changes with its agent menu and the releases with their list, and the agent list, seven workspace views, game frames, archive links and FAQ work natively. The notices page is the site's own too,
 in its frame like Privacy and Terms, the verified text prerendered from
 `virtual:third-party-notices`. The changelog page is built from the repository's `CHANGELOG.md` by
 `scripts/changelog.ts`, by month, each change linked to its pull request. Reduced motion holds
