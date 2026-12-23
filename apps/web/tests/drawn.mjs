@@ -8,14 +8,17 @@ const bring = (page, selector) =>
     selector,
   );
 
-/** Waits until the page answers yes. It is asked from here, so it works where scripts are off too. */
-export async function until(page, ask, argument, what) {
+/** Asks until the answer is yes. It asks from here, so it works where scripts are off too. */
+async function eventually(page, ask, what) {
   const end = Date.now() + PATIENT;
-  while (!(await page.evaluate(ask, argument))) {
+  while (!(await ask())) {
     assert.ok(Date.now() < end, what);
     await page.waitForTimeout(50);
   }
 }
+/** Waits until the page answers yes. */
+export const until = (page, ask, argument, what) =>
+  eventually(page, () => page.evaluate(ask, argument), what);
 
 /** Whether the hand draws this line again within the time given. */
 const redrawn = (page, selector, within) =>
@@ -92,12 +95,16 @@ export async function wingsFly(page) {
 /** Every wing is whole, still, and as the page's own HTML has it. */
 export async function wingsRest(page, html) {
   for (const place of HOME) {
-    const lines = await page
-      .locator(`${place} :is(.wing-body, .wing-ink)`)
-      .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
-    assert.ok(lines.length > 0 && lines.every((d) => d.length > 200), `${place} is whole`);
-    assert.ok(
-      lines.every((d) => html.includes(d)),
+    const lines = () =>
+      page
+        .locator(`${place} :is(.wing-body, .wing-ink)`)
+        .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+    const now = await lines();
+    assert.ok(now.length > 0 && now.every((d) => d.length > 200), `${place} is whole`);
+    // One that was flying is told to stop at the page's next frame, which can be a moment away.
+    await eventually(
+      page,
+      async () => (await lines()).every((d) => html.includes(d)),
       `${place} is the drawing in the HTML`,
     );
     await bring(page, place);

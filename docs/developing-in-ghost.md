@@ -129,6 +129,13 @@ reproduce. Give the owner a way to try the finished change before any remote run
   `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3`;
   the tour `check-tour.mjs`. A new surface gets a check of its own and a step in one of the
   browser groups of `.github/workflows/ci.yml`, or CI never runs it.
+- **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
+  twenty-eight frames a second, so what is true at once here comes later there. Give the page
+  `patience` (`apps/desktop/scripts/patience.mjs`). Let a page finish loading before it is loaded
+  again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
+  its list is whole: a press and a release on two different rows click neither. Read what a script
+  does about a changed preference after the page's next frame. And one Chromium tab strands a load
+  at about its 45th quick page unless its cache is off (`withoutCache` in `check-chat.mjs`).
 - **The native app:** `tauri build --debug --no-bundle`, then `target\debug\ghost.exe`. It
   opens the development folder. For a throwaway first launch, set `GHOST_DATA_DIR` to a new
   folder. `pnpm dev` works too, but its Vite port (1420) is fixed, so only one worktree can run it

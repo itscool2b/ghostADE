@@ -150,9 +150,13 @@ async function inspect(engine, launcher) {
     await focusInShell(page);
     await page.getByTestId("composer-input").click();
     await page.keyboard.press("Control+k");
-    await page.getByRole("dialog").getByText("Hide terminal", { exact: true }).waitFor();
-    await page.getByRole("dialog").getByText("New terminal", { exact: true }).click();
-    await page.getByRole("dialog").waitFor({ state: "detached" });
+    const palette = page.getByRole("dialog");
+    await palette.getByText("Hide terminal", { exact: true }).waitFor();
+    // The chats it finds come in above the commands, a moment after it opens, and a press and a
+    // release on two different rows click neither: the list is whole once the chat is in it.
+    await palette.getByRole("option", { name: /^Make the sidebar/ }).waitFor();
+    await palette.getByText("New terminal", { exact: true }).click();
+    await palette.waitFor({ state: "detached" });
     await tabs(page).nth(1).waitFor();
     assert.equal(await tabs(page).nth(1).textContent(), "PowerShell 2");
 
@@ -267,11 +271,18 @@ async function inspect(engine, launcher) {
       open: true,
       savedAt: Date.now(),
     });
-    const seed = (value) =>
-      page.evaluate((value) => localStorage.setItem("auracode.terminals.preview", value), value);
-    await page.goto(`${url}/?preview=settled`);
-    await seed(remembered);
-    await page.reload();
+    // The page finishes loading before it is loaded again: WebKit reports an import that a reload
+    // cuts off as an error in the page.
+    const restart = async () => {
+      await page.goto(`${url}/?preview=settled`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      await page.evaluate(
+        (value) => localStorage.setItem("auracode.terminals.preview", value),
+        remembered,
+      );
+      await page.reload();
+    };
+    await restart();
     const offer = page.getByTestId("terminal-resume");
     await offer
       .getByText(
@@ -305,9 +316,7 @@ async function inspect(engine, launcher) {
         .tabs,
       JSON.parse(remembered).tabs,
     );
-    await page.goto(`${url}/?preview=settled`);
-    await seed(remembered);
-    await page.reload();
+    await restart();
     await offer.getByRole("button", { name: "Not now", exact: true }).click();
     await offer.waitFor({ state: "detached" });
     assert.equal(await tabs(page).count(), 0);
