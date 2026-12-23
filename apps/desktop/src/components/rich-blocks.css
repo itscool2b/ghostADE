@@ -123,7 +123,7 @@
 }
 
 .mermaid-views > button[aria-pressed="true"] {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 

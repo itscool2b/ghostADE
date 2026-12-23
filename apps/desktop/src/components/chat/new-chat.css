@@ -391,7 +391,7 @@
 }
 
 .new-chat-agent:has(> input:checked) {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
   box-shadow: none;
   color: var(--g-fg-1);
 }

@@ -236,9 +236,11 @@
   overflow: auto;
 }
 
+/* A page that scrolls by keys says so with a rail at its edge; the clear outline is for high contrast. */
 .game-log-body:focus-visible {
-  outline: 2px solid var(--g-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
+  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 .game-log-errors {
@@ -543,7 +545,7 @@ button.game-log-where:focus-visible {
 
 .game-views > .g-button[aria-pressed="true"],
 .game-assets-kinds > .g-button[aria-pressed="true"] {
-  background-color: var(--g-hover);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 

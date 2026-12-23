@@ -2131,7 +2131,7 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-1);
 }
 .chat-plan-section[aria-current] {
-  box-shadow: inset 0 -2px var(--g-volt);
+  box-shadow: inset 0 -2px var(--g-accent-line);
 }
 .chat-plan-body {
   min-width: 0;
@@ -2250,8 +2250,8 @@ ul.chat-user-memory-changed {
     overflow-wrap: anywhere;
   }
   .plan-reader .chat-plan-section[aria-current] {
-    box-shadow: inset 2px 0 var(--g-volt);
-    background: var(--g-glass-control);
+    box-shadow: inset 2px 0 var(--g-accent-line);
+    background: var(--g-chosen);
   }
 }
 
@@ -2513,7 +2513,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-question-option:has(input:checked) {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
 }
 
 .chat-question-option input:where([type="checkbox"], [type="radio"]) {
@@ -2538,7 +2538,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-question-option input:checked {
-  background-color: var(--g-primary);
+  background-color: var(--g-accent);
   box-shadow: none;
 }
 
@@ -2547,15 +2547,15 @@ ul.chat-user-memory-changed {
   width: 6px;
   height: 6px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-on-light);
+  background-color: var(--g-on-accent);
 }
 
 .chat-question-option input[type="checkbox"]:checked::before {
   content: "";
   width: 8px;
   height: 4px;
-  border-bottom: 2px solid var(--g-on-light);
-  border-left: 2px solid var(--g-on-light);
+  border-bottom: 2px solid var(--g-on-accent);
+  border-left: 2px solid var(--g-on-accent);
   transform: translateY(-1px) rotate(-45deg);
 }
 
@@ -4328,10 +4328,16 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
 }
 
-/* The highlight is the focus in a menu; secondary text steps up to stay legible on it. */
-.chat-slash button:is([data-active="true"], :hover),
-.composer-mentions button:is(.is-active, :hover) {
+/* What Enter takes wears the chosen fill, as in the palette; secondary text steps up to stay
+   legible on it and under the pointer. */
+.chat-slash button:hover,
+.composer-mentions button:hover {
   background-color: var(--g-glass-control-hover);
+}
+
+.chat-slash button[data-active="true"],
+.composer-mentions button.is-active {
+  background-color: var(--g-chosen);
 }
 
 .chat-slash button:is([data-active="true"], :hover) .ui-muted {
@@ -4564,7 +4570,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   stroke: var(--g-line);
 }
 .chat-account-ring {
-  stroke: var(--g-fg-2);
+  stroke: var(--g-accent-line);
   stroke-linecap: round;
 }
 /* The window that limits this chat is nearly or wholly used up: the warning colour, as on its

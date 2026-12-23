@@ -201,7 +201,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
 }
 
 .project-panel-activity-total {

@@ -105,7 +105,7 @@
 /* The focused row takes the list's focus: a lifted fill and a 2px rail (3.7). */
 .agent-row-main:has(.agent-row-toggle:focus-visible) {
   background-color: var(--g-glass-control-hover);
-  box-shadow: inset 2px 0 0 var(--g-fg-1);
+  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 .agent-row-main:has(.agent-row-toggle:active) {
@@ -335,6 +335,11 @@
   margin-top: var(--g-space-12);
 }
 
+/* A section that follows the agents stands as far off as any other. */
+.agents-page[data-embedded] + .g-section {
+  margin-top: var(--g-space-40);
+}
+
 /* ------------------------------------------------------------ the list and the pane */
 
 /*
@@ -371,14 +376,14 @@
   }
 }
 
-/* The open one takes the selected fill Settings' own list does. */
+/* The open one takes the chosen fill Settings' own list does. */
 .agents-split .agent-row-toggle[aria-selected="true"] {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
 }
 
 .agents-split .agent-row-toggle:focus-visible {
   background-color: var(--g-glass-control-hover);
-  box-shadow: inset 2px 0 0 var(--g-fg-1);
+  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 .agents-split .agent-row-toggle:active {

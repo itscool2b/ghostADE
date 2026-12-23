@@ -314,7 +314,7 @@
 }
 
 .factory-file[aria-current="true"] {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 

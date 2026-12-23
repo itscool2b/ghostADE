@@ -228,7 +228,7 @@
 /* The file shown below: a rimmed capsule with no fill, so its red and green status letters keep
    4.5:1 on the frosted sheet, where any lighter fill would take that away. */
 .changes-file-list > div[data-selected="true"] {
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
 .changes-file-list button {
@@ -459,7 +459,7 @@
 }
 
 .context-file-row[aria-pressed="true"] {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 
@@ -763,12 +763,12 @@
 
 .context-capacity progress::-webkit-progress-value {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
 }
 
 .context-capacity progress::-moz-progress-bar {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
 }
 
 .context-capacity span {

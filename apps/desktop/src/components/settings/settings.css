@@ -43,11 +43,12 @@
 
 /*
  * A page with nothing to press (Shortcuts) leaves the pane itself as the stop a keyboard scrolls
- * by. It then shows the focus line inside its edge, as the Dashboard's board does.
+ * by. It then shows a rail down its edge, as the Dashboard's board does.
  */
 .settings-main:focus-visible {
-  outline: 2px solid var(--g-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
+  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 /*

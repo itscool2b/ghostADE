@@ -759,6 +759,14 @@ function channels(hex: string): readonly [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** The see-through colour that turns `under` into `result` when it is laid over it at `alpha`. */
+function veil(result: string, under: string, alpha: number): string {
+  const [a, b] = [channels(result), channels(under)];
+  const part = (at: 0 | 1 | 2) =>
+    Math.min(255, Math.max(0, Math.round((a[at] - b[at] * (1 - alpha)) / alpha)));
+  return rgba([part(0), part(1), part(2)], alpha);
+}
+
 /** `top` laid over `under` at `share`, as an opaque `#rrggbb`: a light tint cut from a colour. */
 function tint(under: string, top: string, share: number): string {
   const [a, b] = [channels(under), channels(top)];
@@ -898,6 +906,9 @@ export function themeTokens(
     chosen: rgba(channels(seed.accent), 0.1),
     "chosen-rim": dark ? rgba(channels(seed.accent), 0.55) : seed.accent,
     mist: rgba(channels(seed.window), dark ? 0.6 : 0.7),
+    // Behind a dialog. Dark keeps the base palette's; in light the window turns into the theme's
+    // own fourth step, so cream stays cream.
+    ...(dark ? {} : { scrim: veil(s4, seed.window, 0.76) }),
     volt: seed.accent,
     "volt-tint": rgba(channels(seed.accent), dark ? 0.12 : 0.08),
     focus: seed.accent,

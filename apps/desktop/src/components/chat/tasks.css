@@ -209,7 +209,7 @@ button.chat-task-pill:active {
 }
 
 .chat-task-menu-item[aria-current="true"] {
-  background-color: var(--g-glass-control);
+  background-color: var(--g-chosen);
 }
 
 /* ---------- A transcript call's Open action ---------- */

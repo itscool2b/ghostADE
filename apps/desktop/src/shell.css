@@ -355,14 +355,13 @@
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked {
-  border-color: var(--g-primary);
-  background-color: var(--g-primary);
+  border-color: var(--g-accent);
+  background-color: var(--g-accent);
 }
 
 /*
- * The check is a mask in the colour of words on the primary fill, so it reads on every theme's
- * primary in both appearances (it was black in dark and white in light, whatever the theme). A
- * question's options draw their own (chat.css).
+ * The check is a mask in the colour of words on the theme's mark, so it reads on it in every theme
+ * and both appearances. A question's options draw their own (chat.css).
  */
 :is(.chat-app, .g-dialog, .g-choice)
   input[type="checkbox"]:not([role="switch"], .chat-question-option > *):checked::before {
@@ -370,15 +369,15 @@
   display: block;
   width: 100%;
   height: 100%;
-  background-color: var(--g-on-light);
+  background-color: var(--g-on-accent);
   -webkit-mask: var(--ui-check) center / 10px no-repeat;
   mask: var(--ui-check) center / 10px no-repeat;
 }
 
 :is(.chat-app, .g-dialog, .g-choice)
   input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *)):checked {
-  box-shadow: inset 0 0 0 4px var(--g-primary);
-  background-color: var(--g-on-light);
+  box-shadow: inset 0 0 0 4px var(--g-accent);
+  background-color: var(--g-on-accent);
 }
 
 :is(.chat-app, .g-dialog, .g-choice)
@@ -2285,9 +2284,10 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-1);
 }
 
+/* A pane that is open: its button wears the chosen fill. */
 .chat-header .g-button-icon[aria-expanded="true"] {
-  background-color: var(--g-glass-control-active);
-  color: var(--g-fg-1);
+  background-color: var(--g-chosen);
+  color: var(--g-volt);
 }
 
 /* The menu trigger matches the round ghost icon button beside it. */
@@ -3560,11 +3560,11 @@ details.setup-install-review[open] > summary::before {
 }
 
 .app-update-progress progress::-webkit-progress-value {
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
 }
 
 .app-update-progress progress::-moz-progress-bar {
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
 }
 
 .app-update-action {
@@ -3587,7 +3587,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-nav-action[aria-expanded="true"]::before {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
 }

@@ -24,7 +24,7 @@
 
 /* Half the dialogs' scrim: the chats stay in view behind a panel that is only passing. */
 .overlay::backdrop {
-  background-color: color-mix(in srgb, var(--g-scrim) 50%, transparent);
+  background-color: color-mix(in srgb, var(--g-scrim) 60%, transparent);
   animation: ui-fade-in var(--g-dur-base) var(--g-ease-out) both;
 }
 
@@ -165,15 +165,17 @@
 
 /*
  * The page holds focus to scroll by keys. Opened by a click it shows no ring; reached by the
- * keyboard it shows the focus line inside its edge.
+ * keyboard it shows a rail down its edge, as a list's focused row does. The clear outline is what
+ * high contrast draws instead.
  */
 .overlay-page:focus:not(:focus-visible) {
   outline: none;
 }
 
 .overlay-page:focus-visible {
-  outline: 2px solid var(--g-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
+  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 /* A project's colour, small: a spot before its name. */

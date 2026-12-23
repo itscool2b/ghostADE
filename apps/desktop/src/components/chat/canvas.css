@@ -90,7 +90,7 @@
 .canvas-swatch[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--g-bg),
-    0 0 0 4px var(--g-fg-1);
+    0 0 0 4px var(--g-accent-line);
 }
 
 .canvas-swatch:focus-visible {
