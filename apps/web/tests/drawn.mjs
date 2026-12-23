@@ -207,6 +207,8 @@ export async function releasesTurn(page) {
     if (index > 0) await page.keyboard.press("ArrowDown");
     assert.ok(await radios.nth(index).isChecked());
     // It slides out from behind its first window when it is first seen, which can be a moment later.
+    // WebKit calls a transition finished up to a frame before it draws its end, so the words that
+    // close are asked for by themselves.
     await until(
       page,
       (index) => {
@@ -219,11 +221,14 @@ export async function releasesTurn(page) {
           places.every(
             ({ width, top }, i) =>
               i === 0 || (width < places[i - 1].width && top < places[i - 1].top),
+          ) &&
+          [...deck.querySelectorAll(".release-more")].every(
+            (more, each) => (getComputedStyle(more).visibility === "visible") === (each === index),
           )
         );
       },
       index,
-      `the deck runs back from release ${index + 1}, and rests`,
+      `release ${index + 1} alone is open, the deck runs back from it, and both rest`,
     );
     const now = await page.evaluate(() => {
       const front = document.querySelectorAll(".deck-window");
@@ -231,9 +236,6 @@ export async function releasesTurn(page) {
       const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - box.height / 4);
       window.scrollTo({ left: 600, behavior: "instant" });
       return {
-        words: [...document.querySelectorAll(".release-more")].map(
-          (more) => getComputedStyle(more).visibility === "visible",
-        ),
         front: [...front].indexOf(hit?.closest(".deck-window")),
         wider: document.documentElement.scrollWidth - window.innerWidth,
         sideways: window.scrollX,
@@ -241,12 +243,7 @@ export async function releasesTurn(page) {
     });
     assert.deepEqual(
       now,
-      {
-        words: Array.from({ length: count }, (_, each) => each === index),
-        front: index,
-        wider: Math.min(0, now.wider),
-        sideways: 0,
-      },
+      { front: index, wider: Math.min(0, now.wider), sideways: 0 },
       `release ${index + 1}`,
     );
   }

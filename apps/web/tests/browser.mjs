@@ -19,10 +19,15 @@ import {
 } from "./drawn.mjs";
 
 // Graphite settles a control's colours over 300ms when its state changes; audit the settled page.
-const settled = (page) =>
-  page.waitForFunction(() =>
+// A frame later: WebKit calls a transition finished before it has drawn its end.
+const settled = async (page) => {
+  await page.waitForFunction(() =>
     document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
   );
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+};
 
 /** Marketing pages stay black under both system appearances. */
 const PAGE = "rgb(0, 0, 0)";
@@ -123,6 +128,28 @@ async function checkButtonMotion(page, reduced) {
 async function decoded(photo) {
   await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
   await photo.evaluate((el) => el.decode());
+}
+
+/**
+ * Another size for a page that is open, and its pictures along with it. One that has a file for
+ * phones keeps its old shape until the file for the new width is in, and a lazy one asks for it only
+ * once it is near: on a slow machine the page then moved between a press and its release. A page
+ * opened at a width has every picture's place from the start.
+ */
+async function resize(page, width, height = 900) {
+  await page.setViewportSize({ width, height });
+  await until(
+    page,
+    () =>
+      [...document.querySelectorAll("picture > source")].every((source) => {
+        const photo = source.parentElement.querySelector("img");
+        photo.loading = "eager";
+        const file = matchMedia(source.media).matches ? source.srcset : photo.getAttribute("src");
+        return photo.complete && photo.currentSrc.endsWith(file);
+      }),
+    null,
+    `the pictures for ${width}px`,
+  );
 }
 
 async function workspace(page) {
@@ -669,13 +696,9 @@ try {
         .locator(".handoff-window")
         .screenshot({ path: join(artifacts, `${name}-handoff.png`) });
       await page.evaluate(() => document.activeElement?.blur());
-      await page.setViewportSize({ width: 390, height: 844 });
+      await resize(page, 390, 844);
       await page.locator(".handoff-window").scrollIntoViewIfNeeded();
-      await page.waitForFunction(() =>
-        document
-          .querySelector(".handoff-window > .shot img")
-          .currentSrc.endsWith("handoff-detail.webp"),
-      );
+      assert.match(await handoff.evaluate((img) => img.currentSrc), /\/handoff-detail\.webp$/);
       await page
         .locator(".handoff-window")
         .screenshot({ path: join(artifacts, `${name}-handoff-mobile.png`) });
@@ -1017,13 +1040,13 @@ try {
       await handoffTurns(motion);
       await releasesTurn(motion);
       for (const width of [1440, 2560, 1024, 768, 390, 320]) {
-        await motion.setViewportSize({ width, height: 900 });
+        await resize(motion, width);
         await toTop(motion);
         await roster(motion);
         assert.ok(await sideways(motion), `the moving home page scrolls sideways at ${width}px`);
         await headingClear(motion);
       }
-      await motion.setViewportSize({ width: 1440, height: 900 });
+      await resize(motion, 1440);
       await workspace(motion);
       await bring(motion, '[data-model="game"]');
       await motion.waitForFunction(() => window.studioContext);
@@ -1091,7 +1114,7 @@ try {
       await audit(motion, "the home page with motion, under a light system");
       await bring(motion, ".close-actions");
       await motion.screenshot({ path: join(artifacts, `${name}-motion-end.png`) });
-      await motion.setViewportSize({ width: 390, height: 844 });
+      await resize(motion, 390, 844);
       await toTop(motion);
       await motion.waitForTimeout(600);
       await motion.screenshot({ path: join(artifacts, `${name}-motion-mobile.png`) });
@@ -1145,10 +1168,10 @@ try {
       assert.equal(await staticPage.locator("#faq summary:visible").count(), 10);
       await openTour(staticPage);
       for (const width of [1440, 390]) {
-        await staticPage.setViewportSize({ width, height: 900 });
+        await resize(staticPage, width);
         await roster(staticPage, "claude-code");
       }
-      await staticPage.setViewportSize({ width: 1440, height: 900 });
+      await resize(staticPage, 1440);
       await checkOpening(staticPage);
       await staticPage.locator('.choice input[value="grok"]').click();
       await roster(staticPage, "grok");
@@ -1175,7 +1198,7 @@ try {
         0,
       );
       assert.equal(await staticPage.locator("details.faq-item[open]").count(), 1);
-      await staticPage.setViewportSize({ width: 390, height: 844 });
+      await resize(staticPage, 390, 844);
       // Check the destination without depending on animation frames in a script-free context.
       await staticPage.emulateMedia({ reducedMotion: "reduce" });
       await toTop(staticPage);
