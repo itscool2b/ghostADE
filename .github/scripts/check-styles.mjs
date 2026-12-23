@@ -160,7 +160,12 @@ export const ALLOWLIST = [
   {
     file: "packages/ui/src/graphite/graphite.css",
     fragment: "gap: 0.375em",
-    reason: "The wordmark's wing stands off its word by a share of the type, at every size.",
+    reason: "The wordmark's ghost stands off its words by a share of the type, at every size.",
+  },
+  {
+    file: "packages/ui/src/graphite/graphite.css",
+    fragment: "gap: 0.43em",
+    reason: "Stacked, the ghost stands over the words by a share of the type, as the sheet has it.",
   },
   {
     file: "components/chat/new-chat.css",

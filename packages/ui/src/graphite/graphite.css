@@ -37,6 +37,10 @@
   color: var(--g-fg-1);
 }
 
+:where(.g-root) :where(input, textarea, [contenteditable]) {
+  caret-color: var(--g-accent-line);
+}
+
 :where(.g-root) :focus-visible {
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
@@ -59,16 +63,16 @@
 /* ------------------------------------------------------------------------- type (3.2) */
 
 .g-link {
-  color: var(--g-fg-1);
+  color: var(--g-volt);
   text-decoration-line: underline;
-  text-decoration-color: var(--g-fg-4);
+  text-decoration-color: color-mix(in srgb, var(--g-volt) 36%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
   transition: text-decoration-color var(--g-dur-fast) var(--g-ease);
 }
 
 .g-link:where(:hover) {
-  text-decoration-color: var(--g-fg-1);
+  text-decoration-color: currentColor;
 }
 
 /* ---------------------------------------------------------------------- buttons (4.1) */
@@ -127,7 +131,6 @@
 
 .g-button-primary {
   background-color: var(--g-primary);
-  /* The pill that acts is tactile (tokens.css): more light at its top, an edge above and below. */
   background-image: var(--g-pill-face);
   box-shadow: var(--g-shadow-primary);
   color: var(--g-on-light);
@@ -332,12 +335,12 @@
 }
 
 /*
- * Segmented control (4.3): a pill outlined by one hairline, with the chosen segment a flat step of
- * ink inside it. No filled track and no raised thumb, so a row of them reads as words, not as a
- * slab. 32px outside, 28px segments 2px in.
+ * Segmented control (4.3): a pill outlined by one hairline, with the chosen segment a flat wash of
+ * the theme's mark inside it, which slides to the next one chosen (glide.ts). No filled track and no
+ * raised thumb, so a row of them reads as words, not as a slab. 32px outside, 28px segments 2px in.
  */
 .g-segmented {
-  --g-segment-on-bg: var(--g-glass-control-hover);
+  --g-segment-on-bg: var(--g-chosen);
   --g-segment-on-fg: var(--g-fg-1);
   --g-segment-on-ring: transparent;
   display: inline-flex;
@@ -353,7 +356,7 @@
 
 /* Kept for its callers: the quiet form is now the only one. */
 .g-segmented-quiet {
-  --g-segment-on-bg: var(--g-glass-control-hover);
+  --g-segment-on-bg: var(--g-chosen);
   --g-segment-on-fg: var(--g-fg-1);
   --g-segment-on-ring: transparent;
 }
@@ -475,18 +478,18 @@
   background-color: var(--g-switch-knob);
   box-shadow: var(--g-shadow-control);
   transition:
-    transform var(--g-dur-glide) var(--g-ease-glide),
+    transform var(--g-dur-spring) var(--g-ease-spring),
     background-color var(--g-dur-fast) var(--g-ease);
 }
 
 .g-switch:where(:checked) {
-  background-color: var(--g-primary);
+  background-color: var(--g-accent);
   box-shadow: none;
 }
 
 .g-switch:where(:checked)::before {
   transform: translateX(12px);
-  background-color: var(--g-on-light);
+  background-color: var(--g-on-accent);
 }
 
 .g-switch:where(:focus-visible) {
@@ -577,7 +580,7 @@
 }
 
 .g-status-dot:where([data-tone="volt"]) {
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 .g-status-dot:where([data-tone="green"]) {
@@ -615,12 +618,10 @@
   fill: var(--g-fg-3);
 }
 
-.g-px-3 {
-  fill: var(--g-fg-1);
-}
-
+/* The light that walks round is the theme's mark: something is alive here. */
+.g-px-3,
 .g-px-volt {
-  fill: var(--g-volt);
+  fill: var(--g-accent-line);
 }
 
 .g-px-green {
@@ -726,7 +727,7 @@
 }
 
 .g-agent-mark-waiting {
-  fill: var(--g-volt);
+  fill: var(--g-accent-line);
 }
 
 .g-agent-mark-error {
@@ -748,11 +749,48 @@
   }
 }
 
-/* ----------------------------------------------------------------- Logo, Wordmark (4.14) */
+/* ---------------------------------------------------------- Logo, Ghost, Wordmark (4.14) */
+
+/* The ghost is its own light blue in every theme and both appearances, and never recoloured. */
+.g-logo,
+.g-ghost {
+  color: var(--g-ghost);
+}
 
 .g-logo {
   display: inline-block;
   flex: none;
+}
+
+/* In the ink of what is around it, for the few places that have one colour. */
+.g-logo:where([data-tone="ink"]) {
+  color: inherit;
+}
+
+/* The same ghost alive (Ghost.tsx): it fills the width it is given and floats a little past it. */
+.g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  fill: currentColor;
+  pointer-events: none;
+}
+
+/* The ghost as one line, for a stylesheet that has it draw itself. */
+.g-ghost-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* High contrast has its own ink, and the ghost takes it. */
+@media (forced-colors: active) {
+  .g-logo,
+  .g-ghost {
+    color: CanvasText;
+  }
 }
 
 .g-wordmark {
@@ -765,6 +803,12 @@
   line-height: 1;
   letter-spacing: -0.035em;
   white-space: nowrap;
+}
+
+/* The ghost over the words, in the sheet's proportions. */
+.g-wordmark:where([data-stacked]) {
+  flex-direction: column;
+  gap: 0.43em;
 }
 
 /* ------------------------------------------------------------------- copy button */
@@ -1614,7 +1658,7 @@
  * holds. role="tablist" on the row, role="tab" and aria-selected on each .g-segment.
  */
 .g-tabs {
-  --g-segment-on-bg: var(--g-glass-control-hover);
+  --g-segment-on-bg: var(--g-chosen);
   --g-segment-on-fg: var(--g-fg-1);
   --g-segment-on-ring: transparent;
   display: flex;
@@ -1643,7 +1687,7 @@
 }
 
 .g-segment:where([aria-selected="true"]) > .g-tab-count {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-volt-tint);
   color: var(--g-fg-1);
 }
 
@@ -1663,7 +1707,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
   transform: scaleX(var(--g-meter, 0));
   transform-origin: 0 50%;
   transition: transform var(--g-dur-row) var(--g-ease-glide);
@@ -1696,12 +1740,12 @@ progress.g-meter::-webkit-progress-bar {
 
 progress.g-meter::-webkit-progress-value {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
 }
 
 progress.g-meter::-moz-progress-bar {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
 }
 
 progress.g-meter:where([data-tone="amber"])::-webkit-progress-value {
@@ -1725,7 +1769,7 @@ progress.g-meter:where([data-tone="red"])::-moz-progress-bar {
  * .g-progress along its own track. Still and faint under reduced motion.
  */
 progress.g-meter:indeterminate {
-  background-image: linear-gradient(var(--g-fg-2), var(--g-fg-2));
+  background-image: linear-gradient(var(--g-accent-line), var(--g-accent-line));
   background-repeat: no-repeat;
   background-size: 30% 100%;
   animation: g-meter-wait var(--g-dur-shimmer) var(--g-ease-in-out) infinite;
@@ -1769,7 +1813,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   inset: 0 auto 0 0;
   width: 30%;
   border-radius: inherit;
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
   animation: g-progress var(--g-dur-shimmer) var(--g-ease-in-out) infinite;
 }
 
@@ -1903,8 +1947,8 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 }
 
 .g-choice:where(:has(> input:checked)) {
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  background-color: var(--g-chosen);
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
 /* The box or the radio sits on the name's line (16px in a 20px line). */
@@ -2012,12 +2056,12 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 }
 
 .g-steps > :where([data-done]) {
-  background-color: var(--g-fg-3);
+  background-color: var(--g-fg-4);
 }
 
 .g-steps > :where([data-current]) {
   width: 18px;
-  background-color: var(--g-fg-1);
+  background-color: var(--g-accent-line);
 }
 
 /* In a dialog's foot the dots take the left end, the buttons the right. */

@@ -709,15 +709,15 @@ async function createChat(): Promise<string> {
 }
 
 /**
- * The start screen is the Ghost wing (LaunchArt.tsx), drawn in the page: the solid wing has its
- * outline and stands at a size on screen in the real WebView.
+ * The start screen is the ghost (LaunchArt.tsx), drawn in the page: it has its outline and stands
+ * at a size on screen in the real WebView.
  */
-async function startScreenWing(figure: HTMLElement): Promise<void> {
-  await waitFor("the start screen's wing to be drawn", () => {
+async function startScreenGhost(figure: HTMLElement): Promise<void> {
+  await waitFor("the start screen's ghost to be drawn", () => {
     const solid = figure.querySelector<SVGSVGElement>(".launch-art-solid");
-    const outline = solid?.querySelector(".wing-body")?.getAttribute("d") ?? "";
+    const outline = solid?.querySelector(".g-ghost-body")?.getAttribute("d") ?? "";
     const box = solid?.getBoundingClientRect();
-    return outline.length > 0 && box !== undefined && box.width > 40 && box.height > 10
+    return outline.length > 0 && box !== undefined && box.width > 40 && box.height > 40
       ? solid
       : null;
   });
@@ -728,13 +728,13 @@ async function startScreenWing(figure: HTMLElement): Promise<void> {
  * for an agent that cannot run here, its row under Other agents with the reason.
  */
 async function agentOption(agentId: string): Promise<{ disabled: boolean; text: string }> {
-  // Launch shows the start screen's wing, and the sidebar's New chat opens the form.
+  // Launch shows the start screen's ghost, and the sidebar's New chat opens the form.
   const opening = await waitFor(
     "the start screen or New chat",
     () => one("new-chat") ?? one("launch-art"),
   );
   if (opening.dataset.testid === "launch-art") {
-    await startScreenWing(opening);
+    await startScreenGhost(opening);
     await clickWhenEnabled("the sidebar's New chat", () => one("new-chat-button"));
   }
   const form = await waitFor("the New chat screen", () => one("new-chat"));

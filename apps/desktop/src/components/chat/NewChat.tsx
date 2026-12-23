@@ -1,4 +1,4 @@
-import { AgentMark, PixelLoader, Wing } from "@ghost/ui/graphite";
+import { AgentMark, Ghost, type GhostHandle, PixelLoader } from "@ghost/ui/graphite";
 import {
   ArrowUp,
   Check,
@@ -54,12 +54,14 @@ import { FolderBusy } from "./FolderBusy";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
 import { needsRecovery, WorktreeRecoveryList, worktreesToReview } from "./WorktreeRecoveryList";
-import "../tour/wing.css";
 import "./new-chat.css";
 import { Select } from "../Select";
 
 const noSubscribe = () => () => {};
 const emptyWorkspace = () => EMPTY_WORKSPACE;
+
+/** How fast the ghost comes up from the start screen, in pixels a second, and for how long, in ms. */
+const RISE = { speed: 420, time: 340 } as const;
 
 /** The download consent sentence of an agent whose first start downloads its adapter. */
 export function downloadNote(agent: AgentEntry): string | null {
@@ -447,6 +449,20 @@ export function NewChat({
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
   }, []);
+  // From the start screen the ghost is carried up here (flyGhost); either way it is set down.
+  const ghost = useRef<GhostHandle>(null);
+  useEffect(() => {
+    const flying = document.documentElement.hasAttribute("data-ghost-flight");
+    if (flying) ghost.current?.carry(0, -RISE.speed);
+    const landing = setTimeout(
+      () => {
+        ghost.current?.carry(0, 0);
+        ghost.current?.land();
+      },
+      flying ? RISE.time : 0,
+    );
+    return () => clearTimeout(landing);
+  }, []);
   // Every way a chat is made ends here: it opens as chosen, Chat for agents without a terminal,
   // and a chat that opens as Chat sends the words it was started with (its view sends them, and
   // keeps them in its message box if they cannot go).
@@ -625,13 +641,13 @@ export function NewChat({
       }}
     >
       {/*
-       * The wing, alive (it blinks and watches the pointer), over one line in two tones: "New
-       * chat" in ink and where it starts in grey (owner, 26 November 2026: "wayyyy sexier, wayyyy
-       * sleeker"). The message box's own words say what to do, so no sentence repeats them.
+       * The ghost, alive (it floats, blinks and watches the pointer), over one line in two tones:
+       * "New chat" in ink and where it starts in grey (owner, 26 November 2026: "wayyyy sexier,
+       * wayyyy sleeker"). The message box's own words say what to do, so no sentence repeats them.
        */}
       <header className="new-chat-hero">
-        <div className="new-chat-wing">
-          <Wing look />
+        <div className="new-chat-ghost">
+          <Ghost ref={ghost} look />
         </div>
         <h1 className="new-chat-title">
           <Words text="New chat" />

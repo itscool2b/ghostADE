@@ -242,6 +242,32 @@ describe("Graphite motion tokens", () => {
     }
   });
 
+  it("draws its springs as damped springs, with a curve for an engine without linear()", () => {
+    /** Where a spring that has settled to 0.3% by the end stands, a share of the way through. */
+    const spring = (ratio: number, t: number) => {
+      const decay = 5.8;
+      const ring = (decay / ratio) * Math.sqrt(1 - ratio * ratio);
+      return 1 - Math.exp(-decay * t) * (Math.cos(ring * t) + (decay / ring) * Math.sin(ring * t));
+    };
+    const [, supported = ""] = tokensCss.split(
+      "@supports (transition-timing-function: linear(0, 1))",
+    );
+    for (const [name, ratio] of [
+      ["spring", 0.74],
+      ["bounce", 0.52],
+    ] as const) {
+      expect(token(`ease-${name}`), name).toBe(token("ease-glide"));
+      const drawn = new RegExp(`--g-ease-${name}: linear\\(([^)]+)\\)`).exec(supported)?.[1] ?? "";
+      const stops = drawn.split(",").map((stop) => stop.trim().split(/\s+/));
+      expect(stops.length, name).toBeGreaterThan(12);
+      for (const [value, share] of stops) {
+        const t = share ? Number.parseFloat(share) / 100 : Number(value);
+        expect(Number(value), `${name} at ${t}`).toBeCloseTo(t === 1 ? 1 : spring(ratio, t), 2);
+      }
+    }
+    expect(token("dur-spring")).toBe(`${GRAPHITE_DURATIONS.spring}ms`);
+  });
+
   it("keeps interface feedback brief and separates it from content cycling", () => {
     for (const key of ["micro", "fast", "base", "panel", "settle", "row", "headline"] as const) {
       expect(GRAPHITE_DURATIONS[key]).toBeGreaterThan(0);

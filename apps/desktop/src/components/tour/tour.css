@@ -18,7 +18,7 @@
 }
 
 /* While the wing is out, the sidebar's own logo is not drawn twice. */
-.chat-sidebar-footer[data-wing-away] .chat-sidebar-footer-logo {
+.chat-sidebar-footer[data-ghost-away] .chat-sidebar-footer-logo {
   visibility: hidden;
 }
 

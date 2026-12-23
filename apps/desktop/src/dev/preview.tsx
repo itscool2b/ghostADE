@@ -16,7 +16,7 @@ import type {
   UsageLimit,
 } from "../bindings";
 import { ChatList } from "../components/chat/ChatList";
-import { flyWing, SidebarBand } from "../components/chat/ChatsScreen";
+import { flyGhost, SidebarBand } from "../components/chat/ChatsScreen";
 import { ChatView } from "../components/chat/ChatView";
 import { CommandPalette, type PaletteCommand } from "../components/chat/CommandPalette";
 import { LaunchArt } from "../components/chat/LaunchArt";
@@ -1925,7 +1925,7 @@ function Preview() {
             setListed(id);
           }}
           onNewChat={() =>
-            flyWing(() => {
+            flyGhost(() => {
               setProjectNew(false);
               setLaunching(false);
               setSelected(null);

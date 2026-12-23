@@ -32,6 +32,7 @@ import {
 } from "../../lib/chat/newChatContext";
 import type { Transport } from "../../lib/chat/transport";
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
+import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { navigationTarget } from "../../lib/nativeNavigation";
@@ -91,13 +92,12 @@ const noSubscribe = () => () => {};
 /** How long the window is left alone before the tour is offered. */
 const TOUR_OFFER_AFTER_MS = 700;
 
-/** `set` with `key` in or out, the same set when nothing changes. */
 /**
- * Leaving the start screen for New chat, the start screen's wing flies up into New chat's own: the
- * two share the view-transition name `ghost-wing` (launch-art.css, new-chat.css). Only where the
+ * Leaving the start screen for New chat, the start screen's ghost flies up into New chat's own: the
+ * two share the view-transition name `ghost-mark` (launch-art.css, new-chat.css). Only where the
  * webview has view transitions and motion is welcome; anywhere else New chat simply opens.
  */
-export function flyWing(update: () => void): void {
+export function flyGhost(update: () => void): void {
   const root = document.documentElement;
   const still =
     matchMedia("(prefers-reduced-motion: reduce)").matches ||
@@ -110,11 +110,12 @@ export function flyWing(update: () => void): void {
     update();
     return;
   }
-  root.setAttribute("data-wing-flight", "");
+  root.setAttribute("data-ghost-flight", "");
   const flight = document.startViewTransition(() => flushSync(update));
-  void flight.finished.finally(() => root.removeAttribute("data-wing-flight"));
+  void flight.finished.finally(() => root.removeAttribute("data-ghost-flight"));
 }
 
+/** `set` with `key` in or out, the same set when nothing changes. */
 function toggled(set: ReadonlySet<string>, key: string, present: boolean): ReadonlySet<string> {
   if (set.has(key) === present) return set;
   const next = new Set(set);
@@ -411,6 +412,8 @@ export function ChatsScreen({
     };
   }, [active, setup]);
   const [collapsed, setCollapsed] = useState(false);
+  // The ghost at the sidebar's foot is glad when an agent finishes out of sight.
+  const finished = useFinishes(snapshot.chats, selected);
   // The tour: what it is doing, the stops this profile has seen, and what the window showed
   // before a flight, which its end puts back.
   const [tour, setTour] = useState<TourState | null>(null);
@@ -537,7 +540,7 @@ export function ChatsScreen({
     ? (project: ProjectSummary) => {
         const data = organization.data;
         if (!data) return;
-        flyWing(() => {
+        flyGhost(() => {
           setSelected(null);
           setComposing(true);
           setArchived(false);
@@ -756,7 +759,7 @@ export function ChatsScreen({
           selected={selected}
           onSelect={setSelected}
           onNewChat={() =>
-            flyWing(() => {
+            flyGhost(() => {
               setSelected(null);
               setComposing(true);
               setDraft(new NewChatDraft(transport));
@@ -765,7 +768,8 @@ export function ChatsScreen({
         />
         <SidebarFooter
           onSettings={onSettings}
-          wingAway={tour !== null && active}
+          ghostAway={tour !== null && active}
+          finished={finished}
           update={
             updates ? <AppUpdate api={updates} working={chatsWorking(snapshot.chats)} /> : undefined
           }
@@ -966,7 +970,7 @@ export function ChatsScreen({
               title: "New chat",
               detail: "Choose an agent and project",
               run: () =>
-                flyWing(() => {
+                flyGhost(() => {
                   setSelected(null);
                   setComposing(true);
                   setDraft(new NewChatDraft(transport));

@@ -12,15 +12,20 @@ export { AGENT_LOGOS, type AgentLogo as AgentLogoData, agentLogo } from "./agent
 // which imports this one, must not carry them.
 export { BOTS, type BotId, type BotKind, botNamed } from "./bots";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
+export { Ghost, type GhostHandle, GhostLine, type GhostProps } from "./Ghost";
+export type { GhostMood } from "./ghostLife";
+export { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
 export { Keycap, type KeycapProps } from "./Keycap";
 export { Logo, type LogoProps, Wordmark, type WordmarkProps } from "./Logo";
 export {
+  LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
   LOGO_PATH,
   LOGO_SMALL_EYE_PATHS,
   LOGO_SMALL_MAX,
   LOGO_SMALL_PATH,
+  LOGO_TILE,
   LOGO_VIEWBOX,
   type LogoSvgOptions,
   logoSvg,

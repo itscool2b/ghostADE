@@ -1,0 +1,258 @@
+import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { frameClock } from "../frameClock";
+import { usePrefersReducedMotion } from "../motion";
+import { type GhostLife, type GhostMood, type GhostStance, ghostLife } from "./ghostLife";
+import { GHOST_REST, ghostPath, type Pair } from "./ghostPose";
+import {
+  LOGO_EYE_PATHS,
+  LOGO_OUTLINE_PATH,
+  LOGO_PATH,
+  LOGO_SMALL_PATH,
+  LOGO_VIEWBOX,
+} from "./logoPaths";
+
+export interface GhostHandle {
+  /** Looks at something on the page, or a point in the window, for so many seconds. */
+  watch(target: Element | { readonly x: number; readonly y: number }, seconds: number): void;
+  /** Carried through the window at this speed, in pixels a second. Zero once it is there. */
+  carry(across: number, down: number): void;
+  /** Faces right (1), as the logo does, or left (-1). */
+  face(way: 1 | -1): void;
+  /** Set down where it was going. */
+  land(): void;
+  /** Glad for a moment. */
+  cheer(): void;
+}
+
+export interface GhostProps {
+  readonly className?: string;
+  /** What it is up to. Default `idle`. */
+  readonly mood?: GhostMood;
+  /**
+   * Its eyes follow the pointer: anywhere in the window, or with `near` only over the closest
+   * element marked `data-ghost-near`, for a ghost at the edge of someone's work.
+   */
+  readonly look?: boolean | "near";
+  /** It only looks and blinks, and costs nothing in between: for one that is always on screen. */
+  readonly calm?: boolean;
+  /** The small logo's wider eyes, for a ghost that stands where the small logo was. */
+  readonly small?: boolean;
+  /** The logo standing still, for a place that has no room for a loop. */
+  readonly still?: boolean;
+  readonly ref?: Ref<GhostHandle>;
+}
+
+/** What the drawing turns and stretches about: the middle of its body. */
+const MIDDLE: Pair = [560, 480];
+/** Every other frame will do while nothing quick goes on: at rest it moves a fraction of a pixel. */
+const EASY = 1 / 31;
+/** How long after the pointer last moved it still looks there, in ms. */
+const HELD = 4000;
+
+let born = 0;
+
+const stand = ({ x, y, lean, wide, tall }: GhostStance): string =>
+  `translate(${(MIDDLE[0] + x).toFixed(1)} ${(MIDDLE[1] + y).toFixed(1)}) ` +
+  `rotate(${lean.toFixed(2)}) scale(${wide.toFixed(4)} ${tall.toFixed(4)}) ` +
+  `translate(${-MIDDLE[0]} ${-MIDDLE[1]})`;
+
+/**
+ * The Ghost logo, alive: the same shape in the same blue, which floats, ripples, blinks and looks
+ * about, leans into a flight and lands (ghostLife.ts says how, ghostPose.ts draws it). Its eyes are
+ * holes, so they show whatever is behind it. Always decorative: whatever shows it says the app's
+ * name in words.
+ *
+ * The markup holds the logo, whole. Where motion is welcome the shared frame clock moves it from
+ * there while it is on screen and the page is showing; otherwise that is what stands. On a window
+ * the processor paints (`data-paint="cpu"`) it only looks and blinks.
+ */
+export function Ghost({
+  className,
+  mood = "idle",
+  look = false,
+  calm = false,
+  small = false,
+  still = false,
+  ref,
+}: GhostProps) {
+  const svg = useRef<SVGSVGElement>(null);
+  const live = useRef<ReturnType<typeof haunt>>(undefined);
+  const reduced = usePrefersReducedMotion();
+  const moods = useRef(mood);
+  moods.current = mood;
+  useImperativeHandle(ref, () => ({
+    watch: (target, seconds) => live.current?.watch(target, seconds),
+    carry: (across, down) => live.current?.carry(across, down),
+    face: (way) => live.current?.tell((life) => life.face(way)),
+    land: () => live.current?.tell((life) => life.land()),
+    cheer: () => live.current?.tell((life) => life.cheer()),
+  }));
+  useEffect(() => {
+    const node = svg.current;
+    if (!node || reduced || still || typeof IntersectionObserver === "undefined") return;
+    const ghost = haunt(node, { look, calm, small });
+    ghost.tell((life) => life.mood(moods.current));
+    live.current = ghost;
+    return () => {
+      live.current = undefined;
+      ghost.leave();
+    };
+  }, [look, calm, small, still, reduced]);
+  useEffect(() => live.current?.tell((life) => life.mood(mood)), [mood]);
+  return (
+    <svg
+      ref={svg}
+      className={className ? `g-ghost ${className}` : "g-ghost"}
+      viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path className="g-ghost-body" fillRule="evenodd" d={small ? LOGO_SMALL_PATH : LOGO_PATH} />
+    </svg>
+  );
+}
+
+/**
+ * The ghost in one line, each of its three strokes a path one long, so a stylesheet can have it
+ * draw itself (`stroke-dashoffset`). Under a `Ghost` in the same cell it is the drawing the ghost
+ * then fills.
+ */
+export function GhostLine({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      className={className ? `g-ghost g-ghost-line ${className}` : "g-ghost g-ghost-line"}
+      viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {[LOGO_OUTLINE_PATH, ...LOGO_EYE_PATHS].map((d) => (
+        <path key={d} d={d} pathLength={1} />
+      ))}
+    </svg>
+  );
+}
+
+/** Moves in: draws the ghost in `node` from the frame clock until it leaves. */
+function haunt(
+  node: SVGSVGElement,
+  { look, calm, small }: { look: boolean | "near"; calm: boolean; small: boolean },
+) {
+  const path = node.querySelector("path") as SVGPathElement;
+  born += 1;
+  const life: GhostLife = ghostLife(born);
+  life.calm(calm || document.documentElement.dataset.paint === "cpu");
+  let pointer: { x: number; y: number; until: number } | undefined;
+  let watched: { target: Element | { x: number; y: number }; until: number } | undefined;
+  let last = 0;
+  let quick = true;
+  let onScreen = false;
+  let drawn = "";
+  let stood = "";
+  let unsubscribe: (() => void) | undefined;
+  let nap: ReturnType<typeof setTimeout> | undefined;
+
+  /** Where a point in the window is from its face, from -1 to 1 each way. */
+  const from = (x: number, y: number): Pair => {
+    const box = node.getBoundingClientRect();
+    // A full look at about a third of the window away; further than that looks the same.
+    const reach = Math.max(240, window.innerWidth / 3);
+    return [
+      (x - box.left - box.width * 0.67) / reach,
+      ((y - box.top - box.height * 0.36) / reach) * 1.3,
+    ];
+  };
+  const interest = (now: number): Pair | null => {
+    if (watched && now < watched.until) {
+      const { target } = watched;
+      if (!(target instanceof Element)) return from(target.x, target.y);
+      const box = target.getBoundingClientRect();
+      return from(box.left + box.width / 2, box.top + box.height / 2);
+    }
+    if (pointer && now < pointer.until) return from(pointer.x, pointer.y);
+    return null;
+  };
+
+  const frame = (time: number) => {
+    const passed = (time - last) / 1000;
+    if (!quick && passed < EASY) return;
+    last = time;
+    life.look(interest(performance.now()));
+    const moment = life.step(passed);
+    quick = moment.quick;
+    const d = ghostPath(moment.pose, small);
+    if (d !== drawn) {
+      path.setAttribute("d", d);
+      drawn = d;
+    }
+    const stance = stand(moment.stance);
+    if (stance !== stood) {
+      path.setAttribute("transform", stance);
+      stood = stance;
+    }
+    // Nothing will change for a while: it leaves the clock until then, unless it is spoken to.
+    if (moment.rest > 0.1) {
+      unsubscribe?.();
+      unsubscribe = undefined;
+      nap = setTimeout(() => {
+        life.skip(moment.rest);
+        reconcile();
+      }, moment.rest * 1000);
+    }
+  };
+  const reconcile = () => {
+    clearTimeout(nap);
+    if (onScreen && !document.hidden) {
+      if (!unsubscribe) last = performance.now();
+      unsubscribe ??= frameClock().subscribe(frame);
+    } else {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    }
+  };
+  const observer = new IntersectionObserver((entries) => {
+    onScreen = entries[entries.length - 1]?.isIntersecting ?? false;
+    reconcile();
+  });
+  observer.observe(node);
+  document.addEventListener("visibilitychange", reconcile);
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return;
+    pointer = { x: event.clientX, y: event.clientY, until: performance.now() + HELD };
+    if (!unsubscribe) reconcile();
+  };
+  const onLeave = () => {
+    pointer = undefined;
+  };
+  const seen: HTMLElement | Window | null =
+    look === "near" ? node.closest<HTMLElement>("[data-ghost-near]") : look ? window : null;
+  seen?.addEventListener("pointermove", onMove as EventListener, { passive: true });
+  seen?.addEventListener("pointerleave", onLeave);
+
+  return {
+    /** Tells it something, waking it if it was at rest. */
+    tell: (words: (life: GhostLife) => void) => {
+      words(life);
+      reconcile();
+    },
+    watch: (target: Element | { x: number; y: number }, seconds: number) => {
+      watched = { target, until: performance.now() + seconds * 1000 };
+      reconcile();
+    },
+    carry: (across: number, down: number) => {
+      const width = Math.max(1, node.getBoundingClientRect().width);
+      life.carry(across / width, down / width);
+      reconcile();
+    },
+    /** Stops, and leaves the logo standing. */
+    leave: () => {
+      onScreen = false;
+      reconcile();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", reconcile);
+      seen?.removeEventListener("pointermove", onMove as EventListener);
+      seen?.removeEventListener("pointerleave", onLeave);
+      path.setAttribute("d", ghostPath(GHOST_REST, small));
+      path.removeAttribute("transform");
+    },
+  };
+}

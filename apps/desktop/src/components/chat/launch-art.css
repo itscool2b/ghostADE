@@ -1,9 +1,8 @@
 /*
- * The start screen (LaunchArt.tsx): the wing alone in the pane under the drag band, in the theme's
- * ink. Once per launch: the outline draws itself, the solid wing sweeps in over it from the left
- * tip, the eyes open; then it hovers and watches the pointer, blinking now and then (wing.css).
- * Motion is position, stroke and clip; durations are the wing's own tokens, so reduced motion and
- * the app's motion setting set them to nothing and the wing simply stands there.
+ * The start screen (LaunchArt.tsx): the ghost alone in the pane under the drag band. Once per launch
+ * its outline draws itself, the blue rises in it from the hem, and it is set down; what it does after
+ * that is its own (ghostLife.ts). Durations are the ghost's own tokens, so reduced motion and the
+ * app's motion setting set them to nothing and it simply stands there.
  */
 .launch-art {
   container-type: size;
@@ -17,85 +16,54 @@
   margin: 0;
   padding: var(--g-space-40) var(--g-space-24) var(--g-space-64);
   overflow: hidden;
-  color: var(--g-fg-1);
 }
 
 /*
- * About two fifths of the pane's width, never taller than half its height (the wing is 1044 by
- * 440), and it arrives from a little below and a little smaller, as if from further away.
+ * A quarter of the pane's width, never past a third of its height. The line and the filled ghost
+ * stand in one cell, one over the other.
  */
-.launch-art-wing {
-  --launch-art-shape: calc(1044 / 440);
-  width: min(40cqw, 560px, 48cqh * var(--launch-art-shape));
-  animation: launch-art-arrive var(--g-dur-arrive) var(--g-ease-expo) both;
-}
-
-/* The outline and the solid wing stand in one cell, one over the other. */
-.launch-art-float {
+.launch-art-ghost {
   display: grid;
-  view-transition-name: ghost-wing;
-  animation: launch-art-hover var(--g-dur-hover) ease-in-out calc(var(--g-dur-arrive) * 1.8)
-    infinite;
+  width: min(26cqw, 240px, 38cqh);
+  view-transition-name: ghost-mark;
 }
 
-.launch-art-float > .wing {
+.launch-art-ghost > .g-ghost {
   grid-area: 1 / 1;
 }
 
-/* The outline: one hairline of ink drawn from the nose round, then gone under the solid wing. */
-.launch-art .launch-art-line :is(.wing-body, .wing-eye) {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: var(--launch-art-stroke, 2.5);
-  stroke-linejoin: round;
+/* The outline: the head and the hem in one stroke, then the two eyes. It goes under the blue. */
+.launch-art-line path {
+  stroke-width: 7;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
   animation: launch-art-draw var(--g-dur-arrive) var(--g-ease-glide) both;
 }
 
-.launch-art .launch-art-line {
-  animation: launch-art-line-out var(--g-dur-land) var(--g-ease-out) calc(var(--g-dur-arrive) * 1.4)
-    both;
+.launch-art-line path + path {
+  animation-duration: var(--g-dur-land);
+  animation-delay: calc(var(--g-dur-arrive) * 0.55);
 }
 
-/* The solid wing sweeps in over its outline, from the left tip to the right. */
-.launch-art .launch-art-solid {
-  animation: launch-art-sweep calc(var(--g-dur-arrive) * 0.7) var(--g-ease-glide)
-    calc(var(--g-dur-arrive) * 0.65) both;
-}
-
-/* Its eyes open as it settles; after that they blink now and then. */
-.launch-art .launch-art-solid .wing-eye {
-  animation:
-    launch-art-eyes var(--g-dur-land) var(--g-ease-out) calc(var(--g-dur-arrive) * 1.3) both,
-    wing-blink var(--g-dur-blink) ease-in-out calc(var(--g-dur-arrive) * 2 + var(--g-dur-blink))
-    infinite;
+/* The blue rises from the hem, a little past the top so the ripple there is never cut. */
+.launch-art:not([data-whole]) .launch-art-solid {
+  animation: launch-art-fill calc(var(--g-dur-arrive) * 0.6) var(--g-ease-glide)
+    calc(var(--g-dur-arrive) * 0.75) both;
 }
 
 /* A hidden window holds everything where it is. */
-.launch-art[data-hidden] :is(.launch-art-wing, .launch-art-float, .wing, .wing-body, .wing-eye) {
+.launch-art[data-hidden] :is(.launch-art-line path, .launch-art-solid) {
   animation-play-state: paused;
 }
 
-/* A window painted on the processor keeps the arrival and the blink, not the endless hover. */
-:root[data-paint="cpu"] .launch-art-float {
-  animation: none;
-}
-
 /*
- * Into New chat (ChatsScreen.tsx): the wing glides up and shrinks into New chat's own while the
- * rest of the pane changes under it. The two pictures are one shape in one ink, so their cross-fade
- * reads as one wing.
+ * Into New chat (ChatsScreen.tsx): the ghost glides up and shrinks into New chat's own while the
+ * rest of the pane changes under it. The two pictures are one shape in one blue, so their cross-fade
+ * reads as one ghost.
  */
-::view-transition-group(ghost-wing) {
+::view-transition-group(ghost-mark) {
   animation-duration: var(--g-dur-flight);
   animation-timing-function: var(--g-ease-glide);
-}
-
-@keyframes launch-art-arrive {
-  from {
-    transform: translateY(var(--g-space-16)) scale(0.94);
-  }
 }
 
 @keyframes launch-art-draw {
@@ -104,54 +72,86 @@
   }
 }
 
-@keyframes launch-art-line-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes launch-art-sweep {
+/* The waterline: thirteen points across, rolling as it climbs and level again once it is over. */
+@keyframes launch-art-fill {
   from {
-    clip-path: inset(0 100% 0 0);
+    clip-path: polygon(
+      -8% 110%,
+      1.7% 111.2%,
+      11.3% 111.9%,
+      21% 111.9%,
+      30.7% 111.2%,
+      40.3% 110%,
+      50% 108.8%,
+      59.7% 108.1%,
+      69.3% 108.1%,
+      79% 108.8%,
+      88.7% 110%,
+      98.3% 111.2%,
+      108% 111.9%,
+      108% 112%,
+      -8% 112%
+    );
+  }
+
+  45% {
+    clip-path: polygon(
+      -8% 62.7%,
+      1.7% 60.9%,
+      11.3% 57.9%,
+      21% 55%,
+      30.7% 53.2%,
+      40.3% 53.3%,
+      50% 55.1%,
+      59.7% 58.1%,
+      69.3% 61%,
+      79% 62.8%,
+      88.7% 62.7%,
+      98.3% 60.9%,
+      108% 57.9%,
+      108% 112%,
+      -8% 112%
+    );
   }
 
   to {
-    clip-path: inset(0);
+    clip-path: polygon(
+      -8% -8%,
+      1.7% -8%,
+      11.3% -8%,
+      21% -8%,
+      30.7% -8%,
+      40.3% -8%,
+      50% -8%,
+      59.7% -8%,
+      69.3% -8%,
+      79% -8%,
+      88.7% -8%,
+      98.3% -8%,
+      108% -8%,
+      108% 112%,
+      -8% 112%
+    );
   }
 }
 
-@keyframes launch-art-eyes {
-  from {
-    transform: scaleY(0.08);
-  }
-}
-
-/* It rides the air: up a little, the left tip a touch higher, and back. */
-@keyframes launch-art-hover {
-  50% {
-    transform: translateY(calc(var(--g-space-6) * -1)) rotate(-0.6deg);
-  }
-}
-
-/* Still: the solid wing, eyes open, no outline under it. */
+/* Still: the ghost, and no line under it. */
 @media (prefers-reduced-motion: reduce) {
-  .launch-art :is(.launch-art-wing, .launch-art-float, .launch-art-solid),
-  .launch-art .launch-art-solid .wing-eye {
+  .launch-art:not([data-whole]) .launch-art-solid {
     animation: none;
   }
 
-  .launch-art .launch-art-line {
+  .launch-art-line {
     display: none;
   }
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  .launch-art
-  :is(.launch-art-wing, .launch-art-float, .launch-art-solid),
-:root:is([data-motion="reduced"], [data-motion="off"]) .launch-art .launch-art-solid .wing-eye {
+  .launch-art:not([data-whole])
+  .launch-art-solid {
   animation: none;
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) .launch-art .launch-art-line {
+:root:is([data-motion="reduced"], [data-motion="off"]) .launch-art-line {
   display: none;
 }

@@ -9,10 +9,16 @@
  * it adds no glow.
  *
  * A colorway keeps the button that acts in ink (white on dark, black on light) and wears its
- * colour small: the focus ring, selected text, the caret, links, a mark that needs you. An agent's
- * theme may fill its primary button with the agent's colour. A classic keeps the button in its own
- * ink too, and may set every colour that means something as its source draws it: the terminal's
- * sixteen, status and diffs, every kind of code and the project dots.
+ * colour small: the focus ring, selected text, the caret, links, the chosen row, progress, a mark
+ * that needs you. Ghost itself fills the send button and a switch that is on with its light blue;
+ * every other theme fills them with its own button's colour. An agent's theme may fill its primary
+ * button with the agent's colour. A classic keeps the button in its own ink too, and may set every
+ * colour that means something as its source draws it: the terminal's sixteen, status and diffs,
+ * every kind of code and the project dots. The ghost is its own light blue in all of them.
+ *
+ * In light every theme's panes are white and its window is solid (owner, 23 December 2026): pure
+ * white in Ghost, Void and Grok, the least breath of the theme's hue in the others. Bone and
+ * Gruvbox are cream, because that is what they are.
  *
  * This file is the source of truth. `themes.css` is generated from it (`node
  * packages/ui/scripts/write-themes.mts`), and themes.test.ts fails if the two drift or if any
@@ -128,7 +134,7 @@ export const BASE_THEME_NAME = "Ghost";
 
 /** The base palette's sentence in Settings. */
 export const BASE_THEME_BLURB =
-  "Ghost's own: the website's warm black and a warm paper, in one ink.";
+  "Ghost's own: the light blue of its ghost on true white and near black.";
 
 export const THEMES: readonly ThemeDefinition[] = [
   {
@@ -159,7 +165,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#333333",
       selection: "#dcdcdc",
-      window: "#f2f2f2",
+      window: "#ffffff",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#b02a1c", string: "#0a52ad", number: "#6a25a6" },
     },
@@ -220,7 +226,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#9fbcff", string: "#8ed3c0", number: "#d3b4fb" },
     },
     light: {
-      bg: "#fbfcfe",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f5f7fa", "#eef1f6", "#e6eaf1"],
       lines: ["#e8ecf2", "#dde2ea", "#7f8898"],
       fg: ["#141a26", "#475063", "#5d667a", "#959daf"],
@@ -229,7 +235,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       accent: "#2c5bd0",
       ink: "#16264d",
       selection: "#d6e2fb",
-      window: "#edf0f5",
+      window: "#f7f9fc",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#2450c4", string: "#0b6b5c", number: "#7332b8" },
     },
@@ -255,7 +261,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#a6cf8c", string: "#e0c887", number: "#8ecad6" },
     },
     light: {
-      bg: "#fbfcf8",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f5f7f1", "#eef1e9", "#e6eae0"],
       lines: ["#e8ecdf", "#dde2d3", "#7f8975"],
       fg: ["#182016", "#465043", "#5c6657", "#959e8f"],
@@ -264,7 +270,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       accent: "#3a6b28",
       ink: "#1d3413",
       selection: "#d9e8cd",
-      window: "#edf0e8",
+      window: "#f7f9f4",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#2f6320", string: "#7a5a0c", number: "#0c6478" },
     },
@@ -290,7 +296,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#c8a8ff", string: "#f0a9c4", number: "#8fcde4" },
     },
     light: {
-      bg: "#fdfbfe",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f8f5fa", "#f1edf5", "#e9e4ef"],
       lines: ["#ece7f1", "#e1dae8", "#887d96"],
       fg: ["#1f1726", "#51475c", "#665c72", "#9e94aa"],
@@ -299,7 +305,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       accent: "#7040c4",
       ink: "#2f1a52",
       selection: "#e6d9fa",
-      window: "#f1edf5",
+      window: "#faf7fc",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#6a38bd", string: "#a12a5e", number: "#0c6282" },
     },
@@ -438,7 +444,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ee9a80", string: "#d6bd85", number: "#c3aef0" },
     },
     light: {
-      bg: "#f8f6f1",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f2efe8", "#ede9e0", "#e5e0d5"],
       lines: ["#ebe7de", "#e2ddd2", "#8a8579"],
       fg: ["#1f1d1a", "#57524a", "#625d53", "#8a8579"],
@@ -446,7 +452,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#a1461f",
       selection: "#f3dccf",
-      window: "#eeebe4",
+      window: "#fbf9f5",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#a33a1e", string: "#7a5b12", number: "#6b3fa0" },
     },
@@ -472,7 +478,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ff9f9f", string: "#93c5fd", number: "#c4b5fd" },
     },
     light: {
-      bg: "#f7f9fb",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f1f4f7", "#ebeff3", "#e2e7ed"],
       lines: ["#e8edf2", "#dfe5eb", "#848d99"],
       fg: ["#0f1720", "#4b5563", "#56606d", "#848d99"],
@@ -480,7 +486,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#f9fafb",
       accent: "#2557d6",
       selection: "#dbe6fb",
-      window: "#edf0f4",
+      window: "#f7f9fb",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#b42318", string: "#0550ae", number: "#6b21a8" },
     },
@@ -516,7 +522,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#000000",
       selection: "#e6e6e6",
-      window: "#f2f2f2",
+      window: "#ffffff",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#b42318", string: "#0550ae", number: "#6b21a8" },
     },
@@ -542,7 +548,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ffb86b", string: "#9ccfd8", number: "#c4a7ff" },
     },
     light: {
-      bg: "#fbf9f5",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f5f2ec", "#f0ece4", "#e8e3d9"],
       lines: ["#ece8df", "#e3ded3", "#888276"],
       fg: ["#1c1b18", "#57524a", "#625c52", "#8d877b"],
@@ -550,7 +556,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#8a4f00",
       selection: "#f6e3c2",
-      window: "#efece5",
+      window: "#fcfaf6",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#9a3a00", string: "#0b5c73", number: "#6b21a8" },
     },
@@ -576,7 +582,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ff9fc6", string: "#8fd1ff", number: "#c9b6ff" },
     },
     light: {
-      bg: "#f8f7ff",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f2f0fd", "#edebfb", "#e4e1f6"],
       lines: ["#ebe8fa", "#e1ddf4", "#857fa3"],
       fg: ["#16132e", "#514c70", "#5c5780", "#8a85a6"],
@@ -584,7 +590,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#4a3ad6",
       selection: "#e0dcff",
-      window: "#efedfa",
+      window: "#f9f8ff",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#a8155d", string: "#0550ae", number: "#5b21b6" },
     },
@@ -610,7 +616,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ff9ccf", string: "#a5d6ff", number: "#d2b8ff" },
     },
     light: {
-      bg: "#f8f8fb",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f2f2f7", "#ededf3", "#e4e4ec"],
       lines: ["#eaeaf1", "#e1e1ea", "#838396"],
       fg: ["#121218", "#50505f", "#5b5b6b", "#888899"],
@@ -618,7 +624,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#3b4a8f",
       selection: "#dfe3f6",
-      window: "#eeeef4",
+      window: "#f8f8fc",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#a8155d", string: "#0550ae", number: "#5b21b6" },
     },
@@ -644,7 +650,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ffb86b", string: "#8ddcff", number: "#d2b4ff" },
     },
     light: {
-      bg: "#f6fbf8",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#eff7f2", "#e9f3ed", "#dfece4"],
       lines: ["#e6f0ea", "#dce8e1", "#7a8f83"],
       fg: ["#0c1a12", "#475a4f", "#506659", "#7f9488"],
@@ -652,7 +658,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#0d6b35",
       selection: "#d3efdc",
-      window: "#ecf4ef",
+      window: "#f7fbf9",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#9a3a00", string: "#0550ae", number: "#6b21a8" },
     },
@@ -678,7 +684,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ffb27a", string: "#8fd8ff", number: "#d9b8ff" },
     },
     light: {
-      bg: "#fff7fb",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#fcf0f6", "#f9eaf2", "#f2dfea"],
       lines: ["#f7e8f0", "#efdde7", "#957a89"],
       fg: ["#24101c", "#5e4554", "#694f5e", "#9a7f8e"],
@@ -686,7 +692,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#a3146f",
       selection: "#fbd9ec",
-      window: "#f8eef3",
+      window: "#fff9fc",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#9a3a00", string: "#0550ae", number: "#5b21b6" },
     },
@@ -712,7 +718,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       code: { keyword: "#ff9f80", string: "#9dd7c4", number: "#c9b3ff" },
     },
     light: {
-      bg: "#fdfaf2",
+      bg: "#ffffff",
       surfaces: ["#ffffff", "#f8f3e7", "#f4eedf", "#ece4d0"],
       lines: ["#f2ecdd", "#e9e1ce", "#8a8065"],
       fg: ["#1f1a0e", "#5b5240", "#655b46", "#8f8569"],
@@ -720,7 +726,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       onPrimary: "#ffffff",
       accent: "#7a5512",
       selection: "#f6e7bf",
-      window: "#f3eee2",
+      window: "#fdfbf5",
       glass: { layer: [255, 255, 255], pop: [255, 255, 255] },
       code: { keyword: "#9a3a00", string: "#0b5c73", number: "#6b21a8" },
     },
@@ -881,6 +887,17 @@ export function themeTokens(
     primary,
     "primary-hover": hover,
     "primary-active": active,
+    // The send button, a switch that is on: the theme's own button. The chosen row and tab: a wash
+    // of its mark.
+    accent: primary,
+    "accent-hover": hover,
+    "accent-active": active,
+    "on-accent": seed.onPrimary,
+    "accent-line": seed.accent,
+    // As strong as it can be with the quietest text still readable on it, in all of them.
+    chosen: rgba(channels(seed.accent), 0.1),
+    "chosen-rim": dark ? rgba(channels(seed.accent), 0.55) : seed.accent,
+    mist: rgba(channels(seed.window), dark ? 0.6 : 0.7),
     volt: seed.accent,
     "volt-tint": rgba(channels(seed.accent), dark ? 0.12 : 0.08),
     focus: seed.accent,
@@ -907,7 +924,8 @@ export function themeTokens(
     "terminal-cursor-text": terminalBg,
     "terminal-selection": seed.selection,
     window: seed.window,
-    "window-tint": rgba(channels(seed.window), 0.6),
+    // Dark lets the system's material through; light is solid, so its grain never shows.
+    "window-tint": dark ? rgba(channels(seed.window), 0.6) : seed.window,
     // Solid layers, as the Grok Bot app draws them (owner, 17 November 2026): no translucency,
     // so a theme reads the same over any window material and on Linux, which has none.
     "glass-layer": hex(seed.glass.layer),

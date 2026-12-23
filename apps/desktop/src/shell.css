@@ -1678,8 +1678,8 @@ details.setup-install-review[open] > summary::before {
 /* ---------- Footer (6.2) ---------- */
 
 /*
- * Grok's calm foot: the 24px logo on the column's left edge (x 20) and one 28px Settings button at
- * the right, under the band's collapse toggle. Nothing else lives here.
+ * The foot: the 24px ghost on the column's left edge (x 20) and one 28px Settings button at the
+ * right, under the band's collapse toggle. Nothing else lives here.
  */
 .chat-sidebar-footer {
   display: flex;
@@ -1693,7 +1693,7 @@ details.setup-install-review[open] > summary::before {
 
 .chat-sidebar-footer-logo {
   flex: none;
-  color: var(--g-fg-1);
+  width: 24px;
 }
 
 .chat-sidebar-settings {

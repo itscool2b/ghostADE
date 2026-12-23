@@ -30,7 +30,7 @@
 /* ---------------------------------------------------------------------------- hero */
 
 /*
- * The wing, alive, over one line in two tones, and the card 32px under them (owner, 26 November
+ * The ghost, alive, over one line in two tones, and the card 32px under them (owner, 26 November
  * 2026: "wayyyy sexier, wayyyy sleeker"). No sentence under the line: the box's own words say what
  * to do.
  */
@@ -44,15 +44,13 @@
 }
 
 /*
- * The wing, 64px across (it is 2.4 times wider than tall), in ink; it blinks and watches the
- * pointer (wing.css). Leaving the start screen it flies here from the middle of the pane, where the
- * webview can carry it: the two wings share one view-transition name (ChatsScreen.tsx).
+ * 56px across. Leaving the start screen it flies here from the middle of the pane, where the webview
+ * can carry it: the two ghosts share one view-transition name (ChatsScreen.tsx).
  */
-.new-chat-wing {
-  width: 64px;
+.new-chat-ghost {
+  width: 56px;
   margin-bottom: var(--g-space-16);
-  color: var(--g-fg-1);
-  view-transition-name: ghost-wing;
+  view-transition-name: ghost-mark;
 }
 
 /* One line at display size: "New chat" in ink, where it starts in grey. */

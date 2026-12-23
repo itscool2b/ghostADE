@@ -25,6 +25,14 @@
   --g-primary: #ffffff;
   --g-primary-hover: #e6e6e6;
   --g-primary-active: #d0d0d0;
+  --g-accent: #ffffff;
+  --g-accent-hover: #e6e6e6;
+  --g-accent-active: #d0d0d0;
+  --g-on-accent: #000000;
+  --g-accent-line: #e0e0e0;
+  --g-chosen: rgb(224 224 224 / 0.1);
+  --g-chosen-rim: rgb(224 224 224 / 0.55);
+  --g-mist: rgb(0 0 0 / 0.6);
   --g-volt: #e0e0e0;
   --g-volt-tint: rgb(224 224 224 / 0.12);
   --g-focus: #e0e0e0;
@@ -85,6 +93,14 @@
   --g-primary: #000000;
   --g-primary-hover: #2b2b2b;
   --g-primary-active: #000000;
+  --g-accent: #000000;
+  --g-accent-hover: #2b2b2b;
+  --g-accent-active: #000000;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #333333;
+  --g-chosen: rgb(51 51 51 / 0.1);
+  --g-chosen-rim: #333333;
+  --g-mist: rgb(255 255 255 / 0.7);
   --g-volt: #333333;
   --g-volt-tint: rgb(51 51 51 / 0.08);
   --g-focus: #333333;
@@ -110,8 +126,8 @@
   --g-terminal-cursor: #000000;
   --g-terminal-cursor-text: #f7f7f7;
   --g-terminal-selection: #dcdcdc;
-  --g-window: #f2f2f2;
-  --g-window-tint: rgb(242 242 242 / 0.6);
+  --g-window: #ffffff;
+  --g-window-tint: #ffffff;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -145,6 +161,14 @@
   --g-primary: #efe6d5;
   --g-primary-hover: #ddd3c0;
   --g-primary-active: #c9bfab;
+  --g-accent: #efe6d5;
+  --g-accent-hover: #ddd3c0;
+  --g-accent-active: #c9bfab;
+  --g-on-accent: #16130f;
+  --g-accent-line: #d8b46a;
+  --g-chosen: rgb(216 180 106 / 0.1);
+  --g-chosen-rim: rgb(216 180 106 / 0.55);
+  --g-mist: rgb(16 14 10 / 0.6);
   --g-volt: #d8b46a;
   --g-volt-tint: rgb(216 180 106 / 0.12);
   --g-focus: #d8b46a;
@@ -205,6 +229,14 @@
   --g-primary: #2a241a;
   --g-primary-hover: #40382b;
   --g-primary-active: #17120b;
+  --g-accent: #2a241a;
+  --g-accent-hover: #40382b;
+  --g-accent-active: #17120b;
+  --g-on-accent: #f6f1e6;
+  --g-accent-line: #7a5a14;
+  --g-chosen: rgb(122 90 20 / 0.1);
+  --g-chosen-rim: #7a5a14;
+  --g-mist: rgb(236 229 214 / 0.7);
   --g-volt: #7a5a14;
   --g-volt-tint: rgb(122 90 20 / 0.08);
   --g-focus: #7a5a14;
@@ -231,7 +263,7 @@
   --g-terminal-cursor-text: #f1ebdf;
   --g-terminal-selection: #e4d6b8;
   --g-window: #ece5d6;
-  --g-window-tint: rgb(236 229 214 / 0.6);
+  --g-window-tint: #ece5d6;
   --g-glass-layer: #f6f1e6;
   --g-glass-bar: #f6f1e6;
   --g-glass-pop: #fbf8f0;
@@ -265,6 +297,14 @@
   --g-primary: #eef1f7;
   --g-primary-hover: #dbe0ea;
   --g-primary-active: #c6cdda;
+  --g-accent: #eef1f7;
+  --g-accent-hover: #dbe0ea;
+  --g-accent-active: #c6cdda;
+  --g-on-accent: #0f1218;
+  --g-accent-line: #8fb4ff;
+  --g-chosen: rgb(143 180 255 / 0.1);
+  --g-chosen-rim: rgb(143 180 255 / 0.55);
+  --g-mist: rgb(10 12 17 / 0.6);
   --g-volt: #8fb4ff;
   --g-volt-tint: rgb(143 180 255 / 0.12);
   --g-focus: #8fb4ff;
@@ -309,7 +349,7 @@
 
 /* Obsidian, light */
 :root[data-palette="obsidian"][data-theme="light"] {
-  --g-bg: #fbfcfe;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f5f7fa;
   --g-surface-3: #eef1f6;
@@ -325,6 +365,14 @@
   --g-primary: #141a26;
   --g-primary-hover: #2a3345;
   --g-primary-active: #05080f;
+  --g-accent: #141a26;
+  --g-accent-hover: #2a3345;
+  --g-accent-active: #05080f;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #2c5bd0;
+  --g-chosen: rgb(44 91 208 / 0.1);
+  --g-chosen-rim: #2c5bd0;
+  --g-mist: rgb(247 249 252 / 0.7);
   --g-volt: #2c5bd0;
   --g-volt-tint: rgb(44 91 208 / 0.08);
   --g-focus: #2c5bd0;
@@ -350,8 +398,8 @@
   --g-terminal-cursor: #141a26;
   --g-terminal-cursor-text: #f5f7fa;
   --g-terminal-selection: #d6e2fb;
-  --g-window: #edf0f5;
-  --g-window-tint: rgb(237 240 245 / 0.6);
+  --g-window: #f7f9fc;
+  --g-window-tint: #f7f9fc;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -385,6 +433,14 @@
   --g-primary: #edf2ea;
   --g-primary-hover: #dae1d6;
   --g-primary-active: #c5cec0;
+  --g-accent: #edf2ea;
+  --g-accent-hover: #dae1d6;
+  --g-accent-active: #c5cec0;
+  --g-on-accent: #101410;
+  --g-accent-line: #a6cf8c;
+  --g-chosen: rgb(166 207 140 / 0.1);
+  --g-chosen-rim: rgb(166 207 140 / 0.55);
+  --g-mist: rgb(10 13 10 / 0.6);
   --g-volt: #a6cf8c;
   --g-volt-tint: rgb(166 207 140 / 0.12);
   --g-focus: #a6cf8c;
@@ -429,7 +485,7 @@
 
 /* Moss, light */
 :root[data-palette="moss"][data-theme="light"] {
-  --g-bg: #fbfcf8;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f5f7f1;
   --g-surface-3: #eef1e9;
@@ -445,6 +501,14 @@
   --g-primary: #182016;
   --g-primary-hover: #2c372a;
   --g-primary-active: #070b06;
+  --g-accent: #182016;
+  --g-accent-hover: #2c372a;
+  --g-accent-active: #070b06;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #3a6b28;
+  --g-chosen: rgb(58 107 40 / 0.1);
+  --g-chosen-rim: #3a6b28;
+  --g-mist: rgb(247 249 244 / 0.7);
   --g-volt: #3a6b28;
   --g-volt-tint: rgb(58 107 40 / 0.08);
   --g-focus: #3a6b28;
@@ -470,8 +534,8 @@
   --g-terminal-cursor: #182016;
   --g-terminal-cursor-text: #f5f7f1;
   --g-terminal-selection: #d9e8cd;
-  --g-window: #edf0e8;
-  --g-window-tint: rgb(237 240 232 / 0.6);
+  --g-window: #f7f9f4;
+  --g-window-tint: #f7f9f4;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -505,6 +569,14 @@
   --g-primary: #f2edf7;
   --g-primary-hover: #e0d9e8;
   --g-primary-active: #ccc4d6;
+  --g-accent: #f2edf7;
+  --g-accent-hover: #e0d9e8;
+  --g-accent-active: #ccc4d6;
+  --g-on-accent: #141017;
+  --g-accent-line: #c8a8ff;
+  --g-chosen: rgb(200 168 255 / 0.1);
+  --g-chosen-rim: rgb(200 168 255 / 0.55);
+  --g-mist: rgb(13 10 16 / 0.6);
   --g-volt: #c8a8ff;
   --g-volt-tint: rgb(200 168 255 / 0.12);
   --g-focus: #c8a8ff;
@@ -549,7 +621,7 @@
 
 /* Orchid, light */
 :root[data-palette="orchid"][data-theme="light"] {
-  --g-bg: #fdfbfe;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f8f5fa;
   --g-surface-3: #f1edf5;
@@ -565,6 +637,14 @@
   --g-primary: #1f1726;
   --g-primary-hover: #352a40;
   --g-primary-active: #0d0812;
+  --g-accent: #1f1726;
+  --g-accent-hover: #352a40;
+  --g-accent-active: #0d0812;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #7040c4;
+  --g-chosen: rgb(112 64 196 / 0.1);
+  --g-chosen-rim: #7040c4;
+  --g-mist: rgb(250 247 252 / 0.7);
   --g-volt: #7040c4;
   --g-volt-tint: rgb(112 64 196 / 0.08);
   --g-focus: #7040c4;
@@ -590,8 +670,8 @@
   --g-terminal-cursor: #1f1726;
   --g-terminal-cursor-text: #f8f5fa;
   --g-terminal-selection: #e6d9fa;
-  --g-window: #f1edf5;
-  --g-window-tint: rgb(241 237 245 / 0.6);
+  --g-window: #faf7fc;
+  --g-window-tint: #faf7fc;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -625,6 +705,14 @@
   --g-primary: #ebdbb2;
   --g-primary-hover: #fbf1c7;
   --g-primary-active: #d5c4a1;
+  --g-accent: #ebdbb2;
+  --g-accent-hover: #fbf1c7;
+  --g-accent-active: #d5c4a1;
+  --g-on-accent: #282828;
+  --g-accent-line: #fe8019;
+  --g-chosen: rgb(254 128 25 / 0.1);
+  --g-chosen-rim: rgb(254 128 25 / 0.55);
+  --g-mist: rgb(29 32 33 / 0.6);
   --g-volt: #fe8019;
   --g-volt-tint: rgb(254 128 25 / 0.12);
   --g-focus: #fe8019;
@@ -717,6 +805,14 @@
   --g-primary: #3c3836;
   --g-primary-hover: #504945;
   --g-primary-active: #282828;
+  --g-accent: #3c3836;
+  --g-accent-hover: #504945;
+  --g-accent-active: #282828;
+  --g-on-accent: #fbf1c7;
+  --g-accent-line: #ad3903;
+  --g-chosen: rgb(173 57 3 / 0.1);
+  --g-chosen-rim: #ad3903;
+  --g-mist: rgb(242 229 188 / 0.7);
   --g-volt: #ad3903;
   --g-volt-tint: rgb(173 57 3 / 0.08);
   --g-focus: #ad3903;
@@ -743,7 +839,7 @@
   --g-terminal-cursor-text: #fbf1c7;
   --g-terminal-selection: #d5c4a1;
   --g-window: #f2e5bc;
-  --g-window-tint: rgb(242 229 188 / 0.6);
+  --g-window-tint: #f2e5bc;
   --g-glass-layer: #fbf1c7;
   --g-glass-bar: #fbf1c7;
   --g-glass-pop: #f9f5d7;
@@ -809,6 +905,14 @@
   --g-primary: #d97757;
   --g-primary-hover: #e08b6e;
   --g-primary-active: #cc6a4a;
+  --g-accent: #d97757;
+  --g-accent-hover: #e08b6e;
+  --g-accent-active: #cc6a4a;
+  --g-on-accent: #1a1918;
+  --g-accent-line: #e3896b;
+  --g-chosen: rgb(227 137 107 / 0.1);
+  --g-chosen-rim: rgb(227 137 107 / 0.55);
+  --g-mist: rgb(18 17 16 / 0.6);
   --g-volt: #e3896b;
   --g-volt-tint: rgb(227 137 107 / 0.12);
   --g-focus: #e3896b;
@@ -853,7 +957,7 @@
 
 /* Claude Code, light */
 :root[data-palette="claude"][data-theme="light"] {
-  --g-bg: #f8f6f1;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f2efe8;
   --g-surface-3: #ede9e0;
@@ -869,6 +973,14 @@
   --g-primary: #b4532f;
   --g-primary-hover: #a3482a;
   --g-primary-active: #8f3e23;
+  --g-accent: #b4532f;
+  --g-accent-hover: #a3482a;
+  --g-accent-active: #8f3e23;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #a1461f;
+  --g-chosen: rgb(161 70 31 / 0.1);
+  --g-chosen-rim: #a1461f;
+  --g-mist: rgb(251 249 245 / 0.7);
   --g-volt: #a1461f;
   --g-volt-tint: rgb(161 70 31 / 0.08);
   --g-focus: #a1461f;
@@ -894,8 +1006,8 @@
   --g-terminal-cursor: #1f1d1a;
   --g-terminal-cursor-text: #f2efe8;
   --g-terminal-selection: #f3dccf;
-  --g-window: #eeebe4;
-  --g-window-tint: rgb(238 235 228 / 0.6);
+  --g-window: #fbf9f5;
+  --g-window-tint: #fbf9f5;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -929,6 +1041,14 @@
   --g-primary: #e9eef4;
   --g-primary-hover: #d6dee8;
   --g-primary-active: #c3cdd9;
+  --g-accent: #e9eef4;
+  --g-accent-hover: #d6dee8;
+  --g-accent-active: #c3cdd9;
+  --g-on-accent: #0f1115;
+  --g-accent-line: #8fb3ff;
+  --g-chosen: rgb(143 179 255 / 0.1);
+  --g-chosen-rim: rgb(143 179 255 / 0.55);
+  --g-mist: rgb(11 13 16 / 0.6);
   --g-volt: #8fb3ff;
   --g-volt-tint: rgb(143 179 255 / 0.12);
   --g-focus: #8fb3ff;
@@ -973,7 +1093,7 @@
 
 /* Codex, light */
 :root[data-palette="codex"][data-theme="light"] {
-  --g-bg: #f7f9fb;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f1f4f7;
   --g-surface-3: #ebeff3;
@@ -989,6 +1109,14 @@
   --g-primary: #111827;
   --g-primary-hover: #1f2937;
   --g-primary-active: #030712;
+  --g-accent: #111827;
+  --g-accent-hover: #1f2937;
+  --g-accent-active: #030712;
+  --g-on-accent: #f9fafb;
+  --g-accent-line: #2557d6;
+  --g-chosen: rgb(37 87 214 / 0.1);
+  --g-chosen-rim: #2557d6;
+  --g-mist: rgb(247 249 251 / 0.7);
   --g-volt: #2557d6;
   --g-volt-tint: rgb(37 87 214 / 0.08);
   --g-focus: #2557d6;
@@ -1014,8 +1142,8 @@
   --g-terminal-cursor: #0f1720;
   --g-terminal-cursor-text: #f1f4f7;
   --g-terminal-selection: #dbe6fb;
-  --g-window: #edf0f4;
-  --g-window-tint: rgb(237 240 244 / 0.6);
+  --g-window: #f7f9fb;
+  --g-window-tint: #f7f9fb;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1049,6 +1177,14 @@
   --g-primary: #ecece8;
   --g-primary-hover: #f5f5f2;
   --g-primary-active: #d9d9d4;
+  --g-accent: #ecece8;
+  --g-accent-hover: #f5f5f2;
+  --g-accent-active: #d9d9d4;
+  --g-on-accent: #141414;
+  --g-accent-line: #ecece8;
+  --g-chosen: rgb(236 236 232 / 0.1);
+  --g-chosen-rim: rgb(236 236 232 / 0.55);
+  --g-mist: rgb(21 21 20 / 0.6);
   --g-volt: #ecece8;
   --g-volt-tint: rgb(236 236 232 / 0.12);
   --g-focus: #ecece8;
@@ -1109,6 +1245,14 @@
   --g-primary: #000000;
   --g-primary-hover: #1f1f1f;
   --g-primary-active: #333333;
+  --g-accent: #000000;
+  --g-accent-hover: #1f1f1f;
+  --g-accent-active: #333333;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #000000;
+  --g-chosen: rgb(0 0 0 / 0.1);
+  --g-chosen-rim: #000000;
+  --g-mist: rgb(255 255 255 / 0.7);
   --g-volt: #000000;
   --g-volt-tint: rgb(0 0 0 / 0.08);
   --g-focus: #000000;
@@ -1134,8 +1278,8 @@
   --g-terminal-cursor: #000000;
   --g-terminal-cursor-text: #f5f5f5;
   --g-terminal-selection: #e6e6e6;
-  --g-window: #f2f2f2;
-  --g-window-tint: rgb(242 242 242 / 0.6);
+  --g-window: #ffffff;
+  --g-window-tint: #ffffff;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1169,6 +1313,14 @@
   --g-primary: #f0a63a;
   --g-primary-hover: #f5b65c;
   --g-primary-active: #dc9426;
+  --g-accent: #f0a63a;
+  --g-accent-hover: #f5b65c;
+  --g-accent-active: #dc9426;
+  --g-on-accent: #121316;
+  --g-accent-line: #f5b44f;
+  --g-chosen: rgb(245 180 79 / 0.1);
+  --g-chosen-rim: rgb(245 180 79 / 0.55);
+  --g-mist: rgb(13 14 16 / 0.6);
   --g-volt: #f5b44f;
   --g-volt-tint: rgb(245 180 79 / 0.12);
   --g-focus: #f5b44f;
@@ -1213,7 +1365,7 @@
 
 /* Pi, light */
 :root[data-palette="pi"][data-theme="light"] {
-  --g-bg: #fbf9f5;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f5f2ec;
   --g-surface-3: #f0ece4;
@@ -1229,6 +1381,14 @@
   --g-primary: #8a4f00;
   --g-primary-hover: #7a4500;
   --g-primary-active: #663a00;
+  --g-accent: #8a4f00;
+  --g-accent-hover: #7a4500;
+  --g-accent-active: #663a00;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #8a4f00;
+  --g-chosen: rgb(138 79 0 / 0.1);
+  --g-chosen-rim: #8a4f00;
+  --g-mist: rgb(252 250 246 / 0.7);
   --g-volt: #8a4f00;
   --g-volt-tint: rgb(138 79 0 / 0.08);
   --g-focus: #8a4f00;
@@ -1254,8 +1414,8 @@
   --g-terminal-cursor: #1c1b18;
   --g-terminal-cursor-text: #f5f2ec;
   --g-terminal-selection: #f6e3c2;
-  --g-window: #efece5;
-  --g-window-tint: rgb(239 236 229 / 0.6);
+  --g-window: #fcfaf6;
+  --g-window-tint: #fcfaf6;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1289,6 +1449,14 @@
   --g-primary: #b3a8ff;
   --g-primary-hover: #c3baff;
   --g-primary-active: #9f92fb;
+  --g-accent: #b3a8ff;
+  --g-accent-hover: #c3baff;
+  --g-accent-active: #9f92fb;
+  --g-on-accent: #120f2a;
+  --g-accent-line: #ab9dff;
+  --g-chosen: rgb(171 157 255 / 0.1);
+  --g-chosen-rim: rgb(171 157 255 / 0.55);
+  --g-mist: rgb(10 9 18 / 0.6);
   --g-volt: #ab9dff;
   --g-volt-tint: rgb(171 157 255 / 0.12);
   --g-focus: #ab9dff;
@@ -1333,7 +1501,7 @@
 
 /* Antigravity, light */
 :root[data-palette="antigravity"][data-theme="light"] {
-  --g-bg: #f8f7ff;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f2f0fd;
   --g-surface-3: #edebfb;
@@ -1349,6 +1517,14 @@
   --g-primary: #4a3ad6;
   --g-primary-hover: #3f30c2;
   --g-primary-active: #3326a8;
+  --g-accent: #4a3ad6;
+  --g-accent-hover: #3f30c2;
+  --g-accent-active: #3326a8;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #4a3ad6;
+  --g-chosen: rgb(74 58 214 / 0.1);
+  --g-chosen-rim: #4a3ad6;
+  --g-mist: rgb(249 248 255 / 0.7);
   --g-volt: #4a3ad6;
   --g-volt-tint: rgb(74 58 214 / 0.08);
   --g-focus: #4a3ad6;
@@ -1374,8 +1550,8 @@
   --g-terminal-cursor: #16132e;
   --g-terminal-cursor-text: #f2f0fd;
   --g-terminal-selection: #e0dcff;
-  --g-window: #efedfa;
-  --g-window-tint: rgb(239 237 250 / 0.6);
+  --g-window: #f9f8ff;
+  --g-window-tint: #f9f8ff;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1409,6 +1585,14 @@
   --g-primary: #c6cdf0;
   --g-primary-hover: #d5daf4;
   --g-primary-active: #b3bbe6;
+  --g-accent: #c6cdf0;
+  --g-accent-hover: #d5daf4;
+  --g-accent-active: #b3bbe6;
+  --g-on-accent: #0c0c11;
+  --g-accent-line: #a9b4e6;
+  --g-chosen: rgb(169 180 230 / 0.1);
+  --g-chosen-rim: rgb(169 180 230 / 0.55);
+  --g-mist: rgb(8 8 12 / 0.6);
   --g-volt: #a9b4e6;
   --g-volt-tint: rgb(169 180 230 / 0.12);
   --g-focus: #a9b4e6;
@@ -1453,7 +1637,7 @@
 
 /* Cursor, light */
 :root[data-palette="cursor"][data-theme="light"] {
-  --g-bg: #f8f8fb;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f2f2f7;
   --g-surface-3: #ededf3;
@@ -1469,6 +1653,14 @@
   --g-primary: #2d3561;
   --g-primary-hover: #252c52;
   --g-primary-active: #1c2243;
+  --g-accent: #2d3561;
+  --g-accent-hover: #252c52;
+  --g-accent-active: #1c2243;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #3b4a8f;
+  --g-chosen: rgb(59 74 143 / 0.1);
+  --g-chosen-rim: #3b4a8f;
+  --g-mist: rgb(248 248 252 / 0.7);
   --g-volt: #3b4a8f;
   --g-volt-tint: rgb(59 74 143 / 0.08);
   --g-focus: #3b4a8f;
@@ -1494,8 +1686,8 @@
   --g-terminal-cursor: #121218;
   --g-terminal-cursor-text: #f2f2f7;
   --g-terminal-selection: #dfe3f6;
-  --g-window: #eeeef4;
-  --g-window-tint: rgb(238 238 244 / 0.6);
+  --g-window: #f8f8fc;
+  --g-window-tint: #f8f8fc;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1529,6 +1721,14 @@
   --g-primary: #3bdb75;
   --g-primary-hover: #5ee28f;
   --g-primary-active: #2cc463;
+  --g-accent: #3bdb75;
+  --g-accent-hover: #5ee28f;
+  --g-accent-active: #2cc463;
+  --g-on-accent: #04120a;
+  --g-accent-line: #4fe085;
+  --g-chosen: rgb(79 224 133 / 0.1);
+  --g-chosen-rim: rgb(79 224 133 / 0.55);
+  --g-mist: rgb(5 11 8 / 0.6);
   --g-volt: #4fe085;
   --g-volt-tint: rgb(79 224 133 / 0.12);
   --g-focus: #4fe085;
@@ -1573,7 +1773,7 @@
 
 /* OpenCode, light */
 :root[data-palette="opencode"][data-theme="light"] {
-  --g-bg: #f6fbf8;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #eff7f2;
   --g-surface-3: #e9f3ed;
@@ -1589,6 +1789,14 @@
   --g-primary: #0d6b35;
   --g-primary-hover: #0b5c2e;
   --g-primary-active: #094c26;
+  --g-accent: #0d6b35;
+  --g-accent-hover: #0b5c2e;
+  --g-accent-active: #094c26;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #0d6b35;
+  --g-chosen: rgb(13 107 53 / 0.1);
+  --g-chosen-rim: #0d6b35;
+  --g-mist: rgb(247 251 249 / 0.7);
   --g-volt: #0d6b35;
   --g-volt-tint: rgb(13 107 53 / 0.08);
   --g-focus: #0d6b35;
@@ -1614,8 +1822,8 @@
   --g-terminal-cursor: #0c1a12;
   --g-terminal-cursor-text: #eff7f2;
   --g-terminal-selection: #d3efdc;
-  --g-window: #ecf4ef;
-  --g-window-tint: rgb(236 244 239 / 0.6);
+  --g-window: #f7fbf9;
+  --g-window-tint: #f7fbf9;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1649,6 +1857,14 @@
   --g-primary: #ff6cc4;
   --g-primary-hover: #ff86cf;
   --g-primary-active: #f052b3;
+  --g-accent: #ff6cc4;
+  --g-accent-hover: #ff86cf;
+  --g-accent-active: #f052b3;
+  --g-on-accent: #1a0613;
+  --g-accent-line: #ff7ccb;
+  --g-chosen: rgb(255 124 203 / 0.1);
+  --g-chosen-rim: rgb(255 124 203 / 0.55);
+  --g-mist: rgb(13 5 11 / 0.6);
   --g-volt: #ff7ccb;
   --g-volt-tint: rgb(255 124 203 / 0.12);
   --g-focus: #ff7ccb;
@@ -1693,7 +1909,7 @@
 
 /* oh-my-pi, light */
 :root[data-palette="oh_my_pi"][data-theme="light"] {
-  --g-bg: #fff7fb;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #fcf0f6;
   --g-surface-3: #f9eaf2;
@@ -1709,6 +1925,14 @@
   --g-primary: #a3146f;
   --g-primary-hover: #8f115f;
   --g-primary-active: #7a0e51;
+  --g-accent: #a3146f;
+  --g-accent-hover: #8f115f;
+  --g-accent-active: #7a0e51;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #a3146f;
+  --g-chosen: rgb(163 20 111 / 0.1);
+  --g-chosen-rim: #a3146f;
+  --g-mist: rgb(255 249 252 / 0.7);
   --g-volt: #a3146f;
   --g-volt-tint: rgb(163 20 111 / 0.08);
   --g-focus: #a3146f;
@@ -1734,8 +1958,8 @@
   --g-terminal-cursor: #24101c;
   --g-terminal-cursor-text: #fcf0f6;
   --g-terminal-selection: #fbd9ec;
-  --g-window: #f8eef3;
-  --g-window-tint: rgb(248 238 243 / 0.6);
+  --g-window: #fff9fc;
+  --g-window-tint: #fff9fc;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
@@ -1769,6 +1993,14 @@
   --g-primary: #f2c14e;
   --g-primary-hover: #f5cd6f;
   --g-primary-active: #e3b03a;
+  --g-accent: #f2c14e;
+  --g-accent-hover: #f5cd6f;
+  --g-accent-active: #e3b03a;
+  --g-on-accent: #1b1405;
+  --g-accent-line: #f2c14e;
+  --g-chosen: rgb(242 193 78 / 0.1);
+  --g-chosen-rim: rgb(242 193 78 / 0.55);
+  --g-mist: rgb(14 11 7 / 0.6);
   --g-volt: #f2c14e;
   --g-volt-tint: rgb(242 193 78 / 0.12);
   --g-focus: #f2c14e;
@@ -1813,7 +2045,7 @@
 
 /* Hermes, light */
 :root[data-palette="hermes"][data-theme="light"] {
-  --g-bg: #fdfaf2;
+  --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #f8f3e7;
   --g-surface-3: #f4eedf;
@@ -1829,6 +2061,14 @@
   --g-primary: #7a5512;
   --g-primary-hover: #6a490f;
   --g-primary-active: #573c0c;
+  --g-accent: #7a5512;
+  --g-accent-hover: #6a490f;
+  --g-accent-active: #573c0c;
+  --g-on-accent: #ffffff;
+  --g-accent-line: #7a5512;
+  --g-chosen: rgb(122 85 18 / 0.1);
+  --g-chosen-rim: #7a5512;
+  --g-mist: rgb(253 251 245 / 0.7);
   --g-volt: #7a5512;
   --g-volt-tint: rgb(122 85 18 / 0.08);
   --g-focus: #7a5512;
@@ -1854,8 +2094,8 @@
   --g-terminal-cursor: #1f1a0e;
   --g-terminal-cursor-text: #f8f3e7;
   --g-terminal-selection: #f6e7bf;
-  --g-window: #f3eee2;
-  --g-window-tint: rgb(243 238 226 / 0.6);
+  --g-window: #fdfbf5;
+  --g-window-tint: #fdfbf5;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;

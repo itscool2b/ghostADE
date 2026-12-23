@@ -1,13 +1,57 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LOGO_PATH, LOGO_SMALL_MAX, LOGO_SMALL_PATH, LOGO_VIEWBOX, logoSvg } from "./logoPaths";
+import {
+  LOGO_COLOR,
+  LOGO_EYE_PATHS,
+  LOGO_OUTLINE_PATH,
+  LOGO_PATH,
+  LOGO_SMALL_EYE_PATHS,
+  LOGO_SMALL_MAX,
+  LOGO_SMALL_PATH,
+  LOGO_TILE,
+  LOGO_VIEWBOX,
+  logoSvg,
+} from "./logoPaths";
+import tokensCss from "./tokens.css?raw";
 
-/** Every coordinate pair of a path made of M, C, L and Z commands. */
-function points(d: string): Array<[number, number]> {
-  const numbers = d.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
-  const out: Array<[number, number]> = [];
-  for (let i = 0; i + 1 < numbers.length; i += 2) out.push([numbers[i] ?? 0, numbers[i + 1] ?? 0]);
+type Point = readonly [number, number];
+
+/** Points along a path made of M, C, L and Z commands, as it is drawn. */
+function drawn(d: string): Point[] {
+  const out: Point[] = [];
+  let from: Point = [0, 0];
+  for (const [, command, rest] of d.matchAll(/([MCL])([^MCLZ]+)/g)) {
+    const n = (rest ?? "").match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+    const at = (i: number): Point => [n[i * 2] ?? 0, n[i * 2 + 1] ?? 0];
+    if (command !== "C") {
+      from = at(0);
+      out.push(from);
+      continue;
+    }
+    const [a, b, to] = [at(0), at(1), at(2)];
+    for (let step = 1; step <= 24; step += 1) {
+      const t = step / 24;
+      const u = 1 - t;
+      const part = (i: 0 | 1) =>
+        u ** 3 * from[i] + 3 * u * u * t * a[i] + 3 * u * t * t * b[i] + t ** 3 * to[i];
+      out.push([part(0), part(1)]);
+    }
+    from = to;
+  }
   return out;
 }
+
+const extent = (d: string) => {
+  const points = drawn(d);
+  const [x, y] = [points.map((point) => point[0]), points.map((point) => point[1])];
+  return {
+    left: Math.min(...x),
+    right: Math.max(...x),
+    top: Math.min(...y),
+    bottom: Math.max(...y),
+  };
+};
 
 describe("the logo", () => {
   it.each([
@@ -15,26 +59,54 @@ describe("the logo", () => {
     ["small", LOGO_SMALL_PATH],
   ])("%s path is one even-odd shape of closed subpaths inside its view box", (_, d) => {
     expect(d).toMatch(/^M[\d.]/);
+    // Only commands the iPhone app's generator and the favicons' rasteriser read.
     expect(d).toMatch(/^[MCLZ\d. -]+$/);
     // The outline plus its holes, the two eyes.
     const subpaths = d.match(/M/g)?.length ?? 0;
     expect(subpaths).toBeGreaterThanOrEqual(3);
     expect(d.match(/Z/g)?.length).toBe(subpaths);
-    // Curve control points may sit a hair outside the outline; the 4-unit margin absorbs them.
+    // The drawing fills its box to a unit or two. (Its curves' handles reach a little outside.)
     const [w, h] = LOGO_VIEWBOX;
-    for (const [x, y] of points(d)) {
-      expect(x).toBeGreaterThanOrEqual(-2);
-      expect(y).toBeGreaterThanOrEqual(-2);
-      expect(x).toBeLessThanOrEqual(w + 2);
-      expect(y).toBeLessThanOrEqual(h + 2);
-    }
+    const { left, right, top, bottom } = extent(d);
+    for (const [edge, wall] of [
+      [left, 0],
+      [top, 0],
+      [right, w],
+      [bottom, h],
+    ] as const)
+      expect(Math.abs(edge - wall)).toBeLessThan(2);
   });
 
-  it("writes a standalone icon SVG on a rounded black tile", () => {
+  it.each([
+    ["full", LOGO_EYE_PATHS],
+    ["small", LOGO_SMALL_EYE_PATHS],
+  ])("%s eyes stand apart, well inside the ghost", (_, eyes) => {
+    const [left, right] = eyes.map(extent);
+    const body = extent(LOGO_OUTLINE_PATH);
+    if (!left || !right) throw new Error("the ghost has two eyes");
+    // They lean the same way and are one size.
+    expect(right.right - right.left).toBeCloseTo(left.right - left.left, 0);
+    expect(right.top).toBeCloseTo(left.top, 0);
+    expect(left.left).toBeGreaterThan(body.left + 300);
+    expect(right.right).toBeLessThan(body.right - 100);
+  });
+
+  it("is one ghost everywhere: the file for the brand, the token and the icon's blue", () => {
+    const file = readFileSync(
+      fileURLToPath(new URL("../../../../docs/design/brand/ghost.svg", import.meta.url)),
+      "utf8",
+    );
+    expect(file).toContain(LOGO_PATH);
+    expect(file).toContain(LOGO_COLOR);
+    // One declaration: no theme and neither appearance recolours the ghost.
+    expect(tokensCss.match(/--g-ghost:\s*([^;]+);/g)).toEqual([`--g-ghost: ${LOGO_COLOR};`]);
+  });
+
+  it("writes a standalone icon SVG, the blue ghost on the sheet's near black tile", () => {
     const svg = logoSvg({ size: 512 });
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="512" height="512"/);
-    expect(svg).toContain('<rect width="512" height="512" rx="115" fill="#000000"/>');
-    expect(svg).toContain('fill="#ededed" fill-rule="evenodd"');
+    expect(svg).toContain(`<rect width="512" height="512" rx="115" fill="${LOGO_TILE}"/>`);
+    expect(svg).toContain(`fill="${LOGO_COLOR}" fill-rule="evenodd"`);
     expect(svg).toContain(LOGO_PATH);
   });
 

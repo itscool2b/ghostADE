@@ -5,6 +5,7 @@ import { createFrameClock } from "../frameClock";
 import { orbitClock, createFrameClock as orbitCreateFrameClock } from "../orbit/clock";
 import { CopyButton as OrbitCopyButton } from "../orbit/index";
 import { CopyButton } from "./CopyButton";
+import { Ghost, GhostLine } from "./Ghost";
 import graphiteCss from "./graphite.css?raw";
 import * as graphite from "./index";
 import { Keycap } from "./Keycap";
@@ -19,28 +20,50 @@ import { StatusDot } from "./StatusDot";
  * and no document. These run in Node, where touching either throws.
  */
 describe("server rendering", () => {
-  it("renders the logo in currentColor, decorative unless named, small variant at 40px and below", () => {
+  it("renders the logo in its own blue, decorative unless named, small variant at 24px and below", () => {
     const html = renderToString(createElement(Logo, { size: 16 }));
     expect(html).toContain('fill="currentColor"');
     expect(html).toContain('fill-rule="evenodd"');
     expect(html).toContain('aria-hidden="true"');
-    // The logo is far wider than tall: the size is its width, and the height follows.
-    expect(html).toContain('width="16" height="7"');
+    // The logo is a little wider than tall: the size is its width, and the height follows.
+    expect(html).toContain('width="16" height="15"');
     expect(html).toContain(LOGO_SMALL_PATH);
-    const named = renderToString(createElement(Logo, { size: 64, label: "auracode" }));
-    expect(named).toContain('width="64" height="27"');
+    const named = renderToString(createElement(Logo, { size: 64, label: "Ghost" }));
+    expect(named).toContain('width="64" height="59"');
     expect(named).toContain('role="img"');
-    expect(named).toContain('aria-label="auracode"');
+    expect(named).toContain('aria-label="Ghost"');
     expect(named).toContain(LOGO_PATH);
+    // The colour is the class's, one token for every theme; ink is asked for by name.
+    expect(graphiteCss).toMatch(/\.g-logo,\s*\.g-ghost \{\s*color: var\(--g-ghost\);/);
+    expect(html).not.toContain("data-tone");
+    expect(renderToString(createElement(Logo, { tone: "ink" }))).toContain('data-tone="ink"');
   });
 
-  it("sets the wordmark as real text after a logo not quite twice as wide as the type is tall", () => {
+  it("renders the living ghost as the logo, whole, so a page without scripts has it", () => {
+    const html = renderToString(createElement(Ghost, { look: true, className: "x" }));
+    expect(html).toContain('class="g-ghost x"');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('fill-rule="evenodd"');
+    expect(html).toContain(LOGO_PATH);
+    expect(html).not.toContain("transform=");
+    expect(renderToString(createElement(Ghost, { small: true }))).toContain(LOGO_SMALL_PATH);
+    // In line it is three strokes, each one long, so any of them can draw itself.
+    const line = renderToString(createElement(GhostLine, {}));
+    expect(line.match(/pathLength="1"/gi)).toHaveLength(3);
+    expect(line).toContain("g-ghost g-ghost-line");
+  });
+
+  it("sets the wordmark as real text with the ghost, in the sheet's proportions", () => {
     const html = renderToString(createElement(Wordmark, { size: 16 }));
-    expect(html).toContain('<span class="g-wordmark-text">Ghost</span>');
+    expect(html).toContain('<span class="g-wordmark-text">Ghost ADE</span>');
     expect(html).toContain("font-size:16px");
     expect(html).toContain('width="30"');
     expect(renderToString(createElement(Wordmark, { size: 32 }))).toContain('width="61"');
     expect(renderToString(createElement(Wordmark, { mark: false }))).not.toContain("<svg");
+    // Stacked, the ghost is larger and stands over the words.
+    const stacked = renderToString(createElement(Wordmark, { size: 20, stacked: true }));
+    expect(stacked).toContain('data-stacked="true"');
+    expect(stacked).toContain('width="58"');
   });
 
   it("renders status dots as circles and live ones as the loader", () => {
@@ -114,6 +137,8 @@ describe("module surface", () => {
       "CopyButton",
       "Keycap",
       "PixelLoader",
+      "Ghost",
+      "GhostLine",
       "Logo",
       "StatusDot",
       "Wordmark",

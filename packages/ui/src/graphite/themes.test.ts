@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LOGO_COLOR } from "./logoPaths";
 import {
   ANSI_NAMES,
   BASE_THEME_BLURB,
@@ -32,7 +33,7 @@ function declarations(css: string): Map<string, string> {
 }
 
 const REDUCED = "@media (prefers-reduced-motion: reduce)";
-const base = {
+const baseTokens = {
   dark: declarations(
     (tokensCss.split(REDUCED)[0] ?? "").split(':root[data-theme="light"]')[0] ?? "",
   ),
@@ -71,7 +72,7 @@ function over(top: string, under: string): string {
 const CASES = THEMES.flatMap((theme) =>
   (["dark", "light"] as const).map((appearance) => {
     const own = themeTokens(theme[appearance], appearance);
-    const all = new Map(base[appearance]);
+    const all = new Map(baseTokens[appearance]);
     for (const [name, value] of Object.entries(own)) all.set(`--g-${name}`, value);
     const color = (name: string) => {
       const value = all.get(`--g-${name}`);
@@ -174,7 +175,7 @@ describe("Desktop themes", () => {
           expect(value, `${label}: --g-${name}`).toMatch(/^rgb\(\d+ \d+ \d+ \/ 0?\.\d+\)$/);
           // The same strength the base palette gives it.
           expect(value.split("/")[1], `${label}: --g-${name}`).toBe(
-            base[appearance].get(`--g-${name}`)?.split("/")[1],
+            baseTokens[appearance].get(`--g-${name}`)?.split("/")[1],
           );
           return value.split("/")[0];
         }),
@@ -213,7 +214,7 @@ describe("Desktop themes", () => {
   it("sets only tokens Graphite declares, with plain colour values", () => {
     for (const { label, own, appearance } of CASES) {
       for (const [name, value] of Object.entries(own)) {
-        expect(base[appearance].has(`--g-${name}`), `${label}: --g-${name}`).toBe(true);
+        expect(baseTokens[appearance].has(`--g-${name}`), `${label}: --g-${name}`).toBe(true);
         expect(value, `${label}: --g-${name}`).toMatch(
           /^(#[0-9a-f]{6}|rgb\(\d+ \d+ \d+ \/ 0?\.\d+\))$/,
         );
@@ -330,11 +331,63 @@ describe("Desktop themes", () => {
     }
   });
 
-  it("leaves the base palette as Ghost, on the website's warm black", () => {
-    // Ghost is the base: no themes.css block. Its ground is the website's (--s-bg).
+  it("leaves the base palette as Ghost, true white and near black with the ghost's blue", () => {
+    // Ghost is the base: no themes.css block.
     expect(themesFile).not.toContain('data-palette="aura"');
-    expect(BASE_COLORS.dark.bg).toBe("#131211");
     expect(BASE_COLORS.light.bg).toBe("#ffffff");
+    expect(BASE_COLORS.light.window).toBe("#ffffff");
+    expect(relativeLuminance(BASE_COLORS.dark.bg)).toBeLessThan(0.01);
+    for (const colors of Object.values(BASE_COLORS)) expect(colors.accent).toBe(LOGO_COLOR);
+  });
+
+  it("is white in light, in every theme, with nothing of the desktop showing through", () => {
+    // Bone and Gruvbox are cream on purpose; every other light page and pane is white.
+    const cream = new Set(["Bone light", "Gruvbox light"]);
+    for (const { label, appearance, color } of CASES) {
+      if (appearance !== "light") continue;
+      // Solid: the system's material and its grain, or the desktop, would show through any less.
+      expect(color("window-tint"), label).toBe(color("window"));
+      expect(color("window"), label).toMatch(/^#[0-9a-f]{6}$/);
+      if (cream.has(label)) continue;
+      expect(color("bg"), label).toBe("#ffffff");
+      expect(color("glass-layer"), label).toBe("#ffffff");
+      // The window under the sidebar carries the least breath of the theme's hue, or none.
+      expect(relativeLuminance(color("window")), label).toBeGreaterThan(0.93);
+    }
+    for (const id of ["void", "grok"])
+      expect(THEMES.find((theme) => theme.id === id)?.light.window).toBe("#ffffff");
+  });
+
+  it("marks with a colour of its own that reads wherever it is put", () => {
+    const base = (["dark", "light"] as const).map((appearance) => ({
+      label: `Ghost ${appearance}`,
+      appearance,
+      color: (name: string) => {
+        const value = baseTokens[appearance].get(`--g-${name}`);
+        if (value === undefined) throw new Error(`--g-${name} is missing`);
+        return value;
+      },
+    }));
+    for (const { label, color } of [...base, ...CASES]) {
+      // What stands on the fill: the send button's arrow, a switch's knob.
+      for (const fill of ["accent", "accent-hover", "accent-active"])
+        expect(
+          contrastRatio(color("on-accent"), color(fill)),
+          `${label}: on ${fill}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["surface-1", "surface-2"])
+        expect(
+          contrastRatio(color("accent-line"), color(surface)),
+          `${label}: accent-line on ${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+      // The chosen row is read on the pane, in the sidebar and in a menu.
+      for (const ground of ["glass-layer", "glass-pop", "window"])
+        for (const fg of ["fg-1", "fg-2", "fg-3"])
+          expect(
+            contrastRatio(color(fg), over(color("chosen"), color(ground))),
+            `${label}: ${fg} on the chosen row over ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("contains no em dash", () => {
