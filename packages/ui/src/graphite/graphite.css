@@ -335,6 +335,17 @@
 }
 
 /*
+ * What is chosen in a row or a list wears one wash, a box of its own under the words: its ::before,
+ * which slides to the next thing chosen (glide.ts). The group keeps the wash over its own ground and
+ * under everything it says, so it passes behind the words on its way.
+ */
+.g-segmented,
+.g-tabs,
+:where([data-glide]) {
+  isolation: isolate;
+}
+
+/*
  * Segmented control (4.3): a pill outlined by one hairline, with the chosen segment a flat wash of
  * the theme's mark inside it, which slides to the next one chosen (glide.ts). No filled track and no
  * raised thumb, so a row of them reads as words, not as a slab. 32px outside, 28px segments 2px in.
@@ -362,6 +373,7 @@
 }
 
 .g-segment {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -379,10 +391,15 @@
   font-weight: var(--g-weight-regular);
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    box-shadow var(--g-dur-fast) var(--g-ease),
-    color var(--g-dur-fast) var(--g-ease);
+  transition: color var(--g-dur-fast) var(--g-ease);
+}
+
+.g-segment::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
 }
 
 .g-segment:where(:hover) {
@@ -401,10 +418,19 @@
   [data-active],
   :has(> input:checked)
 ) {
-  background-color: var(--g-segment-on-bg);
-  box-shadow: inset 0 0 0 1px var(--g-segment-on-ring);
   color: var(--g-segment-on-fg);
   font-weight: var(--g-weight-medium);
+}
+
+.g-segment:where(
+  [aria-pressed="true"],
+  [aria-selected="true"],
+  [aria-checked="true"],
+  [data-active],
+  :has(> input:checked)
+)::before {
+  background-color: var(--g-segment-on-bg);
+  box-shadow: inset 0 0 0 1px var(--g-segment-on-ring);
 }
 
 /*
@@ -419,10 +445,6 @@
   min-inline-size: 0;
   margin: 0;
   border: 0;
-}
-
-:where(label.g-segment) {
-  position: relative;
 }
 
 .g-segment > input {

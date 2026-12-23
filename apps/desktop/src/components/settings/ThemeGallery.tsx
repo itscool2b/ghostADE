@@ -1,8 +1,15 @@
-import { AgentMark, BASE_THEME_BLURB, BASE_THEME_NAME, Logo, THEMES } from "@ghost/ui/graphite";
+import {
+  AgentMark,
+  BASE_THEME_BLURB,
+  BASE_THEME_NAME,
+  Logo,
+  swatch,
+  THEMES,
+} from "@ghost/ui/graphite";
 import { useId, useState, useSyncExternalStore } from "react";
 import type { ThemePreference } from "../../bindings";
 import { getResolvedAppearance, subscribeAppearance } from "../../lib/appearance";
-import { swatch, ThemeWindow } from "./ThemeWindow";
+import { ThemeWindow } from "./ThemeWindow";
 
 type Family = "ghost" | "classic" | "agent";
 
@@ -42,8 +49,8 @@ export function useResolvedAppearance(): "dark" | "light" {
  * The window drawn large in a theme, with real words: the sidebar's chats and how each stands, a
  * sent message, an answer, its code (keyword, function, type, number, string, comment) and a diff
  * in plain ink on its tints (as the Changes view draws one), the terminal's colours, and the
- * message box with the caret and the button that acts. Painted from the theme's own tokens, so a
- * classic shows every colour it carries.
+ * message box with the caret and the send button. Painted from the theme's own tokens, so a classic
+ * shows every colour it carries.
  */
 function Stage({
   id,
@@ -55,7 +62,7 @@ function Stage({
   return (
     <div className="theme-stage" style={swatch(id, appearance)} aria-hidden="true">
       <div className="theme-stage-side">
-        <span className="theme-stage-wing">
+        <span className="theme-stage-ghost">
           <Logo size={18} />
         </span>
         <span className="theme-stage-chat" data-on="">

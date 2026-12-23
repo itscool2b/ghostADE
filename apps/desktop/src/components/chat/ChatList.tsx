@@ -619,7 +619,7 @@ export function ChatList({
           Finishing the last session
         </p>
       ) : null}
-      <div className="chat-project-scroll">
+      <div className="chat-project-scroll" data-glide="">
         {waiting.length > 0 ? (
           <section className="chat-attention" aria-label="Needs you">
             <h2 className="chat-section-label">

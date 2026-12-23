@@ -105,7 +105,7 @@
   --g-terminal-selection: #203a5a;
   --g-color-scheme: dark;
   --g-volt-tint: rgb(140 195 255 / 0.12);
-  --g-scrim: rgb(0 0 0 / 0.7);
+  --g-scrim: rgb(3 5 9 / 0.66);
   --g-diff-add-line: rgb(95 213 152 / 0.1);
   --g-diff-add-word: rgb(95 213 152 / 0.24);
   --g-diff-del-line: rgb(253 119 114 / 0.1);
@@ -478,7 +478,7 @@
   --g-terminal-selection: #cfe5ff;
   --g-color-scheme: light;
   --g-volt-tint: rgb(26 101 196 / 0.08);
-  --g-scrim: rgb(11 24 48 / 0.42);
+  --g-scrim: rgb(196 214 236 / 0.72);
   --g-diff-add-line: #e9f6ef;
   --g-diff-add-word: #c5e8d3;
   --g-diff-del-line: #fdeeee;
@@ -595,7 +595,7 @@
     --g-terminal-selection: #cfe5ff;
     --g-color-scheme: light;
     --g-volt-tint: rgb(26 101 196 / 0.08);
-    --g-scrim: rgb(11 24 48 / 0.42);
+    --g-scrim: rgb(196 214 236 / 0.72);
     --g-diff-add-line: #e9f6ef;
     --g-diff-add-word: #c5e8d3;
     --g-diff-del-line: #fdeeee;

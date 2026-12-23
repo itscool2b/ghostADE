@@ -7,6 +7,7 @@ import "./context-panel.css";
 import "./diagnostics.css";
 import "./motion.css";
 import "./art.css";
+import { glideChosen } from "@ghost/ui/graphite";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -22,6 +23,7 @@ import { acceptLegal } from "./lib/legal";
 import { installProfileEvents } from "./lib/profiles";
 import { StreamStore } from "./lib/session";
 import { setMotionPreference, setupApi } from "./lib/setup";
+import { watchPresses } from "./lib/turn";
 import { WorkspaceStore, workspaceApi } from "./lib/workspace";
 
 // The platform before the first paint: type weights are tuned per platform (tokens.css), and a
@@ -33,6 +35,8 @@ import { WorkspaceStore, workspaceApi } from "./lib/workspace";
     preview ?? (/Mac/.test(agent) ? "macos" : /Windows/.test(agent) ? "windows" : "linux");
 }
 initializeAppearance();
+watchPresses();
+glideChosen();
 installProfileEvents();
 const store = new StreamStore({ start: startDemoStream, cancel: cancelDemoStream });
 const chats = new AppStore(tauriTransport);

@@ -201,6 +201,7 @@ export function TerminalPanel({
       <header className="terminal-panel-header">
         <div
           className="terminal-panel-tabs"
+          data-glide=""
           role="tablist"
           aria-label="Terminals"
           onKeyDown={(event) => {

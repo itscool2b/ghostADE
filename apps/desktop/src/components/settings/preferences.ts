@@ -1,11 +1,7 @@
 import { setMotionPreference } from "@ghost/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetupAction, SetupPreferences, SetupSnapshot } from "../../bindings";
-import {
-  setAppearancePreference,
-  setTextSizePreference,
-  setThemePreference,
-} from "../../lib/appearance";
+import { setLook, setTextSizePreference } from "../../lib/appearance";
 import { setKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { errorMessage } from "../../lib/errors";
 import type { SetupApi } from "../../lib/setup";
@@ -169,8 +165,7 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
 
 /** Paints what the pages show, so a choice applies before its save returns. */
 function paint(preferences: SetupPreferences): void {
-  setAppearancePreference(preferences.appearance);
-  setThemePreference(preferences.theme);
+  setLook(preferences.appearance, preferences.theme);
   setTextSizePreference(preferences.text_size);
   setMotionPreference(preferences.motion);
   setKeepStepsOpen(preferences.general.keep_steps_open);

@@ -434,6 +434,7 @@ export function ChangesPanel({
         </h2>
         <div
           className="context-panel-tabs"
+          data-glide=""
           role="tablist"
           aria-label="Chat context"
           onKeyDown={(event) => {

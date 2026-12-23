@@ -5,6 +5,7 @@
  */
 
 export { createFrameClock, type FrameClock, type FrameHost, frameClock } from "../frameClock";
+export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
 export { AGENT_LOGOS, type AgentLogo as AgentLogoData, agentLogo } from "./agentLogos";
@@ -48,6 +49,7 @@ export {
   type PixelRect,
 } from "./pixels";
 export { StatusDot, type StatusDotProps, type StatusTone } from "./StatusDot";
+export { swatch, themeColors } from "./swatch";
 export {
   ANSI_NAMES,
   BASE_THEME_BLURB,

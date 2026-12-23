@@ -626,13 +626,13 @@ details.setup-install-review[open] > summary::before {
   min-width: 0;
   min-height: 0;
   /* It slides in from its side, whether the person or the agent opened it. */
-  animation: ui-pane-in var(--g-dur-panel) var(--g-ease) both;
+  animation: ui-pane-in var(--g-dur-glide) var(--g-ease-glide) both;
 }
 
 @keyframes ui-pane-in {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(var(--g-space-32));
   }
 }
 
@@ -906,6 +906,8 @@ details.setup-install-review[open] > summary::before {
  */
 .chat-sidebar {
   position: relative;
+  /* Every row's fill lies under the words of all of them (the rows' ::before, below). */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -990,7 +992,6 @@ details.setup-install-review[open] > summary::before {
 .chat-rail-chat,
 .chat-see-all {
   position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
@@ -1532,7 +1533,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-row[aria-current="true"]::after {
-  border-color: var(--g-fg-2);
+  border-color: var(--g-accent-line);
 }
 
 /* A quick sweep over the list leaves it quiet. Pause to see one agent without shifting titles. */
@@ -1556,15 +1557,15 @@ details.setup-install-review[open] > summary::before {
 }
 
 /*
- * The open chat: the pressed step of ink, flat, as the Grok Bot app marks its open conversation.
- * It settles in under the row it moves to and eases out of the one it leaves.
+ * The open chat: the wash of what is chosen, which slides from the chat that was open to the one
+ * that is (glide.ts).
  */
 :is(.chat-row, .chat-rail-chat)[aria-current="true"] {
   color: var(--g-fg-1);
 }
 
 :is(.chat-row, .chat-rail-chat)[aria-current="true"]::before {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
 }
@@ -2321,18 +2322,6 @@ details.setup-install-review[open] > summary::before {
   padding: var(--g-space-4);
   gap: 0;
   transform-origin: 100% 0;
-  animation-name: chat-menu-in;
-}
-
-@keyframes chat-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .chat-session-info {
@@ -2484,23 +2473,11 @@ details.setup-install-review[open] > summary::before {
   line-height: var(--g-leading-ui);
   font-weight: var(--g-weight-regular);
   text-align: left;
-  animation: chat-popover-in var(--g-dur-base) var(--g-ease) both;
 }
 
 .chat-popover-panel p {
   margin: 0;
   color: var(--g-fg-2);
-}
-
-@keyframes chat-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 /* ---------- Banners (6.8) ---------- */
@@ -3053,15 +3030,14 @@ details.setup-install-review[open] > summary::before {
 }
 
 .palette-scopes > button {
+  position: relative;
   height: var(--g-control);
   padding: 0 var(--g-space-12);
   border-radius: var(--g-radius-pill);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    color var(--g-dur-fast) var(--g-ease);
+  transition: color var(--g-dur-fast) var(--g-ease);
 }
 
 @media (hover: hover) {
@@ -3070,11 +3046,25 @@ details.setup-install-review[open] > summary::before {
   }
 }
 
-/* The chosen scope is a flat step of ink, like the panel's tabs; white stays for primary actions. */
 .palette-scopes > button[aria-pressed="true"] {
-  background-color: var(--g-glass-control-hover);
   color: var(--g-fg-1);
   font-weight: var(--g-weight-medium);
+}
+
+/* The chosen scope and the chosen result wear the wash of what is chosen, which slides (glide.ts). */
+:is(.palette-scopes > button, .palette-results > [role="option"])::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
+:is(
+  .palette-scopes > button[aria-pressed="true"],
+  .palette-results > [aria-selected="true"]
+)::before {
+  background-color: var(--g-chosen);
 }
 
 .palette-scopes label {
@@ -3102,6 +3092,7 @@ details.setup-install-review[open] > summary::before {
  * grey on the same line, and Enter's keycap on the chosen one.
  */
 .palette-results > [role="option"] {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
@@ -3120,9 +3111,7 @@ details.setup-install-review[open] > summary::before {
   flex: none;
 }
 
-/* The chosen result is a step of ink, as a menu's row under the hand (3.7). */
 .palette-results > [aria-selected="true"] {
-  background-color: var(--g-glass-control-hover);
   color: var(--g-fg-2);
 }
 
@@ -3216,7 +3205,9 @@ details.setup-install-review[open] > summary::before {
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   pointer-events: auto;
-  animation: ui-toast-in var(--g-dur-panel) var(--g-ease-quint) both;
+  animation:
+    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
+    ui-toast-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 /*
@@ -3314,15 +3305,10 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-3);
 }
 
-/* Arriving from the window's edge, a few pixels and a fade. */
+/* Arriving from the window's edge, and it gives a hair as it stops. */
 @keyframes ui-toast-in {
   from {
-    opacity: 0;
-    transform: translateX(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateX(var(--g-space-48)) scale(0.96);
   }
 }
 

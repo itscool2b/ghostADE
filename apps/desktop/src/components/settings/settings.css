@@ -132,7 +132,6 @@
 
 .settings-identity > svg {
   flex: none;
-  color: var(--g-fg-1);
 }
 
 .settings-identity p {
@@ -544,6 +543,7 @@
  */
 .settings-sidebar {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 0 0 var(--ui-sidebar-width);
   flex-direction: column;
@@ -555,7 +555,6 @@
   position: absolute;
   top: 14px;
   left: 20px;
-  color: var(--g-fg-1);
   pointer-events: none;
 }
 
@@ -564,15 +563,12 @@
 }
 
 /*
- * One row style with the chat sidebar (6.2): the fill is a layer under the words that fades in and
- * grows from 96%, so the hand lands softly; pressed, it steps to surface-3 at once; the open page
- * keeps a surface-3 fill that settles in under the row it moves to and eases out of the one it
- * leaves.
+ * One row style with the chat sidebar (6.2): the fill is a layer under the words of every row, and
+ * the open page's is the wash of what is chosen, which slides to the next page (glide.ts).
  */
 .settings-back,
 .settings-sidebar nav button {
   position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
@@ -670,13 +666,13 @@
   outline-offset: -2px;
 }
 
-/* The open page: a flat step of ink, no rim and no shadow, as the open chat is. */
+/* The open page, as the open chat is. */
 .settings-sidebar nav button[aria-current] {
   color: var(--g-fg-1);
 }
 
 .settings-sidebar nav button[aria-current]::before {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
 }
@@ -804,8 +800,10 @@
   width: 56%;
 }
 
+/* The chosen row: its words in ink on the wash of what is chosen, which reaches past them. */
 .theme-window-row[data-on] {
   background-color: var(--swatch-fg);
+  box-shadow: 0 0 0 1.5cqw var(--swatch-chosen);
 }
 
 .theme-window-pane {
@@ -827,7 +825,7 @@
   width: 40%;
   height: 10%;
   border-radius: var(--g-radius-pill);
-  background-color: color-mix(in srgb, var(--swatch-fg) 12%, var(--swatch-pane));
+  background-color: var(--swatch-paper);
 }
 
 .theme-window-line {
@@ -897,7 +895,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 12%, transparent);
 }
 
-/* A colorway's colour, as small as it is in the app: the caret. */
+/* A theme's colour where the app has it: the caret, the send button, the sent message. */
 .theme-window-caret {
   width: 0.9cqw;
   height: 46%;
@@ -974,10 +972,9 @@
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-4) var(--g-space-4);
 }
 
-.theme-stage-wing {
+.theme-stage-ghost {
   display: flex;
   margin: 0 0 var(--g-space-12) var(--g-space-6);
-  color: var(--swatch-fg);
 }
 
 .theme-stage-chat {
@@ -999,7 +996,7 @@
 }
 
 .theme-stage-chat[data-on] {
-  background-color: color-mix(in srgb, var(--swatch-fg) 9%, transparent);
+  background-color: var(--swatch-chosen);
   color: var(--swatch-fg);
 }
 
@@ -1062,7 +1059,7 @@
   padding: var(--g-space-4) var(--g-space-12);
   overflow: hidden;
   border-radius: var(--g-radius-12);
-  background-color: color-mix(in srgb, var(--swatch-fg) 10%, var(--swatch-pane));
+  background-color: var(--swatch-paper);
   color: var(--swatch-fg);
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -56,12 +56,12 @@
   --ui-tray-fill: var(--g-surface-1);
 
   /*
-   * Paper and the ink on it, for the sent message: in dark a soft step of the theme's ink over the
-   * pane (10%, quieter than the Grok Bot app's 18, so a long thread is not striped with grey
-   * blocks), with the ink itself for the words. Set here, on the root, because the block redefines
-   * the text tokens for what sits inside it.
+   * Paper and the ink on it, for the sent message: what you said is yours, so it wears a wash of the
+   * theme's mark over the pane (light blue in Ghost's own, grey in a theme with no colour), with the
+   * ink itself for the words. Set here, on the root, because the block redefines the text tokens for
+   * what sits inside it.
    */
-  --ui-paper: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
 
   /*
@@ -103,12 +103,9 @@
   background-color: transparent;
 }
 
-/*
- * The sent message in light: the same soft step of ink as in dark, a little fainter on white (7%),
- * with the ink for its words. Solid black blocks (the Grok Bot app's own) striped a long thread.
- */
+/* The sent message in light: the same wash, a little fainter on white. */
 :root[data-theme="light"] {
-  --ui-paper: color-mix(in srgb, var(--g-fg-1) 7%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-accent-line) 11%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
   /* On white panes the first surface is white too; the tray takes the next step. */
   --ui-tray-fill: var(--g-surface-2);

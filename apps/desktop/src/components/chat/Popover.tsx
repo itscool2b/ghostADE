@@ -6,8 +6,8 @@ import { focusPickerChoice } from "./PickerChoices";
  * swaps the platform tooltip for Graphite's (4.6): a small surface-3 label that fades in after
  * 500ms of hover. `onOpenChange` lets a parent follow the open state.
  *
- * The panel rises in as it opens and settles out as it closes (motion.css); focus moves at once,
- * and with reduced motion it simply closes.
+ * The panel grows out of its button as it opens and goes back toward it as it closes (motion.css);
+ * focus moves at once, and with reduced motion it simply opens and closes.
  */
 export function Popover({
   label,
@@ -104,6 +104,7 @@ export function Popover({
       ref={root}
       className={`chat-popover ${className}`}
       onToggle={(event) => {
+        if (event.currentTarget.open) growFromButton(event.currentTarget);
         setOpen(event.currentTarget.open);
         onOpenChange?.(event.currentTarget.open);
       }}
@@ -122,6 +123,24 @@ export function Popover({
       </section>
     </details>
   );
+}
+
+/** The panel's origin is its button's middle, or the edge of the panel nearest to it. */
+function growFromButton(details: HTMLDetailsElement): void {
+  const button = details.querySelector(":scope > summary")?.getBoundingClientRect();
+  const panel = details.querySelector<HTMLElement>(":scope > .chat-popover-panel");
+  if (!button || !panel) return;
+  // Where the panel is laid out, not where its own arrival draws it.
+  let [left, top] = [panel.offsetLeft, panel.offsetTop];
+  if (panel.offsetParent) {
+    const ground = panel.offsetParent.getBoundingClientRect();
+    left += ground.left + panel.offsetParent.clientLeft;
+    top += ground.top + panel.offsetParent.clientTop;
+  }
+  const within = (value: number, size: number) => Math.round(Math.min(Math.max(value, 0), size));
+  const x = within(button.left + button.width / 2 - left, panel.offsetWidth);
+  const y = within(button.top + button.height / 2 - top, panel.offsetHeight);
+  panel.style.transformOrigin = `${x}px ${y}px`;
 }
 
 function closing(details: HTMLDetailsElement): boolean {

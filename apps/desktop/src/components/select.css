@@ -81,11 +81,14 @@
   font-weight: var(--g-weight-regular);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
-  animation: ui-select-in var(--g-dur-base) var(--g-ease) both;
+  transform-origin: 0 0;
+  animation:
+    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
+    ui-menu-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 .ui-select-list[data-side="top"] {
-  animation-name: ui-select-in-up;
+  transform-origin: 0 100%;
 }
 
 .ui-select-group {
@@ -128,20 +131,6 @@
 
 .ui-select-option[aria-disabled="true"] {
   color: var(--g-fg-4);
-}
-
-@keyframes ui-select-in {
-  from {
-    opacity: 0;
-    transform: translateY(-2px);
-  }
-}
-
-@keyframes ui-select-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

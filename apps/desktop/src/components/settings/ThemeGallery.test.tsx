@@ -3,13 +3,13 @@ import {
   GRAPHITE_THEMES,
   THEME_IDS,
   THEMES,
+  themeColors,
   themeTokens,
 } from "@ghost/ui/graphite";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AppearanceModes } from "./AppearanceModes";
 import { ThemeGallery } from "./ThemeGallery";
-import { themeColors } from "./ThemeWindow";
 
 const markup = (value: (typeof THEME_IDS)[number], disabled = false) =>
   renderToStaticMarkup(<ThemeGallery value={value} disabled={disabled} onChange={() => {}} />);
@@ -79,7 +79,7 @@ describe("Settings' theme gallery", () => {
     expect(stage("aura")).toContain(`--swatch-window:${base.window}`);
     expect(stage("aura")).toContain(`--swatch-pane:${base.bg}`);
     expect(stage("aura")).toContain(`--swatch-raised:${base.overlay}`);
-    expect(stage("aura")).toContain(`--swatch-accent:${base.primary}`);
+    expect(stage("aura")).toContain(`--swatch-accent:${base.accent}`);
     for (const theme of THEMES) {
       const tokens = themeTokens(theme.dark, "dark");
       const style = stage(theme.id);
@@ -87,8 +87,8 @@ describe("Settings' theme gallery", () => {
       expect(style, theme.id).toContain(`--swatch-pane:${tokens["glass-layer"]}`);
       expect(style, theme.id).toContain(`--swatch-raised:${tokens["glass-pop"]}`);
       expect(style, theme.id).toContain(`--swatch-fg:${tokens["fg-1"]}`);
-      expect(style, theme.id).toContain(`--swatch-accent:${tokens.primary}`);
-      expect(style, theme.id).toContain(`--swatch-mark:${tokens.volt}`);
+      expect(style, theme.id).toContain(`--swatch-accent:${tokens.accent}`);
+      expect(style, theme.id).toContain(`--swatch-mark:${tokens["accent-line"]}`);
       expect(style, theme.id).toContain(`--swatch-type:${tokens["code-type"]}`);
     }
     // The drawing names the theme it shows, with its sentence, for the eye only.

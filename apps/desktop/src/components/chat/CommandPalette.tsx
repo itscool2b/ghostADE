@@ -216,7 +216,7 @@ export function CommandPalette({
           }}
         />
       </div>
-      <section className="palette-scopes" aria-label="Search scope">
+      <section className="palette-scopes" data-glide="" aria-label="Search scope">
         {scopes.map((value) => (
           <button
             key={value}
@@ -249,6 +249,7 @@ export function CommandPalette({
       ) : null}
       <div
         className="palette-results"
+        data-glide=""
         id={listId}
         role="listbox"
         aria-label="Search results"

@@ -9,7 +9,9 @@
 .row-menu {
   position: fixed;
   z-index: 50;
-  animation: row-menu-in var(--g-dur-base) var(--g-ease-quint) both;
+  animation:
+    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
+    ui-menu-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 .row-menu .g-menu-item {
@@ -39,17 +41,6 @@
   flex: none;
   margin-left: auto;
   color: var(--g-fg-3);
-}
-
-@keyframes row-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

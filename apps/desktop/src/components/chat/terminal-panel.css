@@ -72,8 +72,9 @@
   scrollbar-width: none;
 }
 
-/* Quiet pills; with no track behind them, the open tab takes the active glass fill. */
+/* Quiet pills, no track behind them; the open tab wears the wash of what is chosen (glide.ts). */
 .terminal-panel-tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -89,9 +90,15 @@
   font-weight: var(--g-weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    color var(--g-dur-fast) var(--g-ease);
+  transition: color var(--g-dur-fast) var(--g-ease);
+}
+
+.terminal-panel-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
 }
 
 @media (hover: hover) {
@@ -101,8 +108,11 @@
 }
 
 .terminal-panel-tab[aria-selected="true"] {
-  background-color: var(--g-glass-control-active);
   color: var(--g-fg-1);
+}
+
+.terminal-panel-tab[aria-selected="true"]::before {
+  background-color: var(--g-chosen);
 }
 
 .terminal-panel-tab-title {
@@ -112,8 +122,9 @@
 }
 
 /* An ended shell reads as a still dot: grey when it exited, red when it failed. */
-.terminal-panel-tab:is([data-state="finished"], [data-state="failed"])::before {
+.terminal-panel-tab:is([data-state="finished"], [data-state="failed"])::after {
   content: "";
+  order: -1;
   flex: none;
   width: 6px;
   height: 6px;
@@ -121,7 +132,7 @@
   border-radius: var(--g-radius-pill);
 }
 
-.terminal-panel-tab[data-state="failed"]::before {
+.terminal-panel-tab[data-state="failed"]::after {
   background-color: var(--g-red);
 }
 

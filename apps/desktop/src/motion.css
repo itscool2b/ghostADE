@@ -1,7 +1,8 @@
 /*
  * The app's interaction motion follows docs/design/visual-language.md. Only transform
- * (and `translate`) and opacity ever move; colour may cross-fade, nothing changes layout, nothing
- * idles, and every rule here stands still under reduced motion (the OS setting or the app's own).
+ * (and `translate`) and opacity ever move; colour may cross-fade, nothing changes layout, and every
+ * rule here stands still under reduced motion (the OS setting or the app's own). What is picked up
+ * and set down goes on a spring (--g-ease-spring); what only travels goes on the glide.
  *
  * This sheet loads after the shell's, so at equal specificity it wins over shell.css and chat.css;
  * component sheets keep their own motion next to their rules.
@@ -29,16 +30,23 @@
 /* ------------------------------------------------------------- popovers and dialogs */
 
 /*
- * Popovers grow out of their trigger: the composer's open upward from its left, the header menu
- * and the worktree chip's open downward (their own sheets set the origin and the direction), all
- * with the panel's quint over 200ms from 96%.
+ * Menus and popovers grow out of the button that opened them: Popover.tsx says where the button's
+ * middle is, and a sheet's own origin stands until it has.
  */
 .chat-popover-panel {
   transform-origin: 0 100%;
-  animation-timing-function: var(--g-ease-quint);
+  animation:
+    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
+    ui-menu-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
-/* Closing, a popover settles back the same 2px as it fades, faster than it came (Popover.tsx). */
+@keyframes ui-menu-in {
+  from {
+    transform: scale(0.9);
+  }
+}
+
+/* Closing, a popover goes back toward its button as it fades, faster than it came (Popover.tsx). */
 .chat-popover[data-closing] > .chat-popover-panel {
   animation: ui-popover-out var(--g-dur-exit) var(--g-ease-out) both;
   pointer-events: none;
@@ -51,7 +59,7 @@
   }
   to {
     opacity: 0;
-    transform: translateY(2px);
+    transform: scale(0.96);
   }
 }
 
@@ -61,9 +69,11 @@
   transition-property: background-color, box-shadow, color, opacity;
 }
 
-/* A dialog lifts out of the scrim; the scrim itself fades in under it. */
+/* A dialog lifts out of the haze, which fades in under it. */
 .g-dialog[open] {
-  animation: ui-dialog-in var(--g-dur-panel) var(--g-ease-quint) both;
+  animation:
+    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
+    ui-dialog-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 .g-dialog[open]::backdrop {
@@ -72,12 +82,7 @@
 
 @keyframes ui-dialog-in {
   from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateY(var(--g-space-16)) scale(0.96);
   }
 }
 
@@ -105,17 +110,53 @@
   }
 }
 
+/* ------------------------------------------------------------------------ the look */
+
+/*
+ * The window turns to another look from where the hand is (lib/turn.ts): pictures of the old look
+ * and the new one lie over each other whole, and the script cuts the one on top to a circle. A press
+ * goes to the page itself meanwhile, and the ghost stays in the picture instead of flying.
+ */
+:root[data-turn]::view-transition {
+  pointer-events: none;
+}
+
+:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-old(root),
+:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-turn="shrink"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+:root[data-turn="fade"]::view-transition-old(root),
+:root[data-turn="fade"]::view-transition-new(root) {
+  animation-duration: var(--g-dur-dissolve);
+  animation-timing-function: var(--g-ease);
+}
+
+:root[data-turn] :is(.launch-art-ghost, .new-chat-ghost) {
+  view-transition-name: none;
+}
+
+/* The new look is there at once: no control fades to it a beat behind the rest. */
+:root[data-turning] :is(*, ::before, ::after) {
+  transition: none !important;
+}
+
 /* ---------------------------------------------------------------- banners and notices */
 
-/* A banner or a notice arrives once: a 4px drift and a fade, never a slide across the pane. */
+/* A banner or a notice arrives once: a short drift and a fade, never a slide across the pane. */
 :is(.chat-banner, .chat-notice, .conversation-notice) {
-  animation: ui-notice-in var(--g-dur-panel) var(--g-ease-quint) both;
+  animation: ui-notice-in var(--g-dur-glide) var(--g-ease-glide) both;
 }
 
 @keyframes ui-notice-in {
   from {
     opacity: 0;
-    transform: translateY(-2px);
+    transform: translateY(calc(var(--g-space-8) * -1));
   }
   to {
     opacity: 1;
@@ -224,21 +265,29 @@
 
 /*
  * A chat that appears while the list is open (a new chat, one moved in, one synced from another
- * device) drops into its place from 6px above and fades in; the rows already there never move.
- * ChatList marks it for 700ms (useArrivals). Hover and the open chat's fill live in shell.css.
+ * device) slides into its place, and the rows and projects under it make room: they start where they
+ * stood and glide down by one row. ChatList marks it for 700ms (useArrivals). Hover and the open
+ * chat's fill live in shell.css.
  */
 .chat-row-container[data-arrived] {
-  animation: ui-row-arrive var(--g-dur-headline) var(--g-ease-quint) both;
+  animation: ui-row-arrive var(--g-dur-glide) var(--g-ease-glide) both;
+}
+
+.chat-row-container[data-arrived] ~ .chat-row-container:not([data-arrived]),
+.chat-project-section:has(.chat-row-container[data-arrived]) ~ .chat-project-section {
+  animation: ui-make-room var(--g-dur-glide) var(--g-ease-glide);
 }
 
 @keyframes ui-row-arrive {
   from {
     opacity: 0;
-    transform: translateY(-2px);
+    transform: translateX(calc(var(--g-space-12) * -1));
   }
-  to {
-    opacity: 1;
-    transform: none;
+}
+
+@keyframes ui-make-room {
+  from {
+    transform: translateY(calc((var(--g-row) + var(--g-space-2)) * -1));
   }
 }
 
@@ -262,35 +311,26 @@
 
 /* ----------------------------------------------------------------------- send disc */
 
-/* The disc turns white when there is something to send; its arrow lifts into place once. */
+/* The disc lights when there is something to send, and its arrow springs up into place once. */
 .chat-send:not(:disabled, [data-quiet]) > svg {
-  animation: ui-send-ready var(--g-dur-base) var(--g-ease-out) both;
+  animation: ui-send-ready var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 @keyframes ui-send-ready {
   from {
-    opacity: 0.4;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: translateY(var(--g-space-6)) scale(0.8);
   }
 }
 
-/* A newly chosen model's check settles in. */
+/* A newly chosen model's check springs in. */
 .picker-choices:not([data-layout]) > button > svg {
-  animation: ui-check-in var(--g-dur-fast) var(--g-ease-out) both;
+  animation: ui-check-in var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
 @keyframes ui-check-in {
   from {
     opacity: 0;
-    transform: scale(0.8);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: scale(0.5);
   }
 }
 
@@ -311,10 +351,13 @@
     transform: none;
   }
 
+  .chat-popover-panel,
   .g-dialog[open],
   .g-dialog[open]::backdrop,
   :is(.chat-banner, .chat-notice, .conversation-notice),
   .chat-row-container[data-arrived],
+  .chat-row-container[data-arrived] ~ .chat-row-container,
+  .chat-project-section:has(.chat-row-container[data-arrived]) ~ .chat-project-section,
   .chat-send:not(:disabled, [data-quiet]) > svg,
   .ui-pulse,
   .ui-pulse::after,
@@ -341,6 +384,7 @@
 /* A popover closes at once and a check simply appears. */
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
+    .chat-popover-panel,
     .chat-popover[data-closing] > .chat-popover-panel,
     .picker-choices:not([data-layout]) > button > svg
   ) {

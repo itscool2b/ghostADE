@@ -527,7 +527,7 @@ export function SettingsScreen({
             )}
           </nav>
         ) : (
-          <nav aria-label="Settings sections">
+          <nav aria-label="Settings sections" data-glide="">
             {PAGE_GROUPS.map((group, index) => (
               <Fragment key={group[0]}>
                 {index ? <hr /> : null}

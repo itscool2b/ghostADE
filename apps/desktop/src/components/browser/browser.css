@@ -88,14 +88,26 @@
 }
 
 .browser-tab:hover {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-glass-control);
   color: var(--g-fg-1);
 }
 
+/* The open tab wears the wash of what is chosen, which slides (glide.ts). */
+.browser-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .browser-tab[data-active] {
-  background-color: var(--g-glass-raised);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: transparent;
   color: var(--g-fg-1);
+}
+
+.browser-tab[data-active]::before {
+  background-color: var(--g-chosen);
 }
 
 .browser-tab-button {
@@ -446,7 +458,6 @@
   padding: var(--g-space-4);
   gap: 0;
   transform-origin: 100% 0;
-  animation-name: chat-menu-in;
 }
 
 .browser-menu .browser-menu-actions {

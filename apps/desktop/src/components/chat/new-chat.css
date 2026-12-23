@@ -312,7 +312,6 @@
   left: auto;
   width: min(360px, calc(100vw - 48px));
   transform-origin: 100% 0;
-  animation-name: chat-menu-in;
 }
 
 .new-chat-choices {
@@ -464,7 +463,6 @@
   top: calc(100% + 8px);
   bottom: auto;
   transform-origin: 0 0;
-  animation-name: chat-menu-in;
   /*
    * Its own width, as the composer's other menus have: inside the picker, 100% is the trigger
    * pill's width, and a cap at it squeezed the list into a column that scrolled sideways.
@@ -911,18 +909,6 @@
   top: calc(100% + 8px);
   bottom: auto;
   transform-origin: 0 0;
-  animation-name: new-chat-worktree-in;
-}
-
-@keyframes new-chat-worktree-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .new-chat-worktree-panel {
@@ -1135,7 +1121,6 @@
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
     .new-chat > :is(.new-chat-card, .new-chat-context, .new-chat-below),
-    .new-chat-wing,
     .new-chat-word,
     .new-chat-agent[data-found] .g-agent-mark
   ) {

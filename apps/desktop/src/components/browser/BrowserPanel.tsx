@@ -613,7 +613,7 @@ export function BrowserPanel({
         <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
       <div className="browser-tabs-row">
-        <div className="browser-tabs" role="tablist" aria-label="Tabs">
+        <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
           {tabs.map((entry) => (
             <TabButton
               key={entry.id}

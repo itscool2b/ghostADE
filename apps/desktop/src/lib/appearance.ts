@@ -1,5 +1,6 @@
 import { THEME_IDS } from "@ghost/ui/graphite";
 import type { AppearancePreference, TextSizePreference, ThemePreference } from "../bindings";
+import { turn } from "./turn";
 
 export type ResolvedAppearance = "light" | "dark";
 const PREVIEW_KEY = "auracode.preview.appearance";
@@ -122,6 +123,10 @@ export function createAppearanceController(
 
 let controller: ReturnType<typeof createAppearanceController> | undefined;
 let appliedRevision = -1;
+let system: Media | undefined;
+
+const resolve = (preference: AppearancePreference): ResolvedAppearance =>
+  resolveAppearance(preference, system?.matches ?? false);
 
 /** Call before mounting any view. Production preferences only live in the active Rust profile. */
 export function initializeAppearance(): void {
@@ -154,8 +159,9 @@ export function initializeAppearance(): void {
     paintPalette(theme);
   }
   setTextSizePreference(preview && query.get("textSize") === "compact" ? "compact" : textSize);
+  system = window.matchMedia("(prefers-color-scheme: dark)");
   controller = createAppearanceController(
-    window.matchMedia("(prefers-color-scheme: dark)"),
+    system,
     initial,
     (resolved) => {
       document.documentElement.dataset.theme = resolved;
@@ -188,6 +194,15 @@ export function setAppearancePreference(preference: AppearancePreference): void 
   controller?.set(preference);
 }
 
+/** Paints an appearance and a theme together: the window turns to them from the press (turn.ts). */
+export function setLook(appearance: AppearancePreference, next: ThemePreference): void {
+  initializeAppearance();
+  turn({ appearance: resolve(appearance), theme: next }, () => {
+    setAppearancePreference(appearance);
+    setThemePreference(next);
+  });
+}
+
 /** Ignore a slower snapshot response from before the user's latest saved preference. */
 export function applySetupAppearance(preferences: {
   readonly appearance: AppearancePreference;
@@ -197,8 +212,7 @@ export function applySetupAppearance(preferences: {
 }): void {
   if (preferences.revision < appliedRevision) return;
   appliedRevision = preferences.revision;
-  setAppearancePreference(preferences.appearance);
-  setThemePreference(isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME);
+  setLook(preferences.appearance, isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME);
   setTextSizePreference(preferences.text_size === "compact" ? "compact" : DEFAULT_TEXT_SIZE);
 }
 
