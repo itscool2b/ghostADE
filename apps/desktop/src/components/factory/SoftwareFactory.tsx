@@ -9,6 +9,7 @@ import type {
 } from "../../bindings";
 import { type CoordinatorApi, useProjectCoordination } from "../../lib/coordinator";
 import { FACTORY, factoryStateWords } from "../../lib/factory";
+import { FactoryDrawing } from "../art/Drawings";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Select } from "../Select";
 import { Empty } from "../settings/SettingsRow";
@@ -116,6 +117,7 @@ export function SoftwareFactory({
         <Empty
           title="No project yet"
           testId="factory-no-project"
+          art={<FactoryDrawing />}
           action={
             <button
               type="button"

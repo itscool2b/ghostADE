@@ -1,4 +1,4 @@
-import { AgentMark, Logo } from "@ghost/ui/graphite";
+import { AgentMark, Ghost } from "@ghost/ui/graphite";
 import { Check } from "lucide-react";
 import type { AgentPhase } from "./AgentRow";
 import "./agent-connect.css";
@@ -128,7 +128,7 @@ export function AgentConnect({ agents }: { readonly agents: readonly ConnectAgen
         })}
       </svg>
       <div className="agent-connect-hub">
-        <Logo size={44} />
+        <Ghost look />
       </div>
       {shown.map((agent, index) => {
         const place = places[index] ?? HUB;

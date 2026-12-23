@@ -11,6 +11,7 @@ import type {
 import type { ProjectCoordination } from "../../lib/coordinator";
 import { chatState, KIND_LABELS, routeWords, sourceWords } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
+import { AgentsDrawing } from "../art/Drawings";
 import { Card, Empty, Fold, Section } from "../settings/SettingsRow";
 import { StateMark } from "./StateMark";
 
@@ -110,7 +111,7 @@ export function Agents({
             Reading what each kind of work runs on
           </p>
         ) : routes.length === 0 ? (
-          <Empty title="No agent the factory can use">
+          <Empty title="No agent the factory can use" art={<AgentsDrawing />}>
             Set up an agent in Settings &gt; Agents, or allow one in Settings &gt; Software Factory.
           </Empty>
         ) : (

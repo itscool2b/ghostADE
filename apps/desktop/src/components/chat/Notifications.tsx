@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { BellDrawing } from "../art/Drawings";
 import { Popover } from "./Popover";
 
 /** One notice in the panel: a list item (a toast's row, an agent's update, the repair notice). */
@@ -200,7 +201,10 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
           ))}
         </ul>
       ) : (
-        <p className="chat-inbox-empty">No notifications.</p>
+        <div className="chat-inbox-empty" data-boil-host="">
+          <BellDrawing />
+          <p>No notifications.</p>
+        </div>
       )}
     </Popover>
   );

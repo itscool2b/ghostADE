@@ -5,6 +5,7 @@ import { errorMessage } from "../../lib/errors";
 import { pluginsApi as nativePluginsApi, type PluginsApi } from "../../lib/plugins/api";
 import { PluginLibraryLoader } from "../../lib/plugins/loading";
 import { customizeTransport, type TerminalTransport } from "../../lib/terminal";
+import { SearchDrawing } from "../art/Drawings";
 import { Empty, Notice, Section } from "../settings/SettingsRow";
 import { AgentRows, type OpenAgent } from "./AgentCustomize";
 import "./library.css";
@@ -147,7 +148,7 @@ export function PluginLibraryScreen({
           ) : loading ? (
             <Notice role="status">Looking for your agents…</Notice>
           ) : (
-            <Empty title="Nothing to show">
+            <Empty title="Nothing to show" art={<SearchDrawing />}>
               Look for agents again with the button beside Your agents.
             </Empty>
           )}

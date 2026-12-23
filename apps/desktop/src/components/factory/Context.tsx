@@ -6,6 +6,7 @@ import { type CoordinatorApi, type ProjectCoordination, sourceName } from "../..
 import { errorMessage } from "../../lib/errors";
 import { bytesOf } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
+import { NotesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { Empty, Section } from "../settings/SettingsRow";
 
@@ -251,7 +252,7 @@ function Files({
         </form>
       ) : null}
       {snapshot.files.length === 0 ? (
-        <Empty title="No Context files yet">
+        <Empty title="No Context files yet" art={<NotesDrawing />}>
           Agents add them as they learn, or add one yourself.
         </Empty>
       ) : (

@@ -130,8 +130,9 @@
   gap: var(--g-space-20);
 }
 
-.settings-identity > svg {
+.settings-identity-ghost {
   flex: none;
+  width: 80px;
 }
 
 .settings-identity p {
@@ -551,14 +552,15 @@
   padding: var(--ui-titlebar-height) var(--g-space-12) var(--g-space-16);
 }
 
-.settings-logo {
+.settings-ghost {
   position: absolute;
   top: 14px;
   left: 20px;
+  width: 28px;
   pointer-events: none;
 }
 
-.settings-shell[data-os="macos"] .settings-logo {
+.settings-shell[data-os="macos"] .settings-ghost {
   left: 84px;
 }
 

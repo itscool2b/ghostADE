@@ -35,6 +35,7 @@ import {
   worktreeGap,
 } from "../../lib/instructions";
 import { type SetupApi, setupApi } from "../../lib/setup";
+import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { type ReviewChoice, ReviewDialog } from "./InstructionsReview";
 import { Empty, Fold, Notice, Row, Section, State, Switch } from "./SettingsRow";
@@ -514,7 +515,11 @@ export function InstructionsPanel({
                 />
               </div>
             ) : (
-              <Empty className="instructions-empty" title="No file to edit here">
+              <Empty
+                className="instructions-empty"
+                title="No file to edit here"
+                art={<NotesDrawing />}
+              >
                 None of the agents has an instructions file at this scope.
               </Empty>
             )}

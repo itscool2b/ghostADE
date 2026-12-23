@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CoordinatorRoutine, CoordinatorSnapshot } from "../../bindings";
 import { everyWords, type ProjectCoordination, ROUTINE_PRESETS } from "../../lib/coordinator";
 import { ago } from "../../lib/plugins/format";
+import { AutomationsDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { Card, Empty, Section, Switch } from "../settings/SettingsRow";
@@ -36,7 +37,7 @@ export function Routines({
       }
     >
       {snapshot.routines.length === 0 ? (
-        <Empty title="No routines">
+        <Empty title="No routines" art={<AutomationsDrawing />}>
           Ask the coordinator to keep watching something, or add one here.
         </Empty>
       ) : (

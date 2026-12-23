@@ -104,8 +104,11 @@
   width: 66px;
   height: 66px;
   border-radius: var(--g-radius-18);
-  color: var(--g-fg-1);
   transform: translate(-50%, -50%);
+}
+
+.agent-connect-hub > .g-ghost {
+  width: 42px;
 }
 
 .agent-connect-tile {

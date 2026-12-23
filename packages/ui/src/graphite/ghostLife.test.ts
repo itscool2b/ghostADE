@@ -83,7 +83,10 @@ describe("how the ghost behaves", () => {
   it("sleeps with its eyes shut, and wakes", () => {
     const life = ghostLife(7);
     life.mood("asleep");
-    expect(last(live(life, 3)).pose.glad).toBeLessThan(-0.95);
+    const asleep = last(live(life, 3)).pose;
+    // Two curved lines, not two slits, and no blinking in its sleep.
+    expect(asleep.glad).toBeLessThan(-0.95);
+    expect(live(life, 12).every(({ pose }) => pose.shut < 0.05)).toBe(true);
     life.mood("idle");
     const awake = last(live(life, 3.5));
     expect(awake.pose.glad).toBeGreaterThan(-0.05);
@@ -96,6 +99,15 @@ describe("how the ghost behaves", () => {
     expect(pose.ripple).toBe(0);
     expect(stance.y).toBe(0);
     expect(stance.lean).toBe(0);
+  });
+
+  it("falls asleep all the way before a calm one rests", () => {
+    const life = ghostLife(12);
+    life.calm(true);
+    life.mood("asleep");
+    let moment = life.step(FRAME);
+    while (moment.rest === 0) moment = life.step(FRAME);
+    expect(moment.pose.glad).toBeLessThan(-0.99);
   });
 
   it("says how long a calm ghost will do nothing, so nothing need be drawn until then", () => {

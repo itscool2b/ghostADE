@@ -16,7 +16,7 @@
   padding: var(--g-space-24) var(--g-space-16) var(--g-space-24) var(--g-space-24);
 }
 
-.remote-status > .boil {
+.remote-status > .drawing {
   --line: 1.6;
 }
 
@@ -42,12 +42,8 @@
 }
 
 /* Off, the drawing steps back with its links. */
-.remote-status:where([data-reach="off"]) > .boil {
+.remote-status:where([data-reach="off"]) > .drawing > .boil {
   color: var(--g-fg-4);
-}
-
-.remote-status[data-reach="off"] > .boil .ink {
-  color: var(--g-fg-3);
 }
 
 @media (max-width: 880px) {
@@ -55,7 +51,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .remote-status > .boil {
+  .remote-status > .drawing {
     display: none;
   }
 }
@@ -272,7 +268,7 @@
   padding: var(--g-space-8) 0 var(--g-space-4);
 }
 
-.remote-paired > .boil {
+.remote-paired > .drawing {
   --line: 1.6;
   width: 240px;
 }

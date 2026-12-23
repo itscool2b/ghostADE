@@ -197,10 +197,10 @@ function open({ wide: r, half: h }: Eye): Pair[] {
 }
 
 function arch({ wide }: Eye): Pair[] {
-  const line = wide * 0.56;
-  const out = wide * 1.32 + line;
-  const inside = wide * 1.32 - line;
-  const middle = wide * 1.32;
+  const line = wide * 0.5;
+  const out = wide * 1.14 + line;
+  const inside = wide * 1.14 - line;
+  const middle = wide * 1.14;
   const q = QUARTER;
   const legs = -wide * 0.42;
   return [
@@ -243,8 +243,10 @@ function eye(shape: Eye, side: number, { look, shut, glad }: GhostPose): string 
   // The eye on the far side of a look narrows a little, as on something round.
   const narrow = 1 - 0.1 * Math.max(0, look[0] * side);
   const up = 1 - 0.93 * Math.max(0, Math.min(1, shut));
-  const cx = middle[0] + look[0] * LOOK[0];
-  const cy = middle[1] + look[1] * LOOK[1];
+  // Curved, they stand a little further apart, so the two arches never meet.
+  const apart = Math.min(1, Math.abs(glad)) * wide * 0.32 * side;
+  const cx = middle[0] + look[0] * LOOK[0] + ACROSS[0] * apart;
+  const cy = middle[1] + look[1] * LOOK[1] + ACROSS[1] * apart;
   const at = ([along, across]: Pair) => {
     const a = along * up;
     const b = across * narrow;

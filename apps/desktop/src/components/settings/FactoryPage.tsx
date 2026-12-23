@@ -15,6 +15,7 @@ import {
   ruleWords,
 } from "../../lib/factory";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
+import { AgentsDrawing } from "../art/Drawings";
 import { PreferencesError } from "./GeneralPanel";
 import type { Preferences } from "./preferences";
 import { RouteDialog } from "./RouteDialog";
@@ -190,6 +191,7 @@ export function FactoryPage({
           <Empty
             title="No agent is ready"
             testId="settings-factory-no-agents"
+            art={<AgentsDrawing />}
             action={
               onAgents ? (
                 <button type="button" className="g-button g-button-outline" onClick={onAgents}>

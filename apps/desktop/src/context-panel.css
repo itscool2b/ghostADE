@@ -176,6 +176,19 @@
   color: var(--g-fg-3);
 }
 
+/* Nothing changed: its drawing over the line that says so. */
+.changes-none {
+  display: grid;
+  justify-items: center;
+  gap: var(--g-space-16);
+  padding: var(--g-space-48) var(--g-space-16) var(--g-space-32);
+  text-align: center;
+}
+
+.changes-none > p {
+  margin: 0;
+}
+
 .changes-warnings,
 .changes-warning {
   margin: 0 0 var(--g-space-12);

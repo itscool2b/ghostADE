@@ -22,6 +22,7 @@ import {
 import { hasProcess, type Transcript } from "../../lib/chat/transcript";
 import type { ComposerTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
+import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
 import { DiffBlock, type HunkChange } from "./DiffBlock";
@@ -587,12 +588,15 @@ export function ChangesPanel({
                 </section>
               ) : null}
               {!busy && checkpoint && snapshot?.files.length === 0 ? (
-                <p className="changes-empty">
-                  No file changes since this checkpoint.
-                  {scope && onEditFrom ? (
-                    <EditThisMessage onEdit={() => onEditFrom(scope)} />
-                  ) : null}
-                </p>
+                <div className="changes-empty changes-none" data-boil-host="">
+                  <ChangesDrawing />
+                  <p>
+                    No file changes since this checkpoint.
+                    {scope && onEditFrom ? (
+                      <EditThisMessage onEdit={() => onEditFrom(scope)} />
+                    ) : null}
+                  </p>
+                </div>
               ) : null}
               {checkpoint?.warnings.length ? (
                 <details className="changes-warnings">

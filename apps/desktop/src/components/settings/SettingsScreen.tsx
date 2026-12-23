@@ -1,4 +1,4 @@
-import { Keycap, Logo } from "@ghost/ui/graphite";
+import { Ghost, Keycap } from "@ghost/ui/graphite";
 import {
   ArrowLeft,
   BookOpen,
@@ -470,9 +470,11 @@ export function SettingsScreen({
     ) : null;
   return (
     <div className="settings-shell g-root" data-os={info.os}>
-      <aside className="settings-sidebar" aria-label="Settings navigation">
+      <aside className="settings-sidebar" aria-label="Settings navigation" data-ghost-near="">
         <div className="settings-drag" data-tauri-drag-region="" />
-        <Logo size={32} className="settings-logo" />
+        <span className="settings-ghost">
+          <Ghost look="near" calm />
+        </span>
         <button type="button" className="settings-back" onClick={onBack}>
           <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
         </button>
@@ -564,7 +566,9 @@ export function SettingsScreen({
         <div className="settings-content">
           {page === "about" ? (
             <header className="settings-head settings-identity">
-              <Logo size={64} />
+              <span className="settings-identity-ghost">
+                <Ghost look />
+              </span>
               <div>
                 <h1 className="g-statement" ref={heading} tabIndex={-1}>
                   <span className="sr-only">About </span>Ghost ADE

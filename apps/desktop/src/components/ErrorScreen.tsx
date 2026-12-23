@@ -1,4 +1,4 @@
-import { CopyButton, Logo } from "@ghost/ui/graphite";
+import { CopyButton, Ghost } from "@ghost/ui/graphite";
 import type { ReactNode } from "react";
 import { DataPath, Notices } from "./InfoCard";
 import "./ErrorScreen.css";
@@ -33,7 +33,9 @@ export function ErrorScreen({
     <main className="error-screen g-root">
       <div className="error-drag" data-tauri-drag-region="" />
       <section className="error-panel">
-        <Logo className="error-logo" size={56} label="Ghost" />
+        <span className="error-ghost" role="img" aria-label="Ghost">
+          <Ghost look calm />
+        </span>
         <div className="error-message">
           <h1>{title}</h1>
           <p role="alert">{message}</p>

@@ -1517,8 +1517,7 @@
   text-align: center;
 }
 
-.g-empty > :where(.boil) {
-  width: 112px;
+.g-empty > :where(.drawing) {
   margin-bottom: var(--g-space-12);
 }
 

@@ -119,6 +119,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/tourPreview").then(({ mountTourPreview }) =>
           mountTourPreview(container),
         );
+      else if (mode === "ghost")
+        void import("./dev/ghostPreview").then(({ mountGhostPreview }) =>
+          mountGhostPreview(container),
+        );
       else if (mode === "agent-marks")
         void import("./dev/agentMarksPreview").then(({ mountAgentMarksPreview }) =>
           mountAgentMarksPreview(container),

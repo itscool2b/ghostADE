@@ -293,10 +293,6 @@
   padding-top: var(--g-space-48);
 }
 
-.chat-empty > .boil {
-  width: 112px;
-}
-
 .chat-transcript .chat-empty > .chat-centered {
   padding-top: var(--g-space-16);
 }
@@ -830,8 +826,7 @@ details.setup-install-review[open] > summary::before {
   overflow-wrap: anywhere;
 }
 
-.ui-pane-message > .boil {
-  width: 112px;
+.ui-pane-message > .drawing {
   margin-bottom: var(--g-space-4);
 }
 
@@ -3452,11 +3447,15 @@ details.setup-install-review[open] > summary::before {
   margin: 0;
 }
 
+/* Nothing new: the ghost asleep by its bell, over the one line. */
 .chat-inbox-empty {
-  padding: var(--g-space-4) var(--g-space-16) var(--g-space-8);
+  display: grid;
+  justify-items: center;
+  gap: var(--g-space-12);
+  padding: var(--g-space-24) var(--g-space-16) var(--g-space-20);
 }
 
-.chat-inbox .chat-inbox-empty {
+.chat-inbox .chat-inbox-empty > p {
   color: var(--g-fg-3);
 }
 

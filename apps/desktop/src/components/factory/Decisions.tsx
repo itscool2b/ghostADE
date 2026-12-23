@@ -3,6 +3,7 @@ import type { CoordinatorSnapshot } from "../../bindings";
 import { type ProjectCoordination, sourceName } from "../../lib/coordinator";
 import { bytesOf } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
+import { DecisionsDrawing } from "../art/Drawings";
 import { Card, Empty, Section } from "../settings/SettingsRow";
 
 /**
@@ -56,7 +57,7 @@ export function Decisions({
         </button>
       </form>
       {snapshot.decisions.length === 0 ? (
-        <Empty title="Nothing decided yet">
+        <Empty title="Nothing decided yet" art={<DecisionsDrawing />}>
           The coordinator records what you approve; you can record a decision here too.
         </Empty>
       ) : (

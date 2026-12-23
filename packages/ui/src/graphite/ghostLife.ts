@@ -197,7 +197,8 @@ export function ghostLife(seed = 1): GhostLife {
       const spin = cheering ? Math.cos(2 * Math.PI * smooth(within((cheer - 0.08) / 0.56))) : 1;
       const long = flat * 0.09;
       const squash = Math.max(-0.2, Math.min(0.24, give.at));
-      const shut = Math.max(blink, drowsy) * (1 - glad);
+      // Falling asleep its eyes close to a line, which then curves down and stays; no blinks there.
+      const shut = Math.max(blink * (1 - drowsy), Math.sin(Math.PI * drowsy)) * (1 - glad);
       const settled = (value: Spring, to: number, near: number) =>
         Math.abs(value.at - to) < near && Math.abs(value.speed) < near * 12;
       const quick =
@@ -209,7 +210,13 @@ export function ghostLife(seed = 1): GhostLife {
         !settled(turn, way, 0.004) ||
         !settled(windX, wx, 2) ||
         Math.abs(glad) > 0.01;
-      const still = calm && !quick && looking < 0.0004 && ripple < 0.001 && settled(lean, 0, 0.01);
+      const still =
+        calm &&
+        !quick &&
+        looking < 0.0004 &&
+        ripple < 0.001 &&
+        Math.abs(drowsy - (mood === "asleep" ? 1 : 0)) < 0.002 &&
+        settled(lean, 0, 0.01);
       return {
         pose: {
           time: wave,
