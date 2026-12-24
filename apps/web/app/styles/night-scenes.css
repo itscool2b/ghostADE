@@ -1,24 +1,33 @@
 /*
- * What plays on the privacy part's stages (home/Night.tsx), at the desktop's own measures: three
- * sheets of three rows. A row begins with a tile and what it is; its secret is at its other end.
+ * What plays on the privacy part's stages (home/Night.tsx): three sheets of three rows. They are
+ * drawn at the page's own scale and not, like the other scenes, as the app is (--s-app), so a row
+ * in a sheet is as tall as its card says. A row begins with a tile and what it is; its secret is at
+ * its other end.
  */
+.night-art > .scene {
+  zoom: 1;
+  padding: var(--edge);
+}
+.night-art .hand {
+  width: 20px;
+}
 .night-sheet {
   /* What a row keeps to at both of its ends. */
-  --side: 18px;
+  --side: 14px;
   position: relative;
   display: grid;
   grid-template-rows: repeat(3, var(--row));
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
   overflow: clip;
-  border-radius: 16px;
+  border-radius: var(--r-md);
   background: var(--m-raised);
   box-shadow: var(--m-pop);
 }
 .night-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   box-sizing: border-box;
   height: var(--row);
   padding: 0 var(--side);
@@ -30,36 +39,36 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
   background: var(--s-stage);
 }
 .ui .night-tile .glyph {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   color: var(--m-ink);
 }
 .night-name {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 24px;
+  line-height: 20px;
   white-space: nowrap;
 }
 .night-lines {
   display: grid;
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   white-space: nowrap;
 }
 .ui .night-lines .mono {
-  font-size: 14px;
+  font-size: 12px;
 }
 .night-lines .night-name {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 /* One line under another, let down by one at a time. What is let go of is clipped by its window. */
@@ -85,9 +94,9 @@
 .keys-ghost {
   position: absolute;
   z-index: 1;
-  bottom: calc(100% - var(--edge) - 11px);
-  left: calc(var(--edge) + 14px);
-  width: 76px;
+  bottom: calc(100% - var(--edge) - 8px);
+  left: calc(var(--edge) + 10px);
+  width: 56px;
   margin-bottom: calc(-1 * var(--stage));
   padding-bottom: var(--stage);
 }
@@ -97,42 +106,42 @@
   margin-left: auto;
 }
 .keys-dots i {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--m-ink);
 }
 .ui .keys .glyph,
 .ui.keys .glyph {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   color: var(--m-mark);
 }
 
 /* The next request, and under it what became of the one before. */
 .gate-command {
-  --line: 22px;
+  --line: 18px;
   position: relative;
-  height: 22px;
+  height: 18px;
   overflow: clip;
   /* It rolls into its line and out of it without a letter cut in two. */
-  mask-image: linear-gradient(transparent, black 4px, black 18px, transparent);
+  mask-image: linear-gradient(transparent, black 3px, black 15px, transparent);
 }
 .gate-answers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
-  padding: 0 var(--side) 12px;
+  padding: 0 var(--side) 8px;
 }
 .night-sheet > .gate-answers {
   border-top: 0;
 }
 .gate-answers .ui-pill {
-  height: 40px;
+  height: 30px;
   padding: 0;
-  border-radius: 20px;
-  font-size: 15px;
+  border-radius: 15px;
+  font-size: 13px;
 }
 .gate-over {
   --line: var(--row);
@@ -167,7 +176,7 @@
   bottom: 0;
   width: 11ch;
   height: 100%;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
   line-height: var(--row);
   text-align: right;
@@ -194,20 +203,9 @@
 }
 
 /* Where a sheet is narrow, a key is shorter. */
-@media (min-width: 1024px) and (max-width: 1119px) {
+@media (min-width: 900px) and (max-width: 979px) {
   .keys-dots i:nth-child(n + 6) {
     display: none;
-  }
-}
-@media (max-width: 359px) {
-  .night-sheet {
-    --side: 16px;
-  }
-  .keys-dots i:nth-child(n + 5) {
-    display: none;
-  }
-  .ui .relay-lane {
-    font-size: 14px;
   }
 }
 

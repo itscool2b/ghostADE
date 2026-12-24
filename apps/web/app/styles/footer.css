@@ -6,17 +6,17 @@
   --rule: rgb(var(--s-k) / 0.12);
   position: relative;
   margin-top: var(--s-section);
-  padding-block: var(--sp-10) var(--sp-8);
+  padding-block: var(--sp-10) var(--sp-6);
   background: var(--s-stage);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
 }
 /* The close has said it all, and its field has no seam. */
 .home + .site-footer {
   --rule: rgb(var(--s-k) / 0.18);
   --s-focus: var(--s-ink);
   margin-top: -1px;
-  padding-block: clamp(var(--sp-6), 3.2vh, var(--sp-10)) var(--sp-6);
+  padding-top: var(--sp-8);
   background: var(--s-block);
 }
 .footer-call {
@@ -24,8 +24,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-6);
-  margin-bottom: var(--sp-12);
-  padding-bottom: var(--sp-10);
+  margin-bottom: var(--sp-10);
+  padding-bottom: var(--sp-8);
   border-bottom: 1px solid var(--rule);
 }
 /* One filled button in a view: a page that has its own needs none here, and a tool wants none. */
@@ -43,20 +43,20 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  border-radius: var(--r-card);
+  gap: var(--sp-3);
+  border-radius: var(--r-md);
   color: var(--s-ink);
   text-decoration: none;
 }
 .footer-home .g-wordmark {
-  font-size: var(--t-6);
+  font-size: var(--t-5);
 }
 .footer-tile {
   position: relative;
   flex: none;
-  width: var(--sp-14);
-  height: var(--sp-14);
-  border-radius: var(--r-card);
+  width: var(--s-target);
+  height: var(--s-target);
+  border-radius: var(--r-md);
   background: var(--s-raised);
 }
 /* Not a grid's child: as one, every frame of it would lay out the whole page. */
@@ -71,21 +71,21 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
   display: grid;
   grid-template-columns: repeat(4, auto);
   justify-content: space-between;
-  gap: var(--sp-10) var(--sp-6);
-  width: min(100%, 640px);
+  gap: var(--sp-8) var(--sp-6);
+  width: min(100%, 580px);
 }
 .footer-heading {
   font-weight: var(--s-heavy);
 }
 .footer-links ul {
   list-style: none;
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-1);
   padding: 0;
 }
 .footer-links a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--sp-8);
+  min-height: var(--sp-7);
   gap: var(--sp-1);
   border-radius: var(--r-xs);
   background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
@@ -99,12 +99,9 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-6);
-  margin-top: var(--sp-10);
-  padding-top: var(--sp-5);
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-4);
   border-top: 1px solid var(--rule);
-}
-.home + .site-footer .footer-base {
-  margin-top: clamp(var(--sp-6), 3.2vh, var(--sp-10));
 }
 .footer-legal {
   flex: 1;
@@ -117,33 +114,15 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
 }
 .footer-base .footer-top {
   flex: none;
-  width: var(--s-target);
-  height: var(--s-target);
+  width: 34px;
   padding: 0;
   rotate: -90deg;
 }
-.footer-top .arrow {
-  width: var(--sp-4);
-  height: var(--sp-4);
-}
 
-/* Under the close in the window of a laptop (close.css). */
-@media (min-width: 1024px) and (max-height: 899px) {
-  .home + .site-footer {
-    padding-block: var(--sp-5) var(--sp-4);
-  }
-  .home + .site-footer .footer-links a {
-    min-height: var(--sp-7);
-  }
-  .home + .site-footer .footer-base {
-    margin-top: var(--sp-5);
-    padding-top: var(--sp-4);
-  }
-}
-@media (max-width: 1023px) {
+@media (max-width: 899px) {
   .footer-main {
     flex-direction: column;
-    gap: var(--sp-10);
+    gap: var(--sp-8);
   }
   .footer-links {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -162,6 +141,9 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
 }
 @media (pointer: coarse) {
   .footer-links a {
-    min-height: var(--s-target);
+    min-height: 40px;
+  }
+  .footer-base .footer-top {
+    width: var(--s-target);
   }
 }

@@ -14,21 +14,21 @@
 }
 .night-head .lead {
   max-width: 560px;
-  margin-top: var(--sp-6);
+  margin-top: var(--sp-4);
   text-wrap: balance;
 }
 .night-cards {
-  --row: 80px;
-  --edge: var(--sp-6);
+  --row: 56px;
+  --edge: var(--sp-5);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-10) var(--sp-5);
-  margin-top: clamp(var(--sp-16), 6vw, var(--sp-20));
+  margin-top: clamp(var(--sp-10), 4.2vw, var(--sp-14));
 }
 .night-card {
   /* How tall the picture is, and how far under it the title. */
   --stage: calc(3 * var(--row) + 2 * var(--edge));
-  --under: var(--sp-6);
+  --under: var(--sp-5);
   position: relative;
 }
 .night-art {
@@ -36,12 +36,9 @@
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
-.night-art > .scene {
-  padding: var(--edge);
-}
 .night-card > h3 {
   margin-top: var(--under);
-  padding-right: var(--sp-12);
+  padding-right: var(--sp-10);
   color: var(--s-ink);
   font-size: var(--t-4);
   line-height: var(--l-4);
@@ -49,11 +46,11 @@
   letter-spacing: var(--s-tracking);
 }
 .night-card > p {
-  max-width: 400px;
+  max-width: 340px;
   margin-top: var(--sp-1);
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   text-wrap: pretty;
 }
 /* Once more, at the end of the title's line: only its arrow, on the card's edge, over no word. */
@@ -79,9 +76,15 @@
   }
 }
 
+/* The statement is one line wherever there is room for it. */
+@media (min-width: 520px) {
+  .night-head .title-line {
+    display: inline;
+  }
+}
 @media (min-width: 1280px) {
   .night-cards {
-    --row: 88px;
+    --row: 60px;
   }
 }
 @media (max-width: 1119px) {
@@ -91,17 +94,16 @@
   }
 }
 /* One under another, each beside its words. */
-@media (max-width: 1023px) {
+@media (max-width: 899px) {
   .night-cards {
-    --edge: var(--sp-6);
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-6);
+    gap: var(--sp-4);
   }
   .night-card {
     display: grid;
-    grid-template-columns: 344px minmax(0, 1fr);
+    grid-template-columns: 300px minmax(0, 1fr);
     grid-template-rows: 1fr auto auto 1fr;
-    column-gap: var(--sp-10);
+    column-gap: var(--sp-8);
   }
   .night-art {
     grid-row: 1 / -1;
@@ -112,40 +114,30 @@
   .night-card > h3 {
     grid-row: 2;
     margin-top: 0;
-    padding-right: 0;
   }
   .night-card > p {
     grid-row: 3;
   }
+  /* The words are in the middle of it: the title, and two lines. */
   .night-card .replay {
-    top: auto;
-    bottom: 0;
-    translate: var(--out) var(--out);
+    top: calc(50% - var(--l-2) - 1px);
   }
 }
 /* On a phone, over them. */
 @media (max-width: 719px) {
-  .night {
-    /* The statement's second line is never wider than the page. */
-    --t-8: min((100vw - 2 * var(--s-gutter)) / 7.7, 38px);
-  }
   .night-cards {
-    --edge: var(--sp-5);
-    gap: var(--sp-12);
-    margin-top: var(--sp-14);
+    gap: var(--sp-8);
   }
   .night-card {
-    --under: var(--sp-5);
+    --under: var(--sp-4);
     display: block;
   }
   .night-card > h3 {
     margin-top: var(--under);
-    padding-right: var(--sp-12);
+    padding-right: var(--sp-10);
   }
   .night-card .replay {
     top: calc(var(--stage) + var(--under) + var(--l-4) / 2);
-    bottom: auto;
-    translate: var(--out) -50%;
   }
 }
 @media (max-width: 359px) {

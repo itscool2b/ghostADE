@@ -179,7 +179,7 @@ export function Faq() {
                     {item.agents ? (
                       <span className="faq-agents" aria-hidden="true">
                         {AGENTS.map((agent) => (
-                          <SpriteMark key={agent} agent={agent} size={24} />
+                          <SpriteMark key={agent} agent={agent} size={22} />
                         ))}
                       </span>
                     ) : null}

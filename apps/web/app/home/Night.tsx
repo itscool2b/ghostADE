@@ -78,7 +78,7 @@ function KeysScene(turn: Turn) {
       <div className="night-sheet" aria-hidden="true">
         {HOLDERS.map(({ agent, name }) => (
           <p className="night-row" key={agent} data-kept={play.since(agent) ? "" : undefined}>
-            <SpriteMark agent={agent} size={32} />
+            <SpriteMark agent={agent} size={26} />
             <span className="night-name">{name}</span>
             <span className="keys-dots">
               {Array.from({ length: 6 }, (_, at) => (
@@ -130,7 +130,7 @@ function GateScene(turn: Turn) {
     >
       <div className="night-sheet" aria-hidden="true">
         <p className="night-row">
-          <SpriteMark agent="claude-code" size={32} />
+          <SpriteMark agent="claude-code" size={26} />
           <span className="night-lines">
             <span className="night-name">Claude Code wants to run</span>
             <span className="mono gate-command">
@@ -231,7 +231,7 @@ const CARDS: readonly {
   },
 ];
 
-const ROW = "(min-width: 1024px)";
+const ROW = "(min-width: 900px)";
 const onRow = (changed: () => void) => {
   const media = window.matchMedia(ROW);
   media.addEventListener("change", changed);
