@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintStylesheet } from "./check-styles.mjs";
+import { lintHas, lintStylesheet } from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -28,6 +28,36 @@ test("a stylesheet on Graphite's tokens passes", () => {
       animation: spin var(--g-dur-count) steps(1, end) infinite;
     }`;
   assert.deepEqual(problems(css), []);
+});
+
+test("what follows a :has() names a class, for every :has() on the page restyles it", () => {
+  const wide = (css) =>
+    lintHas(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    wide(`
+    /* .chat:has(> .pane) > * is only written about here. */
+    .chat:has(> .pane) > :not(.pane) { visibility: hidden; }
+    .notice:where(:has(> .g-button)) > :where(svg), .notice .word { margin: 0; }
+    .agent:is(:active, :has(> input:checked))
+      > small { color: var(--g-fg-1); }
+    @media (hover: hover) { .row:has(.menu) :is(.time, span) { opacity: 0; } }`),
+    [
+      [3, ".chat:has(> .pane) > :not(.pane)"],
+      [4, ".notice:where(:has(> .g-button)) > :where(svg)"],
+      [6, ".agent:is(:active, :has(> input:checked)) > small"],
+      [7, ".row:has(.menu) :is(.time, span)"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    .chat[data-covered] > :not(.pane) { visibility: hidden; }
+    .notice > :where(svg:has(~ .g-button)) { margin: 0; }
+    .agent > input:checked ~ small { color: var(--g-fg-1); }
+    .row:has(.menu) :is(.time, .mark) { opacity: 0; }
+    .row:has(.menu)::before { opacity: 0; }
+    @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
 });
 
 test("raw hex colours fail, including ones encoded in data URLs", () => {

@@ -316,6 +316,60 @@ function subjectsOf(selector) {
   });
 }
 
+/** A selector's compounds, and what joins them left out: "a > b:is(c d)" is "a" and "b:is(c d)". */
+function compoundsOf(selector) {
+  const compounds = [];
+  let depth = 0;
+  let current = "";
+  for (const character of selector) {
+    if (character === "(" || character === "[") depth++;
+    if (character === ")" || character === "]") depth--;
+    if (depth === 0 && /[\s>+~]/.test(character)) {
+      compounds.push(current);
+      current = "";
+    } else current += character;
+  }
+  compounds.push(current);
+  return compounds.filter(Boolean);
+}
+
+/** Whether what a compound can be is few things: it names a class, an id or an attribute. */
+function named(compound) {
+  let own = "";
+  const choices = [];
+  for (let at = 0; at < compound.length; at++) {
+    const [group] = /^:[a-z-]+\(/.exec(compound.slice(at)) ?? [];
+    if (!group) {
+      own += compound[at];
+      continue;
+    }
+    let end = at + group.length;
+    for (let depth = 1; depth > 0 && end < compound.length; end++)
+      depth += compound[end] === "(" ? 1 : compound[end] === ")" ? -1 : 0;
+    if (/^:(?:is|where)\(/.test(group)) choices.push(compound.slice(at + group.length, end - 1));
+    at = end - 1;
+  }
+  return (
+    /[.#[]/.test(own) ||
+    choices.some((list) => splitTop(list).every((one) => named(compoundsOf(one).at(-1) ?? "")))
+  );
+}
+
+/**
+ * The selectors in a list that make Chromium style the page anew at every small change on it. It
+ * keeps one list of what a `:has()` may restyle, for all of them together, and goes through it at each
+ * change near any of them. A rule with one before its last part puts that last part on the list: a
+ * class adds what wears it, a tag or "any element" adds the page. Three such rules had the whole
+ * window styled with every word of a streamed answer (December 2026).
+ */
+export function wideAfterHas(selector) {
+  return splitTop(selector).filter((one) => {
+    const compounds = compoundsOf(one);
+    const last = compounds.pop() ?? "";
+    return compounds.some((compound) => compound.includes(":has(")) && !named(last);
+  });
+}
+
 /** Whether a selector list styles only text areas, which are as tall as their lines. */
 export function stylesTextArea(selector) {
   const subjects = subjectsOf(selector);
@@ -707,6 +761,32 @@ function stylesheets(dir) {
   return out.sort();
 }
 
+/** The rules of one stylesheet that put a tag or any element on the list of every `:has()`. */
+export function lintHas(css, file) {
+  const text = stripComments(css);
+  return blocksOf(text)
+    .filter(({ prelude }) => !prelude.startsWith("@"))
+    .flatMap(({ open, prelude }) =>
+      wideAfterHas(prelude).map((selector) => ({
+        file,
+        line: text.slice(0, open).split("\n").length,
+        declaration: selector.replace(/\s+/g, " "),
+        problem: "a :has() before a last part that names no class",
+      })),
+    );
+}
+
+/** The same in the desktop app and the shared primitives. */
+export function lintHasIn(root) {
+  return ["apps/desktop/src", "packages/ui/src"]
+    .map((folder) => resolve(root, folder))
+    .filter((folder) => existsSync(folder))
+    .flatMap((folder) => stylesheets(folder))
+    .flatMap((path) =>
+      lintHas(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
+    );
+}
+
 /** Lints every stylesheet under <root>/apps/desktop/src and returns the problems. */
 export function lintDesktop(root) {
   const source = resolve(root, "apps/desktop/src");
@@ -861,6 +941,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${eyebrows.length} eyebrow(s) found. Headings stand on their own: no label above a heading or section (docs/design/visual-language.md).`,
+      );
+      process.exitCode = 1;
+    }
+    const wide = lintHasIn(root);
+    if (wide.length === 0) {
+      console.log("No :has() in the app or the shared primitives styles more than it names.");
+    } else {
+      for (const { file, line, declaration, problem } of wide) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${wide.length} rule(s) have Chromium style the page anew at every small change on it. Let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))).`,
       );
       process.exitCode = 1;
     }
