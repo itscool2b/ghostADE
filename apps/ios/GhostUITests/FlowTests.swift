@@ -83,6 +83,51 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow once"].firstMatch.waitForExistence(timeout: 15))
     }
 
+    /// A chat opens at its end, and its end stays above the message box as the box grows: with the
+    /// keyboard, and with a longer message. At large text, where this chat is longer than the
+    /// screen, its last line once stood under the box every other time.
+    func testKeepsTheEndOfAChatAboveTheMessageBox() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-GhostBackend", "mock", "-GhostMockPaired",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+        ]
+        app.launch()
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        app.swipeUp()
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done in 3 min'")).firstMatch
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
+        var covered: [String] = []
+        func look(_ when: String) {
+            // The pill's button reaches 8 points above its glass, for the finger.
+            let room = pill.frame.minY + 8 - last.frame.maxY
+            covered.append("\(when): \(Int(room))")
+            keep(app, when)
+        }
+        for opening in 1...6 {
+            row.tap()
+            XCTAssertTrue(last.waitForExistence(timeout: 10))
+            XCTAssertTrue(pill.waitForExistence(timeout: 5))
+            sleep(1)
+            look("opening \(opening)")
+            if opening < 6 {
+                app.navigationBars.buttons.firstMatch.tap()
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                sleep(1)
+            }
+        }
+        let box = app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"]
+        box.tap()
+        sleep(1)
+        look("with the keyboard")
+        box.typeText("Add the check, run the tests and tell me which emails the form still lets through")
+        sleep(1)
+        look("with a longer message")
+        keep(app, "The end of a chat above a longer message")
+        XCTFail("ROOM " + covered.joined(separator: " | "))
+    }
+
     /// What Ghost sent a Software Factory worker is one quiet line in the person's lane, never a
     /// bubble of the person's words; it opens to what was sent, closes again, and what was sent
     /// is copied from a press and hold. The pictures are kept.
