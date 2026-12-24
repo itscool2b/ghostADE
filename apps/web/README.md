@@ -17,7 +17,7 @@ corepack pnpm --filter @ghost/web test
 corepack pnpm --filter @ghost/web test:browser
 corepack pnpm --filter @ghost/web test:release
 corepack pnpm --filter @ghost/web dev
-node apps/web/tests/remote-ui.mjs
+node apps/web/tests/remote-ui.mjs chromium webkit firefox
 ```
 
 `test` builds the site and reads what was built (`tests/static.test.mjs`): the words, links and
@@ -56,8 +56,9 @@ WebKit lacks the OS full-keyboard-access setting, so that harness focuses the sk
 verifies keyboard activation. Real Safari/macOS acceptance remains pending.
 
 `test:release` builds the site with an invented release and checks the download page made from it.
-`tests/remote-ui.mjs` works the remote page in all three engines, in several themes, on a development
-server of its own; CI runs it too.
+`tests/remote-ui.mjs` works the remote page in Chromium and WebKit, or in the engines you name, in
+several themes, on a development server of its own. CI runs it with the desktop's fixtures on macOS,
+and in Firefox on Linux.
 
 React Router 7.18.5 supports TypeScript through version 6 in its peer contract, so this package pins
 TypeScript 6.0.3 locally. The desktop/workspace compiler remains unchanged. The website uses the

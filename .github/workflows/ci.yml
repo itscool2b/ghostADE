@@ -35,7 +35,7 @@ on:
       checkpoint_baseline_ref:
         description: Baseline commit or ref for the optional checkpoint comparison
         type: string
-        default: af499cd05684df8d2f08e48af21d268b522862f7
+        default: origin/main
         required: false
       checkpoint_counts:
         description: One to three comma-separated fixture sizes, each from 1 to 20000
@@ -481,11 +481,6 @@ jobs:
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/web test:browser webkit
-
-      - name: Check a paired browser's page in Chromium and WebKit
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
-        timeout-minutes: 10
-        run: pnpm --filter @ghost/web exec node tests/remote-ui.mjs chromium webkit
 
       # Evidence only, so an upload that fails does not fail a job whose checks passed: on 12
       # December 2026 GitHub's Macs twice lost DNS mid-upload (ENOTFOUND) after every check had

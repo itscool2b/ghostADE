@@ -1,5 +1,5 @@
 // The paired browser's presentation over a synthetic host. No native profile or live relay.
-// Every engine, or the ones named: node tests/remote-ui.mjs firefox
+// Chromium and WebKit, or the engines named: node tests/remote-ui.mjs firefox
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
 const engines = { chromium, webkit, firefox };
-const asked = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(engines);
+const asked = process.argv.length > 2 ? process.argv.slice(2) : ["chromium", "webkit"];
 for (const name of asked) assert.ok(engines[name], `There is no engine ${name}`);
 const icons = fileURLToPath(new URL("../../desktop/src-tauri/icons/", import.meta.url));
 /**
