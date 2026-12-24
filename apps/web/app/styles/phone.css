@@ -265,14 +265,14 @@
   border-radius: calc(70 * var(--pt));
 }
 .handset::before {
-  --seam: calc(2.4 * var(--pt));
+  --seam: calc(2 * var(--pt));
   --far: calc(100% - 104 * var(--pt));
   background:
     linear-gradient(
       transparent calc(104 * var(--pt)),
-      var(--s-line-strong) 0 calc(104 * var(--pt) + var(--seam)),
+      var(--s-line) 0 calc(104 * var(--pt) + var(--seam)),
       transparent 0 calc(var(--far) - var(--seam)),
-      var(--s-line-strong) 0 var(--far),
+      var(--s-line) 0 var(--far),
       transparent 0
     ),
     linear-gradient(
@@ -432,8 +432,8 @@
 .finger {
   position: absolute;
   z-index: 8;
-  top: 50%;
-  left: 50%;
+  top: 62%;
+  left: 72%;
   width: calc(46 * var(--pt));
   height: calc(46 * var(--pt));
   margin: calc(-23 * var(--pt)) 0 0 calc(-23 * var(--pt));
@@ -550,9 +550,10 @@ button.r-pill:disabled {
 .r-bar > .r-duo + .sign {
   margin-left: calc(12 * var(--pt));
 }
+/* It ends over the message box: what leaves it goes under there. */
 .r-talk {
   position: absolute;
-  inset: calc(114 * var(--pt)) 0 0;
+  inset: calc(114 * var(--pt)) 0 calc(138 * var(--pt));
   overflow: clip;
 }
 .r-past,
@@ -563,7 +564,7 @@ button.r-pill:disabled {
   left: calc(16 * var(--pt));
 }
 .r-past {
-  bottom: calc(324 * var(--pt));
+  bottom: calc(186 * var(--pt));
   display: grid;
   gap: calc(12 * var(--pt));
 }
@@ -620,7 +621,7 @@ button.r-pill:disabled {
 }
 .r-ask,
 .r-reply {
-  bottom: calc(162 * var(--pt));
+  bottom: calc(24 * var(--pt));
 }
 .r-ask {
   display: grid;
@@ -647,15 +648,39 @@ button.r-pill:disabled {
 }
 .r-ask-ways {
   display: flex;
+  align-items: center;
   gap: calc(8 * var(--pt));
+}
+/* Without scripts it can answer nothing, and says so in place of the other way. */
+.r-ask-ways > noscript {
+  color: var(--m-fg-2);
+  font-size: calc(13 * var(--pt));
+  line-height: calc(18 * var(--pt));
+}
+@media (scripting: none) {
+  .r-ask-ways > .r-pill {
+    display: none;
+  }
+  .r-ask-ways button {
+    background: var(--m-fill-hover);
+    color: var(--m-fg-3);
+  }
 }
 .r-press {
   position: relative;
 }
+/* As small as the phone draws them, they are as high to a finger as anything else that is pressed. */
+.r-press > button::after,
+.r-again::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, (100% - 44px) / 2) 0;
+}
 .r-ask[data-gone] {
-  opacity: 0;
-  translate: 0 calc(12 * var(--pt));
-  pointer-events: none;
+  translate: 0 calc(166 * var(--pt));
+}
+.r-ask[data-gone="over"] {
+  visibility: hidden;
 }
 .r-reply {
   height: calc(140 * var(--pt));
@@ -803,9 +828,6 @@ button.r-pill:disabled {
 .r-lock[data-open] {
   visibility: hidden;
   translate: 0 -100%;
-}
-.r-ask[data-gone] {
-  scale: 0.97;
 }
 .r-past[data-low] {
   translate: 0 calc(150 * var(--pt));
@@ -1060,6 +1082,10 @@ button.r-pill:disabled {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
 }
+.r-app > .finger {
+  top: calc(34 * var(--pt));
+  left: 54%;
+}
 .r-app {
   position: relative;
   display: grid;
@@ -1204,7 +1230,7 @@ button.r-pill:disabled {
   color: var(--m-fg-3);
   font-size: calc(16 * var(--pt));
 }
-.screen [data-part]:not([data-in]) {
+.screen [data-due]:not([data-in]) {
   visibility: hidden;
 }
 
@@ -1302,12 +1328,7 @@ button.r-pill:disabled {
   .r-note[data-hit] {
     transition: scale var(--d-down);
   }
-  .r-ask {
-    transition:
-      opacity var(--d-base) var(--s-swift),
-      scale var(--d-soft) var(--s-expo),
-      translate var(--d-soft) var(--s-expo);
-  }
+  .r-ask,
   .r-past {
     transition: translate 680ms var(--s-glide);
   }
@@ -1320,7 +1341,7 @@ button.r-pill:disabled {
   .r-reply[data-in] > :last-child {
     animation-delay: 760ms;
   }
-  .screen [data-part][data-in]:not(.r-sheet-page) {
+  .screen [data-due][data-in]:not(.r-sheet-page) {
     animation: r-come 560ms var(--s-expo) backwards;
   }
 
@@ -1328,7 +1349,7 @@ button.r-pill:disabled {
   .screen[data-screen="pair"][data-turned][data-on] .r-seen {
     animation: r-aim 1700ms var(--s-draw) both;
   }
-  .r-finder {
+  .r-finder[data-found] {
     transition: scale 420ms var(--s-spring);
   }
   .r-finder:not([data-found]) {
@@ -1344,11 +1365,11 @@ button.r-pill:disabled {
       translate 680ms var(--s-glide),
       visibility 680ms;
   }
-  .r-sheet {
+  .r-sheet[data-in] {
     transition: translate 680ms var(--s-glide);
   }
   .r-sheet-page[data-in]:last-child > * {
-    animation: r-come 420ms var(--s-expo) calc(140ms + var(--i, 0) * 60ms) backwards;
+    animation: r-come 420ms var(--s-expo) calc(60ms + var(--i, 0) * 60ms) backwards;
   }
   .r-sheet-page[data-in] > .r-step > svg:first-child {
     animation: r-under-way calc(360ms + var(--i) * 440ms) step-end;
@@ -1653,5 +1674,12 @@ button.r-pill:disabled {
       --x: 0.75;
       --y: 0.6;
     }
+  }
+}
+
+/* High contrast has no field of blue, so its words are not white either. */
+@media (forced-colors: active) {
+  .away {
+    color: CanvasText;
   }
 }

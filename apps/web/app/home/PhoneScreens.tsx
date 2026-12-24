@@ -14,7 +14,7 @@ import { useChapter } from "./Chapters";
 import { Sign, StatusBar } from "./Phone";
 import { useAround } from "./PhoneGhost";
 import { AgentTile } from "./Sprite";
-import { type Moment, type Play, part, press, usePlay } from "./scene";
+import { type Moment, type Play, press, usePlay } from "./scene";
 
 /**
  * What the phone shows, a screen for each chapter: the app's remote page (pages/remote.tsx) at its
@@ -74,6 +74,8 @@ function Touch({ play, on }: { play: Play; on: string }) {
 }
 /** Its place in a row of things that come one after another. */
 const nth = (index: number) => ({ "--i": index }) as CSSProperties;
+/** What is on the screen only once its moment has come. */
+const due = (here: boolean) => ({ "data-due": "", "data-in": here ? "" : undefined });
 const hit = (play: Play, on: string) => (play.down && play.on === on ? "" : undefined);
 
 /** An agent's tile: its logo, and in its place what the agent does while it works or waits. */
@@ -148,29 +150,34 @@ export function AnswerScreen() {
   useEffect(() => setReady(true), []);
 
   const locked = !waits && play.started && !play.since("open");
-  const asks = waits || play.during("open", "run");
+  const asks = waits || !play.since("run");
   const runs = !waits && play.during("run", "answer");
   const answered = !waits && play.since("answer");
   const knocks = !waits && play.during("knock", "open");
 
+  /** The keyboard is on Ask again, which goes in the same moment. */
+  const follows = useRef(false);
   const wait = () => {
+    follows.current = document.activeElement === again.current;
     chapter?.hold();
     setWaits(true);
     setMine(false);
     play.from(ANSWERING.length);
   };
   const allow = () => {
+    if (!asks) return;
     chapter?.hold();
     setWaits(false);
     setMine(true);
     play.playFrom("run");
   };
-  // The button that was pressed goes with its question; the keyboard goes on to the next one.
+  // The button that was pressed goes with its question; the keyboard goes on to the next one. Until
+  // that is there the button keeps it, under the message box.
   useLayoutEffect(() => {
     if (answered && document.activeElement === button.current)
       again.current?.focus({ preventScroll: true });
-    if (waits && document.activeElement === again.current)
-      button.current?.focus({ preventScroll: true });
+    if (waits && follows.current) button.current?.focus({ preventScroll: true });
+    follows.current = false;
   }, [answered, waits]);
 
   const shook = play.during("knock", "to-note");
@@ -232,7 +239,7 @@ export function AnswerScreen() {
               {answered ? "Worked for 9.2 s · 1 step" : COMMAND}
             </p>
           </div>
-          <div className="r-ask" data-gone={asks ? undefined : ""}>
+          <div className="r-ask" data-gone={asks ? undefined : runs ? "" : "over"}>
             <p className="r-ask-who" aria-hidden="true">
               <i className="r-dot" />
               Waiting on you
@@ -249,7 +256,7 @@ export function AnswerScreen() {
                   aria-label="Allow once, on the phone"
                   data-hit={hit(play, "allow")}
                   disabled={!ready}
-                  tabIndex={asks || locked ? undefined : -1}
+                  tabIndex={asks ? undefined : -1}
                   onFocus={() => {
                     if (locked) wait();
                   }}
@@ -262,6 +269,7 @@ export function AnswerScreen() {
               <span className="r-pill" aria-hidden="true">
                 Reject
               </span>
+              <noscript>Answering here needs JavaScript.</noscript>
             </p>
           </div>
           <div className="r-reply" data-in={answered ? "" : undefined}>
@@ -509,7 +517,7 @@ export function PairScreen() {
           data-in={since("ask") ? "" : undefined}
           data-low={since("prove") ? "" : undefined}
         >
-          <div className="r-sheet-page" {...part(!since("prove"))}>
+          <div className="r-sheet-page" {...due(!since("prove"))}>
             <b>Pair with this computer?</b>
             <p>
               Whoever pairs can read and steer this computer’s chats, and its agents can edit files
@@ -522,7 +530,7 @@ export function PairScreen() {
             </span>
             <span className="r-pill">Not now</span>
           </div>
-          <div className="r-sheet-page" {...part(since("prove"))}>
+          <div className="r-sheet-page" {...due(since("prove"))}>
             <b>Pairing</b>
             {STEPS.map((step, at) => (
               <p className="r-step" key={step} style={nth(at)}>
@@ -608,11 +616,11 @@ export function AssistantScreen() {
           </p>
         </div>
         <div className="r-bot-talk">
-          <p className="r-asked" {...part(since("told"))}>
+          <p className="r-asked" {...due(since("told"))}>
             Fix the failing test on main.
           </p>
-          <p {...part(since("sent"))}>On it. Ghost has the task now.</p>
-          <div className="r-task" {...part(since("sent"))}>
+          <p {...due(since("sent"))}>On it. Ghost has the task now.</p>
+          <div className="r-task" {...due(since("sent"))}>
             <p className="r-task-head">
               <Ghost still />
               Ghost
@@ -638,7 +646,7 @@ export function AssistantScreen() {
               <span>{back ? "Pull request ready" : "Working"}</span>
             </p>
           </div>
-          <p {...part(back)}>Fixed and reviewed. The pull request is ready.</p>
+          <p {...due(back)}>Fixed and reviewed. The pull request is ready.</p>
         </div>
         <div className="r-say">
           Message Grok Bot
