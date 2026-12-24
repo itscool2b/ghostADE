@@ -250,6 +250,10 @@ pub fn create_main(
     }
 
     let window = builder.build()?;
+    #[cfg(windows)]
+    if let Ok(scale) = window.scale_factor() {
+        wear_icons(&window, scale);
+    }
     // Ghost's own colours for now: no profile is open yet, so its theme is not known. Once one
     // is, `appearance::refresh` repaints in that theme, before the window is shown.
     if let Ok(theme) = window.theme() {
@@ -380,6 +384,76 @@ mod caption {
                     attribute,
                     "the window caption keeps its system colour"
                 );
+            }
+        }
+    }
+}
+
+/// The icons Windows draws for the window on a screen of this scale, in pixels: the title bar's 16
+/// points and the taskbar's 24.
+#[cfg(any(windows, test))]
+fn icon_sizes(scale: f64) -> [i32; 2] {
+    [16.0, 24.0].map(|points: f64| (points * scale).round() as i32)
+}
+
+/// Gives the window the two drawings made for its screen (scripts/app-icons.mjs), as it is built and
+/// whenever it comes to a screen of another scale. Tauri hands Windows a single icon of 32 pixels,
+/// which the title bar shows shrunk and the taskbar blurred.
+#[cfg(windows)]
+pub fn wear_icons(window: &WebviewWindow, scale: f64) {
+    if let Ok(hwnd) = window.hwnd() {
+        icons::wear(hwnd.0, icon_sizes(scale));
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod icons {
+    use std::sync::Mutex;
+
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GWLP_HINSTANCE, GetWindowLongPtrW, ICON_BIG, ICON_SMALL, IDI_APPLICATION,
+        IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SendMessageW, WM_SETICON,
+    };
+
+    use crate::sync::lock;
+
+    /// The icons the window has from here, the small one and the big one. Each is this module's to
+    /// destroy once another has taken its place.
+    static WORN: Mutex<[usize; 2]> = Mutex::new([0; 2]);
+
+    pub fn wear(hwnd: *mut core::ffi::c_void, sizes: [i32; 2]) {
+        let mut worn = lock(&WORN);
+        for ((kind, size), worn) in [ICON_SMALL, ICON_BIG]
+            .into_iter()
+            .zip(sizes)
+            .zip(&mut *worn)
+        {
+            // SAFETY: `hwnd` is this process's live main window. The program that made it holds the
+            // app's icon under the number tauri-build gives it, `IDI_APPLICATION`'s. The answer is
+            // a new icon of this process, or null.
+            let icon = unsafe {
+                LoadImageW(
+                    GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) as _,
+                    IDI_APPLICATION,
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    LR_DEFAULTCOLOR,
+                )
+            };
+            if icon.is_null() {
+                tracing::debug!(size, "the window keeps the icon Tauri gave it");
+                continue;
+            }
+            // SAFETY: this runs on the window's own thread, and the icon outlives its place there:
+            // it is destroyed below only once another one has it.
+            unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize) };
+            let before = std::mem::replace(worn, icon as usize);
+            if before != 0 {
+                // SAFETY: made by `LoadImageW` above on an earlier call, not shared, and no longer
+                // the window's.
+                unsafe { DestroyIcon(before as _) };
             }
         }
     }
@@ -565,6 +639,19 @@ mod tests {
         assert_eq!(super::main_title("Ghost", false), "Ghost");
         assert_eq!(super::main_title("Ghost", true), super::DEVELOPMENT_TITLE);
         assert_ne!(super::DEVELOPMENT_TITLE, "Ghost");
+    }
+
+    /// Windows shrinks or blurs a size the program's icon has no drawing for.
+    #[test]
+    fn the_icon_is_drawn_for_every_screen_scale_windows_offers() {
+        let file = include_bytes!("../icons/icon.ico");
+        let count = usize::from(u16::from_le_bytes([file[4], file[5]]));
+        let drawn: Vec<i32> = (0..count).map(|at| i32::from(file[6 + 16 * at])).collect();
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5] {
+            for size in super::icon_sizes(scale) {
+                assert!(drawn.contains(&size), "{size}px, at a scale of {scale}");
+            }
+        }
     }
 
     /// The `--g-window` and `--g-fg-2` a CSS block sets, as Windows' 0x00BBGGRR.

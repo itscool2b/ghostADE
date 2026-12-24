@@ -38,7 +38,7 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri");
  * Every size Windows asks for at the screen scales it offers, so it never shrinks one itself. The
  * first is what `tauri dev` takes.
  */
-const WINDOWS = [32, 16, 20, 24, 28, 30, 36, 40, 42, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256];
+const WINDOWS = [32, 16, 20, 24, 28, 30, 36, 40, 42, 48, 54, 56, 60, 64, 72, 80, 84, 96, 128, 256];
 
 /** macOS keeps room round an icon's tile for its shadow: 824 of 1024 are tile. Linux docks do too. */
 const inset = (size) => icon(size, 2 * Math.ceil((size * 824) / 1024 / 2));

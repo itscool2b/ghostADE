@@ -411,6 +411,16 @@ fn on_event(app: &tauri::AppHandle, event: RunEvent) {
                 appearance::repaint(app, &window, theme);
             }
         }
+        #[cfg(windows)]
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::ScaleFactorChanged { scale_factor, .. },
+            ..
+        } if label == window::MAIN_WINDOW => {
+            if let Some(window) = app.get_webview_window(&label) {
+                window::wear_icons(&window, scale_factor);
+            }
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows: false,
