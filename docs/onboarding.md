@@ -120,12 +120,15 @@ app, and a real clone and a real agent sign-in through the built app. No real ag
 in development checks.
 
 `node apps/desktop/scripts/check-setup.mjs` runs the production components in Chromium and WebKit
-against synthetic command responses. It covers the layout at two window sizes, passive detection and
-the roster, going on by keyboard, resuming (including the retired motion step), completion, running
-setup again and Skip, a failed save after a project was made, a keyboard clone that becomes the first
-project, the smallest window, the opening passed over under reduced motion, a later launch, and
-accessibility. `check-setup-actions.mjs` covers installs and the clone dialog (the command before
-start, a refused address, cancel, finish, failure and retry, a taken name). Core unit tests verify the
-actual storage and real clones against a local bare repository. Screenshots are written to
-`target/setup-browser/` and `target/setup-actions-browser/`. `?preview=clone`, `clone-running`,
+(`--engines` for one of them) against synthetic command responses. It walks the four steps by
+pointer and by keyboard, at the size Ghost opens in and at its smallest, and audits each in light
+and in dark: the look chosen, saved behind the hand and taken back when it cannot be; passive
+detection and the roster; a project whose save fails and one cloned by keyboard; an assistant linked
+and a phone offered; resuming, also at the retired motion step; Skip, completion and setup run
+again. With motion it holds the drawing of the first launch over a page that already works, one
+ghost on every page's place for it, and where that ghost is left for the tour.
+`check-setup-actions.mjs` covers installs and the clone dialog (the command before start, a refused
+address, cancel, finish, failure and retry, a taken name). Core unit tests verify the actual storage
+and real clones against a local bare repository. Screenshots are written to `target/setup-browser/`
+and `target/setup-actions-browser/`. `?preview=clone`, `clone-running`,
 `clone-error`, `new-project` and `agents-installing` show each state for `check-layout.mjs`.

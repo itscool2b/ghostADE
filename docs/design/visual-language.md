@@ -419,7 +419,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
 - **Loops** are few, share one clock, and stop when hidden or off screen. Nothing loops beside text that is being read.
-- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye.
+- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. A page opened in its middle stands there at once, and only what lies below still arrives.
 - **Smooth is measured**: `node apps/desktop/scripts/measure-smooth.mjs` counts late frames in the app's busiest moments on a production build. It is run by hand on a quiet machine.
 
 Reduced motion, from the system or from Settings > Appearance, removes movement and duration, and every state stays clear without it. The website honours the system's setting while it changes. Preserve visible focus, native dialogs, accessible names, announced errors, contrast, zoom to 200% and reflow. High contrast draws the ghost in its own ink.
