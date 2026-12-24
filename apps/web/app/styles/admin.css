@@ -211,8 +211,8 @@ html.js [data-opening] .page-title {
   line-height: var(--l-0);
 }
 /* However many there are to show, the last row is full. */
-.stats:has(> :nth-child(4):last-child) > *,
-.stats:has(> :nth-child(5):last-child) > :nth-child(n + 4) {
+.stats:has(> :nth-child(4):last-child) > .stat,
+.stats:has(> :nth-child(5):last-child) > .stat:nth-child(n + 4) {
   grid-column: span 3;
 }
 .stat-value {
@@ -627,7 +627,7 @@ html.js [data-opening] .page-title {
     grid-column: 1 / -1;
   }
   .stats > *,
-  .stats:has(> :nth-child(5):last-child) > :nth-child(n + 4) {
+  .stats:has(> :nth-child(5):last-child) > .stat:nth-child(n + 4) {
     grid-column: span 3;
   }
   .stats > :last-child:nth-child(odd) {

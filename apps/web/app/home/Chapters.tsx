@@ -302,12 +302,15 @@ export function ChapterList({
 /**
  * Every chapter's scene, one over the other in one place, of which the chosen one is seen. With
  * scripts it is marked `data-on` and the one before it `data-left`, for a stylesheet that has one
- * slide over the other.
+ * slide over the other, and the place itself `data-turned` once another has been chosen.
  */
 export function ChapterScenes({ className = "" }: { className?: string }) {
   const { chapters, states, left, fresh } = usePart();
   return (
-    <div className={`chapter-scenes ${className}`.trim()}>
+    <div
+      className={`chapter-scenes ${className}`.trim()}
+      data-turned={left === null ? undefined : ""}
+    >
       {chapters.map(({ name, scene }, index) => (
         <div
           className="chapter-scene"

@@ -698,7 +698,7 @@
       opacity var(--d-fast) var(--s-swift);
   }
   /* What is on the sheets of a scene that was just chosen comes to them; the sheets stay. */
-  .chapter-scenes:has([data-left]) > [data-on] .sheet > * {
+  .chapter-scenes[data-turned] > [data-on] .sheet > * {
     animation: come var(--d-soft) var(--s-expo) backwards;
   }
   .dock label,
