@@ -58,6 +58,7 @@ import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
+import { MakeRoom } from "../MakeRoom";
 import { AddressBar, type AddressBarHandle } from "./AddressBar";
 import { AnnotationComposer } from "./AnnotationComposer";
 import { ClearDataDialog } from "./ClearDataDialog";
@@ -166,6 +167,7 @@ export function BrowserPanel({
   const page = useRef<HTMLDivElement>(null);
   const address = useRef<AddressBarHandle>(null);
   const panel = useRef<HTMLElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"page" | "history">("page");
   const [clearing, setClearing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -258,8 +260,8 @@ export function BrowserPanel({
   // then keeps it.
   const begunHere = useRef(false);
   const handover = useRef(false);
-  // What the keyboard was last asked back for.
-  const wanted = useRef<Element | null>(null);
+  // The keyboard was asked back for what is open in front of the page.
+  const asked = useRef(false);
   const giveKeyboard = useCallback(
     (id: string) => {
       handover.current = false;
@@ -347,13 +349,10 @@ export function BrowserPanel({
         );
       }
       // A page keeps the keyboard when it is hidden, and what the person types into the note in
-      // front of it would be lost. So whatever has the focus in front of the page asks for the
+      // front of it would be lost. So what has the focus in front of the page asks for the
       // keyboard, once. News that only passes by has no focus, and typing in the page goes on.
-      const wants =
-        rect !== null && !visible && !document.hasFocus() && (noteRef.current || focusFloats())
-          ? document.activeElement
-          : null;
-      if (wants && wants !== wanted.current)
+      const wants = rect !== null && !visible && (noteRef.current !== null || focusFloats());
+      if (wants && !asked.current)
         store.api.takeKeyboard().then(
           (had) => {
             // The pick was made in the page, so the page goes on with the keyboard after its note.
@@ -361,7 +360,7 @@ export function BrowserPanel({
           },
           () => {},
         );
-      wanted.current = wants;
+      asked.current = wants;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -690,81 +689,86 @@ export function BrowserPanel({
       {!full ? (
         <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
-      <div className="browser-tabs-row">
-        <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
-          {tabs.map((entry) => (
-            <TabButton
-              key={entry.id}
-              tab={entry}
-              active={entry.id === tab?.id}
-              onActivate={() => {
-                setView("page");
-                store.api.activate(chatId, entry.id).catch(fail);
-              }}
-              onClose={() => closeTab(entry.id)}
-              onMove={(step) => cycle(step)}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          className="g-button g-button-ghost g-button-icon g-button-28"
-          aria-label="New tab"
-          title="New tab (Ctrl+T)"
-          onClick={newTab}
-        >
-          <Plus size={16} />
-        </button>
-        {/* The native page must stay under the pointer as the mode changes. */}
-        <span role="status" className="sr-only">
-          {picking ? instructions : ""}
-        </span>
-        <span
-          className="browser-pick-help"
-          data-active={picking}
-          data-testid={picking ? (note ? "browser-note-hint" : "browser-annotate-hint") : undefined}
-          title={instructions}
-          aria-hidden="true"
-        >
-          <span className="browser-pick-keys">
-            <span className="browser-pick-how">
-              {note ? "Shift-click to add" : "Click or drag"}
-            </span>
-            {!note ? (
-              <span className="browser-pick-levels">
-                <Keycap>↑</Keycap> Parent
-                <Keycap>↓</Keycap> Child
-              </span>
-            ) : null}
-            <span className="browser-pick-escape">
-              <Keycap>Esc</Keycap> {note ? "Close" : "Exit"}
-            </span>
-          </span>
-        </span>
-        <span className="browser-tabs-end">
-          {!narrow ? (
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-icon g-button-28"
-              aria-label={placement.full ? "Show the chat beside the browser" : "Full view"}
-              title={placement.full ? "Show the chat beside the browser" : "Full view"}
-              aria-pressed={placement.full}
-              onClick={() => onPlacement({ full: !placement.full })}
-            >
-              {placement.full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            </button>
-          ) : null}
+      <MakeRoom list={strip} order={tabs.map((entry) => entry.id).join()}>
+        <div ref={strip} className="browser-tabs-row">
+          <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
+            {tabs.map((entry) => (
+              <TabButton
+                key={entry.id}
+                tab={entry}
+                active={entry.id === tab?.id}
+                onActivate={() => {
+                  setView("page");
+                  store.api.activate(chatId, entry.id).catch(fail);
+                }}
+                onClose={() => closeTab(entry.id)}
+                onMove={(step) => cycle(step)}
+              />
+            ))}
+          </div>
           <button
             type="button"
             className="g-button g-button-ghost g-button-icon g-button-28"
-            aria-label="Close the browser"
-            title="Close the browser (Ctrl+Shift+B)"
-            onClick={onClose}
+            data-room=""
+            aria-label="New tab"
+            title="New tab (Ctrl+T)"
+            onClick={newTab}
           >
-            <X size={16} />
+            <Plus size={16} />
           </button>
-        </span>
-      </div>
+          {/* The native page must stay under the pointer as the mode changes. */}
+          <span role="status" className="sr-only">
+            {picking ? instructions : ""}
+          </span>
+          <span
+            className="browser-pick-help"
+            data-active={picking}
+            data-testid={
+              picking ? (note ? "browser-note-hint" : "browser-annotate-hint") : undefined
+            }
+            title={instructions}
+            aria-hidden="true"
+          >
+            <span className="browser-pick-keys">
+              <span className="browser-pick-how">
+                {note ? "Shift-click to add" : "Click or drag"}
+              </span>
+              {!note ? (
+                <span className="browser-pick-levels">
+                  <Keycap>↑</Keycap> Parent
+                  <Keycap>↓</Keycap> Child
+                </span>
+              ) : null}
+              <span className="browser-pick-escape">
+                <Keycap>Esc</Keycap> {note ? "Close" : "Exit"}
+              </span>
+            </span>
+          </span>
+          <span className="browser-tabs-end">
+            {!narrow ? (
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-icon g-button-28"
+                aria-label={placement.full ? "Show the chat beside the browser" : "Full view"}
+                title={placement.full ? "Show the chat beside the browser" : "Full view"}
+                aria-pressed={placement.full}
+                onClick={() => onPlacement({ full: !placement.full })}
+              >
+                {placement.full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="g-button g-button-ghost g-button-icon g-button-28"
+              aria-label="Close the browser"
+              title="Close the browser (Ctrl+Shift+B)"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </span>
+        </div>
+      </MakeRoom>
       <div className="browser-toolbar" role="toolbar" aria-label="Page">
         <button
           type="button"
@@ -1192,7 +1196,7 @@ function TabButton({
 }) {
   const name = tabName(tab);
   return (
-    <div className="browser-tab" data-active={active ? "" : undefined}>
+    <div className="browser-tab" data-room="" data-active={active ? "" : undefined}>
       <button
         type="button"
         role="tab"

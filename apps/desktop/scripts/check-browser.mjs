@@ -326,7 +326,6 @@ async function checkAnnotateKeys(browser, url, engine) {
     const taken = () => page.evaluate(() => [...window.browserFixture.taken]);
     const says = (action) =>
       page.evaluate((said) => {
-        document.hasFocus = () => false;
         window.browserFixture.pageHasKeyboard = true;
         const { ipc } = window.browserFixture.page().defaultView;
         ipc.postMessage(JSON.stringify({ kind: "key", action: said }));
@@ -364,9 +363,6 @@ async function checkAnnotateKeys(browser, url, engine) {
     );
     await page.keyboard.press("Escape");
     assert.deepEqual(await stops(), [], `${engine}: none of this reached the agent`);
-    await page.evaluate(() => {
-      delete document.hasFocus;
-    });
 
     // And the agent still has its own Escape, in the chat.
     await page.waitForTimeout(500);
