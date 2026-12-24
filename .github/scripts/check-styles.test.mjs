@@ -342,6 +342,22 @@ test("what an older WebKit cannot take fails, on the website too", async () => {
     }`),
     [],
   );
+  // A fade through black: at either end, and never a hard edge, a mask or a mix of the colour itself.
+  assert.deepEqual(
+    older(`
+    .foot { background: linear-gradient(to bottom, transparent, var(--g-window) 40%); }
+    .top { background-image: linear-gradient(var(--g-window), transparent); }`).map(
+      ([line]) => line,
+    ),
+    [2, 3],
+  );
+  assert.deepEqual(
+    older(`
+    .foot { background: linear-gradient(color-mix(in srgb, var(--g-window) 1%, transparent), var(--g-window)); }
+    .rule { background: linear-gradient(90deg, var(--g-line) 50%, transparent 0); }
+    .edge { -webkit-mask-image: linear-gradient(transparent, black 3px); mask-image: linear-gradient(transparent, black 3px); }`),
+    [],
+  );
 });
 
 test("eyebrows fail wherever they hide", async () => {

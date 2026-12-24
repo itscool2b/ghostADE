@@ -504,7 +504,11 @@ html:has(.remote) {
   }
 }
 
-/* New chat waits at the foot of the list, clear of the phone's own bar. */
+/*
+ * New chat waits at the foot of the list, clear of the phone's own bar. The list fades out under it
+ * into the page's own colour, never from `transparent`, which is black: WebKitGTK before 2.46 blends
+ * the two as they are, and drew a grey band.
+ */
 .remote-dock {
   position: absolute;
   right: 0;
@@ -513,7 +517,11 @@ html:has(.remote) {
   display: flex;
   justify-content: center;
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-  background: linear-gradient(to bottom, transparent, var(--g-window) 40%);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--g-window) 1%, transparent),
+    var(--g-window) 40%
+  );
   pointer-events: none;
 }
 
@@ -1503,7 +1511,11 @@ html:has(.remote) {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 0 var(--sheet-foot);
-  background: linear-gradient(to bottom, transparent, var(--g-glass-pop) 12px);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--g-glass-pop) 1%, transparent),
+    var(--g-glass-pop) 12px
+  );
 }
 
 .remote-dialog .remote-hint {

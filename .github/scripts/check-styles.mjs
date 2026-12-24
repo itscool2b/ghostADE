@@ -951,10 +951,14 @@ export function lintUndefined(css, file, defined) {
  * - `round()` of a share of a width, of the window's height or of another `round()` comes to
  *   nothing, or to minus thirty million pixels, up to 18.1 (New chat was blank, a chat stood at the
  *   window's edge). It stands in `@supports (scrollbar-width: thin)`, which came with 18.2, beside
- *   a plain measure for the rest. A multiple of a plain length (the site's --pt) is rounded right.
+ *   a plain measure for the rest. A multiple of a plain length (the site's --pt) is rounded right;
+ * - a colour that fades to `transparent` goes through black in WebKitGTK before 2.46, and leaves a
+ *   grey band on white. It ends in 1% of itself instead. A mask has no colour, so its fades may.
  */
 const MIXED_INK = /color-mix\([^;{}]*\bcurrentcolor\b/i;
 const ROUNDED = /\bround\((?!\s*[\d.]+\s*\*\s*var\(--pt\)\s*,)/i;
+const MIX = /color-mix\((?:[^()]|\([^()]*\))*\)/gi;
+const FADED = /^(?!-?[\w-]*mask)[^:]+:.*gradient\((?:.*,)?\s*transparent\s*[,)]/is;
 const SINCE_18_2 = /^@supports[^{]*\(\s*scrollbar-width\s*:\s*thin\s*\)/i;
 
 /** The declarations of one stylesheet that an older WebKit cannot take. */
@@ -975,6 +979,9 @@ export function lintOlder(css, file) {
         : []),
       ...(ROUNDED.test(declaration) && !guarded()
         ? ["round() outside @supports (scrollbar-width: thin) is nothing before WebKit 18.2"]
+        : []),
+      ...(FADED.test(declaration.replace(MIX, ""))
+        ? ["a fade to transparent goes through black in WebKitGTK before 2.46"]
         : []),
     ];
     for (const problem of problems)
@@ -1088,7 +1095,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, and give round() a plain measure beside it (docs/developing-in-ghost.md, "Older engines").`,
+        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, and end a fade in 1% of its own colour (docs/developing-in-ghost.md, "Older engines").`,
       );
       process.exitCode = 1;
     }

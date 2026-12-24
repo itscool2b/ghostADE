@@ -812,6 +812,14 @@ page, New chat was blank, and a chat stood at the window's left edge.
 - **The label of a set** (`legend`) is as narrow as its longest word where the `fieldset` is a grid,
   up to 17, and there no WebKit lets it float. The set stays a block and its rows stand in
   `.g-choices`; `check-layout.mjs` asks.
+- **A fade to `transparent`** goes through black in WebKitGTK before 2.46, which draws with Cairo,
+  and leaves a grey band on a white page. It ends in 1% of its own colour
+  (`color-mix(in srgb, var(--g-window) 1%, transparent)`). A mask may end in `transparent`, and so may
+  a hard edge. The style gate refuses the rest.
+- **A hidden radio or checkbox in a zoomed part.** The website draws the app at 0.86. At the native
+  face of a control one pixel wide in there, a WebKit that draws with Cairo gives up, and nothing that
+  comes after it on the page is drawn: the bar, the ghost and the next part were gone in 17.4 and 18.2
+  while the hand-off was on screen. `input.sr-only` has `appearance: none`, and the suite asks.
 - **`field-sizing`** came with 26. A message box measures itself without it (`lib/fitTextarea.ts`).
 - **`document.fonts.check`** says yes in every WebKit to a face that is still loading, if something
   on the page asked for it first. What measures letters waits for `document.fonts.load`.
@@ -821,8 +829,10 @@ has 16.4, 1.44 has 17.4, 1.48 has 18.0, 1.50 has 18.2, 1.55 has 26.0. Install ea
 own with `PLAYWRIGHT_BROWSERS_PATH` beside it, and open a built copy of the fixtures in it, built for
 `safari16.4` as the app itself is (`WEBKIT_TARGET` in `apps/desktop/vite.config.ts`): what the
 development server sends is too new for them. Closing the browser may never return there, and a
-picture of a whole page can leave out parts that are moved (17.4, 18.2), so picture one part. What
-they do not have is a Mac's window and its typefaces.
+picture of a whole page can leave out parts that are moved (17.4, 18.2), so picture one part. If the
+same parts are missing every time, it is the page: take rules away until they are back. Their builds
+for Windows set Timeless Sans a little low (1px at 16px), by the font's Windows metrics, which neither
+a Mac nor an iPhone reads. What they do not have is a Mac's window and its typefaces.
 
 ## Verification
 

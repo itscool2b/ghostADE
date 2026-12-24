@@ -355,8 +355,8 @@ svg {
   border: 0;
 }
 /*
- * A hidden control has no face to draw. On Linux and Windows a WebKit up to 18.2 fails at a native
- * one this small in a zoomed scene, and then draws nothing that comes after it on the page.
+ * A hidden control has no face to draw. A WebKit that draws with Cairo (WebKitGTK before 2.46) fails
+ * at a native one this small in a zoomed scene, and then draws nothing that comes after it.
  */
 input.sr-only {
   appearance: none;
