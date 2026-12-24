@@ -5,14 +5,13 @@ import {
   observeElementOffset,
   observeElementRect,
   useVirtualizer,
+  type VirtualItem,
 } from "@tanstack/react-virtual";
 import {
-  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
   useLayoutEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
@@ -45,27 +44,26 @@ export interface TranscriptRow {
   readonly arrive?: boolean;
 }
 
-/**
- * Lets a row's own disclosure (a call's output well) say that its height is about to glide, so
- * the rows below follow it frame by frame instead of a frame late. `measure` is for what comes
- * into a row at once: called in a layout effect, the rows below make room with the same commit.
- */
-export const RevealContext = createContext<{
-  readonly hold: (ms: number) => void;
-  readonly measure: (within: Element | null) => void;
-} | null>(null);
-
 /** The space between rows; a row's own padding adds to it where the rhythm needs more. */
 const ROW_GAP = 8;
+
+/**
+ * The height of a row that glides open or closed. The space after it comes and goes in the same
+ * measure: whole from the first frame to the last, it would move the rows below at both ends.
+ */
+function glidingHeight(row: HTMLDivElement): number | null {
+  const { reveal } = row.dataset;
+  if (reveal !== "open" && reveal !== "close") return null;
+  const clip = row.querySelector(".chat-reveal-clip");
+  const shown = clip?.scrollHeight ? clip.clientHeight / clip.scrollHeight : 1;
+  return row.offsetHeight - Math.round(ROW_GAP * (1 - shown));
+}
 
 /** How long a new row keeps its arrival mark: longer than its 240ms fade, so no render cuts it. */
 const ARRIVAL_MS = 400;
 
 /** More new rows than this at once is a load (a page, a reconnect), not live output: none fade. */
 const MAX_ARRIVALS = 3;
-
-/** How long rows follow a gliding height frame by frame after a disclosure was toggled. */
-const REVEAL_HOLD_MS = 450;
 
 /**
  * Stable row keys retain measured heights and the reading anchor as older history is prepended.
@@ -149,14 +147,14 @@ export function VirtualRows({
     const at = arrivals.current.get(key);
     return at !== undefined && now - at < ARRIVAL_MS;
   };
-  // While a disclosure glides, each measured frame re-renders the rows synchronously, so the rows
-  // below a growing or shrinking one move in the same frame instead of overlapping it for one.
-  const followUntil = useRef(0);
-  if (rows.some((row) => row.reveal !== undefined))
-    followUntil.current = Math.max(followUntil.current, now + REVEAL_HOLD_MS);
+  // When a row has another height (it glides open, more of it is shown, a line was written), the
+  // rows below move in the same frame: they are rendered as it is measured. TanStack would do so
+  // after the frame, which then shows them over the row, or a hole where it was.
   const [, follow] = useReducer((count: number) => count + 1, 0);
   const follower = useRef<ResizeObserver | null>(null);
   const followed = useRef(new Set<Element>());
+  /** The rows' places as they were last rendered: the same list for as long as none has moved. */
+  const drawn = useRef<readonly VirtualItem[]>([]);
   /** The list is not laid out. What has grown meanwhile has its place before it is seen again. */
   const away = useRef(false);
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
@@ -183,8 +181,9 @@ export function VirtualRows({
       });
     },
     measureElement: (node, entry, instance) => {
-      const height = measureElement(node, entry, instance);
-      if (height > 0 || laidOut(node)) return height;
+      const shown = laidOut(node);
+      const height = (shown ? glidingHeight(node) : null) ?? measureElement(node, entry, instance);
+      if (shown || height > 0) return height;
       const index = instance.indexFromElement(node);
       return (
         instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
@@ -225,19 +224,6 @@ export function VirtualRows({
       [retained],
     ),
   });
-  const reveal = useMemo(
-    () => ({
-      hold: (ms: number) => {
-        followUntil.current = Math.max(followUntil.current, performance.now() + ms + 150);
-      },
-      measure: (within: Element | null) => {
-        const row = within?.closest<HTMLDivElement>("[data-index]");
-        if (row && laidOut(row))
-          virtual.resizeItem(virtual.indexFromElement(row), row.offsetHeight);
-      },
-    }),
-    [virtual],
-  );
   const measureRow = useCallback(
     (node: HTMLDivElement | null) => {
       virtual.measureElement(node);
@@ -258,13 +244,15 @@ export function VirtualRows({
       }
       if (typeof ResizeObserver === "undefined") return;
       follower.current ??= new ResizeObserver((entries) => {
-        const hidden = scroller.current === null || !laidOut(scroller.current);
-        const back = away.current && !hidden;
-        away.current = hidden;
-        if (hidden || (!back && performance.now() > followUntil.current)) return;
-        for (const entry of entries)
-          if (entry.target.isConnected) virtual.measureElement(entry.target as HTMLDivElement);
-        flushSync(follow);
+        away.current = scroller.current === null || !laidOut(scroller.current);
+        if (away.current) return;
+        for (const entry of entries) {
+          const row = entry.target as HTMLDivElement;
+          const { measureElement } = virtual.options;
+          if (row.isConnected)
+            virtual.resizeItem(virtual.indexFromElement(row), measureElement(row, entry, virtual));
+        }
+        if (virtual.getVirtualItems() !== drawn.current) flushSync(follow);
       });
       if (node) {
         if (!followed.current.has(node)) {
@@ -300,7 +288,15 @@ export function VirtualRows({
   virtual.shouldAdjustScrollPositionOnItemSizeChange =
     reading.current && reading.current.revision !== historyRevision ? () => false : undefined;
   const total = virtual.getTotalSize();
+  // The browser holds the scroller at its end, and at 0 where the rows fit their window, and says
+  // so in an event only when that moved it. The virtualizer goes on counting from the end it knew:
+  // a step opened in a short chat took the message above it off the page.
+  const end = Math.max(0, total - (virtual.scrollRect?.height ?? 0));
+  if (virtual.scrollOffset !== null && virtual.scrollOffset > end) virtual.scrollOffset = end;
   const visibleItems = virtual.getVirtualItems();
+  useLayoutEffect(() => {
+    drawn.current = visibleItems;
+  });
   // Explicit prompt navigation uses the viewport itself until the header has gone and the
   // second scrollToIndex below aligns that prompt in the enlarged viewport.
   const promptInset =
@@ -308,12 +304,7 @@ export function VirtualRows({
   // Choose the prompt from the same point in the shell whether its header reserves space or
   // not. Otherwise the header's own scroll compensation can cross a prompt boundary and hide
   // the header again, reversing the compensation on the next frame.
-  // When the content shrinks to fit, the browser clamps scrollTop without a scroll event, so the
-  // remembered offset can point past the end. Clamp it before choosing the first visible row.
-  const offset = Math.min(
-    (virtual.scrollOffset ?? 0) - promptInset,
-    Math.max(0, total - (virtual.scrollRect?.height ?? 0) - promptInset),
-  );
+  const offset = (virtual.scrollOffset ?? 0) - promptInset;
   const firstVisible = visibleItems.find((item) => item.end > offset + 1);
   const prompt = firstVisible && rows[firstVisible.index]?.prompt;
   const promptIndex = prompt ? rows.findIndex((row) => row.key === prompt.key) : -1;
@@ -451,7 +442,6 @@ export function VirtualRows({
     stick.current?.follow();
     // Nothing scrolls while the list is away. One held at its end goes on there all the same, so
     // that its last rows are drawn when it comes back, and not a frame after an empty one.
-    const end = Math.max(0, total - (virtual.scrollRect?.height ?? 0));
     if (!away.current || !stick.current?.pinned || virtual.scrollOffset === end) return;
     virtual.scrollOffset = end;
     follow();
@@ -515,7 +505,7 @@ export function VirtualRows({
     </div>
   );
   return (
-    <RevealContext.Provider value={reveal}>
+    <>
       {content}
       {showPrompt && promptHost
         ? createPortal(
@@ -538,6 +528,6 @@ export function VirtualRows({
             promptHost,
           )
         : null}
-    </RevealContext.Provider>
+    </>
   );
 }

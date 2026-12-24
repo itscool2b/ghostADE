@@ -1,10 +1,9 @@
 import { prefersReducedMotion } from "@ghost/ui";
 import { ChevronRight } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ThoughtItem } from "../../lib/chat/transcript";
 import { Answer } from "../Markdown";
 import { useDisclosure } from "./DisclosureMemory";
-import { RevealContext } from "./VirtualRows";
 
 /** Each a little longer than its glide, as a call's well (--g-dur-glide 240ms, --g-dur-panel 180ms). */
 const OPEN_MS = 300;
@@ -29,7 +28,6 @@ export function ThoughtRow({
   readonly thinking: boolean;
 }) {
   const words = thought.text.trim();
-  const reveal = useContext(RevealContext);
   const [expanded, setExpanded] = useDisclosure(thought.key, "thought", false);
   const [moving, setMoving] = useState<"open" | "close" | null>(null);
   useEffect(() => {
@@ -45,9 +43,7 @@ export function ThoughtRow({
       : "Thought";
   const toggle = () => {
     setExpanded(!expanded);
-    if (prefersReducedMotion()) return;
-    setMoving(expanded ? "close" : "open");
-    reveal?.hold(expanded ? CLOSE_MS : OPEN_MS);
+    if (!prefersReducedMotion()) setMoving(expanded ? "close" : "open");
   };
   const head = (
     <>

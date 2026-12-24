@@ -73,7 +73,6 @@ import {
   WebLinks,
 } from "./ToolViews";
 import { TaskLinkContext } from "./taskLinks";
-import { RevealContext } from "./VirtualRows";
 
 /** What a block needs to page a truncated output in through `chat_blob`. */
 export interface BlobProps {
@@ -195,7 +194,6 @@ export function ToolBlock({
       : view === "mcp"
         ? Plug
         : TOOL_ICON[tool.toolKind];
-  const reveal = useContext(RevealContext);
   // A call that started a background task opens it beside the chat.
   const task = useContext(TaskLinkContext)?.(tool.id) ?? null;
   // A call shown bare (its stretch's only one) stays open when a second call gives it a head.
@@ -273,9 +271,7 @@ export function ToolBlock({
   const toggle = () => {
     const closing = expanded || outputFocused;
     setExpanded(!closing);
-    if (prefersReducedMotion()) return;
-    setMoving(closing ? "close" : "open");
-    reveal?.hold(closing ? CLOSE_MS : OPEN_MS);
+    if (!prefersReducedMotion()) setMoving(closing ? "close" : "open");
   };
   return (
     <div

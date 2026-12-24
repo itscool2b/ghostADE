@@ -7,7 +7,7 @@ import {
   RotateCw,
   Workflow,
 } from "lucide-react";
-import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { ChatImageContext } from "../../bindings";
 import { parseHandoff } from "../../lib/chat/handoff";
 import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
@@ -21,7 +21,6 @@ import { MessageImages, useMessageMedia } from "./ChatImages";
 import { CopyAction } from "./CopyAction";
 import { useDisclosure } from "./DisclosureMemory";
 import { HandoffView, handoffSummary } from "./HandoffView";
-import { RevealContext } from "./VirtualRows";
 import "./project-event.css";
 
 export function UserMessage({
@@ -48,14 +47,6 @@ export function UserMessage({
   const { prose, cards } = useMemo(() => presentMessage(item.text, media), [item.text, media]);
   const awaitingCards = pending && mayHaveAttachments(item.text);
   useWhole(!awaitingCards);
-  const reveal = useContext(RevealContext);
-  const box = useRef<HTMLDivElement>(null);
-  const awaited = useRef(false);
-  // The cards come over the words, and the rows below make room for them at once.
-  useLayoutEffect(() => {
-    if (awaited.current && !awaitingCards) reveal?.measure(box.current);
-    awaited.current = awaitingCards;
-  }, [awaitingCards, reveal]);
   const hasAttachments = cards.length > 0 || !!media?.annotations.length;
   const [expanded, setExpanded] = useDisclosure(item.key, "prompt", false);
   const [long, setLong] = useState(() => item.text.split("\n").length > 12);
@@ -106,7 +97,7 @@ export function UserMessage({
       </div>
     );
   return (
-    <div ref={box} className="chat-user-wrap" data-testid="item" data-test-kind="user">
+    <div className="chat-user-wrap" data-testid="item" data-test-kind="user">
       {item.handoff ? <SentHandoff itemKey={item.key} handoff={item.handoff} /> : null}
       {/* The block and its actions keep to the words' width when memory opens wider below. */}
       {item.text || !item.memory ? (

@@ -45,6 +45,11 @@ interface Reveal {
 /** Each a little longer than its glide (--g-dur-glide 240ms, --g-dur-panel 180ms). */
 const OPEN_MS = 300;
 const CLOSE_MS = 240;
+/**
+ * So many calls of a stretch glide, about a tall window of them. They begin and end with no height,
+ * so a thousand would all be in view, and drawn, at once; the rest are there or gone with the press.
+ */
+const GLIDING_ROWS = 40;
 
 type RenderedTool = Extract<RenderedItem, { kind: "tool" }>;
 type RenderedThought = Extract<RenderedItem, { kind: "thought" }>;
@@ -408,9 +413,11 @@ export function Transcript({
       if (expanded || moving === "close")
         work.forEach((entry, offset) => {
           if (entry.kind === "thought" && (entry.thinking || entry.text.trim() === "")) return;
+          const glides = offset < GLIDING_ROWS;
+          if (!expanded && !glides) return;
           addItem(index + offset, entry, {
             bare: entry.kind === "tool" && tools.length === 1,
-            reveal: expanded ? (moving === "open" ? "open" : undefined) : "close",
+            reveal: glides ? moving : undefined,
           });
         });
       index += work.length - 1;

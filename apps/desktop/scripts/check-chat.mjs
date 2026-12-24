@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { painted, paints } from "./painted.mjs";
 
 /**
  * Finished turns fold their work under "Worked for" (owner, 4 November 2026). Checks that reach
@@ -54,19 +55,12 @@ const toTop = (log) =>
  * frame after it shows: where the log stands, and the rows in view with the room between them.
  * `meanwhile` is an event sent to the fixture while they are hidden.
  */
-const behindSettings = (page, meanwhile) =>
-  page.evaluate(async (meanwhile) => {
+const behindSettings = async (page, meanwhile) => {
+  await page.evaluate(paints);
+  return page.evaluate(async (meanwhile) => {
     const chats = document.getElementById("root").firstElementChild;
     const log = document.querySelector('[data-testid="transcript"]');
     const list = document.querySelector('[data-testid="virtual-transcript"]');
-    const painted = () =>
-      new Promise((done) =>
-        requestAnimationFrame(() => {
-          const after = new MessageChannel();
-          after.port1.onmessage = done;
-          after.port2.postMessage(null);
-        }),
-      );
     const look = () => {
       const view = log.getBoundingClientRect();
       const rows = [...list.querySelectorAll("[data-row-key]")]
@@ -87,17 +81,97 @@ const behindSettings = (page, meanwhile) =>
     };
     const left = look();
     chats.hidden = true;
-    for (let frame = 0; frame < 3; frame++) await painted();
+    for (let frame = 0; frame < 3; frame++) await window.painted();
     if (meanwhile) {
       window.dispatchEvent(new CustomEvent(meanwhile));
       await new Promise((done) => setTimeout(done, 400));
     }
     chats.hidden = false;
-    await painted();
+    await window.painted();
     const first = look();
     await new Promise((done) => setTimeout(done, 400));
     return { left, first, later: look() };
   }, meanwhile);
+};
+
+/**
+ * While `act` gives a row another height, the rows below go along (VirtualRows.tsx): in every
+ * painted frame each stands eight pixels under the one before it, and under one that glides open or
+ * closed by as much of the eight as it shows of itself, so that nothing jumps at either end.
+ */
+async function rowsGoAlong(page, act, what) {
+  const reading = () => {
+    window.__astray = [];
+    return () => {
+      const rows = [...document.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ row, at: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+        .sort((a, b) => a.at - b.at);
+      rows.forEach(({ at, box }, nth) => {
+        const before = rows[nth - 1];
+        if (before?.at !== at - 1) return;
+        const { reveal, rowKey } = before.row.dataset;
+        const clip = before.row.querySelector(".chat-reveal-clip");
+        const glides = reveal === "open" || reveal === "close";
+        const room = glides ? (8 * clip.clientHeight) / clip.scrollHeight : 8;
+        const stands = box.top - before.box.bottom;
+        if (Math.abs(stands - room) > 1) window.__astray.push([rowKey, Math.round(stands)]);
+      });
+    };
+  };
+  await page.evaluate(painted(reading));
+  await act();
+  await settled(page);
+  await page.waitForTimeout(250);
+  assert.deepEqual(
+    await page.evaluate(() => window.__astray),
+    [],
+    `${what}: a painted frame has the rows below somewhere else`,
+  );
+}
+
+/**
+ * Whatever changes a row's height, gliding or at once. The chat fits its window here, and what
+ * opens in it leaves the person's message where it was: until 24 December 2026 the list then took
+ * itself to be scrolled, and the message was gone.
+ */
+async function rowsMakeRoom(page) {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion });
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await openWork(page);
+    const stretch = page.getByTestId("tool-group").last();
+    await stretch.click();
+    const call = page.locator('[data-test-kind="tool"] summary').last();
+    const thought = page.getByTestId("thought-toggle").last();
+    await call.waitFor();
+    await settled(page);
+    for (const [what, part] of [
+      ["a call's output opens", call],
+      ["a call's output closes", call],
+      ["reasoning opens", thought],
+      ["reasoning closes", thought],
+      ["a stretch of calls closes", stretch],
+      ["a stretch of calls opens", stretch],
+    ]) {
+      await rowsGoAlong(page, () => part.click(), `${what}, motion ${reducedMotion}`);
+      assert.ok(
+        await page.locator('.chat-segment[data-item="user"]').isVisible(),
+        `${what}: the person's message above it is gone`,
+      );
+      assert.equal(
+        await page.getByTestId("sticky-prompt").count(),
+        0,
+        `${what}: a chat that does not scroll says where its message is`,
+      );
+    }
+  }
+  await page.goto(`${url}/?preview=diff`);
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  for (const name of ["Show 26 more lines", "Show fewer lines"])
+    await rowsGoAlong(page, () => page.getByRole("button", { name, exact: true }).click(), name);
+}
 
 /**
  * A long chat as it opens (`?preview=questions`, 272 rows): what every frame shows of it until it
@@ -113,10 +187,10 @@ async function longChatOpens(context, engine) {
     const page = await context.newPage();
     if (engine === "chromium") await withoutCache(page);
     await page.setViewportSize({ width, height });
-    await page.addInitScript(() => {
+    const opening = () => {
       const seen = [];
       window.__opening = seen;
-      const look = () => {
+      return () => {
         const log = document.querySelector('[data-testid="transcript"]');
         if (!log?.clientHeight) return;
         const view = log.getBoundingClientRect();
@@ -130,14 +204,8 @@ async function longChatOpens(context, engine) {
           count: Number(list?.dataset.rowCount),
         });
       };
-      const after = new MessageChannel();
-      after.port1.onmessage = look;
-      const frame = () => {
-        after.port2.postMessage(null);
-        requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
-    });
+    };
+    await page.addInitScript({ content: painted(opening) });
     await page.goto(`${url}/?preview=questions`);
     await page.waitForFunction(() => window.__opening.length > 30);
     const frames = await page.evaluate(() => window.__opening);
@@ -298,33 +366,8 @@ async function workingLifecycle(page, engine, theme) {
   // The reasoning around the calls is part of their stretch: none shows while it is closed.
   assert.equal(await thoughts.count(), 0, "reasoning showed outside its stretch");
   await group.focus();
-  await page.evaluate(() => {
-    window.__disclosureOverlaps = [];
-    const start = performance.now();
-    const sample = () => {
-      const rows = [...document.querySelectorAll("[data-row-key]")]
-        .map((node) => ({ key: node.dataset.rowKey, box: node.getBoundingClientRect() }))
-        .sort((a, b) => a.box.top - b.box.top);
-      for (let index = 1; index < rows.length; index++) {
-        const previous = rows[index - 1];
-        const next = rows[index];
-        if (previous.box.bottom > next.box.top + 1)
-          window.__disclosureOverlaps.push([previous.key, next.key]);
-      }
-      // rAF precedes ResizeObserver. Inspect after the frame's observer corrections, as painted.
-      if (performance.now() - start < 400) requestAnimationFrame(() => setTimeout(sample, 0));
-    };
-    requestAnimationFrame(() => setTimeout(sample, 0));
-  });
-  await page.keyboard.press("Enter");
+  await rowsGoAlong(page, () => page.keyboard.press("Enter"), "a stretch opens in Strict Mode");
   assert.equal(await group.getAttribute("aria-expanded"), "true");
-  await settled(page);
-  await page.waitForTimeout(180);
-  assert.deepEqual(
-    await page.evaluate(() => window.__disclosureOverlaps),
-    [],
-    "disclosure height changes overlapped neighboring virtual rows in Strict Mode",
-  );
   assert.equal(await page.locator('[data-test-turn-id="next"] [data-test-kind="tool"]').count(), 2);
   // Opened, the stretch lists its reasoning that has words, in order; the wordless blink has none.
   assert.deepEqual(
@@ -1513,6 +1556,7 @@ async function inspect(engine, launcher) {
     });
     await longChatOpens(context, engine);
     await findWithoutHighlights(context, engine);
+    await rowsMakeRoom(page);
     for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
     for (const theme of ["light", "dark"]) await toolDetails(page, theme);
     for (const theme of ["light", "dark"]) await richAnswer(page, theme);
