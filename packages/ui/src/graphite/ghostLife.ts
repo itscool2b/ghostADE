@@ -5,8 +5,11 @@
  *
  * It floats, its hem ripples, it glances about and blinks when it likes. Carried along, it leans
  * into the way it goes, its feet stream behind and the ripple quickens; set down, it gives a little
- * and settles. Everything goes through a spring or an easing, so nothing it does can jump.
+ * and settles. It has a trick, too: it twirls, and at the end of a twirl it can pop out of the air
+ * or into it, with a ribbon round it and a burst of stars (ghostMagic.ts). Everything goes through a
+ * spring or an easing, so nothing it does can jump.
  */
+import { type GhostMagic, ribbonAt, type Spark, sparksAt } from "./ghostMagic";
 import type { GhostPose, Pair } from "./ghostPose";
 
 /** `idle` floats and looks about, `wait` bobs a little quicker, `asleep` has its eyes shut. */
@@ -25,6 +28,10 @@ export interface GhostStance {
 export interface GhostMoment {
   readonly pose: GhostPose;
   readonly stance: GhostStance;
+  /** The ribbon and the stars about it, while there are any. */
+  readonly magic: GhostMagic | null;
+  /** It has popped out of the air: there is nothing of it to draw. */
+  readonly gone: boolean;
   /** Something quick is going on, so every frame counts; otherwise half of them will do. */
   readonly quick: boolean;
   /**
@@ -71,6 +78,13 @@ const GLANCES: readonly Pair[] = [
 const BLINK = 0.19;
 const CHEER = 1.1;
 
+/** How long its three tricks take, in seconds. */
+export const GHOST_TRICKS = { twirl: 1.5, vanish: 0.78, appear: 1.15 } as const;
+export type GhostTrick = keyof typeof GHOST_TRICKS;
+const ROUND = 2 * Math.PI;
+/** How fast it turns, in radians a second, when its hem is all the way out. */
+const SPUN = 12;
+
 export interface GhostLife {
   /** Looks there, across and down from -1 to 1, or about by itself again with null. */
   look(at: Pair | null): void;
@@ -82,6 +96,12 @@ export interface GhostLife {
   land(): void;
   /** Glad for a moment: a hop, a turn, and its eyes curve up. */
   cheer(): void;
+  /** Spins round twice in a ribbon of its own and comes to rest where it was. */
+  twirl(): void;
+  /** Twirls away into nothing, in a burst of stars. At once, without any of that, with `now`. */
+  vanish(now?: boolean): void;
+  /** Pops out of nothing in a burst of stars, still turning, and settles. */
+  appear(now?: boolean): void;
   mood(mood: GhostMood): void;
   /** Whether it floats and ripples at all, or only looks and blinks. */
   calm(calm: boolean): void;
@@ -108,17 +128,76 @@ export function ghostLife(seed = 1): GhostLife {
   let nextBlink = 1.2 + chance() * 3;
   let blinkAt = Number.NEGATIVE_INFINITY;
   let cheerAt = Number.NEGATIVE_INFINITY;
+  let trick: { readonly name: GhostTrick; readonly from: number } | null = null;
+  /** Out of the air altogether, until it appears again. */
+  let gone = false;
+  let sparks: Spark[] = [];
+  /** How far round the trick has turned it, and how far out that has thrown its hem. */
+  let round = 0;
+  let flare = 0;
   let way: 1 | -1 = 1;
   let speed: Pair = [0, 0];
   const eyes = { x: 0, y: 0 };
   let ripple = 0;
   let drowsy = 0;
   let glad = 0;
+  /** It stays pleased with a trick for a moment after it. */
+  let gladUntil = Number.NEGATIVE_INFINITY;
   const windX: Spring = { at: 0, speed: 0 };
   const windY: Spring = { at: 0, speed: 0 };
   const lean: Spring = { at: 0, speed: 0 };
   const give: Spring = { at: 0, speed: 0 };
   const turn: Spring = { at: 1, speed: 0 };
+
+  /** Throws stars and dots out all round a point of the ghost, from `wide` away from it. */
+  const burst = (from: Pair, many: number, hard: number, late: number, wide: number) => {
+    const lean = chance() * ROUND;
+    for (let i = 0; i < many; i += 1) {
+      const angle = lean + ((i + chance() * 0.6) / many) * ROUND;
+      const speed = hard * (0.62 + chance() * 0.6);
+      const dot = i % 3 === 2;
+      sparks.push({
+        born: clock + late + chance() * 0.05,
+        lives: 0.5 + chance() * 0.45,
+        from: [from[0] + Math.sin(angle) * wide, from[1] - Math.cos(angle) * wide],
+        speed: [Math.sin(angle) * speed, -Math.cos(angle) * speed - hard * 0.12],
+        size: (dot ? 34 : 128) * (0.65 + chance() * 0.65),
+        spin: (chance() - 0.5) * 5,
+        dot,
+        pale: i % 2 === 0,
+      });
+    }
+  };
+  /** Throws one off the hem on the side that is coming round. */
+  const shed = (after: number, side: 1 | -1) =>
+    sparks.push({
+      born: clock + after,
+      lives: 0.55 + chance() * 0.35,
+      from: [540 + side * (380 + chance() * 90), 420 + chance() * 420],
+      speed: [side * (900 + chance() * 1100), -(200 + chance() * 1500)],
+      size: 104 * (0.6 + chance() * 0.7),
+      spin: side * (2 + chance() * 3),
+      dot: false,
+      pale: sparks.length % 2 === 0,
+    });
+  /** The ribbon while a trick turns it, and every star that is still about. */
+  const magicAt = (): GhostMagic | null => {
+    const [pale, deep] = sparksAt(sparks, clock);
+    let [front, behind] = ["", ""];
+    if (trick) {
+      const k = (clock - trick.from) / GHOST_TRICKS[trick.name];
+      // It comes out of the wind-up, runs as long as the turn is quick, and is drawn in after.
+      const much =
+        trick.name === "appear" ? hump(k, 0.06, 0.2, 0.44, 0.86) : hump(k, 0.14, 0.4, 0.6, 0.94);
+      [front, behind] = ribbonAt(round + 0.9, 3.9 * much, 62 * much);
+    }
+    if (!pale && !deep && !front && !behind) return null;
+    return { behind: behind + deep, stars: pale, before: front };
+  };
+  const start = (name: GhostTrick) => {
+    trick = { name, from: clock };
+    round = 0;
+  };
 
   return {
     look: (at) => {
@@ -134,7 +213,45 @@ export function ghostLife(seed = 1): GhostLife {
       give.speed += 3.4;
     },
     cheer: () => {
-      if (clock > cheerAt + CHEER) cheerAt = clock;
+      if (clock > cheerAt + CHEER && !trick && !gone) cheerAt = clock;
+    },
+    twirl: () => {
+      if (trick || gone) return;
+      start("twirl");
+      for (let i = 0; i < 9; i += 1) shed(0.4 + i * 0.08, i % 2 ? -1 : 1);
+    },
+    vanish: (now = false) => {
+      if (gone) return;
+      if (now) {
+        trick = null;
+        gone = true;
+        return;
+      }
+      if (trick?.name === "vanish") return;
+      start("vanish");
+      burst(VANISHED, 11, 2100, GHOST_TRICKS.vanish - 0.05, 90);
+    },
+    appear: (now = false) => {
+      if (now) {
+        trick = null;
+        gone = false;
+        return;
+      }
+      gone = false;
+      cheerAt = Number.NEGATIVE_INFINITY;
+      start("appear");
+      // A glint first, where it is about to be.
+      sparks.push({
+        born: clock,
+        lives: 0.4,
+        from: [560, 480],
+        speed: [0, -200],
+        size: 330,
+        spin: 3.4,
+        dot: false,
+        pale: false,
+      });
+      burst([560, 480], 12, 2000, 0.17, 330);
     },
     mood: (next) => {
       mood = next;
@@ -174,12 +291,35 @@ export function ghostLife(seed = 1): GhostLife {
       const lid = (clock - blinkAt) / BLINK;
       const blink = lid >= 0 && lid < 1 ? Math.sin(Math.PI * lid) ** 0.7 : 0;
 
+      // Its tricks: how far round it is, how big it is meanwhile, and how high.
+      const before = round;
       const cheer = (clock - cheerAt) / CHEER;
       const cheering = cheer >= 0 && cheer < 1;
+      let [wide, tall, high] = [1, 1, 0];
+      if (trick) {
+        const k = Math.min(1, (clock - trick.from) / GHOST_TRICKS[trick.name]);
+        const was = (k * GHOST_TRICKS[trick.name] - dt) / GHOST_TRICKS[trick.name];
+        ({ round, wide, tall, high } = TRICKS[trick.name](k));
+        if (trick.name !== "vanish" && was <= SET && k > SET) give.speed += 2.6;
+        if (k === 1) {
+          gone = trick.name === "vanish";
+          trick = null;
+          round = 0;
+        }
+      } else round = cheering ? ROUND * smooth(within(Math.max(0, (cheer - 0.08) / 0.6))) : 0;
+      if (round >= ROUND && !trick) round = 0;
+      // Its hem is thrown out as fast as it turns, and takes longer to come down again.
+      const spun =
+        trick || cheering ? Math.min(1, Math.abs(round - before) / Math.max(dt, 1e-4) / SPUN) : 0;
+      flare = toward(flare, spun, spun > flare ? 13 : 7.5, dt);
+      if (flare < 0.004 && spun === 0) flare = 0;
+      sparks = sparks.filter(({ born, lives }) => clock < born + lives);
       const hop = cheering ? Math.sin(Math.PI * within(cheer / 0.72)) ** 0.9 : 0;
       if (cheering && cheer > 0.7 && cheer - dt / CHEER <= 0.7) give.speed += 3.2;
       drowsy = toward(drowsy, mood === "asleep" ? 1 : 0, 3, dt);
-      glad = toward(glad, cheering && cheer < 0.86 ? 1 : 0, 16, dt);
+      const pleased = trick ? clock - trick.from > 0.3 : clock < gladUntil;
+      if (trick) gladUntil = clock + 0.5;
+      glad = toward(glad, (cheering && cheer < 0.86) || pleased ? 1 : 0, 16, dt);
 
       ripple = toward(ripple, calm ? 0 : (mood === "asleep" ? 0.55 : 1) + flat * 1.1, 3.4, dt);
       // Its feet stream away from the way it goes, in its own frame when it faces left.
@@ -194,7 +334,6 @@ export function ghostLife(seed = 1): GhostLife {
       spring(turn, way, 240, 24, dt);
 
       const float = calm ? 0 : Math.sin(clock * (mood === "wait" ? 2.5 : 1.35));
-      const spin = cheering ? Math.cos(2 * Math.PI * smooth(within((cheer - 0.08) / 0.56))) : 1;
       const long = flat * 0.09;
       const squash = Math.max(-0.2, Math.min(0.24, give.at));
       // Falling asleep its eyes close to a line, which then curves down and stays; no blinks there.
@@ -202,6 +341,9 @@ export function ghostLife(seed = 1): GhostLife {
       const settled = (value: Spring, to: number, near: number) =>
         Math.abs(value.at - to) < near && Math.abs(value.speed) < near * 12;
       const quick =
+        Boolean(trick) ||
+        sparks.length > 0 ||
+        flare > 0 ||
         pace > 0.05 ||
         blink > 0 ||
         cheering ||
@@ -225,21 +367,95 @@ export function ghostLife(seed = 1): GhostLife {
           look: [tidy(eyes.x), tidy(eyes.y)],
           shut: tidy(shut),
           glad: tidy(glad - drowsy * (1 - glad)),
+          turn: round,
+          flare,
         },
         stance: {
           x: 0,
-          y: tidy(float * 20 - hop * 190 + squash * 210),
+          y: tidy(float * 20 - hop * 190 - high + squash * 210),
           lean: tidy(lean.at * way),
-          wide: tidy(turn.at * spin * (1 + squash * 0.8 + long)),
-          tall: tidy(1 - squash - long * 0.5 + hop * 0.04),
+          wide: tidy(turn.at * wide * (1 + squash * 0.8 + long)),
+          tall: tidy(tall * (1 - squash - long * 0.5 + hop * 0.04)),
         },
-        quick,
-        rest: still ? Math.max(0, Math.min(nextGlance, nextBlink) - clock) : 0,
+        magic: magicAt(),
+        gone,
+        quick: gone ? sparks.length > 0 : quick,
+        // Gone, it is at rest until somebody has it appear.
+        rest: gone
+          ? sparks.length > 0
+            ? 0
+            : 3600
+          : still
+            ? Math.max(0, Math.min(nextGlance, nextBlink) - clock)
+            : 0,
       };
     },
   };
 }
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (from: number, to: number, k: number) => from + (to - from) * k;
+/** How far `k` is from one moment to another, from 0 to 1. */
+const share = (k: number, from: number, to: number) =>
+  Math.max(0, Math.min(1, (k - from) / (to - from)));
+/** Up between the first two moments, there until the third, and down by the fourth. */
+const hump = (k: number, a: number, b: number, c: number, d: number) =>
+  smooth(share(k, a, b)) * (1 - smooth(share(k, c, d)));
+
+/** Where it is when nothing is left of it, for its stars to fly from. */
+const VANISHED: Pair = [560, 330];
+/** The share of a trick after which it is set down. */
+const SET = 0.74;
+
+interface Turned {
+  readonly round: number;
+  readonly wide: number;
+  readonly tall: number;
+  readonly high: number;
+}
+
+/** Each trick as a function of how far into it it is, from 0 to 1. */
+const TRICKS: Readonly<Record<GhostTrick, (k: number) => Turned>> = {
+  // Winds up, spins round twice a little too far, and comes back to looking ahead.
+  twirl: (k) => {
+    const wind = smooth(share(k, 0, 0.15));
+    const spin = smooth(share(k, 0.15, 0.8) ** 0.88);
+    const back = smooth(share(k, 0.8, 1));
+    const up = hump(k, 0.12, 0.42, 0.5, 0.8);
+    return {
+      round: -0.55 * wind * (1 - spin) + (2 * ROUND + 0.24) * spin - 0.24 * back,
+      wide: 1 + 0.05 * wind * (1 - up) * (1 - spin) - 0.03 * up,
+      tall: 1 - 0.09 * wind * (1 - share(k, 0.15, 0.3)) + 0.07 * up,
+      high: 120 * up,
+    };
+  },
+  // Winds up, spins ever faster, and is drawn up into a line and gone.
+  vanish: (k) => {
+    const wind = smooth(share(k, 0, 0.2));
+    const spin = share(k, 0.2, 1);
+    const thin = share(k, 0.52, 1);
+    return {
+      round: -0.55 * wind + (2.25 * ROUND + 0.55) * spin ** 2,
+      wide: (1 + 0.06 * wind * (1 - spin)) * (1 - thin ** 2.2),
+      tall:
+        (1 - 0.11 * wind * (1 - share(k, 0.2, 0.36))) *
+        (1 + 0.42 * smooth(spin)) *
+        (1 - share(k, 0.86, 1) ** 2),
+      high: 150 * spin ** 2,
+    };
+  },
+  // Bursts out bigger than it is, still turning, slows down and settles.
+  appear: (k) => {
+    const out = share(k, 0.1, 0.5);
+    const big = out === 0 ? 0 : 1 + 2.4 * (out - 1) ** 3 + 1.4 * (out - 1) ** 2;
+    const slow = 1 - (1 - share(k, 0.1, 0.94)) ** 3;
+    return {
+      round: -2 * ROUND * (1 - slow),
+      wide: big,
+      tall: mix(1.25, 1, smooth(out)) * big,
+      high: 110 * hump(k, 0.1, 0.3, 0.42, 0.76),
+    };
+  },
+};
 /** Rests on nothing instead of a hair beside it, so a ghost at rest is the logo again. */
 const tidy = (value: number) => (Math.abs(value) < 0.0005 ? 0 : value);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type GhostMoment, ghostLife } from "./ghostLife";
+import { GHOST_TRICKS, type GhostMoment, ghostLife } from "./ghostLife";
+import { GHOST_REST } from "./ghostPose";
 
 const FRAME = 1 / 60;
 /** Lives for some seconds, a frame at a time, and answers with every moment. */
@@ -75,9 +76,78 @@ describe("how the ghost behaves", () => {
     life.cheer();
     const moments = live(life, 1.1);
     expect(Math.min(...moments.map(({ stance }) => stance.y))).toBeLessThan(-150);
-    expect(Math.min(...moments.map(({ stance }) => stance.wide))).toBeLessThan(-0.9);
+    // Its back once, in the middle, with its hem thrown out by the turn.
+    const back = moments.filter(({ pose }) => Math.cos(pose.turn) < -0.9);
+    expect(back.length).toBeGreaterThan(2);
+    expect(Math.max(...moments.map(({ pose }) => pose.turn))).toBeLessThanOrEqual(2 * Math.PI);
+    expect(Math.max(...moments.map(({ pose }) => pose.flare))).toBeGreaterThan(0.4);
     expect(Math.max(...moments.map(({ pose }) => pose.glad))).toBeGreaterThan(0.95);
-    expect(last(live(life, 1)).pose.glad).toBe(0);
+    const { pose } = last(live(life, 1));
+    expect([pose.glad, pose.turn, pose.flare]).toEqual([0, 0, 0]);
+  });
+
+  it("twirls twice round in a ribbon, throws off stars, and is the logo again after", () => {
+    const life = ghostLife(6);
+    life.calm(true);
+    live(life, 1);
+    life.twirl();
+    const moments = live(life, GHOST_TRICKS.twirl);
+    let faces = 0;
+    for (let i = 1; i < moments.length; i += 1) {
+      const [now, before] = [moments[i] as GhostMoment, moments[i - 1] as GhostMoment];
+      if (Math.cos(now.pose.turn) > 0 && Math.cos(before.pose.turn) <= 0) faces += 1;
+      // As quick as it is, it is a turn and not a flicker: never half way round in a frame.
+      expect(Math.abs(now.pose.turn - before.pose.turn) % (2 * Math.PI - 1e-3)).toBeLessThan(0.6);
+      expect(now.quick).toBe(true);
+    }
+    expect(faces).toBe(2);
+    expect(moments.some(({ magic }) => magic?.before && magic.behind)).toBe(true);
+    expect(moments.some(({ magic }) => magic?.stars)).toBe(true);
+    expect(moments.every(({ gone }) => !gone)).toBe(true);
+    const after = live(life, 3).filter(({ rest }) => rest > 0);
+    expect(after.length).toBeGreaterThan(0);
+    const settled = last(after);
+    expect(settled.magic).toBeNull();
+    expect({ ...settled.pose, time: 0, look: [0, 0] }).toEqual(GHOST_REST);
+  });
+
+  it("pops out of the air in a burst of stars, stays away, and pops back in", () => {
+    const life = ghostLife(8);
+    live(life, 1);
+    life.vanish();
+    const going = live(life, GHOST_TRICKS.vanish + 0.02);
+    expect(last(going).gone).toBe(true);
+    expect(last(going.filter(({ gone }) => !gone)).stance.wide).toBeLessThan(0.35);
+    // Its stars outlive it, and once they are out there is nothing to draw and nothing to wait for.
+    expect(last(live(life, 0.2)).magic).not.toBeNull();
+    const away = last(live(life, 1.5));
+    expect(away.magic).toBeNull();
+    expect([away.gone, away.quick]).toEqual([true, false]);
+    expect(away.rest).toBeGreaterThan(60);
+    // Nothing else brings it back.
+    life.cheer();
+    life.twirl();
+    expect(last(live(life, 0.5)).gone).toBe(true);
+
+    life.appear();
+    const coming = live(life, GHOST_TRICKS.appear + 0.02);
+    expect(coming[0]?.stance.wide).toBe(0);
+    expect(Math.max(...coming.map(({ stance }) => stance.wide))).toBeGreaterThan(1.05);
+    const { pose, stance, gone } = last(live(life, 2));
+    expect(gone).toBe(false);
+    expect([pose.turn, pose.flare]).toEqual([0, 0]);
+    expect(stance.wide).toBeCloseTo(1, 1);
+  });
+
+  it("vanishes and appears at once where nobody sees it", () => {
+    const life = ghostLife(8);
+    life.vanish(true);
+    const { gone, magic } = life.step(FRAME);
+    expect([gone, magic]).toEqual([true, null]);
+    life.appear(true);
+    const back = life.step(FRAME);
+    expect([back.gone, back.magic]).toEqual([false, null]);
+    expect(back.stance.wide).toBeCloseTo(1, 1);
   });
 
   it("sleeps with its eyes shut, and wakes", () => {

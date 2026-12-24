@@ -6,8 +6,10 @@
  * along the hem, wider the further down it goes, and wind blows the feet back. The curves are bent
  * by a smooth field and their handles by that field's slope, so every join stays as smooth as it is
  * in the logo. Its eyes are holes that look about, shut along their own lean, and curve when it is
- * glad. With nothing going on it is exactly the logo (ghostPose.test.ts).
+ * glad. It can turn round on the spot (ghostTwirl.ts). With nothing going on it is exactly the logo
+ * (ghostPose.test.ts).
  */
+import { twirledEye, twirledOutline } from "./ghostTwirl";
 import { LOGO_EYE_PATHS, LOGO_OUTLINE_PATH, LOGO_SMALL_EYE_PATHS } from "./logoPaths";
 
 export type Pair = readonly [number, number];
@@ -25,6 +27,10 @@ export interface GhostPose {
   readonly shut: number;
   /** How glad it is, from 0 to 1: its eyes curve up. Below 0 they curve down, asleep. */
   readonly glad: number;
+  /** How far round it has turned about its upright axis, in radians: its eyes go to the right. */
+  readonly turn: number;
+  /** How far the turning has thrown its hem out, from 0 to 1. */
+  readonly flare: number;
 }
 
 /** Hanging still, looking ahead: the logo. */
@@ -35,6 +41,8 @@ export const GHOST_REST: GhostPose = {
   look: [0, 0],
   shut: 0,
   glad: 0,
+  turn: 0,
+  flare: 0,
 };
 
 /** How far the whole ghost leans, crown to feet, in radians: the lean of its eyes. */
@@ -101,6 +109,8 @@ const write = ([x, y]: Pair) => `${put(x)} ${put(y)}`;
 
 /** The outline with its feet where the pose has them. */
 function outline(pose: GhostPose): string {
+  if (pose.turn !== 0 || pose.flare !== 0)
+    return twirledOutline(pose.turn, pose.flare, (point) => moved(point, pose));
   if (pose.ripple === 0 && pose.wind[0] === 0 && pose.wind[1] === 0) return LOGO_OUTLINE_PATH;
   const at = (point: Pair): Pair => {
     const [x, y] = moved(point, pose);
@@ -152,8 +162,8 @@ const EYES = LOGO_EYE_PATHS.map(eyeOf);
 const SMALL_EYES = LOGO_SMALL_EYE_PATHS.map(eyeOf);
 
 /** Whether its eyes are the logo's: open, and looking ahead. */
-const ahead = ({ look, shut, glad }: GhostPose) =>
-  look[0] === 0 && look[1] === 0 && shut === 0 && glad === 0;
+const ahead = ({ look, shut, glad, turn }: GhostPose) =>
+  look[0] === 0 && look[1] === 0 && shut === 0 && glad === 0 && turn === 0;
 
 /**
  * The points of an open eye and of a glad one, up the eye and across it, in the same order: the
@@ -238,10 +248,17 @@ function arch({ wide }: Eye): Pair[] {
 /** Whether each point of those two lists is reached by a line (1) or by a curve (3 points). */
 const STEPS = [3, 3, 1, 3, 3, 1, 3, 3, 1, 3, 3] as const;
 
-function eye(shape: Eye, side: number, { look, shut, glad }: GhostPose): string {
-  const { middle, wide, half } = shape;
+function eye(shape: Eye, side: number, { look, shut, glad, turn }: GhostPose): string {
+  const { wide, half } = shape;
+  // Turned, it has gone round the side with the rest of its face, or is behind.
+  const round =
+    turn === 0
+      ? { x: shape.middle[0], y: shape.middle[1], narrow: 1 }
+      : twirledEye(shape.middle, turn);
+  if (!round) return "";
+  const middle: Pair = [round.x, round.y];
   // The eye on the far side of a look narrows a little, as on something round.
-  const narrow = 1 - 0.1 * Math.max(0, look[0] * side);
+  const narrow = (1 - 0.1 * Math.max(0, look[0] * side)) * round.narrow;
   const up = 1 - 0.93 * Math.max(0, Math.min(1, shut));
   // Curved, they stand a little further apart, so the two arches never meet.
   const apart = Math.min(1, Math.abs(glad)) * wide * 0.32 * side;

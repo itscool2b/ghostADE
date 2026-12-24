@@ -827,6 +827,15 @@
   pointer-events: none;
 }
 
+/* Popped out of the air. */
+.g-ghost-body[hidden] {
+  display: none;
+}
+/* Its ribbon and half of its stars, in the deeper blue that shows on the ghost and on what is blue. */
+.g-ghost-deep {
+  fill: var(--g-accent-line);
+}
+
 /* The ghost as one line, for a stylesheet that has it draw itself. */
 .g-ghost-line {
   fill: none;

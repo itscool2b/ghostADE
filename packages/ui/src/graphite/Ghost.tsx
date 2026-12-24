@@ -1,7 +1,15 @@
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 import { frameClock } from "../frameClock";
 import { usePrefersReducedMotion } from "../motion";
-import { type GhostLife, type GhostMood, type GhostStance, ghostLife } from "./ghostLife";
+import {
+  GHOST_TRICKS,
+  type GhostLife,
+  type GhostMood,
+  type GhostStance,
+  type GhostTrick,
+  ghostLife,
+} from "./ghostLife";
+import type { GhostMagic } from "./ghostMagic";
 import { GHOST_REST, ghostPath, type Pair } from "./ghostPose";
 import {
   LOGO_EYE_PATHS,
@@ -22,6 +30,12 @@ export interface GhostHandle {
   land(): void;
   /** Glad for a moment. */
   cheer(): void;
+  /** Its magic twirl: twice round in a ribbon of its own, throwing off stars. */
+  twirl(): Promise<void>;
+  /** Twirls out of the air in a burst of stars, and is gone until it appears. */
+  vanish(): Promise<void>;
+  /** Pops back into the air in a burst of stars, wherever it stands by then. */
+  appear(): Promise<void>;
 }
 
 export interface GhostProps {
@@ -65,6 +79,9 @@ const stand = ({ x, y, lean, wide, tall }: GhostStance): string =>
  * The markup holds the logo, whole. Where motion is welcome the shared frame clock moves it from
  * there while it is on screen and the page is showing; otherwise that is what stands. On a window
  * the processor paints (`data-paint="cpu"`) it only looks and blinks.
+ *
+ * Asked to, it does its magic (`twirl`, `vanish`, `appear` of its handle), each answering once it
+ * is over. Without motion they answer at once and nothing happens, so nobody waits for one.
  */
 export function Ghost({
   className,
@@ -86,6 +103,9 @@ export function Ghost({
     face: (way) => live.current?.tell((life) => life.face(way)),
     land: () => live.current?.tell((life) => life.land()),
     cheer: () => live.current?.tell((life) => life.cheer()),
+    twirl: async () => live.current?.trick("twirl"),
+    vanish: async () => live.current?.trick("vanish"),
+    appear: async () => live.current?.trick("appear"),
   }));
   useEffect(() => {
     const node = svg.current;
@@ -132,12 +152,40 @@ export function GhostLine({ className }: { readonly className?: string }) {
   );
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+/** What flies about the ghost, in paths of its own that are only there while there is any. */
+function halo(body: SVGPathElement) {
+  let layers: readonly SVGPathElement[] = [];
+  const layer = (name: string) => {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("class", name);
+    return path;
+  };
+  return (magic: GhostMagic | null) => {
+    if (!magic) {
+      for (const path of layers) path.remove();
+      layers = [];
+      return;
+    }
+    if (!layers.length) {
+      layers = [layer("g-ghost-deep"), layer("g-ghost-stars"), layer("g-ghost-deep")];
+      body.before(layers[0] as SVGPathElement, layers[1] as SVGPathElement);
+      body.after(layers[2] as SVGPathElement);
+    }
+    [magic.behind, magic.stars, magic.before].forEach((d, i) => {
+      layers[i]?.setAttribute("d", d);
+    });
+  };
+}
+
 /** Moves in: draws the ghost in `node` from the frame clock until it leaves. */
 function haunt(
   node: SVGSVGElement,
   { look, calm, small }: { look: boolean | "near"; calm: boolean; small: boolean },
 ) {
-  const path = node.querySelector("path") as SVGPathElement;
+  const path = node.querySelector(".g-ghost-body") as SVGPathElement;
+  const magic = halo(path);
   born += 1;
   const life: GhostLife = ghostLife(born);
   life.calm(calm || document.documentElement.dataset.paint === "cpu");
@@ -189,6 +237,8 @@ function haunt(
       path.setAttribute("transform", stance);
       stood = stance;
     }
+    path.toggleAttribute("hidden", moment.gone);
+    magic(moment.magic);
     // Nothing will change for a while: it leaves the clock until then, unless it is spoken to.
     if (moment.rest > 0.1) {
       unsubscribe?.();
@@ -228,11 +278,20 @@ function haunt(
   seen?.addEventListener("pointermove", onMove as EventListener, { passive: true });
   seen?.addEventListener("pointerleave", onLeave);
 
+  const tell = (words: (life: GhostLife) => void) => {
+    words(life);
+    reconcile();
+  };
   return {
     /** Tells it something, waking it if it was at rest. */
-    tell: (words: (life: GhostLife) => void) => {
-      words(life);
-      reconcile();
+    tell,
+    /** Has it do a trick, and answers once that is over. Unseen, it is over at once. */
+    trick: (name: GhostTrick): Promise<void> => {
+      const unseen = !onScreen || document.hidden;
+      tell((life) => (name === "twirl" ? !unseen && life.twirl() : life[name](unseen)));
+      if (!unseen) return new Promise((over) => setTimeout(over, GHOST_TRICKS[name] * 1000));
+      path.toggleAttribute("hidden", name === "vanish");
+      return Promise.resolve();
     },
     watch: (target: Element | { x: number; y: number }, seconds: number) => {
       watched = { target, until: performance.now() + seconds * 1000 };
@@ -253,6 +312,8 @@ function haunt(
       seen?.removeEventListener("pointerleave", onLeave);
       path.setAttribute("d", ghostPath(GHOST_REST, small));
       path.removeAttribute("transform");
+      path.removeAttribute("hidden");
+      magic(null);
     },
   };
 }
