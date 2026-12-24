@@ -37,7 +37,7 @@ export function showDialog(node: HTMLDialogElement): void {
  * render's: it reads what it needs from refs.
  */
 export function usePlace(
-  dialog: RefObject<HTMLDialogElement | null>,
+  dialog: RefObject<HTMLElement | null>,
   drawn = true,
   stands?: () => void,
 ): DialogPlace {

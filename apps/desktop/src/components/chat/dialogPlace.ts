@@ -19,6 +19,8 @@ const LULL_MS = 100;
  * Its foot glides to where a step puts it, and its buttons go with it. That is a height on its way,
  * the one there is in the app: the dialog is laid out by itself over the window, what it holds keeps
  * its places, and a clip would have cut its corners and its shadow off meanwhile.
+ *
+ * A page over the window is the same (OverlayPanel.tsx): its top is where its style puts it.
  */
 export class DialogPlace {
   #height = 0;
@@ -30,7 +32,7 @@ export class DialogPlace {
    * shares that height (a terminal's well) keeps the size it arrives at.
    */
   constructor(
-    private readonly dialog: RefObject<HTMLDialogElement | null>,
+    private readonly dialog: RefObject<HTMLElement | null>,
     private readonly stands: () => void = () => {},
   ) {}
 
@@ -68,17 +70,19 @@ export class DialogPlace {
     if (!timing || Math.abs(height - from.height) < STEP) return;
     const { duration, easing } = timing.way;
     // Where all of it fits, it does not scroll on the way there either: a bar would come and go.
-    const body = node.querySelector(":scope > .g-dialog-body");
+    const body = node.querySelector(":scope > :is(.g-dialog-body, .overlay-page)");
     const whole = body !== null && body.scrollHeight <= body.clientHeight;
     node.setAttribute("data-gliding", whole ? "whole" : "");
-    const way = send(
-      node,
-      [
-        { height: `${from.height}px`, marginTop: `${from.top}px` },
-        { height: `${height}px`, marginTop: `${this.#top}px` },
-      ],
-      { duration, easing, delay: height < from.height ? LULL_MS : 0, fill: "backwards" },
-    );
+    const at = (height: number, top: number) =>
+      from.top === this.#top
+        ? { height: `${height}px` }
+        : { height: `${height}px`, marginTop: `${top}px` };
+    const way = send(node, [at(from.height, from.top), at(height, this.#top)], {
+      duration,
+      easing,
+      delay: height < from.height ? LULL_MS : 0,
+      fill: "backwards",
+    });
     this.#way = way;
     way.finished.then(
       () => {
@@ -89,13 +93,14 @@ export class DialogPlace {
   };
 
   /** At the height its content gives it, wherever it was on its way. */
-  #arrive(node: HTMLDialogElement): void {
+  #arrive(node: HTMLElement): void {
     this.#way?.cancel();
     this.#way = null;
     node.removeAttribute("data-gliding");
   }
 }
 
-function stepped(node: HTMLDialogElement): boolean {
-  return node.classList.contains("g-dialog-stepped");
+/** Its style puts its top where it is, near the window's, and nothing moves it. */
+function stepped(node: HTMLElement): boolean {
+  return node.localName !== "dialog" || node.classList.contains("g-dialog-stepped");
 }

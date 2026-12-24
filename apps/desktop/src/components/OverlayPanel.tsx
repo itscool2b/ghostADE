@@ -2,6 +2,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
   type Ref,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -9,7 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { DialogClose, showDialog } from "./chat/Modal";
+import { DialogClose, showDialog, usePlace } from "./chat/Modal";
 import { Notice } from "./settings/SettingsRow";
 import { Hold, useHeld } from "./whole";
 import "./overlay-panel.css";
@@ -31,7 +32,8 @@ export interface OverlayHandle {
  * each one of these (docs/design/visual-language.md, Desktop composition).
  *
  * It unrolls from its head as it opens, once its parts have their first answers (whole.tsx), and
- * rolls back up as it goes; under reduced motion it is simply there and simply gone. Escape, its
+ * rolls back up as it goes; what changes its height while it is open (another tab, a late answer)
+ * sends its foot there (dialogPlace.ts). Under reduced motion all of it is simply so. Escape, its
  * close button or a click beside the panel close it, and the native dialog hands focus back to what
  * opened it. An Escape or a cancel that belongs to a dialog opened inside it (a task's, a
  * routine's) is that dialog's alone. While `guard` names something unsaved (a half-written task,
@@ -81,8 +83,10 @@ export function OverlayPanel({
   readonly onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const heading = useId();
   const { waits, hold } = useHeld();
+  const place = usePlace(panel, !waits);
   const [closing, setClosing] = useState(false);
   // A close the guard held back: what would be lost, asked about under the head.
   const [held, setHeld] = useState<string | null>(null);
@@ -102,11 +106,31 @@ export function OverlayPanel({
     if (!node.open) showDialog(node);
     return () => node.close();
   }, []);
+  // The page's own size follows from its parts and from the panel's, and is not watched: the panel
+  // changes it from here, before the frame.
+  useEffect(() => {
+    const node = panel.current;
+    const page = node?.querySelector<HTMLElement>(":scope > .overlay-page");
+    if (!node || !page) return;
+    const sizes = new ResizeObserver(place.changed);
+    const watch = () => {
+      sizes.disconnect();
+      for (const part of [...node.children, ...page.children])
+        if (part !== page) sizes.observe(part);
+    };
+    const parts = new MutationObserver(watch);
+    watch();
+    for (const one of [node, page]) parts.observe(one, { childList: true });
+    return () => {
+      parts.disconnect();
+      sizes.disconnect();
+    };
+  }, [place]);
   // The panel settles out before it goes; where nothing animates (reduced motion, the app's motion
   // setting: overlay-panel.css) it goes at once.
   const leave = () => {
-    const panel = dialog.current?.querySelector(".overlay-panel");
-    const moving = panel ? getComputedStyle(panel).animationName !== "none" : false;
+    const node = panel.current;
+    const moving = node ? getComputedStyle(node).animationName !== "none" : false;
     if (moving) setClosing(true);
     else gone();
   };
@@ -154,6 +178,7 @@ export function OverlayPanel({
       }}
     >
       <div
+        ref={panel}
         className="overlay-panel"
         onAnimationEnd={(event) => {
           if (closing && event.target === event.currentTarget) gone();

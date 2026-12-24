@@ -174,6 +174,11 @@
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
+/* On its way to another height, where all of it fits (dialogPlace.ts): no bar comes and goes. */
+.overlay-panel[data-gliding="whole"] > .overlay-page {
+  overflow-y: hidden;
+}
+
 /*
  * The page holds focus to scroll by keys. Opened by a click it shows no ring; reached by the
  * keyboard the line under the head lights, as it does under the palette's search: the page's own top
