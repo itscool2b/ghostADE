@@ -17,6 +17,7 @@ export function RepositoryPublisher({
   readonly api?: RepositoryPublicationApi;
 }) {
   const title = useId();
+  const form = useId();
   const generation = useRef(0);
   const currentFolder = useRef(folderId);
   const pending = useRef(false);
@@ -121,6 +122,7 @@ export function RepositoryPublisher({
         Publish to GitHub
       </button>
     );
+  const naming = !review && result?.state !== "complete";
   return (
     <section className="repository-publisher" aria-labelledby={title}>
       <h3 id={title}>Publish a private repository</h3>
@@ -128,8 +130,9 @@ export function RepositoryPublisher({
         Uses GitHub CLI's existing sign-in. Review contacts GitHub; only confirmation creates a
         repository and publishes committed history. Uncommitted files stay on this device.
       </p>
-      {!review && result?.state !== "complete" && (
+      {naming && (
         <form
+          id={form}
           onSubmit={(event) => {
             event.preventDefault();
             prepare();
@@ -158,13 +161,6 @@ export function RepositoryPublisher({
             />
           </label>
           <p>Visibility: Private</p>
-          <button
-            type="submit"
-            className="g-button g-button-outline"
-            disabled={busy || !name.trim() || !draftReady}
-          >
-            {result || savedTarget ? "Review saved publication" : "Review publication"}
-          </button>
         </form>
       )}
       {review && (
@@ -186,7 +182,47 @@ export function RepositoryPublisher({
               <li key={notice}>{notice}</li>
             ))}
           </ul>
-          <footer>
+        </>
+      )}
+      {busy && (
+        <p role="status" className="setup-footnote">
+          Waiting for GitHub…
+        </p>
+      )}
+      {result && (
+        <p role="status" className="repository-publisher-result">
+          {result.detail} {result.url}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="ui-error setup-alert">
+          {error}
+        </p>
+      )}
+      <footer>
+        <button
+          type="button"
+          className="g-button g-button-ghost repository-publisher-close"
+          disabled={busy}
+          onClick={() => {
+            setOpen(false);
+            setReview(null);
+          }}
+        >
+          Close publication
+        </button>
+        {naming && (
+          <button
+            type="submit"
+            form={form}
+            className="g-button g-button-outline"
+            disabled={busy || !name.trim() || !draftReady}
+          >
+            {result || savedTarget ? "Review saved publication" : "Review publication"}
+          </button>
+        )}
+        {review && (
+          <>
             <button
               type="button"
               className="g-button g-button-ghost"
@@ -203,35 +239,9 @@ export function RepositoryPublisher({
             >
               {review.recovering ? "Finish reviewed publication" : "Create private repository"}
             </button>
-          </footer>
-        </>
-      )}
-      {busy && (
-        <p role="status" className="setup-footnote">
-          Waiting for the owned GitHub operation…
-        </p>
-      )}
-      {result && (
-        <p role="status" className="repository-publisher-result">
-          {result.detail} {result.url}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="ui-error setup-alert">
-          {error}
-        </p>
-      )}
-      <button
-        type="button"
-        className="g-button g-button-ghost g-button-28 repository-publisher-close"
-        disabled={busy}
-        onClick={() => {
-          setOpen(false);
-          setReview(null);
-        }}
-      >
-        Close publication
-      </button>
+          </>
+        )}
+      </footer>
     </section>
   );
 }

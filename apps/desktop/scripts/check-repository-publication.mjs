@@ -56,6 +56,18 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const calls = () => page.evaluate(() => window.publicationFixture.calls());
+      // Every step ends in one row: the way out at its start, the step's own action at its end.
+      const row = () =>
+        page.locator(".repository-publisher footer").evaluate((footer) => {
+          const boxes = [...footer.children].map((button) => button.getBoundingClientRect());
+          // The dialog holds its last footer from edge to edge: the column's end is its parent's.
+          const end = footer.parentElement.getBoundingClientRect().right;
+          return {
+            words: [...footer.children].map((button) => button.textContent),
+            oneLine: boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1),
+            atTheEnd: Math.abs(boxes.at(-1).right - end) < 1,
+          };
+        });
       for (const scenario of ["normal", "uncertain", "reopen", "refresh"]) {
         await page.goto(`${origin}/scripts/fixtures/repository-publication.html?case=${scenario}`);
         await page.getByRole("button", { name: "Publish to GitHub" }).waitFor();
@@ -73,6 +85,12 @@ try {
           );
         } else await page.getByRole("textbox", { name: "Repository name" }).fill("project");
         assert.deepEqual(await calls(), ["local-draft"]);
+        if (scenario === "normal")
+          assert.deepEqual(await row(), {
+            words: ["Close publication", "Review publication"],
+            oneLine: true,
+            atTheEnd: true,
+          });
         await page
           .getByRole("button", {
             name: scenario === "reopen" ? "Review saved publication" : "Review publication",
@@ -85,6 +103,11 @@ try {
         await confirm.waitFor();
         assert.deepEqual(await calls(), ["local-draft", "remote-review"]);
         if (scenario === "normal") {
+          assert.deepEqual(await row(), {
+            words: ["Close publication", "Back", "Create private repository"],
+            oneLine: true,
+            atTheEnd: true,
+          });
           await settled(page);
           assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
           await page.screenshot({ path: resolve(out, `${engine}-review.png`) });

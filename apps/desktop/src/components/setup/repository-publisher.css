@@ -26,7 +26,8 @@
   margin: 0;
 }
 
-.repository-publisher form > .g-button {
+/* As wide as its words, in the dialog's column too. */
+.repository-publisher-open {
   justify-self: start;
 }
 
@@ -66,11 +67,13 @@
   margin-top: var(--g-space-4);
 }
 
+/* One row at the end of every step: the way out at its start, the step's own at its end. */
 .repository-publisher footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--g-space-8);
+  margin-top: var(--g-space-4);
 }
 
 .repository-publisher-result {
@@ -79,6 +82,5 @@
 }
 
 .repository-publisher-close {
-  justify-self: start;
-  margin-left: calc(var(--g-space-12) * -1);
+  margin-inline: calc(var(--g-space-12) * -1) auto;
 }
