@@ -183,7 +183,7 @@ function PairScene() {
         aria-hidden="true"
         data-scan={play.during("scan", "paired") ? "" : undefined}
       >
-        <svg viewBox="0 0 21 21" focusable="false">
+        <svg viewBox="0 0 21 21" aria-hidden="true" focusable="false">
           <path d={CODE} />
         </svg>
         <i />

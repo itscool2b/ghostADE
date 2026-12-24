@@ -1,0 +1,630 @@
+/*
+ * One sentence that inks in as it is read (home/Statement.tsx), and the window that becomes one
+ * picture among others (home/Features.tsx).
+ */
+.statement {
+  padding-block: var(--s-section) clamp(var(--sp-20), 9vw, var(--sp-36));
+}
+.statement p {
+  max-width: 1200px;
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-8);
+  line-height: var(--l-6);
+  letter-spacing: var(--s-display-tracking);
+}
+.ink-end {
+  display: inline-block;
+  white-space: nowrap;
+}
+/*
+ * A piece of the app set in the line like a word, as tall as the letters beside it. Its measures
+ * are the line's, so they go through properties and not the page's scale.
+ */
+.piece {
+  --room: 0 0.22em 0 0.5em;
+  --ends: 0 0.66em;
+  --between: 0.42em;
+  --corner: 0.22em;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--between);
+  box-sizing: border-box;
+  height: 1.86em;
+  margin: var(--room);
+  padding: var(--ends);
+  border-radius: var(--r-pill);
+  vertical-align: 0.16em;
+  font-family: var(--g-sans);
+  font-size: 0.4em;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: var(--l-9);
+}
+.piece .glyph {
+  width: 1em;
+  height: 1em;
+}
+.piece-branch {
+  background: var(--s-chosen);
+}
+.piece-allow {
+  background: var(--s-primary);
+  color: var(--s-on-primary);
+}
+.piece-lines {
+  background: var(--s-card);
+  box-shadow: inset 0 0 0 1px var(--s-rim);
+  font-variant-numeric: tabular-nums;
+}
+.piece-lines b {
+  color: var(--s-green);
+  font-weight: 500;
+}
+.piece-lines b + b {
+  color: var(--s-red);
+}
+/* Three notes, held like cards. */
+.piece-notes {
+  --ends: 0;
+  width: 2.7em;
+}
+.piece-notes i {
+  position: absolute;
+  inset: 0 auto 0 0.6em;
+  width: 1.5em;
+  border-radius: var(--corner);
+  background:
+    linear-gradient(var(--s-mark), var(--s-mark)) 0.3em 0.42em / 0.9em 0.1em no-repeat,
+    linear-gradient(var(--s-line), var(--s-line)) 0.3em 0.78em / 0.9em 0.1em no-repeat,
+    linear-gradient(var(--s-line), var(--s-line)) 0.3em 1.1em / 0.6em 0.1em no-repeat,
+    var(--s-raised);
+  box-shadow: 0 0 0 1px var(--s-rim);
+  transform-origin: 50% 130%;
+}
+.piece-notes i:first-child {
+  rotate: -16deg;
+}
+.piece-notes i:last-child {
+  rotate: 16deg;
+}
+.statement-perch {
+  --room: 0 0 0 0.22em;
+  display: inline-block;
+  width: 0.92em;
+  margin: var(--room);
+  vertical-align: -0.16em;
+}
+
+/*
+ * Each word has its own stretch of the paragraph's way up the window, so the ink runs along the
+ * lines at the reader's pace, on the browser's own time.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .statement p {
+      view-timeline: --statement block;
+    }
+    .statement .ink {
+      animation: ink linear both;
+      animation-timeline: --statement;
+      animation-range: cover calc(16% + var(--i) * 1.75%) cover calc(23% + var(--i) * 1.75%);
+    }
+    .statement .piece {
+      animation: piece linear both;
+      animation-timeline: --statement;
+      animation-range: inherit;
+    }
+  }
+}
+@keyframes ink {
+  from {
+    opacity: 0.16;
+  }
+}
+@keyframes piece {
+  from {
+    scale: 0.7;
+  }
+}
+
+/* ------------------------------------------------------------------------------ the window */
+
+/*
+ * Eight pictures round a heading, on a stage as tall as the window. Every picture is laid out as
+ * large as it gets, in the middle, and stands in its place by --x and --y (hundredths of the
+ * stage) and --k (its scale), so bringing one forward only takes those away.
+ */
+.features {
+  position: relative;
+}
+.views {
+  --ahead: min(72cqw, (100cqh - 210px) * var(--shot-ratio, 1.6));
+  position: relative;
+  container-type: size;
+  height: calc(100svh - var(--s-nav-h));
+  min-height: 600px;
+  max-height: 1300px;
+  overflow: clip;
+}
+.views-title {
+  position: absolute;
+  inset: 47% 0 auto;
+  translate: 0 -50%;
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  text-align: center;
+}
+.view {
+  --apart: 1;
+  --sway: 10px;
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: min(72cqw, (100cqh - 210px) * var(--ratio));
+  translate: calc(-50% + var(--x) * var(--apart) * 1cqw) calc(-50% + var(--y) * var(--apart) * 1cqh);
+  scale: var(--k);
+}
+.view-face {
+  cursor: pointer;
+}
+.view .shot {
+  border-radius: var(--r-stage);
+  box-shadow: var(--m-float);
+}
+[data-view="window"] {
+  --ratio: 1.6;
+  --x: -34.5;
+  --y: 14.5;
+  --k: 0.38;
+}
+[data-view="browser"] {
+  --ratio: 1.558;
+  --x: -33;
+  --y: -27;
+  --k: 0.33;
+}
+[data-view="terminal"] {
+  --ratio: 1.564;
+  --x: -9;
+  --y: -33.5;
+  --k: 0.27;
+}
+[data-view="changes"] {
+  --ratio: 1.754;
+  --x: 15.5;
+  --y: -31;
+  --k: 0.3;
+}
+[data-view="project"] {
+  --ratio: 1.557;
+  --x: 38;
+  --y: -11;
+  --k: 0.3;
+}
+[data-view="environment"] {
+  --ratio: 1.682;
+  --x: 33.5;
+  --y: 20;
+  --k: 0.31;
+}
+[data-view="dashboard"] {
+  --ratio: 1.14;
+  --x: 9.5;
+  --y: 25;
+  --k: 0.33;
+}
+[data-view="appearance"] {
+  --ratio: 1.515;
+  --x: -11;
+  --y: 24;
+  --k: 0.27;
+}
+
+/* The words of the one in front stand under it, once it is there. */
+.view-note {
+  position: absolute;
+  top: calc(100% + var(--sp-5));
+  left: 50%;
+  width: min(560px, 90cqw);
+  translate: -50% 0;
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  visibility: hidden;
+}
+.view-note strong {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+.views:not(:has([value="all"]:checked)) .views-title {
+  opacity: 0;
+}
+.views:not(:has([value="all"]:checked)) .view {
+  --apart: 1.18;
+  opacity: 0.32;
+}
+/* Those above and below it make room for it and for its words. */
+.views:not(:has([value="all"]:checked))
+  :is(
+    [data-view="terminal"],
+    [data-view="changes"],
+    [data-view="dashboard"],
+    [data-view="appearance"]
+  ) {
+  opacity: 0;
+}
+.views:has([value="window"]:checked) [data-view="window"],
+.views:has([value="browser"]:checked) [data-view="browser"],
+.views:has([value="terminal"]:checked) [data-view="terminal"],
+.views:has([value="changes"]:checked) [data-view="changes"],
+.views:has([value="project"]:checked) [data-view="project"],
+.views:has([value="environment"]:checked) [data-view="environment"],
+.views:has([value="dashboard"]:checked) [data-view="dashboard"],
+.views:has([value="appearance"]:checked) [data-view="appearance"] {
+  --k: 1;
+  --sway: 0px;
+  z-index: 3;
+  translate: -50% calc(-50% - 54px);
+  opacity: 1;
+}
+.views:has([value="window"]:checked) [data-view="window"] .view-note,
+.views:has([value="browser"]:checked) [data-view="browser"] .view-note,
+.views:has([value="terminal"]:checked) [data-view="terminal"] .view-note,
+.views:has([value="changes"]:checked) [data-view="changes"] .view-note,
+.views:has([value="project"]:checked) [data-view="project"] .view-note,
+.views:has([value="environment"]:checked) [data-view="environment"] .view-note,
+.views:has([value="dashboard"]:checked) [data-view="dashboard"] .view-note,
+.views:has([value="appearance"]:checked) [data-view="appearance"] .view-note {
+  opacity: 1;
+  visibility: visible;
+}
+
+.views-names {
+  position: absolute;
+  z-index: 4;
+  bottom: var(--sp-5);
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--sp-5));
+  padding: var(--sp-1);
+  border-radius: var(--r-stage);
+  background: var(--s-bg);
+  box-shadow:
+    0 0 0 1px var(--s-rim),
+    var(--m-control);
+  translate: -50% 0;
+}
+.views-names label {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  padding-inline: clamp(var(--sp-2), 1.1vw, var(--sp-4));
+  border-radius: var(--r-pill);
+  color: var(--s-faint);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.views-names label:is(:hover, :has(:checked)) {
+  color: var(--s-ink);
+}
+.views-names label:has(:checked) {
+  background: var(--s-chosen);
+}
+.views-names label:has(:focus-visible) {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .view {
+    transition:
+      translate var(--d-slow) var(--s-expo),
+      scale var(--d-slow) var(--s-expo),
+      opacity var(--d-base) var(--s-swift),
+      z-index var(--d-slow) steps(1, end);
+  }
+  .views:has([value="window"]:checked) [data-view="window"],
+  .views:has([value="browser"]:checked) [data-view="browser"],
+  .views:has([value="terminal"]:checked) [data-view="terminal"],
+  .views:has([value="changes"]:checked) [data-view="changes"],
+  .views:has([value="project"]:checked) [data-view="project"],
+  .views:has([value="environment"]:checked) [data-view="environment"],
+  .views:has([value="dashboard"]:checked) [data-view="dashboard"],
+  .views:has([value="appearance"]:checked) [data-view="appearance"] {
+    transition:
+      translate var(--d-slow) var(--s-expo),
+      scale var(--d-slow) var(--s-expo),
+      opacity var(--d-base) var(--s-swift),
+      z-index 0s;
+  }
+  .view-note {
+    transition: opacity var(--d-fast) var(--s-swift);
+  }
+  .views-title {
+    transition: opacity var(--d-base) var(--s-swift);
+  }
+  .views-names label {
+    transition:
+      color var(--d-fast) var(--s-swift),
+      background-color var(--d-fast) var(--s-swift);
+  }
+  /* They never stand quite still: each floats a little, at its own pace. */
+  .view-face {
+    animation: view-float calc(7s + var(--i) * 0.9s) ease-in-out calc(var(--i) * -2.3s) infinite
+      alternate;
+  }
+  :is([data-off], [data-hidden]) .view-face {
+    animation-play-state: paused;
+  }
+  @media (hover: hover) {
+    .views:has([value="all"]:checked) .view:hover {
+      scale: calc(var(--k) * 1.05);
+    }
+  }
+}
+@keyframes view-float {
+  from {
+    translate: 0 calc(-1 * var(--sway) / var(--k));
+  }
+  to {
+    translate: 0 calc(var(--sway) / var(--k));
+  }
+}
+
+/*
+ * Drawn back by the scroll: the stage stays while the page goes by under it. The whole window
+ * starts in the middle at full size and the others past the stage's edges, each a little nearer
+ * than it will stand, so they come in from the front.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (min-width: 768px) and (min-height: 640px) {
+    .views-track {
+      height: 270svh;
+      view-timeline: --views block;
+    }
+    .views {
+      position: sticky;
+      top: var(--s-nav-h);
+    }
+    .view {
+      animation: view-gather var(--s-draw) both;
+      animation-timeline: --views;
+      animation-range: contain 8% contain 64%;
+    }
+    .view[data-view="window"] {
+      z-index: 2;
+      animation-name: view-draw-back;
+      animation-range: contain 3% contain 58%;
+    }
+    .views-title,
+    .views-names {
+      animation: views-in linear both;
+      animation-timeline: --views;
+      animation-range: contain 48% contain 62%;
+    }
+  }
+}
+@keyframes view-draw-back {
+  from {
+    transform: translate(
+        calc(var(--x) * -1cqw / var(--k)),
+        calc((var(--y) * -1cqh - 6px) / var(--k))
+      )
+      scale(calc(1.08 / var(--k)));
+  }
+}
+@keyframes view-gather {
+  from {
+    transform: translate(calc(var(--x) * 1.9cqw / var(--k)), calc(var(--y) * 2.2cqh / var(--k)))
+      scale(1.9);
+  }
+}
+@keyframes views-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-6));
+  }
+}
+
+/* Taller than it is wide: four rows of two, the heading between them. */
+@container (max-aspect-ratio: 1 / 1) {
+  .view {
+    width: min(86cqw, (100cqh - 260px) * var(--ratio));
+  }
+  [data-view="window"] {
+    --x: -25;
+    --y: 14;
+    --k: 0.46;
+  }
+  [data-view="browser"] {
+    --x: -26;
+    --y: -37;
+    --k: 0.42;
+  }
+  [data-view="terminal"] {
+    --x: -21;
+    --y: -18;
+    --k: 0.36;
+  }
+  [data-view="changes"] {
+    --x: 24;
+    --y: -38;
+    --k: 0.4;
+  }
+  [data-view="project"] {
+    --x: 25;
+    --y: -19;
+    --k: 0.42;
+  }
+  [data-view="environment"] {
+    --x: 26;
+    --y: 13;
+    --k: 0.42;
+  }
+  [data-view="dashboard"] {
+    --x: 21;
+    --y: 31;
+    --k: 0.34;
+  }
+  [data-view="appearance"] {
+    --x: -22;
+    --y: 32;
+    --k: 0.4;
+  }
+}
+
+/* On a phone the pictures stand side by side, each with its words, and are pushed along. */
+@media (max-width: 767px) {
+  .views {
+    container-type: inline-size;
+    display: grid;
+    grid-auto-columns: min(82vw, 420px);
+    grid-auto-flow: column;
+    grid-template-rows: auto auto;
+    gap: var(--sp-8) var(--sp-4);
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 0 var(--s-gutter) var(--sp-4);
+    scroll-padding-inline: var(--s-gutter);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .views-title {
+    position: sticky;
+    inset: auto auto auto 0;
+    grid-column: 1;
+    width: calc(100vw - 2 * var(--s-gutter));
+    translate: none;
+    text-align: left;
+  }
+  .views-names {
+    display: none;
+  }
+  .view,
+  .views:not(:has([value="all"]:checked)) .view {
+    position: relative;
+    inset: auto;
+    grid-row: 2;
+    width: auto;
+    translate: none;
+    scale: none;
+    opacity: 1;
+    scroll-snap-align: start;
+  }
+  .view-face {
+    display: grid;
+    align-items: end;
+    aspect-ratio: 1.4;
+    animation: none;
+  }
+  .view .shot {
+    border-radius: var(--r-md);
+  }
+  .view-note {
+    position: static;
+    width: auto;
+    margin-top: var(--sp-5);
+    translate: none;
+    text-align: left;
+    text-wrap: pretty;
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* ------------------------------------------------------------------------------ and the rest */
+
+.library {
+  position: relative;
+  padding-top: clamp(var(--sp-20), 9vw, var(--sp-36));
+}
+.library-group {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: var(--sp-6) var(--sp-8);
+  padding-block: clamp(var(--sp-8), 3.6vw, var(--sp-14));
+  border-top: 1px solid var(--s-line);
+}
+.library-group:last-child {
+  border-bottom: 1px solid var(--s-line);
+}
+.library ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.library li {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--sp-4);
+  scroll-margin-top: var(--sp-24);
+}
+.library li > .glyph {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--s-mark);
+}
+.library li > p {
+  max-width: 40ch;
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+.library strong {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+/* Come to by a link, a line shows for a moment that it is the one. */
+.library li:target::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--sp-3));
+  border-radius: var(--r-card);
+  background: var(--s-chosen);
+}
+.library-perch {
+  position: absolute;
+  right: 6%;
+  bottom: calc(100% - clamp(var(--sp-20), 9vw, var(--sp-36)) - var(--sp-5));
+  width: 84px;
+}
+@media (max-width: 1023px) {
+  .library-perch {
+    width: 60px;
+    bottom: calc(100% - clamp(var(--sp-20), 9vw, var(--sp-36)) - var(--sp-4));
+  }
+}
+@media (max-width: 767px) {
+  .library-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 599px) {
+  .library ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-6);
+  }
+}

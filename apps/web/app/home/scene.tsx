@@ -135,7 +135,7 @@ export function Scene({
           data-down={down ? "" : undefined}
           aria-hidden="true"
         >
-          <svg viewBox="0 0 22 24" focusable="false">
+          <svg viewBox="0 0 22 24" aria-hidden="true" focusable="false">
             <path d="M3.2 2.4 18.6 13.3l-7 1.3-3.7 6.1Z" />
           </svg>
         </span>

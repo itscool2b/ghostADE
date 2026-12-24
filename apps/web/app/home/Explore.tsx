@@ -1,15 +1,8 @@
 import { Disclosure } from "../ui";
-import { Features } from "./Features";
 import { Games } from "./Games";
 import { Trust } from "./Trust";
 
 const topics = [
-  {
-    title: "All features",
-    copy: "Explore the browser, terminal, diffs and worktrees.",
-    icon: "M3 4h14v12H3zM3 8h14M8 8v8",
-    Content: Features,
-  },
   {
     title: "Game development",
     copy: "Step through a jump, mark an object or replay a run.",

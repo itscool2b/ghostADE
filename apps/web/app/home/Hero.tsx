@@ -97,7 +97,7 @@ export function Hero() {
       <div className="wrap hero-window">
         <AppWindow />
       </div>
-      <picture className="hero-cloud" aria-hidden="true">
+      <picture className="hero-cloud">
         <source
           media="(max-width: 767px)"
           srcSet="/art/cloud-small.webp"
