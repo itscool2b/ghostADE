@@ -1,12 +1,11 @@
-import type { CSSProperties } from "react";
+import { useRef } from "react";
 import catalog from "#release-catalog";
 import { counted } from "../counted";
 import type { Platform } from "../platform";
 import type { ArtifactKind } from "../release-types";
 import { Arrow, Disclosure } from "../ui";
+import { Crowd } from "./Crowd";
 import { DownloadAction, SystemGlyph } from "./Hero";
-import { AGENTS, AgentTile } from "./Sprite";
-import { Perch } from "./Thread";
 import { Words } from "./Words";
 
 /** In the order the line names them. */
@@ -33,125 +32,73 @@ const SYSTEMS: readonly {
   },
 ];
 
-const at = (style: Record<`--${string}`, number>) => style as CSSProperties;
-
-/** The agents on the face of a clock, a minute at every tick, going round the statement. */
-function Ring() {
-  return (
-    <span className="ring" aria-hidden="true">
-      <svg className="ring-dial" viewBox="0 0 740 740" aria-hidden="true" focusable="false">
-        <circle
-          cx="370"
-          cy="370"
-          r="370"
-          pathLength={600}
-          strokeWidth="13"
-          strokeDasharray="0.5 9.5"
-        />
-      </svg>
-      <span className="ring-wheel">
-        {AGENTS.map((agent, i) => (
-          <span className="ring-arm" key={agent} style={at({ "--i": i })}>
-            <span className="ring-reach">
-              <span className="ring-mark">
-                <AgentTile agent={agent} />
-              </span>
-            </span>
-          </span>
-        ))}
-      </span>
-    </span>
-  );
-}
-
-/** How far down behind the ledge each ghost along the foot stands, in hundredths of its height. */
-const DEPTHS = [34, 12, 40, 22, 6, 30, 14, 38, 10, 26, 36, 8, 32, 16, 28];
-
-function Crowd() {
-  const middle = (DEPTHS.length - 1) / 2;
-  return (
-    <div className="crowd" aria-hidden="true">
-      {DEPTHS.map((depth, i) => (
-        <span
-          className="crowd-ghost"
-          // biome-ignore lint/suspicious/noArrayIndexKey: a ghost's place in a fixed row is its identity
-          key={i}
-          data-left={i > middle ? "" : undefined}
-          style={at({ "--i": i, "--h": depth, "--from": Math.abs(i - middle) })}
-        >
-          <svg viewBox="0 0 1092 1000" aria-hidden="true" focusable="false">
-            <use href="#ghost-mark" />
-          </svg>
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /**
- * The close: the agents gathered round the statement, one button, and every installer under it. A
- * link to #download opens those too when it leads inside them (ui.tsx).
+ * The close: a crowd of ghosts coming up over the horizon of a field of their own blue, and on it
+ * the statement, one button, and every installer. The page's foot goes on from there on the same
+ * field (footer.tsx). A link to #download opens the installers when it leads inside them (ui.tsx).
  */
 export function Close() {
   const release = catalog.release;
+  const action = useRef<HTMLDivElement>(null);
   return (
-    <section className="close" id="download" aria-labelledby="close-title" data-zone="">
-      <div className="close-stage">
-        <Crowd />
-        <div className="close-ring">
-          <Ring />
-          <Perch className="close-ghost" />
-          <h2 id="close-title" className="title" data-reveal="words">
-            <Words text="Bring your agents together." />
+    <section className="close" id="download" aria-labelledby="close-title">
+      <div className="close-field">
+        <Crowd call={action} />
+        <div className="wrap close-copy">
+          <h2 id="close-title" className="title close-title" data-reveal="words">
+            <span className="close-line">
+              <Words text="Bring your" />
+            </span>{" "}
+            <span className="close-line">
+              <Words text="agents together." from={2} />
+            </span>
           </h2>
           <p className="lead">Free and MIT licensed for Windows, macOS and Linux.</p>
-          <div className="close-actions">
+          <div className="close-actions" ref={action}>
             <DownloadAction />
           </div>
-        </div>
-      </div>
-      <div className="wrap">
-        <Disclosure className="expand" summary="All installers">
-          <ul className="systems">
-            {SYSTEMS.map((system) => {
-              const downloads = (release?.downloads ?? []).filter((download) =>
-                system.kinds.includes(download.kind),
-              );
-              return (
-                <li key={system.name} className="system">
-                  <SystemGlyph platform={system.name} />
-                  <h3 className="heading">{system.name}</h3>
-                  <p>{downloads[0]?.requirements ?? system.needs}</p>
-                  <div className="system-files">
-                    {downloads.length > 0 ? (
-                      downloads.map((download) => (
-                        <a
-                          key={download.kind}
-                          className="btn btn-quiet"
-                          href={counted(download.url)}
-                          rel="nofollow"
-                          aria-label={`Download ${download.label}`}
-                        >
-                          {download.label.split(" · ").at(-1)}
+          <Disclosure className="expand" summary="All installers">
+            <ul className="systems">
+              {SYSTEMS.map((system) => {
+                const downloads = (release?.downloads ?? []).filter((download) =>
+                  system.kinds.includes(download.kind),
+                );
+                return (
+                  <li key={system.name} className="system">
+                    <SystemGlyph platform={system.name} />
+                    <h3 className="heading">{system.name}</h3>
+                    <p>{downloads[0]?.requirements ?? system.needs}</p>
+                    <div className="system-files">
+                      {downloads.length > 0 ? (
+                        downloads.map((download) => (
+                          <a
+                            key={download.kind}
+                            className="btn btn-quiet"
+                            href={counted(download.url)}
+                            rel="nofollow"
+                            aria-label={`Download ${download.label}`}
+                          >
+                            {download.label.split(" · ").at(-1)}
+                          </a>
+                        ))
+                      ) : (
+                        <a className="btn btn-quiet" href="/download">
+                          Download page
                         </a>
-                      ))
-                    ) : (
-                      <a className="btn btn-quiet" href="/download">
-                        Download page
-                      </a>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="systems-more">
-            {release ? <span>Version {release.version}</span> : null}
-            <a className="text-link" href="/download">
-              Checksums and release notes <Arrow />
-            </a>
-          </p>
-        </Disclosure>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="systems-more">
+              {release ? <span>Version {release.version}</span> : null}
+              <a className="text-link" href="/download">
+                Checksums and release notes <Arrow />
+              </a>
+            </p>
+          </Disclosure>
+        </div>
       </div>
     </section>
   );

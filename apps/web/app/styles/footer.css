@@ -1,16 +1,107 @@
-/* The page's foot (footer.tsx): its links, the lockup, and who makes it. */
+/*
+ * The page's foot (footer.tsx): one panel to the end of the page, with the lockup, its links and who
+ * makes it. Neutral under a page; under the home page the close's own field goes on in it.
+ */
 .site-footer {
+  --rule: rgb(var(--s-k) / 0.12);
   position: relative;
-  padding-block: var(--s-section) var(--sp-10);
+  margin-top: var(--s-section);
+  padding-block: var(--sp-10) var(--sp-8);
+  background: var(--s-stage);
   font-size: var(--t-3);
   line-height: var(--l-3);
 }
-.footer-links {
-  display: flex;
-  gap: var(--sp-6);
+/* The close has said it all, and its field has no seam. */
+.home + .site-footer {
+  --rule: rgb(var(--s-k) / 0.18);
+  margin-top: -1px;
   padding-top: var(--sp-12);
+  background: var(--s-block);
 }
-.footer-links .footer-top {
+.footer-call {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-12);
+  padding-bottom: var(--sp-10);
+  border-bottom: 1px solid var(--rule);
+}
+.footer-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-12);
+}
+/* The lockup, with the ghost in the white tile it has on a phone, so it is its own blue on any ground. */
+.footer-home {
+  --t-lockup: 26px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--s-ink);
+  text-decoration: none;
+}
+.footer-home .g-wordmark {
+  font-size: var(--t-6);
+}
+.footer-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--sp-14);
+  height: var(--sp-14);
+  border-radius: var(--r-card);
+  background: var(--s-raised);
+}
+.footer-tile > .g-ghost {
+  width: 68%;
+}
+.footer-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-10) var(--sp-6);
+  width: min(100%, 720px);
+}
+.footer-heading {
+  font-weight: var(--s-heavy);
+}
+.footer-links ul {
+  list-style: none;
+  margin-top: var(--sp-2);
+  padding: 0;
+}
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sp-8);
+  gap: var(--sp-1);
+  background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
+  transition: background-size var(--d-swap) var(--s-out);
+}
+.footer-links a:is(:hover, :focus-visible) {
+  background-size: 100% 1px;
+}
+.footer-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-top: var(--sp-12);
+  padding-top: var(--sp-6);
+  border-top: 1px solid var(--rule);
+}
+.footer-legal {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-6);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+}
+.footer-base .footer-top {
   flex: none;
   width: var(--s-target);
   height: var(--s-target);
@@ -21,81 +112,23 @@
   width: var(--sp-4);
   height: var(--sp-4);
 }
-.footer-cols {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-10) var(--sp-6);
-}
-.footer-heading {
-  color: var(--s-faint);
-}
-.footer-cols ul {
-  list-style: none;
-  margin-top: var(--sp-3);
-  padding: 0;
-}
-.footer-cols a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--sp-8);
-  gap: var(--sp-1);
-  background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
-  transition: background-size var(--d-swap) var(--s-out);
-}
-.footer-cols a:is(:hover, :focus-visible) {
-  background-size: 100% 1px;
-}
-/* The lockup at the size of the page, in the owner's sheet's proportions. */
-.footer-signature {
-  --name: min(12.3vw, 185px);
-  display: flex;
-  align-items: center;
-  gap: calc(var(--name) * 0.375);
-  width: fit-content;
-  margin: var(--sp-24) auto var(--sp-20);
-}
-.footer-ghost {
-  flex: none;
-  width: calc(var(--name) * 1.9);
-}
-.footer-name {
-  --t-9: var(--name);
-  display: flex;
-  color: var(--s-ink);
-  font-size: var(--t-9);
-}
-.footer-legal {
-  border-top: 1px solid var(--s-line);
-  padding-top: var(--sp-6);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-6);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  color: var(--s-faint);
-}
 
-@media (max-width: 639px) {
-  .footer-cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 1023px) {
+  .footer-main {
+    flex-direction: column;
+    gap: var(--sp-10);
   }
   .footer-links {
-    position: relative;
-    display: block;
+    width: 100%;
   }
-  .footer-links .footer-top {
-    position: absolute;
-    top: var(--sp-10);
-    right: 0;
-  }
-  .footer-signature {
-    margin-block: var(--sp-16) var(--sp-12);
+}
+@media (max-width: 639px) {
+  .footer-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (pointer: coarse) {
-  .footer-cols a {
+  .footer-links a {
     min-height: var(--s-target);
   }
 }
