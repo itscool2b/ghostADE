@@ -49,7 +49,7 @@ import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
 import { Awaited } from "../whole";
-import { ProjectSettingsTab } from "./ProjectSettingsTab";
+import { ProjectSettingsTab, useKeptWorktrees } from "./ProjectSettingsTab";
 import { VariablesTab } from "./VariablesTab";
 import "../settings/settings.css";
 import "./project-panel.css";
@@ -143,6 +143,7 @@ export function ProjectPanel({
   const [overview, setOverview] = useState<ProjectOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [envCount, setEnvCount] = useState<number | null>(null);
+  const kept = useKeptWorktrees(project.id, recoveryApi);
   const unsaved = useRef<Unsaved>({ settings: null, variables: null });
   const removed = useRef(false);
   const choose = (next: ProjectTab) => {
@@ -317,7 +318,7 @@ export function ProjectPanel({
             transport={transport}
             agents={agents}
             models={models}
-            recoveryApi={recoveryApi}
+            kept={kept}
             profileId={profileId}
             onLocated={onLocated}
             onInstructions={

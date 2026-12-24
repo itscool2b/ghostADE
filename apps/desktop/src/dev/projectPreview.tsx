@@ -5,7 +5,8 @@
  * project with no chats, `&case=error` fails its overview, `&case=loading` never answers,
  * `&case=unavailable` has no secure storage for variables, `&case=bare` has no colour, no
  * defaults and no folders. `&factory` turns Software Factory on, with a coordinator and two
- * workers here. `?preview=project-settings` is the Settings tab with a worktree to review.
+ * workers here. `?preview=project-settings` is the Settings tab with a worktree to review, and
+ * `kept` keeps that worktree for any other tab.
  * Variables and settings live in the page only, and secrets are never returned, as the core does.
  */
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -31,7 +32,7 @@ import type { ProjectTab } from "../lib/projectTabs";
 import { WorkspaceStore } from "../lib/workspace";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
-import { CORE_MS, LATE } from "./late";
+import { CORE_MS, LATE, late } from "./late";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -420,9 +421,9 @@ export function mountProjectPreview(container: HTMLElement) {
     subscribe: () => () => {},
     getSnapshot: () => state,
   } as unknown as AppStore;
-  const recoveryApi: WorktreeRecoveryApi = {
+  const recoveryApi: WorktreeRecoveryApi = late({
     ...worktreeRecoveryApi,
-    list: async () => (settingsPage ? [RETAINED] : []),
+    list: async () => (settingsPage || params.has("kept") ? [RETAINED] : []),
     open: async () => {},
     preview: async (_id, action) => ({
       token: "recovery-review",
@@ -442,7 +443,7 @@ export function mountProjectPreview(container: HTMLElement) {
       warnings: ["All retained files stay in place."],
       expires_at: Date.now() + 600_000,
     }),
-  };
+  });
   const tab = settingsPage ? "Settings" : (TABS[params.get("tab") ?? ""] ?? "Overview");
   container.style.height = "100vh";
   createRoot(container).render(

@@ -131,7 +131,7 @@ function Files({
   readonly onDirty: (what: "file", dirty: boolean) => void;
 }) {
   const [path, setPath] = useState<string | null>(snapshot.files[0]?.path ?? null);
-  const [file, setFile] = useState<ContextFile | null>(null);
+  const [read, setFile] = useState<ContextFile | null>(null);
   const [text, setText] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -141,7 +141,9 @@ function Files({
   const size = useId();
   const listed = snapshot.files.find((entry) => entry.path === path);
   const revision = listed?.revision ?? null;
-  const dirty = file !== null && viewing === null && text !== file.content;
+  // Its sheet stands from the first frame with what the list knows of it, and waits for its text.
+  const file = read ?? (listed ? { ...listed, content: "", history: [] } : null);
+  const dirty = read !== null && viewing === null && text !== read.content;
   useEffect(() => {
     onDirty("file", dirty);
     return () => onDirty("file", false);
@@ -172,7 +174,7 @@ function Files({
     };
   }, [api, snapshot.project_id, path, revision, viewing, reload]);
   const limit = snapshot.limits.file_bytes;
-  const bytes = bytesOf(text);
+  const bytes = read === null ? (listed?.bytes ?? 0) : bytesOf(text);
   const stale =
     file !== null && viewing === null && revision !== null && file.revision !== revision;
   const create = async () => {
@@ -303,7 +305,8 @@ function Files({
                 spellCheck={false}
                 rows={18}
                 value={text}
-                readOnly={viewing !== null}
+                aria-busy={read === null && failure === null}
+                readOnly={viewing !== null || read === null}
                 disabled={coordination.busy}
                 onChange={(event) => setText(event.currentTarget.value)}
               />
@@ -355,7 +358,7 @@ function Files({
                     <button
                       type="button"
                       className="g-button g-button-ghost g-button-28 factory-danger"
-                      disabled={coordination.busy || dirty}
+                      disabled={coordination.busy || dirty || read === null}
                       data-tip="Delete this file. Its last versions are kept."
                       onClick={async () => {
                         if (

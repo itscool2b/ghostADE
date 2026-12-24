@@ -304,6 +304,61 @@ async function dialogsHoldTheirPlace(browser, what) {
 }
 
 /**
+ * A tab chosen in a page over the window: what it shows is there in its first frame, and nothing in
+ * it moves as the answers come. The worktrees a project kept came between its folders and its
+ * removal, and the sheet of a Context file beside its list.
+ */
+async function tabsOpenWhole(browser, what) {
+  const tabs = {
+    "a project's settings": {
+      at: "preview=project&kept",
+      tab: "project-tab-settings",
+      parts: ".project-settings > *",
+      last: "Remove project",
+    },
+    "a Context file": {
+      at: "preview=factory",
+      tab: "project-tab-context",
+      parts: ".factory-files, .factory-sheet",
+      last: "Last written",
+    },
+  };
+  const recorded = () => {
+    window.__tab = [];
+    return () => {
+      const seen = [...document.querySelectorAll(window.__parts)].filter((one) => one.offsetHeight);
+      const [first] = seen;
+      if (!first) return;
+      const from = first.getBoundingClientRect().top;
+      window.__tab.push(
+        seen
+          .map((one) => one.getBoundingClientRect())
+          .map(({ top, height }) => `${Math.round(top - from)} ${Math.round(height)}`)
+          .join(", "),
+      );
+    };
+  };
+  await Promise.all(
+    Object.entries(tabs).map(async ([name, { at, tab, parts, last }]) => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      patience(page, 12000);
+      await page.addInitScript((parts) => {
+        window.__parts = parts;
+      }, parts);
+      await page.addInitScript({ content: painted(recorded) });
+      await page.goto(`${url}/?${at}&late`);
+      await page.locator(".overlay-panel").waitFor();
+      await page.getByTestId(tab).click();
+      await page.waitForFunction(() => window.__tab.length > 30);
+      assert.match(await page.locator(".overlay-page").innerText(), new RegExp(last), what(name));
+      const states = [...new Set(await page.evaluate(() => window.__tab))];
+      assert.equal(states.length, 1, what(`${name} is drawn once, not as ${states.join("; ")}`));
+      await page.close();
+    }),
+  );
+}
+
+/**
  * The history of a chat, and one step out of it that takes half a second to read: the list the
  * person pressed it in stands as it was until there is something in its place.
  */
@@ -340,6 +395,7 @@ async function inspect(engine, launcher) {
   const browser = await launcher.launch();
   try {
     await dialogsHoldTheirPlace(browser, (text) => `${engine}: ${text}`);
+    await tabsOpenWhole(browser, (text) => `${engine}: ${text}`);
     await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;
     for (const theme of ["light", "dark"]) {
