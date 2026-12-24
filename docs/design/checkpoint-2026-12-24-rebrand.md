@@ -19,7 +19,7 @@ How Ghost was rebuilt round its light blue ghost: what was asked for, what chang
 - **Light is white.** Window, panes and menus are white and opaque up to the title bar. Blue is where it says something: what is chosen, what is on, what is going on, Send. Every other theme's light look was cut again on the same plan.
 - **Dark is near black and neutral**, with its glass.
 - **One typeface.** Timeless Sans took the place of Geist and of the serif.
-- **Things move as one set.** What is chosen slides to the next choice, menus grow out of their button, and a change of appearance opens over the window as a circle from the hand. The window waits for its page, so neither a white nor a black frame comes first.
+- **Things move as one set.** What is chosen slides to the next choice, a list makes room for what comes, menus grow out of their button, and a change of appearance opens over the window as a circle from the hand. The window waits for its page, so neither a white nor a black frame comes first.
 - **Setup** is four steps on the window's own ground. The ghost draws itself, flies into the greeting, and from then on stands in a picture that grows with the answers: the agents found fly in round it, and a line runs in for each thing that is joined.
 - **The tour** was built again. The ghost flies from one control to the next behind a light, each card plays a small scene of the app at work, and eight stops are tried on the real control without sending or starting anything. Chapters go on where they were left. What a profile had seen before still counts.
 - **What's new** opens on a picture of the new look, offers it in one click to a profile on another theme, and gives the earlier theme back as easily.

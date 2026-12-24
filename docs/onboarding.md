@@ -28,8 +28,11 @@ drawing. On a later launch it pops up where it stands. Under reduced motion it i
 Nothing waits for it: every page works from its first frame.
 
 There is one ghost in all of setup (`SetupGhost.tsx`). A page only keeps an empty place for it, and
-it flies from one to the next. When setup ends, the picture folds into the ghost, and the ghost is
-left where it stands for the tour's offer to pick up (`lib/tour/handover.ts`).
+it flies from one to the next. When setup ends, the picture folds into the ghost, and the window
+comes in round it. The tour's offer picks it up where it stands; where there is none to make, it
+flies home to the sidebar's foot, and only then does the start screen draw its own
+(`lib/tour/handover.ts`). `?preview=first-run` is this first minute whole, from setup into the
+window.
 
 ## The steps
 
