@@ -1,6 +1,6 @@
 /**
- * The website's film of the app (app/home/Film.tsx): one working day in the real app, kept as the
- * parts of the window that change. The desktop's development preview (`?preview=film`: fixtures
+ * The website's film of the app (app/home/Film.tsx): one working day in the real app, in light, kept
+ * as the parts of the window that change. The desktop's development preview (`?preview=film`: fixtures
  * only, no agent, nothing fetched) is worked through its own controls, and after every step what
  * changed is photographed by itself, without loss, at the densities screens need.
  *
@@ -38,6 +38,7 @@ const SIDE = box(0, 0, CHAT, HEIGHT);
 const NOTE = "Show it under the button, with the version.";
 const COMMENT = "Round it to whole megabytes.";
 const VARIABLE = ["RELEASES_URL", "https://releases.cadence.example"];
+const COMMAND = "theme";
 
 /** Which chapters one browser takes, so that several can work through the day at the same time. */
 const SHIFTS = [
@@ -64,14 +65,16 @@ export async function film({ browser, url, out, data, png, only }) {
     const context = await browser.newContext({
       viewport: { width: WIDTH, height: HEIGHT },
       reducedMotion: "reduce",
-      colorScheme: "dark",
+      colorScheme: "light",
       locale: "en-US",
       timezoneId: "America/New_York",
     });
+    // A file saved meanwhile must not reload the day.
+    await context.routeWebSocket(/^ws:/, () => {});
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await page.clock.setFixedTime(NOW);
-    await page.goto(`${url}/?preview=film&theme=dark&palette=aura`);
+    await page.goto(`${url}/?preview=film&theme=light&palette=aura`);
     await page.getByTestId("composer-input").waitFor({ state: "attached" });
     // The page draws its own caret. And a terminal spreads the fraction of a point a line has left over
     // its letters, which comes out a hair differently from one walk to the next: here it does not.
@@ -471,7 +474,7 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await see({ read: chat });
 
   // The agent changes the page and runs the tests where they can be watched.
-  open("terminal", ["side", "beside", "terminal-beside", "page", "annotating", "sent", "read"]);
+  open("terminal", ["side", "terminal-beside", "page", "annotating", "sent", "read"]);
   await later(4 * SECOND);
   await page.evaluate(() => window.film.work("edit"));
   await wait(400);
@@ -522,15 +525,7 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await still();
 
   // What it changed is read, and one line gets a comment.
-  open("changes", [
-    "side",
-    "terminal-beside",
-    "page",
-    "annotating",
-    "version",
-    "answered",
-    "tests-ended",
-  ]);
+  open("changes", ["side", "page", "annotating", "version", "answered", "tests-ended"]);
   await mark("changes", button("Changes"));
   await button("Changes").click();
   await page.getByRole("table", { name: "File line changes" }).waitFor();
@@ -581,28 +576,28 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   const panel = page.locator(".overlay-panel");
   await panel.waitFor();
   await wait(700);
-  await see({ project: { ...(await piece(panel)), over: await scrim(page) } });
+  const over = async () => ({
+    ...(await piece(panel)),
+    over: await scrim(page.locator(".overlay")),
+  });
+  await see({ project: await over() });
   await still();
   const tab = (label) => page.getByRole("tab", { name: label });
   await mark("chats", tab(/^Chats/));
   await tab(/^Chats/).click();
   await wait(500);
-  await see(
-    { "project-chats": { ...(await piece(panel)), over: await scrim(page) } },
-    { gone: ["project"] },
-  );
+  await see({ "project-chats": await over() }, { gone: ["project"] });
 
   // One of its variables is added, for every chat it has.
   open("environment", [...reviewed, "project-chats"]);
   await mark("variables", tab(/^Variables/));
   await tab(/^Variables/).click();
   await wait(500);
-  const sheet = async () => ({ ...(await piece(panel)), over: await scrim(page) });
-  await see({ variables: await sheet() }, { gone: ["project-chats"] });
+  await see({ variables: await over() }, { gone: ["project-chats"] });
   await mark("add", page.getByTestId("project-env-add"));
   await page.getByTestId("project-env-add").click();
   await wait(500);
-  await see({ adding: await sheet() }, { gone: ["variables"] });
+  await see({ adding: await over() }, { gone: ["variables"] });
   const fields = page.getByTestId("project-env-form");
   const [first, second] = [
     fields.locator("input").nth(0),
@@ -633,7 +628,7 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await fields.waitFor({ state: "detached" });
   await page.mouse.move(WIDTH - 1, HEIGHT - 1);
   await wait(500);
-  await see({ added: await sheet() }, { gone: ["adding", "value-ready", "value-text"] });
+  await see({ added: await over() }, { gone: ["adding", "value-ready", "value-text"] });
   const row = page.getByTestId("project-env-row").filter({ hasText: VARIABLE[0] });
   await mark("row", row);
   await still();
@@ -648,36 +643,76 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await panel.waitFor();
   await wait(900);
   // Its row in the sidebar is lit behind it, as far as the panel leaves it in sight.
-  await see({ dashboard: await sheet(), "dashboard-row": box(8, 90, 120, 38) });
+  await see({ dashboard: await over(), "dashboard-row": box(8, 90, 120, 38) });
   await still();
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
 
-  // Settings, and the whole window in light.
+  // A word typed in the palette finds the themes, and Settings opens on them.
   open("appearance", reviewed);
-  await mark("settings", button("Open settings"));
-  await button("Open settings").click();
-  const light = page.getByRole("radio", { name: "Light" });
-  await light.waitFor({ state: "attached" });
-  await wait(700);
-  const all = box(0, 0, WIDTH, HEIGHT);
-  await see({ settings: all });
-  await mark("light", page.locator("label", { has: light }).first());
-  await mark(
-    "dark",
-    page.locator("label", { has: page.getByRole("radio", { name: "Dark" }) }).first(),
-  );
-  await light.check({ force: true });
-  await page.locator('html[data-theme="light"]').waitFor({ state: "attached" });
+  await mark("search", button("Search"));
+  await button("Search").click();
+  const palette = page.locator(".command-palette");
+  await palette.waitFor();
   await page.mouse.move(WIDTH - 1, HEIGHT - 1);
+  await wait(500);
+  const asked = async () => ({ ...(await piece(palette)), over: await scrim(palette) });
+  await see({ palette: await asked() });
+  const typed = ["palette", ...Array.from(COMMAND, (_, at) => `palette-${at + 1}`)];
+  for (const [at, letter] of Array.from(COMMAND).entries()) {
+    await page.keyboard.press(letter);
+    await wait(400);
+    await see({ [typed[at + 1]]: await asked() }, { gone: [typed[at]] });
+  }
+  await mark("command", palette.getByRole("option", { selected: true }));
+  await page.keyboard.press("Enter");
+  const gallery = page.getByTestId("settings-themes");
+  await gallery.waitFor();
+  await page.locator('[data-setting="Theme"][data-found]').waitFor();
+  await page.locator("[data-found]").waitFor({ state: "detached" });
+  await page.evaluate(() => document.activeElement?.blur());
+  await wait(500);
+  const all = box(0, 0, WIDTH, HEIGHT);
+  await see({ settings: all }, { gone: typed });
+
+  // The drawing over the tiles wears the one the pointer is on. Chosen, the whole window does.
+  const tile = (theme) => page.getByTestId(`theme-${theme}`);
+  const drawing = async () => whole(await page.locator(".theme-preview").boundingBox());
+  const point = async (theme, gone = []) => {
+    await mark(theme, tile(theme));
+    await tile(theme).hover();
+    await wait(300);
+    const taken = {
+      [`${theme}-drawn`]: await drawing(),
+      [`${theme}-tile`]: whole(await tile(theme).boundingBox()),
+    };
+    await see(taken, { gone });
+    return Object.keys(taken);
+  };
+  const claude = await point("claude");
+  const gruvbox = await point("gruvbox", claude);
+  const orchid = await point("orchid", gruvbox);
+  const bone = await point("bone", orchid);
+  await tile("bone").click();
+  await page.locator('html[data-palette="bone"][data-theme="light"]').waitFor();
   await wait(900);
-  await see({ light: all });
+  await see({ bone: all }, { gone: bone });
   await still();
+  await point("aura");
 }
 
-/** What lies between the window and a panel over it. */
-const scrim = (page) =>
-  page.locator(".overlay").evaluate((node) => getComputedStyle(node, "::backdrop").backgroundColor);
+/** What lies between the window and what stands over it. */
+const scrim = (dialog) =>
+  dialog.evaluate((node) => getComputedStyle(node, "::backdrop").backgroundColor);
+
+/** The whole points an element lies in. */
+const whole = ({ x, y, width, height }) =>
+  box(
+    Math.floor(x),
+    Math.floor(y),
+    Math.ceil(x + width) - Math.floor(x),
+    Math.ceil(y + height) - Math.floor(y),
+  );
 
 // ------------------------------------------------------------------------------ the pictures
 

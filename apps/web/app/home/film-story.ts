@@ -13,12 +13,23 @@ export type LineName = keyof typeof reel.ends;
 export type Look = readonly [x: number, y: number, width: number];
 
 /**
- * How a part comes in: over what was there, or at once where the app lays its words out anew; from
- * the window's right or its foot as panes do, up from its place as a note does, unrolling from its
- * head as a page over the window does, letter by letter, line by line, or as a circle that grows
- * from the pointer.
+ * How a part comes in. Most come at once, as the app lays its words out anew: words are never faded
+ * over other words. A colour or a line on empty ground fades in. A pane slides in from the window's
+ * right or its foot, a note pops up in its place, a dialog lifts, a page over the window unrolls
+ * from its head, words come letter by letter or line by line, and a look grows as a circle from the
+ * pointer.
  */
-export type Coming = "fade" | "cut" | "right" | "up" | "pop" | "unroll" | "type" | "print" | "turn";
+export type Coming =
+  | "cut"
+  | "fade"
+  | "right"
+  | "up"
+  | "pop"
+  | "lift"
+  | "unroll"
+  | "type"
+  | "print"
+  | "turn";
 
 export interface Moment {
   /** How long it holds, in ms. */
@@ -32,6 +43,8 @@ export interface Moment {
   readonly press?: boolean;
   readonly show?: readonly (PartName | readonly [PartName, Coming])[];
   readonly hide?: readonly PartName[];
+  /** The page over the window that is closed: it rolls up as it came down. */
+  readonly close?: PartName;
   /** What Annotate outlines, with the words it gives it; null takes the outline away. */
   readonly outline?: readonly [MarkName, string] | null;
   /** The field the keyboard is in. */
@@ -56,25 +69,16 @@ export interface Chapter {
   readonly moments: readonly Moment[];
 }
 
-/** How each part comes, where it does not simply fade in over what was there. */
+/** How each part comes, where it is not simply there at once. */
 export const COMING: Partial<Record<PartName, Coming>> = {
-  "chat-docked": "cut",
-  beside: "cut",
-  "terminal-beside": "cut",
-  "beside-diff": "cut",
-  "terminal-diff": "cut",
-  tests: "cut",
-  comment: "cut",
-  posted: "cut",
-  "project-chats": "cut",
-  variables: "cut",
-  adding: "cut",
-  added: "cut",
-  settings: "cut",
+  annotating: "fade",
+  version: "fade",
+  "dashboard-row": "fade",
   terminal: "up",
   page: "right",
   diff: "right",
   note: "pop",
+  palette: "lift",
   project: "unroll",
   dashboard: "unroll",
   "note-text": "type",
@@ -89,6 +93,8 @@ const WHOLE: Look = [0, 0, 1440];
 const DESK: Look = [250, 156, 1190];
 /** A page over the window. */
 const SHEET: Look = [200, 15, 1040];
+/** The themes in Settings, from the drawing over them to the agents' own. */
+const GALLERY: Look = [480, 0, 720];
 
 /** The pointer goes to something and presses it. */
 const press = (hand: MarkName, ms: number, more: Partial<Moment> = {}): readonly Moment[] => [
@@ -105,6 +111,36 @@ const REVIEWED = [
   "posted",
   "posted-foot",
 ] as const satisfies readonly PartName[];
+
+/** A theme is tried on: the drawing over the tiles wears the one the pointer rests on. */
+type Tried = "bone" | "orchid" | "gruvbox" | "claude" | "aura";
+const tryOn = (
+  theme: Tried,
+  way: number,
+  stay: number,
+  before?: Tried,
+  more: Partial<Moment> = {},
+): readonly Moment[] => [
+  { ms: way, hand: theme, ...(before ? { hide: [`${before}-tile`] } : {}), ...more },
+  {
+    ms: stay,
+    show: [`${theme}-drawn`, `${theme}-tile`],
+    ...(before ? { hide: [`${before}-drawn`] } : {}),
+  },
+];
+/** The palette after each letter that is typed, and how long until the next. */
+const TYPED = [
+  ["palette-1", 170],
+  ["palette-2", 120],
+  ["palette-3", 140],
+  ["palette-4", 110],
+  ["palette-5", 480],
+] as const;
+const typing: readonly Moment[] = TYPED.map(([name, ms], at) => ({
+  ms,
+  show: [name],
+  hide: [TYPED[at - 1]?.[0] ?? "palette"],
+}));
 
 export const CHAPTERS = [
   {
@@ -126,8 +162,8 @@ export const CHAPTERS = [
       },
       ...press("dock", 900, {
         look: [
-          [480, 0, 960],
-          [970, 0, 470],
+          [250, 0, 1190],
+          [720, 0, 720],
         ],
       }),
       { ms: 2000, show: ["chat-docked", "terminal"], look: [DESK, [250, 313, 470]] },
@@ -137,7 +173,7 @@ export const CHAPTERS = [
     name: "browser",
     label: "Browser",
     title: "Point to a change.",
-    copy: "Click Annotate and pick a part of the page. Your note goes to the agent with a screenshot and the HTML.",
+    copy: "Annotate sends the agent your note, a screenshot and the HTML.",
     alt: "Ghost’s Annotate tool on Cadence, an audio editor. The note on its Download button asks to show the size under it, with the version.",
     base: ["side", "chat-docked", "terminal"],
     near: [862, 100, 560],
@@ -158,18 +194,17 @@ export const CHAPTERS = [
       { ms: 320, show: ["annotating"] },
       { ms: 720, hand: "heading", outline: ["heading", "Heading  515×125"] },
       { ms: 520, hand: "lead", outline: ["lead", "Text  450×52"] },
-      { ms: 760, hand: "download", outline: ["download", "Button  124×46"] },
-      { ms: 170, press: true },
       {
-        ms: 800,
-        outline: null,
-        show: ["picked", "note", "noting"],
-        caret: "note-text",
+        ms: 860,
+        hand: "download",
+        outline: ["download", "Button  124×46"],
         look: [
           [640, 150, 800],
           [866, 230, 490],
         ],
       },
+      { ms: 170, press: true },
+      { ms: 700, outline: null, show: ["picked", "note", "noting"], caret: "note-text" },
       { ms: 1850, show: ["note-ready", "note-text"] },
       ...press("send-note", 620),
       {
@@ -191,7 +226,7 @@ export const CHAPTERS = [
     title: "Run the fix.",
     copy: "Start a server or run tests in the terminal below your chat.",
     alt: "The page shows the version and the size under its Download button, and the tests have passed in the terminal below the chat.",
-    base: ["side", "beside", "terminal-beside", "page", "annotating", "sent", "read"],
+    base: ["side", "terminal-beside", "page", "annotating", "sent", "read"],
     near: [250, 313, 470],
     moments: [
       {
@@ -228,7 +263,7 @@ export const CHAPTERS = [
     title: "Check the diff.",
     copy: "Comment on any line. Undo the changes you don’t want.",
     alt: "The changes to Download.tsx beside the chat, with a comment on line 7 that asks to round the size to whole megabytes.",
-    base: ["side", "terminal-beside", "page", "annotating", "version", "answered", "tests-ended"],
+    base: ["side", "page", "annotating", "version", "answered", "tests-ended"],
     near: [868, 60, 540],
     moments: [
       ...press("changes", 1000, {
@@ -282,8 +317,8 @@ export const CHAPTERS = [
     moments: [
       ...press("cadence", 1050, {
         look: [
-          [0, 150, 960],
-          [0, 230, 470],
+          [0, 0, 960],
+          [0, 20, 470],
         ],
       }),
       { ms: 3000, show: ["project"], look: [SHEET, [276, 36, 600]] },
@@ -343,10 +378,11 @@ export const CHAPTERS = [
     title: "See all your chats.",
     copy: "See who’s working and who needs your input.",
     alt: "The dashboard shows chats by status and a year of changes made by agents.",
-    base: REVIEWED,
+    base: [...REVIEWED, "added"],
     near: [150, 36, 690],
     moments: [
       ...press("dashboard", 1050, {
+        close: "added",
         look: [
           [0, 0, 960],
           [0, 0, 470],
@@ -382,43 +418,37 @@ export const CHAPTERS = [
     label: "Settings",
     title: "Set it up your way.",
     copy: "Every setting shows what it does before you choose it.",
-    alt: "Settings, in light: the choice of System, Light or Dark, and the themes with a preview of the one Ghost wears.",
-    base: REVIEWED,
-    near: [480, 20, 704],
+    alt: "Settings in Bone, one of Ghost’s own colorways: a large preview over the tiles of all six, of Gruvbox and of every agent’s theme.",
+    base: [...REVIEWED, "dashboard", "dashboard-row"],
+    near: GALLERY,
     moments: [
-      ...press("settings", 1050, {
+      ...press("search", 1000, {
+        close: "dashboard",
+        hide: ["dashboard-row"],
         look: [
-          [0, 300, 960],
-          [0, 313, 470],
+          [0, 0, 960],
+          [0, 0, 470],
         ],
       }),
       {
-        ms: 1300,
-        show: ["settings"],
+        ms: 700,
+        show: ["palette"],
         look: [
-          [250, 0, 1190],
-          [480, 20, 704],
+          [240, 60, 960],
+          [330, 60, 510],
         ],
       },
-      ...press("light", 1050, {
-        look: [
-          [440, 60, 900],
-          [600, 60, 490],
-        ],
-      }),
-      {
-        ms: 3100,
-        glide: 1500,
-        show: [["light", "turn"]],
-        cheer: true,
-        look: [WHOLE, [474, 10, 716]],
-      },
-      ...press("dark", 1050, {
-        look: [
-          [440, 60, 900],
-          [840, 60, 490],
-        ],
-      }),
+      ...typing,
+      ...press("command", 560),
+      { ms: 900, hide: ["palette-5"], show: ["settings"], look: [WHOLE, GALLERY] },
+      ...tryOn("claude", 900, 620, undefined, { look: [[250, 56, 1190], GALLERY] }),
+      ...tryOn("gruvbox", 360, 560, "claude"),
+      ...tryOn("orchid", 560, 560, "gruvbox"),
+      ...tryOn("bone", 420, 520, "orchid"),
+      { ms: 170, press: true },
+      { ms: 3000, show: [["bone", "turn"]], cheer: true, look: [WHOLE, GALLERY] },
+      ...tryOn("aura", 620, 260),
+      { ms: 170, press: true },
       { ms: 1500, show: [["settings", "turn"]] },
     ],
   },

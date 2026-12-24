@@ -4,6 +4,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -68,22 +69,47 @@ interface Layer {
   readonly coming: Coming;
   readonly from: number;
   readonly until: number;
+  /** Whether it is seen going, as a page is that is closed. */
+  readonly closes?: boolean;
+}
+
+/** What comes like this hides all that lies under it from its first frame. */
+const SOLID: readonly Coming[] = ["cut", "right", "up"];
+/** Whether some parts, none of which lies over another, cover one whole. */
+function covered(name: PartName, by: readonly PartName[]): boolean {
+  const [x, y, width, height] = four(PARTS[name].box);
+  const hidden = by.map((other) => {
+    const [left, top, w, h] = four(PARTS[other].box);
+    const across = Math.min(x + width, left + w) - Math.max(x, left);
+    const down = Math.min(y + height, top + h) - Math.max(y, top);
+    return Math.max(0, across) * Math.max(0, down);
+  });
+  return hidden.reduce((sum, one) => sum + one, 0) >= width * height;
 }
 
 function layersOf({ base, moments }: Chapter): readonly Layer[] {
   const layers: Layer[] = base.map((name) => ({
     key: name,
     name,
-    coming: "fade",
+    coming: "cut",
     from: -1,
     until: Number.POSITIVE_INFINITY,
   }));
-  for (const [at, { show = [], hide = [] }] of moments.entries()) {
-    for (const [index, layer] of layers.entries())
-      if (hide.includes(layer.name) && layer.until > at) layers[index] = { ...layer, until: at };
-    for (const shown of show) {
-      const [name, coming] =
-        typeof shown === "string" ? ([shown, COMING[shown] ?? "fade"] as const) : shown;
+  for (const [at, { show = [], hide = [], close }] of moments.entries()) {
+    const come = show.map((shown): readonly [PartName, Coming] =>
+      typeof shown === "string" ? [shown, COMING[shown] ?? "cut"] : shown,
+    );
+    // Two edges that meet at a size of their own let through a hair of what lies under them, so what
+    // is covered whole goes.
+    const over = come.flatMap(([name, coming]) =>
+      SOLID.includes(coming) && !PARTS[name].radius ? [name] : [],
+    );
+    for (const [index, layer] of layers.entries()) {
+      const closes = layer.name === close;
+      if (layer.until > at && (closes || hide.includes(layer.name) || covered(layer.name, over)))
+        layers[index] = { ...layer, until: at, closes };
+    }
+    for (const [name, coming] of come)
       layers.push({
         key: `${name} ${at}`,
         name,
@@ -91,7 +117,6 @@ function layersOf({ base, moments }: Chapter): readonly Layer[] {
         from: at,
         until: Number.POSITIVE_INFINITY,
       });
-    }
   }
   return layers;
 }
@@ -114,8 +139,8 @@ const REST = 170;
 interface Scene {
   readonly look: readonly [wide: Look, near: Look];
   readonly glide: number;
-  readonly hand: MarkName | null;
-  /** The moment the pointer was sent off, and how long it has for the way. */
+  readonly hand: MarkName | undefined;
+  /** The moment the pointer was sent off, -1 before that, and how long it has for the way. */
   readonly sent: number;
   readonly reach: number;
   readonly pressed: boolean;
@@ -124,12 +149,15 @@ interface Scene {
   readonly caret: LineName | null;
 }
 
+/** What the pointer goes to last in a chapter: there it is when the next one begins. */
+const LEFT = STORY.map(({ moments }) => moments.findLast(({ hand }) => hand)?.hand);
+
 function sceneAt(chapter: number, moment: number): Scene {
   let scene: Scene = {
     look: [WHOLE, WHOLE],
     glide: GLIDE,
-    hand: null,
-    sent: 0,
+    hand: LEFT.at(chapter - 1),
+    sent: -1,
     reach: 0,
     pressed: false,
     down: false,
@@ -174,16 +202,19 @@ const CLOSEST: ReadonlyMap<PartName, readonly [wide: number, near: number]> = ((
 interface Take {
   readonly id: number;
   readonly chapter: number;
+  /** Someone asked for it, so it begins without what the chapter before it leaves behind. */
+  readonly asked?: boolean;
 }
 interface Reel {
   readonly on: Take;
   readonly moment: number;
-  /** The one before, until this one has come in over it. */
+  /** What was seen before it, which stays until its pictures are here. */
   readonly last: (Take & { readonly moment: number }) | null;
   /** The one after, its pictures fetched and out of sight. */
   readonly next: Take;
 }
-type Act = "tick" | "settled" | { readonly go: number };
+/** `seen` says whether the one that is on had come by then. */
+type Act = "tick" | { readonly go: number; readonly seen: boolean };
 
 const FIRST: Reel = {
   on: { id: 0, chapter: 0 },
@@ -192,42 +223,68 @@ const FIRST: Reel = {
   next: { id: 1, chapter: 1 },
 };
 
-function begin({ on, moment, next }: Reel, chapter: number): Reel {
-  const take = chapter === next.chapter ? next : { id: next.id + 1, chapter };
-  return {
-    on: take,
-    moment: 0,
-    last: { ...on, moment },
-    next: { id: take.id + 1, chapter: (chapter + 1) % STORY.length },
-  };
+const begin = (on: Take, last: Reel["last"]): Reel => ({
+  on,
+  moment: 0,
+  last,
+  next: { id: on.id + 1, chapter: (on.chapter + 1) % STORY.length },
+});
+
+function step({ on, moment, last, next }: Reel, act: Act): Reel {
+  const now = { ...on, moment };
+  if (act !== "tick")
+    return begin({ id: next.id + 1, chapter: act.go, asked: true }, act.seen ? now : last);
+  if (moment + 1 < (STORY[on.chapter]?.moments.length ?? 0))
+    return { on, moment: moment + 1, last, next };
+  return begin(next, now);
 }
 
-function step(now: Reel, act: Act): Reel {
-  if (act === "settled") return now.last ? { ...now, last: null } : now;
-  if (act !== "tick") return begin(now, act.go);
-  const count = STORY[now.on.chapter]?.moments.length ?? 0;
-  if (now.moment + 1 < count) return { ...now, moment: now.moment + 1 };
-  return begin(now, (now.on.chapter + 1) % STORY.length);
-}
+/** The parts a chapter begins with: what is there, and what its first moment brings. */
+const BEGINS = '[data-from="-1"], [data-from="0"]';
+
+/** Settles once these pictures can be drawn. One that cannot be fetched must not hold up the rest. */
+const drawable = (pictures: Iterable<HTMLImageElement> = []) =>
+  Promise.allSettled(Array.from(pictures, (picture) => picture.decode()));
 
 /**
- * Tells when each moment is over while `running`. The time a chapter has had is kept, so a film that
- * was held goes on where it was, and one moment's lateness is not handed on to the next.
+ * Tells when each moment is over while `running`, and the pictures of the next one can be drawn. The
+ * time a chapter has had is kept, so a film that was held goes on where it was, and one moment's
+ * lateness is not handed on to the next.
  */
-function useClock(running: boolean, { on, moment }: Reel, tick: () => void) {
+function useClock(
+  running: boolean,
+  frame: RefObject<HTMLElement | null>,
+  { on, moment }: Reel,
+  tick: () => void,
+) {
   const spent = useRef({ id: -1, ms: 0 });
   useEffect(() => {
     if (!running) return;
     const mine = spent.current.id === on.id ? spent.current : { id: on.id, ms: 0 };
     spent.current = mine;
     const began = performance.now() - mine.ms;
-    const over = OVER[on.chapter]?.[moment] ?? 0;
-    const timer = setTimeout(tick, began + over - performance.now());
+    const times = OVER[on.chapter] ?? [];
+    const next = drawable(
+      frame.current?.querySelectorAll<HTMLImageElement>(
+        moment + 1 < times.length
+          ? `[data-state="on"] [data-from="${moment + 1}"] img`
+          : `[data-state="next"] :is(${BEGINS}) img`,
+      ),
+    );
+    let gone = false;
+    const timer = setTimeout(
+      () =>
+        next.then(() => {
+          if (!gone) tick();
+        }),
+      began + (times[moment] ?? 0) - performance.now(),
+    );
     return () => {
+      gone = true;
       clearTimeout(timer);
       mine.ms = performance.now() - began;
     };
-  }, [running, on, moment, tick]);
+  }, [running, frame, on, moment, tick]);
 }
 
 /** The frame's size on the page, and whether it is a phone's. */
@@ -272,6 +329,7 @@ const grip = (mark: MarkName): readonly [x: number, y: number] => {
 
 // ------------------------------------------------------------------------------------- the pictures
 
+type Style = CSSProperties & Record<`--${string}`, string | number>;
 const place = ([left, top, width, height]: Box): CSSProperties => ({ left, top, width, height });
 
 function Picture({ name, size }: { name: PartName; size: Size }) {
@@ -331,8 +389,9 @@ function Written({
   const [, , width, height] = four(PARTS[layer.name].box);
   const typed = layer.coming === "type";
   const ends = ENDS[layer.name as LineName];
+  // Covered before it is drawn, or all of it would be there for a frame.
   // biome-ignore lint/correctness/useExhaustiveDependencies: It is written once, in the time it had then.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!on || !words.current) return;
     const times = typed ? rhythm(ends.length) : PRINTED;
     const held = "steps(1, end)";
@@ -395,16 +454,20 @@ function LayerPart({
   running: boolean;
   size: Size;
 }) {
-  const { name, coming, from, until } = layer;
-  const { box, radius, shadow, over } = PARTS[name];
+  const { name, coming, from, until, closes } = layer;
+  const { box, radius, shadow } = PARTS[name];
+  const [left, top, width, height] = four(box);
   const here = moment >= from && moment < until;
   const written = coming === "type" || coming === "print";
-  const { caret, hand } = sceneAt(chapter, moment);
-  const style: CSSProperties & Record<`--${string}`, string | number> = {
-    ...place(four(box)),
+  const style: Style = {
+    left,
+    top,
+    width,
+    "--h": `${height}px`,
     borderRadius: radius,
     boxShadow: shadow || undefined,
   };
+  const { hand } = sceneAt(chapter, from);
   if (coming === "turn" && hand) {
     const [x, y] = grip(hand);
     style["--turn"] = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
@@ -413,17 +476,16 @@ function LayerPart({
     <span
       className="film-part"
       data-coming={coming}
-      data-base={from < 0 ? "" : undefined}
+      data-from={from}
       data-in={here ? "" : undefined}
-      data-gone={moment >= until ? "" : undefined}
-      data-over={over ? "" : undefined}
+      data-out={closes && moment >= until ? "" : undefined}
       style={style}
     >
       {written ? (
         <Written
           layer={layer}
           on={here}
-          caret={caret === name}
+          caret={sceneAt(chapter, moment).caret === name}
           running={running}
           ms={STORY[chapter]?.moments[from]?.ms ?? 1000}
           size={size}
@@ -453,19 +515,14 @@ const Pictures = memo(function Pictures({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const layers = LAYERS[take.chapter] ?? [];
-  // The one shade under every page over the window, however many of them there are.
+  // One shade lies under every page over the window, however many of them there are.
   const under = layers.findIndex(({ name }) => PARTS[name].over);
-  const shade = layers[under];
-  const dim = layers.some(
+  const page = layers.findLast(
     ({ name, from, until }) => PARTS[name].over && moment >= from && moment < until,
   );
   useEffect(() => {
     let gone = false;
-    const first = Array.from(
-      box.current?.querySelectorAll<HTMLImageElement>("[data-base] img") ?? [],
-    );
-    // One that cannot be fetched must not hold up the rest.
-    Promise.allSettled(first.map((image) => image.decode())).then(() => {
+    drawable(box.current?.querySelectorAll<HTMLImageElement>(`:is(${BEGINS}) img`)).then(() => {
       if (!gone) onReady(take.id);
     });
     return () => {
@@ -484,26 +541,17 @@ const Pictures = memo(function Pictures({
       />
     ));
   return (
-    <div
-      className="film-take"
-      data-state={state}
-      data-first={take.id === FIRST.on.id ? "" : undefined}
-      data-turned={
-        layers.some(({ coming, from }) => coming === "turn" && moment >= from) ? "" : undefined
-      }
-      ref={box}
-    >
-      {drawn(shade ? layers.slice(0, under) : layers)}
-      {shade ? (
+    <div className="film-take" data-state={state} ref={box}>
+      {drawn(under < 0 ? layers : layers.slice(0, under))}
+      {under < 0 ? null : (
         <>
           <span
             className="film-shade"
-            data-in={dim ? "" : undefined}
-            style={{ backgroundColor: PARTS[shade.name].over }}
+            style={{ backgroundColor: page ? PARTS[page.name].over : undefined }}
           />
           {drawn(layers.slice(under))}
         </>
-      ) : null}
+      )}
     </div>
   );
 });
@@ -514,13 +562,23 @@ const Pictures = memo(function Pictures({
 const ROUND: Partial<Record<MarkName, number>> = {
   cadence: 8,
   dashboard: 10,
-  light: 16,
-  dark: 16,
   row: 12,
   version: 6,
 };
 /** What shows by itself that the pointer is on it. */
-const PLAIN: readonly MarkName[] = ["heading", "lead", "download", "seventh", "value"];
+const PLAIN: readonly MarkName[] = [
+  "heading",
+  "lead",
+  "download",
+  "seventh",
+  "value",
+  "command",
+  "bone",
+  "orchid",
+  "gruvbox",
+  "claude",
+  "aura",
+];
 
 export function Film() {
   const frame = useRef<HTMLDivElement>(null);
@@ -546,27 +604,23 @@ export function Film() {
   const come = plays && ready.includes(on.id);
   const running = come && well && visible && !held;
   const tick = useCallback(() => act("tick"), []);
-  useClock(running, now, tick);
+  useClock(running, frame, now, tick);
   const onReady = useCallback((id: number) => setReady((all) => [...all.slice(-3), id]), []);
-  // What it comes in over goes once it has: the chapter before, or the printed picture.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for every chapter that comes.
+  // The printed picture goes once the film stands over it.
   useEffect(() => {
-    if (!come) return;
-    const timer = setTimeout(() => {
-      act("settled");
-      setBegun(true);
-    }, 420);
-    return () => clearTimeout(timer);
-  }, [come, on.id]);
+    if (come) setBegun(true);
+  }, [come]);
 
   const shown = come || !last ? { ...on, moment } : last;
   const scene = sceneAt(shown.chapter, shown.moment);
   const beat = STORY[shown.chapter]?.moments[shown.moment];
   const tall = size.height > size.width;
   const [x, y, wide] = framed(scene.look[tall ? 1 : 0], size);
+  const sent = scene.hand && scene.sent >= 0 ? scene.hand : null;
   const point = scene.hand ? grip(scene.hand) : null;
   // Once the camera has left the pointer behind it goes, so that no half of it stays at the edge.
   const seen =
+    sent &&
     point &&
     within(point[0] - x, wide) === point[0] - x &&
     within(point[1] - y, (wide * size.height) / size.width) === point[1] - y;
@@ -574,7 +628,7 @@ export function Film() {
   // The ghost on the frame keeps an eye on the pointer.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each time the pointer is sent off.
   useEffect(() => {
-    if (running && hand.current) watch(hand.current, scene.reach / 1000 + 0.8);
+    if (running && sent && hand.current) watch(hand.current, scene.reach / 1000 + 0.8);
   }, [shown.id, scene.sent, running]);
   useEffect(() => {
     if (come && beat?.cheer) cheer();
@@ -588,23 +642,24 @@ export function Film() {
   }, [on.id]);
 
   const go = (chapter: number) => {
-    act({ go: chapter });
+    act({ go: chapter, seen: come });
     setHeld(false);
   };
   const takes = [
-    ...(last ? [{ take: last, moment: last.moment, state: "last" as const }] : []),
-    { take: on, moment, state: come ? ("on" as const) : ("next" as const) },
-    { take: next, moment: 0, state: "next" as const },
+    ...(last && !come ? [{ take: last, moment: last.moment, state: "last" as const }] : []),
+    come
+      ? { take: on, moment, state: "on" as const }
+      : { take: on, moment: on.asked ? 0 : -1, state: "next" as const },
+    { take: next, moment: -1, state: "next" as const },
   ];
 
   return (
-    <div className="film" data-ground="">
+    <div className="film">
       <div className="film-stage">
         <Perch className="film-perch" />
         <div
           className="film-frame"
           ref={frame}
-          data-look="dark"
           data-chapter={STORY[on.chapter]?.name}
           data-moment={plays ? moment : undefined}
           data-plays={come ? "" : undefined}
@@ -657,16 +712,15 @@ export function Film() {
                   {scene.outline ? (
                     <Outline mark={scene.outline[0]} words={scene.outline[1]} />
                   ) : null}
-                  {scene.hand && !scene.pressed && !PLAIN.includes(scene.hand) ? (
+                  {sent && !scene.pressed && !PLAIN.includes(sent) ? (
                     <span
                       className="film-hit"
                       key={`hit ${shown.id} ${scene.sent}`}
                       data-down={scene.down ? "" : undefined}
-                      data-light={scene.hand === "dark" ? "" : undefined}
                       style={
                         {
-                          ...place(four(MARKS[scene.hand])),
-                          borderRadius: ROUND[scene.hand] ?? 999,
+                          ...place(four(MARKS[sent])),
+                          borderRadius: ROUND[sent] ?? 999,
                           "--reach": `${scene.reach}ms`,
                         } as CSSProperties
                       }
@@ -775,7 +829,7 @@ function Still({ name, alt, crop: [x, y, width] }: { name: PartName; alt: string
       data-still={name.slice("still-".length)}
       src={file(name, 2)}
       srcSet={files(name)}
-      sizes={`(max-width: 767px) ${Math.ceil((reel.width / width) * 100)}vw, min(96vw, 1600px)`}
+      sizes={`(max-width: 767px) ${Math.ceil((reel.width / width) * 89)}vw, min(91vw, 1288px)`}
       width={reel.width}
       height={reel.height}
       alt={alt}

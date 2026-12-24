@@ -632,6 +632,22 @@ function day() {
       start: unavailable,
     }),
   );
+  // As the store answers: the chats and projects with these words in their names, newest first.
+  transport.search = {
+    search: async (query) => {
+      const has = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
+      return {
+        chats: CHATS.filter(([, { title }]) => has(title ?? "")).map(([owner, summary]) => ({
+          id: summary.id,
+          title: summary.title ?? "",
+          project: owner,
+          snippet: null,
+          archived: false,
+        })),
+        projects: PROJECTS.filter(({ name }) => has(name)).map(({ id, name }) => ({ id, name })),
+      };
+    },
+  };
   const { composer, images } = notesFixture(browser.controls, (id, text) => {
     turn = id;
     say([ev.session({ status: "running" }), ev.turnStarted(id), ev.user(`${id}.u`, text)]);
@@ -726,15 +742,16 @@ function Film() {
     made ??= day();
     return made;
   });
-  const [settings, setSettings] = useState(false);
+  /** Settings, and the row it opens on. */
+  const [settings, setSettings] = useState<{ readonly setting?: string } | null>(null);
   const [dashboard, setDashboard] = useState(false);
   const [open, setOpen] = useState({ id: CHAT });
   // As App.tsx has them: the chats stay mounted behind Settings, and the Dashboard opens over them.
   return (
     <>
-      <div hidden={settings} className="app-view">
+      <div hidden={settings !== null} className="app-view">
         <ChatsScreen
-          active={!settings}
+          active={settings === null}
           app={fixture.app}
           transport={fixture.transport}
           workspace={fixture.workspace}
@@ -743,8 +760,8 @@ function Film() {
           openChatRequest={open}
           dashboardOpen={dashboard}
           onDashboard={() => setDashboard((is) => !is)}
-          onSettings={() => setSettings(true)}
-          onTheme={() => setSettings(true)}
+          onSettings={() => setSettings({})}
+          onTheme={() => setSettings({ setting: "Theme" })}
           onAutomations={() => {}}
           onCustomize={() => {}}
           onDiagnostics={() => {}}
@@ -755,11 +772,12 @@ function Film() {
         <SettingsScreen
           profiles={oneProfile}
           initialPage="appearance"
+          initialSetting={settings.setting}
           info={info}
           setup={setup}
           workspace={fixture.workspace}
           agents={{ app: fixture.app, transport: fixture.transport }}
-          onBack={() => setSettings(false)}
+          onBack={() => setSettings(null)}
           onDiagnostics={() => {}}
           onSetup={() => {}}
         />

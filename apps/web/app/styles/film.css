@@ -2,60 +2,48 @@
  * The film (home/Film.tsx): a day in the app, played in the app's own window. The pictures lie where
  * they were taken, on a ground of 1440 by 900 points that the camera moves over, so they keep their
  * whole points whatever is shown of them. A picture moves only as it does in the app: a pane from
- * the window's edge, a note up from its place, a page unrolling from its head.
+ * the window's edge, a note up from its place, a page unrolling from its head. None fades in over
+ * other words: it is there at once, or it covers what was.
  */
 .features {
   position: relative;
   padding-top: clamp(var(--sp-16), 7vw, var(--sp-32));
 }
 .features-head {
-  margin-bottom: clamp(var(--sp-16), 5vw, var(--sp-20));
-  text-align: center;
+  margin-bottom: var(--sp-10);
 }
 
+/* One card: the window, its chapters and their words. */
 .film {
-  /* As large as the window can show whole, with its chapters and their words under it. */
-  --edge: clamp(var(--sp-3), 1.9vw, var(--sp-10));
-  --fits: calc((100svh - var(--s-nav-h) - var(--sp-36)) * 1.6);
-  /* Its edge on the page is the page's, whatever the window in it wears. */
-  --float: var(--m-float);
+  --rim: var(--sp-3);
+  /* As large as the window can show whole. */
+  --fits: calc((100svh - var(--s-nav-h) - var(--sp-52)) * 1.6);
   position: relative;
-  width: min(100% - 2 * var(--edge), max(var(--fits), 860px), 1600px);
+  box-sizing: border-box;
+  width: min(100% - 2 * var(--s-gutter), max(var(--fits), 860px), var(--s-max));
   margin-inline: auto;
+  padding: var(--rim);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
 }
 .film-stage {
   position: relative;
-  transform-origin: 50% 0;
 }
 .film-perch {
   position: absolute;
   z-index: 1;
-  right: 7%;
-  bottom: calc(100% - 7px);
+  right: 6%;
+  bottom: calc(100% + var(--rim) - 7px);
   width: 104px;
 }
 .film-frame {
-  /* How long the window takes to turn from dark to light. */
-  --round: 1250ms;
   position: relative;
   aspect-ratio: 1.6;
   overflow: clip;
-  border-radius: var(--r-stage);
-  box-shadow: var(--float);
-}
-/* The ground between its pictures, which may part by a hair at a size of their own. */
-.film-frame[data-plays]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
+  border-radius: var(--r-md);
+  /* The ground between its pictures, which may part by a hair at a size of their own. */
   background: var(--m-window);
-}
-/* What a picture of the whole window covers goes once it does: its dark would show round the
-   corners of a light one. */
-.film-frame:has([data-turned])::before,
-.film-take[data-turned] .film-part:not([data-coming="turn"]) {
-  visibility: hidden;
-  transition: visibility 0s var(--round);
+  box-shadow: 0 0 0 1px var(--s-rim);
 }
 
 /* ------------------------------------------------------------------ the picture without the film */
@@ -104,102 +92,95 @@
 .film-take[data-state="next"] {
   visibility: hidden;
 }
-.film-take[data-state="on"] {
-  animation: film-cut 160ms linear backwards;
-}
-/* The first one is there at once, over the printed picture. */
-.film-take[data-first] {
-  animation: none;
-}
-@keyframes film-cut {
-  from {
-    opacity: 0;
-  }
-}
 
 /* ------------------------------------------------------------------------------ its pictures */
 
 .film-part {
   position: absolute;
   display: block;
+  height: var(--h);
   opacity: 0;
-  transition: opacity 180ms linear;
 }
 .film-part img {
   display: block;
   width: 100%;
-  height: 100%;
+  height: var(--h);
   max-width: none;
 }
 .film-part[data-in] {
   opacity: 1;
 }
-.film-part[data-coming="cut"] {
-  transition-duration: 60ms;
+.film-part[data-coming="fade"][data-in] {
+  transition: opacity 160ms linear;
 }
-/* What a page over the window leaves is gone only once the next one stands. */
-.film-part[data-gone] {
-  transition: opacity 140ms linear;
+/* A page grows from its head, its round foot and its shade going down with it, and closes so. */
+.film-part[data-coming="unroll"] {
+  height: 64px;
+  overflow: clip;
 }
-.film-part[data-gone][data-over] {
-  transition: opacity 120ms linear 180ms;
+.film-part[data-coming="unroll"][data-in] {
+  height: var(--h);
+  transition: height 460ms var(--s-glide);
 }
-.film-part:is([data-coming="right"], [data-coming="up"]):not([data-base]) {
-  opacity: 1;
+.film-part[data-out] {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 380ms var(--s-swift),
+    opacity 0s 380ms;
+}
+/* A pane has its place at once, and slides into it from the window's edge. */
+.film-part:is([data-coming="right"], [data-coming="up"]) {
+  overflow: clip;
+  background: var(--m-window);
+}
+.film-part[data-coming="right"] img {
   translate: 100% 0;
-  transition: translate 560ms var(--s-glide);
 }
-.film-part[data-coming="up"]:not([data-base]) {
+.film-part[data-coming="up"] img {
   translate: 0 100%;
 }
-.film-part:is([data-coming="right"], [data-coming="up"])[data-in] {
+.film-part:is([data-coming="right"], [data-coming="up"])[data-in] img {
   translate: none;
+  transition: translate 560ms var(--s-glide);
 }
-.film-part[data-coming="pop"]:not([data-base]) {
+.film-part[data-coming="pop"] {
   transform-origin: 14% 0;
-  scale: 0.92;
-  translate: 0 -8px;
-  transition:
-    opacity 140ms linear,
-    scale 420ms var(--s-spring),
-    translate 420ms var(--s-spring);
+  scale: 0.86;
 }
 .film-part[data-coming="pop"][data-in] {
   scale: none;
+  transition: scale 360ms var(--s-spring);
+}
+.film-part[data-coming="lift"] {
+  scale: 0.96;
+  translate: 0 16px;
+}
+.film-part[data-coming="lift"][data-in] {
+  scale: none;
   translate: none;
-}
-.film-part[data-coming="unroll"]:not([data-base]) {
-  clip-path: inset(0 0 calc(100% - 64px) 0 round 20px);
   transition:
-    opacity 200ms linear,
-    clip-path 460ms var(--s-glide);
-}
-.film-part[data-coming="unroll"]:is([data-in], [data-gone]) {
-  clip-path: inset(0 0 0 0 round 20px);
+    scale 420ms var(--s-glide),
+    translate 420ms var(--s-glide);
 }
 /* The window turns from where the pointer pressed, as the app does. */
 .film-part[data-coming="turn"] {
-  opacity: 1;
   clip-path: circle(0 at var(--turn));
-  transition: clip-path var(--round) var(--s-draw);
 }
 .film-part[data-coming="turn"][data-in] {
   clip-path: circle(1260px at var(--turn));
+  transition: clip-path 1250ms var(--s-draw);
 }
-.film-part:is([data-coming="type"], [data-coming="print"]) {
+/* What is written in it is uncovered bit by bit (Film.tsx), and its caret waits there before. */
+.film-part[data-coming="type"] {
   opacity: 1;
-  transition: none;
 }
-.film-part[data-coming] [data-words],
 .film-part > span {
   display: block;
   height: 100%;
 }
 .film-part > span:not([data-words]) {
   visibility: hidden;
-}
-.film-part:is([data-coming="type"], [data-coming="print"])[data-gone] {
-  opacity: 0;
 }
 /* The caret of the field that is typed in. */
 .film-part > i {
@@ -214,10 +195,19 @@
 .film-part > i[data-on] {
   opacity: 1;
 }
+/* It comes once the field it stands in has. */
 .film-part > i[data-on][data-waits] {
-  animation: film-caret 1060ms steps(2, jump-none) infinite;
+  animation:
+    film-caret 1060ms steps(2, jump-none) 360ms infinite,
+    film-away 360ms;
 }
 @keyframes film-caret {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes film-away {
+  from,
   to {
     opacity: 0;
   }
@@ -225,11 +215,7 @@
 .film-shade {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transition: opacity 200ms linear;
-}
-.film-shade[data-in] {
-  opacity: 1;
+  transition: background-color 160ms linear;
 }
 
 /* ------------------------------------------------------------------------------ the pointer */
@@ -277,7 +263,7 @@
   content: "";
   position: absolute;
   inset: -17px;
-  border: 2px solid var(--m-accent);
+  border: 2px solid var(--m-mark);
   border-radius: 50%;
   opacity: 0;
 }
@@ -297,22 +283,21 @@
 /* What it rests on. */
 .film-hit {
   position: absolute;
-  background: rgb(var(--s-page-k) / 0.1);
-  animation: film-cut 140ms linear calc(var(--reach) - 170ms) backwards;
-}
-.film-hit[data-light] {
-  background: rgb(var(--s-k) / 0.05);
+  background: var(--m-fill-hover);
+  animation: film-hit 140ms linear calc(var(--reach) - 170ms) backwards;
 }
 .film-hit[data-down] {
-  background: rgb(var(--s-page-k) / 0.18);
+  background: color-mix(in srgb, var(--m-mark) 16%, transparent);
 }
-.film-hit[data-light][data-down] {
-  background: rgb(var(--s-k) / 0.1);
+@keyframes film-hit {
+  from {
+    opacity: 0;
+  }
 }
 /* What has just come about. */
 .film-glint {
   position: absolute;
-  background: color-mix(in srgb, var(--m-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--m-accent) 30%, transparent);
   opacity: 0;
   animation: film-glint 1700ms var(--s-swift) 260ms;
 }
@@ -326,10 +311,10 @@
   --ends: 2px 8px;
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid var(--m-accent);
+  border: 2px solid var(--m-blue);
   border-radius: var(--r-xs);
-  outline: 1px solid var(--m-on-accent);
-  background: color-mix(in srgb, var(--m-accent) 12%, transparent);
+  outline: 1px solid var(--m-window);
+  background: color-mix(in srgb, var(--m-mark) 10%, transparent);
 }
 .film-outline b {
   position: absolute;
@@ -337,21 +322,23 @@
   left: -2px;
   padding: var(--ends);
   border-radius: var(--r-pill);
-  background: var(--m-accent);
-  color: var(--m-on-accent);
+  background: var(--m-blue);
+  color: var(--m-on-ink);
   font-size: 0.6875em;
   line-height: var(--l-1);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   white-space: pre;
 }
 
 /* ------------------------------------------------------------------------------ its chapters */
 
+.film-foot {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2);
+}
 .film-names {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: var(--sp-2);
-  margin-top: var(--sp-3);
 }
 .film-names label {
   display: grid;
@@ -359,14 +346,15 @@
   gap: var(--sp-3);
   min-height: var(--sp-14);
   border-radius: var(--r-xs);
-  color: var(--s-faint);
-  font-size: var(--t-2);
+  color: var(--s-ink);
+  font-size: var(--t-3);
   line-height: var(--l-2);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
   cursor: pointer;
 }
-.film-names label:is(:hover, :has(:checked)) {
-  color: var(--s-ink);
+.film-names label:has(:checked) {
+  color: var(--s-blue);
 }
 .film-names label:has(:focus-visible) {
   outline: 2px solid var(--s-focus);
@@ -376,11 +364,11 @@
   display: block;
   height: 3px;
   border-radius: var(--r-pill);
-  background: var(--s-line);
+  background: var(--s-pale);
   overflow: clip;
 }
 .film-names label:hover .film-line {
-  background: var(--s-pale);
+  background: var(--s-line-strong);
 }
 .film-names label:has(:checked) .film-line:empty {
   background: var(--s-mark);
@@ -405,12 +393,13 @@
 .film-say {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--s-target);
-  align-items: start;
+  align-items: center;
   gap: var(--sp-6);
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
 }
 .film-notes {
   display: grid;
+  align-items: center;
 }
 .film-note {
   grid-area: 1 / 1;
@@ -424,7 +413,7 @@
 }
 .film-note strong {
   color: var(--s-ink);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
 }
 .film:has([value="window"]:checked) #about-window,
 .film:has([value="browser"]:checked) #about-browser,
@@ -447,7 +436,6 @@
   border-radius: 50%;
   background: var(--s-bg);
   color: var(--s-ink);
-  box-shadow: inset 0 0 0 1px var(--s-rim);
   cursor: pointer;
 }
 .film-hold:hover {
@@ -485,10 +473,11 @@
   .film:has([value="dashboard"]:checked) #about-dashboard,
   .film:has([value="appearance"]:checked) #about-appearance {
     translate: none;
+    /* Once the one before it has gone. */
     transition:
-      opacity var(--d-base) linear 100ms,
-      translate var(--d-slow) var(--s-expo) 100ms,
-      visibility 0s 100ms;
+      opacity var(--d-base) linear 120ms,
+      translate var(--d-slow) var(--s-expo) 120ms,
+      visibility 0s 120ms;
   }
   .film-hold {
     transition:
@@ -504,18 +493,16 @@
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .film {
-      view-timeline: --film block;
-    }
-    .film-stage {
+      transform-origin: 50% 0;
       animation: film-grow var(--s-draw) both;
-      animation-timeline: --film;
+      animation-timeline: view(block);
       animation-range: entry 0% entry 52%;
     }
   }
 }
 @keyframes film-grow {
   from {
-    scale: 0.84;
+    scale: 0.9;
   }
 }
 
@@ -526,35 +513,100 @@
     line-height: var(--l-5);
   }
 }
+/*
+ * On a low window the chapters stand beside the app's, each under its line, so that the heading,
+ * the names, the words and the film are all there at once.
+ */
+@media (min-width: 1100px) and (max-height: 1080px) {
+  .film {
+    /* What is left of the window under its bar and the heading. */
+    --high: max(100svh - var(--s-nav-h) - var(--sp-52) - var(--sp-8), 450px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(var(--high) * 1.6, 100% - 300px);
+    width: min(100% - 2 * var(--s-gutter), var(--s-max));
+  }
+  .film-stage {
+    grid-area: 1 / 2;
+  }
+  .film-foot {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--sp-6) 0 var(--sp-3);
+  }
+  .film-names {
+    flex: 1;
+    grid-template: repeat(8, minmax(var(--s-target), 1fr)) / minmax(0, 1fr);
+    gap: 0;
+    max-height: calc(8 * var(--sp-14));
+  }
+  .film-names label {
+    align-content: start;
+    gap: var(--sp-2);
+    min-height: 0;
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+  .film-say,
+  .film-notes {
+    align-items: end;
+  }
+  .film-say {
+    gap: var(--sp-3);
+    margin-top: auto;
+    padding-top: var(--sp-4);
+  }
+  .film-note {
+    font-size: var(--t-3);
+    line-height: var(--l-2);
+    letter-spacing: var(--s-tracking);
+  }
+  .film-note strong {
+    display: block;
+    margin-bottom: var(--sp-1);
+    font-size: var(--t-4);
+    line-height: var(--l-4);
+  }
+}
 @media (max-width: 1023px) {
   .film-perch {
     width: 76px;
-    bottom: calc(100% - 5px);
+    bottom: calc(100% + var(--rim) - 5px);
+  }
+  .film-names label {
+    font-size: var(--t-2);
+    white-space: nowrap;
   }
 }
 /* On a phone the frame stands upright, and the chapters are lines to press. */
 @media (max-width: 767px) {
   .features-head {
     margin-bottom: var(--sp-20);
-    text-align: start;
   }
   .film {
-    width: min(100% - 2 * var(--edge), 520px);
+    --rim: var(--sp-2);
+    width: min(100% - 2 * var(--s-gutter), 520px);
   }
   .film-frame {
     aspect-ratio: 0.8;
-    border-radius: var(--r-stage);
+    border-radius: var(--r-card);
   }
   .film-still {
     width: calc(1440 / var(--w) * 100%);
     translate: calc(var(--x) / -1440 * 100%) calc(var(--y) / -900 * 100%);
   }
+  .film-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  }
   .film-names {
-    gap: var(--sp-1);
-    margin-inline: var(--sp-2);
+    gap: 0;
   }
   .film-names label {
     min-height: var(--s-target);
+    padding-right: var(--sp-1);
   }
   .film-name {
     position: absolute;
@@ -564,12 +616,28 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* The button stands by the lines, and the words have the whole width under them. */
   .film-say {
-    margin-top: var(--sp-2);
-    margin-inline: var(--sp-2);
+    display: contents;
+  }
+  .film-hold {
+    grid-area: 1 / 2;
+    margin-left: var(--sp-1);
+  }
+  .film-notes {
+    grid-area: 2 / 1 / auto / span 2;
+    margin-top: var(--sp-1);
   }
   .film-note {
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+    letter-spacing: var(--s-tracking);
+  }
+  .film-note strong {
+    display: block;
+    margin-bottom: var(--sp-1);
     font-size: var(--t-5);
     line-height: var(--l-5);
+    letter-spacing: var(--s-tracking-6);
   }
 }
