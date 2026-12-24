@@ -6,12 +6,21 @@
  */
 .drawn-ghost {
   --drawn-in: var(--g-dur-arrive);
-  display: grid;
+  position: relative;
 }
 
-/* The line and the filled ghost stand in one cell, one over the other. */
-.drawn-ghost > .g-ghost {
-  grid-area: 1 / 1;
+/*
+ * The line stands where the filled ghost does, under it. Both by position, never in a grid or a flex
+ * box: as an item of one, a living ghost has the whole page laid out again at each of its frames.
+ */
+.drawn-ghost-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.drawn-ghost-solid {
+  position: relative;
 }
 
 /* The outline: the head and the hem in one stroke, then the two eyes. It goes under the blue. */
