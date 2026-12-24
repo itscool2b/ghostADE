@@ -44,6 +44,8 @@ import {
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
+import type { ChatImagesApi } from "../lib/chatImages";
+import type { ComposerTransport } from "../lib/composer";
 import { withPreviewContext } from "./previewContext";
 
 interface FixtureControls {
@@ -60,6 +62,14 @@ interface FixtureControls {
   agent(label: string | null, opened?: boolean): void;
   emit(event: BrowserEvent): void;
   page(): Document | null;
+  /** The page as a real engine drew it, which a script may set: given instead of the drawing. */
+  picture: string | null;
+}
+
+/** A page of the fixture's browser. An address without one of its own shows `PAGE`. */
+export interface FixturePage {
+  readonly title: string;
+  readonly html: string;
 }
 
 declare global {
@@ -68,7 +78,9 @@ declare global {
   }
 }
 
-const CHAT = "browser-chat";
+/** The chat whose browser `window.browserFixture` drives. */
+export const BROWSER_CHAT = "browser-chat";
+const CHAT = BROWSER_CHAT;
 
 /** The script Ghost puts in every page, which stays out of frames: here the frame is the page. */
 const PAGE_SCRIPT = (() => {
@@ -207,6 +219,7 @@ export class FixtureBrowser implements BrowserApi {
     },
   ];
   #next = 1;
+  readonly #pages: (url: string) => FixturePage | null;
   /** The fixture opened its first page. */
   opened = false;
   readonly controls: FixtureControls;
@@ -221,7 +234,8 @@ export class FixtureBrowser implements BrowserApi {
         : null,
   };
 
-  constructor() {
+  constructor(pages: (url: string) => FixturePage | null = () => null) {
+    this.#pages = pages;
     const placements: FixtureControls["placements"] = [];
     this.controls = {
       placements,
@@ -266,6 +280,7 @@ export class FixtureBrowser implements BrowserApi {
         const tab = this.#active(CHAT);
         return (tab && this.#frames.get(tab.id)?.contentDocument) || null;
       },
+      picture: null,
     };
   }
 
@@ -314,7 +329,7 @@ export class FixtureBrowser implements BrowserApi {
     const tab: BrowserTab = {
       id: `fixture-tab-${this.#next++}`,
       url,
-      title: title(url),
+      title: this.#title(url),
       loading: false,
       can_go_back: false,
       can_go_forward: false,
@@ -355,7 +370,13 @@ export class FixtureBrowser implements BrowserApi {
   async move(): Promise<void> {}
   async navigate(tabId: string, input: string): Promise<string> {
     const url = resolve(input);
-    this.#patch(tabId, { url, title: title(url), loading: true, can_go_back: true, error: null });
+    this.#patch(tabId, {
+      url,
+      title: this.#title(url),
+      loading: true,
+      can_go_back: true,
+      error: null,
+    });
     this.#visit(url);
     window.setTimeout(() => this.#patch(tabId, { loading: false }), 400);
     return url;
@@ -388,7 +409,7 @@ export class FixtureBrowser implements BrowserApi {
         view.document.head.append(script);
         script.remove();
       });
-      frame.srcdoc = PAGE;
+      frame.srcdoc = this.#pages(this.#url(tabId))?.html ?? PAGE;
       frame.setAttribute("data-fixture-page", tabId);
       // The native page is no stop in the window's own tab order; the panel hands focus to it.
       frame.tabIndex = -1;
@@ -414,6 +435,7 @@ export class FixtureBrowser implements BrowserApi {
     });
   }
   async capture(tabId: string): Promise<string | null> {
+    if (this.controls.picture) return this.controls.picture;
     const frame = this.#frames.get(tabId);
     const doc = frame?.contentDocument;
     if (!frame || !doc?.body) return null;
@@ -545,8 +567,89 @@ export class FixtureBrowser implements BrowserApi {
     if (found) {
       found.visits += 1;
       found.last_visit = now();
-    } else this.#history.unshift({ url, title: title(url), visits: 1, last_visit: now() });
+    } else this.#history.unshift({ url, title: this.#title(url), visits: 1, last_visit: now() });
   }
+
+  #title(url: string | null): string {
+    return (url && this.#pages(url)?.title) || title(url);
+  }
+
+  #url(tabId: string): string {
+    for (const { tabs } of this.#chats.values())
+      for (const tab of tabs) if (tab.id === tabId) return tab.url ?? "";
+    return "";
+  }
+}
+
+/**
+ * The message box's own storage, which takes notes with their pictures, and the pictures as the
+ * chat shows them again. `sent` hears of each message under the turn its pictures belong to.
+ */
+export function notesFixture(
+  controls: FixtureControls,
+  sent: (turn: string, text: string) => void,
+): {
+  composer: Pick<ComposerTransport, "draft" | "saveDraft" | "paste" | "send">;
+  images: ChatImagesApi;
+} {
+  const media = new Map<string, MessageMedia>();
+  const files: ComposerAttachment[] = [];
+  const pictures = new Map<string, string>();
+  let draft: ComposerInput = { text: "", attachments: [], mentions: [] };
+  return {
+    images: {
+      list: async (_, context) =>
+        (context.type === "turn" && media.get(context.turn_id)) || { images: [], annotations: [] },
+      preview: async (_chat, source) => ({
+        png_base64: source.type === "attachment" ? (pictures.get(source.id) ?? "") : "",
+        width: 560,
+        height: 360,
+      }),
+    },
+    composer: {
+      draft: async () => ({
+        input: draft,
+        files: files.filter((file) => draft.attachments.includes(file.id)),
+      }),
+      saveDraft: async (_id, input) => {
+        draft = input;
+      },
+      paste: async (_id, bytes, name) => {
+        const png =
+          bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+        controls.pastes.push({ name, bytes: bytes.length, png });
+        const item: ComposerAttachment = {
+          id: `paste-${controls.pastes.length}`,
+          name: name ?? "Pasted image.png",
+          mime: "image/png",
+          bytes: bytes.length,
+          image: true,
+        };
+        pictures.set(
+          item.id,
+          btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
+        );
+        files.push(item);
+        return item;
+      },
+      send: async (_id, input) => {
+        controls.sent.push(input);
+        const turn = `picked-${controls.sent.length}`;
+        const images: MessageMedia["images"] = [];
+        const annotations = (input.annotations ?? []).map(({ label, details, image, note }) => ({
+          note,
+          label,
+          details,
+          image: image
+            ? images.push({ name: label, source: { type: "attachment", id: image } }) - 1
+            : null,
+        }));
+        media.set(turn, { images, annotations });
+        sent(turn, input.text + annotationNotes(annotations));
+        return { prompt_id: `p${controls.sent.length}`, queued: false, position: 0 } as never;
+      },
+    },
+  };
 }
 
 /** One in-memory browser for the page (StrictMode builds the state twice; the frames are global). */
@@ -568,7 +671,6 @@ function Preview() {
     });
     const history = [...turn];
     let receive: ((batch: EventBatch) => void) | null = null;
-    const media = new Map<string, MessageMedia>();
     const transport = withPreviewContext(
       new FakeTransport({
         attach: async (_id, onFrame) => {
@@ -617,74 +719,17 @@ function Preview() {
         },
       }),
     );
-    const files: ComposerAttachment[] = [];
-    let draft: ComposerInput = { text: "", attachments: [], mentions: [] };
-    const pictures = new Map<string, string>();
-    const images: import("../lib/chatImages").ChatImagesApi = {
-      list: async (_, context) =>
-        (context.type === "turn" && media.get(context.turn_id)) || { images: [], annotations: [] },
-      preview: async (_chat, source) => ({
-        png_base64: source.type === "attachment" ? (pictures.get(source.id) ?? "") : "",
-        width: 560,
-        height: 360,
-      }),
-    };
-    transport.composer = {
-      ...transport.composer,
-      draft: async () => ({
-        input: draft,
-        files: files.filter((file) => draft.attachments.includes(file.id)),
-      }),
-      saveDraft: async (_id, input) => {
-        draft = input;
-      },
-      paste: async (_id, bytes, name) => {
-        const png =
-          bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-        browser.controls.pastes.push({ name, bytes: bytes.length, png });
-        const item: ComposerAttachment = {
-          id: `paste-${browser.controls.pastes.length}`,
-          name: name ?? "Pasted image.png",
-          mime: "image/png",
-          bytes: bytes.length,
-          image: true,
-        };
-        pictures.set(
-          item.id,
-          btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
-        );
-        files.push(item);
-        return item;
-      },
-      send: async (_id, input) => {
-        browser.controls.sent.push(input);
-        const id = `picked-${browser.controls.sent.length}`;
-        const images: MessageMedia["images"] = [];
-        const annotations = (input.annotations ?? []).map(({ label, details, image, note }) => ({
-          note,
-          label,
-          details,
-          image: image
-            ? images.push({ name: label, source: { type: "attachment", id: image } }) - 1
-            : null,
-        }));
-        media.set(id, { images, annotations });
-        const display = input.text + annotationNotes(annotations);
-        const update = [
-          ev.turnStarted(id),
-          ev.user(`${id}.u`, display || "\n\nBrowser selection"),
-          ev.turnEnded(id),
-        ];
-        const start = history.length;
-        history.push(...update);
-        receive?.(frame(chat.id, start, update));
-        return {
-          prompt_id: `p${browser.controls.sent.length}`,
-          queued: false,
-          position: 0,
-        } as never;
-      },
-    };
+    const { composer, images } = notesFixture(browser.controls, (turn, text) => {
+      const update = [
+        ev.turnStarted(turn),
+        ev.user(`${turn}.u`, text || "\n\nBrowser selection"),
+        ev.turnEnded(turn),
+      ];
+      const start = history.length;
+      history.push(...update);
+      receive?.(frame(chat.id, start, update));
+    });
+    transport.composer = { ...transport.composer, ...composer };
     const store = new BrowserStore(browser);
     const params = new URLSearchParams(location.search);
     browserPanels.set(CHAT, {

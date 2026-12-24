@@ -235,11 +235,20 @@ export function terminalPanelFixture(
   };
 }
 
-interface AgentCommand {
+export interface AgentCommand {
   info: AgentTerminalInfo;
   /** Everything it printed, so a read from any offset works as Rust's ring does. */
   bytes: number[];
   wake: (() => void) | null;
+}
+
+/** The agent's own commands, and the means to start one, print to it and end it. */
+export interface AgentTerminalFixture extends AgentTerminalApi {
+  start(chatId: string, line: string): AgentCommand;
+  print(command: AgentCommand, text: string): void;
+  end(command: AgentCommand, exitCode: number | null, stopped: boolean): void;
+  /** The tests run and pass, then a dev server starts and keeps running. */
+  run(chatId: string): void;
 }
 
 /**
@@ -247,7 +256,7 @@ interface AgentCommand {
  * run and pass, then a dev server starts and keeps running until its tab's Stop. What the person
  * types reaches the fixture, which answers nothing, as a dev server would not.
  */
-export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string): void } {
+export function agentTerminalFixture(folder = FOLDER): AgentTerminalFixture {
   const commands = new Map<string, AgentCommand>();
   const listeners = new Set<(event: AgentTerminalEvent) => void>();
   let number = 0;
@@ -280,7 +289,7 @@ export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string)
         name: `t${number}`,
         command: line,
         shell: "Git Bash",
-        folder: FOLDER,
+        folder,
         started_at: Date.now(),
         ended_at: null,
         exit_code: null,
@@ -338,6 +347,9 @@ export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string)
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    start,
+    print,
+    end,
     run: (chatId) => {
       void (async () => {
         const tests = start(chatId, "pnpm test --filter @ghost/desktop");
