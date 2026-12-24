@@ -22,13 +22,17 @@
 /* ------------------------------------------------------------------------------ the opening */
 
 /*
- * Aside's composition in solid colour: two lines, one line, one button, and the app on a field of
- * the ghost's own blue that runs from one side of the screen to the other.
+ * Aside's composition in solid colour: two lines, one line, one button, and the app rising out of a
+ * band of the ghost's own blue.
  */
 .hero {
+  /* The statement gives way in a low window, so the app is on the first screen too. */
+  --t-9: clamp(52px, min(10.6vw, 12.6vh), 176px);
+  /* From the button down to the horizon. */
+  --fall: clamp(var(--sp-12), 7vh, var(--sp-24));
   position: relative;
   padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.2vh, var(--sp-20)));
-  overflow: clip;
+  overflow-x: clip;
   text-align: center;
 }
 .hero-copy {
@@ -45,14 +49,13 @@
 }
 .hero-line {
   display: block;
-  white-space: nowrap;
 }
 /* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
 .byo {
-  /* A space's width after the name, and the mark's own margin taken in at the line's start. */
+  /* A space's width before the mark and after the name. */
   --plan-end: 0.28em;
-  --plan-mark: -0.1em 0.3em;
-  --plan-start: 0.25em;
+  --plan-start: 0.28em;
+  --plan-mark: 0.34em;
   margin-top: var(--sp-6);
   color: var(--s-ink);
   font-size: var(--t-5);
@@ -76,7 +79,7 @@
 .plan {
   position: absolute;
   top: 0;
-  left: 0.25em;
+  left: var(--plan-start);
   display: inline-flex;
   align-items: center;
   height: var(--l-5);
@@ -90,31 +93,40 @@
 .plan:is([data-now], [data-past]) {
   visibility: visible;
 }
-.plan .g-agent-mark {
-  margin-inline: var(--plan-mark);
-  background: none;
-  box-shadow: none;
+/* The maker's own mark on its own plate, as tall as the line's letters (Sprite.tsx, AgentTile). */
+.plan-mark {
+  position: relative;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: var(--plan-mark);
 }
 .hero-actions {
   display: flex;
   justify-content: center;
   margin-top: var(--sp-7);
 }
-/* The field, and the window standing on it. Its top edge is the horizon the ghost comes out of. */
+/*
+ * The band runs from one side of the screen to the other, and the window rises out of it: most of
+ * the window stands on the page, past the band's lower edge. The upper edge is the horizon the
+ * ghost comes out of.
+ */
 .hero-stage {
+  --over: clamp(var(--sp-7), 3.4vw, var(--sp-12));
   position: relative;
-  margin-top: clamp(var(--sp-16), 9.4vh, var(--sp-32));
-  padding-block: clamp(var(--sp-10), 6.6vw, var(--sp-24));
+  margin-top: var(--fall);
+  padding-top: var(--over);
+}
+.hero-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--over) + min(36%, 228px));
   background: var(--s-block);
 }
 .hero-window {
   position: relative;
   z-index: 1;
   max-width: 1180px;
-}
-/* On a solid colour a window needs no shade. */
-.hero-window .app {
-  box-shadow: none;
 }
 
 /*
@@ -171,15 +183,7 @@
 .hero-ghost[data-at="letters"] {
   --up: 0 0;
   left: calc(50% + 2.98 * var(--t-9));
-  bottom: calc(
-    100% +
-    clamp(var(--sp-16), 9.4vh, var(--sp-32)) +
-    1.47 *
-    var(--t-9) +
-    126px -
-    0.46 *
-    var(--size)
-  );
+  bottom: calc(100% + var(--fall) + 1.47 * var(--t-9) + 126px - 0.46 * var(--size));
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
@@ -192,16 +196,20 @@
   .hero-actions {
     animation-delay: 500ms;
   }
-  /* The blue comes up into the page, the window behind it, and last of all the ghost out of it. */
-  .hero-stage {
-    animation: hero-stage 1200ms var(--s-expo) 260ms backwards;
+  /* The blue rises to its horizon, the window up through it, and last of all the ghost. */
+  .hero-stage::before {
+    transform-origin: 50% 100%;
+    animation: hero-band 1000ms var(--s-expo) 260ms backwards;
   }
   .hero-window {
-    animation: hero-window 1400ms var(--s-expo) 420ms backwards;
+    animation: hero-window 1300ms var(--s-expo) 340ms backwards;
+  }
+  .hero-ghost {
+    animation: hero-wait 1300ms step-end backwards;
   }
   .hero-ghost > .g-ghost {
     transition: translate 380ms var(--s-out);
-    animation: hero-ghost 700ms var(--s-spring) 1500ms backwards;
+    animation: hero-ghost 700ms var(--s-spring) 1300ms backwards;
   }
   /* Awake, it comes and goes by itself. */
   [data-thread] .hero-ghost > .g-ghost {
@@ -213,14 +221,17 @@
   .hero-ghost[data-jump] > .g-ghost {
     transition: none;
   }
-  .byo :is(.byo-lead, .byo-rest) {
+  /* The old name goes along with the words beside it; the new one is already where they will be. */
+  .byo :is(.byo-lead, .byo-rest, .plan[data-past]) {
     transition: translate var(--d-rail) var(--s-glide);
   }
+  /* The old name is out of the slot before the new one comes up into it. */
   .plan[data-now] > span {
-    animation: plan-in var(--d-slow) var(--s-expo) calc(var(--i, 0) * var(--s-roll)) backwards;
+    animation: plan-in var(--d-slow) var(--s-expo) calc(180ms + var(--i, 0) * var(--s-roll))
+      backwards;
   }
   .plan[data-past] > span {
-    animation: plan-out var(--d-base) var(--s-swift) calc(var(--i, 0) * var(--s-roll) / 2) both;
+    animation: plan-out var(--d-fast) var(--s-swift) calc(var(--i, 0) * var(--s-roll) / 4) both;
   }
 }
 @keyframes hero-ghost {
@@ -228,9 +239,15 @@
     translate: var(--down);
   }
 }
-@keyframes hero-stage {
+/* The blue it stands in is not there yet. HeroGhost.tsx waits for this one's end. */
+@keyframes hero-wait {
   from {
-    transform: translateY(46vh);
+    visibility: hidden;
+  }
+}
+@keyframes hero-band {
+  from {
+    transform: scaleY(0);
   }
 }
 @keyframes hero-rise {
@@ -242,35 +259,34 @@
 @keyframes hero-window {
   from {
     opacity: 0;
-    transform: translateY(var(--sp-24)) scale(0.97);
+    transform: translateY(var(--sp-40));
   }
 }
-/* A letter rises into the slot and sharpens, and leaves the same way. */
+/* A letter rises into the slot, and leaves the same way. */
 @keyframes plan-in {
   from {
     opacity: 0;
-    filter: blur(6px);
-    translate: 0 0.7em;
+    translate: 0 0.6em;
   }
 }
 @keyframes plan-out {
   to {
     opacity: 0;
-    filter: blur(6px);
-    translate: 0 -0.7em;
+    translate: 0 -0.4em;
   }
 }
 /* On a phone a line of the statement runs from one edge of the column to the other. */
 @media (max-width: 767px) {
   .hero {
-    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.75, 104px);
+    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.9, 104px);
   }
   .hero-ghost[data-at="letters"] {
     left: 82%;
   }
 }
+/* The longest plan's name and the sentence round it keep to the column. */
 @media (max-width: 479px) {
   .byo {
-    --t-5: 4.7vw;
+    --t-5: 4.25vw;
   }
 }

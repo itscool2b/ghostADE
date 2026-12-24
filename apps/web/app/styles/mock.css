@@ -1,7 +1,7 @@
 /*
- * The app, drawn on the page at the desktop's own measures in Ghost light (home/AppWindow.tsx).
- * Everything it will hold has its place from the start, so nothing moves the rest as it comes: a
- * part fades up into its own room.
+ * The app, drawn on the page at the desktop's own measures in Ghost light (home/AppWindow.tsx; the
+ * scenes of the other parts are made of the same). Everything it will hold has its place from the
+ * start, so nothing moves the rest as it comes: a part fades up into its own room.
  */
 .glyph {
   flex: none;
@@ -24,93 +24,15 @@
   letter-spacing: normal;
   text-align: left;
 }
-.app {
-  --edge: 7px;
-  position: relative;
-  display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
-  box-sizing: border-box;
-  height: 700px;
-  padding: var(--edge);
-  border-radius: 20px;
-  background: var(--m-window);
-  box-shadow: var(--m-float);
-}
 .ui :where(p) {
   margin: 0;
 }
 .ui .glyph {
   color: var(--m-fg-3);
 }
-.app-side {
-  position: relative;
-  padding: 12px 14px 12px 9px;
-  min-width: 0;
-}
-.app-dots {
-  display: flex;
-  gap: 8px;
-  padding: 4px 8px 20px;
-}
-.app-dots i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: rgb(var(--m-k) / 0.13);
-}
-.app-new,
-.app-folder,
-.app-chat {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 9px;
-}
-.app-new {
-  margin-bottom: 18px;
-  border-radius: 16px;
-  background: var(--m-raised);
-  box-shadow: 0 0 0 1px var(--m-ring);
-}
-.app-project + .app-project {
-  margin-top: 14px;
-}
-.app-chat {
-  margin-left: 20px;
-  gap: 8px;
-  color: var(--m-fg-2);
-}
-.app-chat > span:first-child {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.app-chat[data-open] {
-  background: rgb(var(--s-page-k) / 0.86);
-  color: var(--m-ink);
-}
-.app-when {
-  color: var(--m-fg-3);
-  font-size: 12px;
-}
-.app-busy {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--m-mark);
-}
-.app-busy[data-done] {
-  background: var(--m-green);
-}
-.app-ghost {
-  position: absolute;
-  bottom: 40px;
-  left: 18px;
-  width: 27px;
-}
+
+/* -------------------------------------------------------------- a chat, wherever one is drawn */
+
 .app-pane {
   position: relative;
   display: flex;
@@ -191,42 +113,6 @@
 .ui [data-tone="good"] {
   color: var(--m-green);
 }
-.app-diff {
-  overflow: hidden;
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--m-line);
-}
-.app-diff-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 6px 0 12px;
-  border-bottom: 1px solid var(--m-line-faint);
-}
-.app-diff pre {
-  margin: 0;
-  padding: 6px 0;
-  font-family: var(--g-mono);
-  font-size: 12.5px;
-  line-height: 24px;
-}
-.app-diff pre > span {
-  display: block;
-  padding-left: 12px;
-}
-.app-diff pre i {
-  display: inline-block;
-  width: 32px;
-  color: var(--m-fg-3);
-  font-style: normal;
-}
-.app-diff [data-kind="add"] {
-  background: var(--m-add-bg);
-}
-.app-diff [data-kind="del"] {
-  background: var(--m-del-bg);
-}
 .app-turn .app-answer {
   margin-top: 18px;
   font-size: 14.5px;
@@ -291,6 +177,525 @@
   color: var(--m-on-accent);
   stroke-width: 1.5;
 }
+/* At work it is the button that stops it, in ink; with nothing written there is nothing to send. */
+.app-send[data-busy] {
+  background: var(--m-ink);
+}
+.ui .app-send[data-busy] .glyph {
+  color: var(--m-on-ink);
+  fill: currentColor;
+}
+.app-send[data-idle] {
+  background: var(--m-rim-strong);
+}
+.ui .app-send[data-idle] .glyph {
+  color: var(--m-fg-3);
+}
+
+/* -------------------------------------------------------- the whole window: three panes on one */
+
+.app {
+  --edge: 8px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(226px, 21.5%) minmax(0, 1.22fr) minmax(0, 1fr);
+  column-gap: var(--edge);
+  box-sizing: border-box;
+  padding: var(--edge);
+  border-radius: 22px;
+  background: var(--m-window);
+  box-shadow: var(--m-float);
+}
+.app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The sidebar. */
+.app-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2px 2px 0 4px;
+}
+.app-side p {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.app-lights {
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px 0 9px;
+}
+.app-lights svg:first-child {
+  width: 52px;
+  height: 12px;
+}
+.app-lights .glyph {
+  margin-left: auto;
+}
+.app-top {
+  gap: 8px;
+  padding: 8px 0 10px;
+}
+.app-new {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--m-fill);
+  box-shadow: inset 0 0 0 1px var(--m-rim);
+  font-weight: 500;
+}
+.app-find {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--m-rim-strong);
+}
+.ui :is(.app-new, .app-find) .glyph {
+  color: var(--m-ink);
+}
+.app-nav,
+.app-chat {
+  gap: 12px;
+  height: 30px;
+  padding: 0 8px;
+}
+.app-asks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--m-fg-3);
+  font-size: 12px;
+}
+.app-asks::before,
+.app-dot {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--m-mark);
+}
+.app-dot {
+  margin: 0 5px;
+}
+.app-label {
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--m-fg-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.app-label b {
+  color: var(--m-blue);
+  font-weight: inherit;
+}
+.app-label .glyph {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.6;
+}
+/* A line under what is always there. */
+.app-needs {
+  margin-top: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m-line);
+}
+.app-need {
+  margin-bottom: 10px;
+}
+.app-need .app-dot {
+  margin-inline: 5px;
+}
+.app-of {
+  margin-left: -8px;
+  color: var(--m-fg-3);
+}
+.app-of::before {
+  content: "· ";
+}
+.app-project {
+  display: grid;
+  gap: 2px;
+}
+.app-project + .app-project {
+  margin-top: 8px;
+}
+.app-folder {
+  font-weight: 500;
+}
+.app-chat {
+  position: relative;
+  z-index: 0;
+  gap: 8px;
+  padding-left: 36px;
+  color: var(--m-fg-2);
+}
+.app-chat .g-agent-mark {
+  position: absolute;
+  left: 8px;
+}
+.app-chat .app-name {
+  flex: 1;
+}
+.app-chat[data-open] {
+  color: var(--m-ink);
+  font-weight: 500;
+}
+/* The chat that is open. */
+.app-chat[data-open]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 28px;
+  border-radius: 10px;
+  background: var(--m-selected);
+}
+.app-when {
+  color: var(--m-fg-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.app-foot {
+  gap: 14px;
+  height: 36px;
+  margin-top: auto;
+  padding: 0 8px;
+}
+.app-ghost {
+  width: 25px;
+  margin-right: auto;
+}
+
+/* The chat. */
+.app .app-title {
+  height: 40px;
+  padding: 0 6px 0 16px;
+}
+.app-works {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--m-fg-3);
+  font-weight: 400;
+}
+.app-works:not([data-on]) {
+  visibility: hidden;
+}
+.app-acts {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.app-acts > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.app-acts > [data-on] {
+  background: var(--m-selected);
+}
+.ui .app-acts > [data-on] .glyph {
+  color: var(--m-blue);
+}
+.app .app-turn {
+  width: calc(100% - 44px);
+  padding: 14px 0 12px;
+}
+.app .app-asked {
+  margin-bottom: 14px;
+  padding: 8px 13px;
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.app .app-work {
+  gap: 6px;
+}
+.app .app-step {
+  gap: 7px;
+  min-height: 26px;
+}
+.app .app-step .mono,
+.app-diff-head .mono {
+  overflow: hidden;
+  color: var(--m-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-diff {
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--m-line);
+}
+.app-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--m-line);
+  color: var(--m-fg-2);
+}
+.app-diff-count {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--g-mono);
+  font-size: 12px;
+}
+.app-diff pre {
+  margin: 0;
+  padding: 5px 0;
+  color: var(--m-code-fg);
+  font-family: var(--g-mono);
+  font-size: 12.5px;
+  line-height: 23px;
+}
+.app-diff pre > span {
+  display: block;
+  padding-left: 14px;
+}
+.app-diff pre i {
+  display: inline-block;
+  width: 30px;
+  color: var(--m-fg-3);
+  font-style: normal;
+}
+.app-diff pre b {
+  color: var(--m-keyword);
+  font-weight: inherit;
+}
+.app-diff [data-kind="add"] {
+  background: var(--m-add-bg);
+}
+.app-diff [data-kind="del"] {
+  background: var(--m-del-bg);
+}
+.app-diff [data-kind="add"] i {
+  color: var(--m-green);
+}
+.app-diff [data-kind="del"] i {
+  color: var(--m-red);
+}
+.app .app-answer {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.app-changed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-top: 12px;
+  padding: 0 14px 0 12px;
+  border-radius: 14px;
+  background: var(--m-code);
+  white-space: nowrap;
+}
+.app-changed b,
+.app-review {
+  font-weight: 500;
+}
+.app-changed .mono {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--m-selected);
+}
+.app-review {
+  margin-left: auto;
+  color: var(--m-fg-2);
+}
+.app-after {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 28px;
+  margin-top: 4px;
+  padding-left: 4px;
+  color: var(--m-fg-3);
+  font-size: 12px;
+}
+.app .app-box {
+  width: calc(100% - 28px);
+  margin-bottom: 14px;
+  padding: 11px 8px 8px 15px;
+}
+.app .app-field {
+  font-size: 15px;
+}
+.app .app-tools {
+  height: 28px;
+}
+.app .app-send {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+/* The browser beside it, and what runs there: somebody's shop (home/Shop.tsx). */
+.app-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--m-surface);
+  box-shadow: 0 0 0 1px var(--m-ring);
+}
+.app-tabs,
+.app-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px 0 8px;
+}
+.app-tabs > .glyph:last-child {
+  margin-left: auto;
+}
+.app-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px 0 12px;
+  border-radius: 15px;
+  background: var(--m-selected);
+}
+.app-tab .glyph:last-child {
+  width: 13px;
+  height: 13px;
+}
+.app-bar {
+  height: 34px;
+  padding-left: 12px;
+}
+.app-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--m-fill);
+  box-shadow: inset 0 0 0 1px var(--m-rim);
+}
+.shop {
+  flex: 1;
+  margin: 6px 6px 6px;
+  padding: 0 22px 20px;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1px var(--m-rim);
+}
+.shop p {
+  display: flex;
+  align-items: center;
+}
+.shop b,
+.shop .shop-title,
+.shop .shop-total {
+  font-weight: 500;
+}
+.shop-bar {
+  gap: 18px;
+  height: 50px;
+  color: var(--m-fg-2);
+}
+.shop-bar b {
+  margin-right: auto;
+  color: var(--m-ink);
+  font-size: 15px;
+}
+.shop .shop-title {
+  padding: 8px 0 10px;
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.shop-item {
+  gap: 12px;
+  height: 60px;
+  border-top: 1px solid var(--m-line);
+}
+.shop-item svg {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.shop-item > span:nth-of-type(1) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.shop-item small {
+  color: var(--m-fg-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.shop-line {
+  justify-content: space-between;
+  height: 28px;
+  color: var(--m-fg-2);
+}
+.shop-item + .shop-line {
+  margin-top: 1px;
+  padding-top: 8px;
+  border-top: 1px solid var(--m-line);
+}
+.shop .shop-total {
+  height: 34px;
+  color: var(--m-ink);
+  font-size: 17px;
+}
+.shop-sum {
+  display: inline-flex;
+  margin-right: -8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+/* Its last figure: the wrong one over the right one, of which one shows. */
+.shop-cent {
+  display: grid;
+  height: 20px;
+  overflow: hidden;
+}
+.shop-cent i {
+  font-style: normal;
+  translate: 0 -100%;
+}
+.shop:not([data-fixed]) .shop-cent i {
+  translate: none;
+}
+.shop .shop-pay {
+  justify-content: center;
+  height: 42px;
+  margin-top: 12px;
+  border-radius: 21px;
+  background: var(--m-ink);
+  color: var(--m-on-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   /* What is still to come. Before the page has started the script's mark alone holds it back. */
@@ -323,20 +728,22 @@
   }
   .app-send {
     transition:
+      background-color var(--d-fast) var(--s-swift),
       opacity var(--d-base) var(--s-swift),
       scale var(--d-press) var(--s-press);
   }
   .ui[data-started][data-beat="0"] .app-send {
-    animation: app-ready 2300ms var(--s-swift) both;
+    animation: app-ready 2100ms var(--s-swift) both;
   }
-  .app-busy:not([data-done]) {
-    animation: app-busy 1700ms ease-in-out infinite alternate;
+  /* Before it has begun, the page still has it wrong. */
+  html.js .app:not([data-started]) .shop-cent i {
+    translate: none;
   }
-  .app-busy {
-    transition: background-color var(--d-swap) var(--s-swift);
+  .shop-cent i {
+    transition: translate var(--d-rail) var(--s-glide);
   }
-  :is([data-off], [data-hidden]) .app-busy {
-    animation-play-state: paused;
+  .app[data-started] .shop[data-fixed] .shop-sum {
+    animation: shop-put-right 1700ms var(--s-swift);
   }
 }
 @keyframes app-word {
@@ -366,9 +773,10 @@
     scale: 0.86;
   }
 }
-@keyframes app-busy {
-  from {
-    opacity: 0.35;
+@keyframes shop-put-right {
+  15%,
+  60% {
+    background-color: var(--m-selected);
   }
 }
 
@@ -424,23 +832,25 @@
   }
 }
 
+/* Narrower, the browser is closed; on a phone there is only the chat. */
 @media (max-width: 1023px) {
   .app {
-    grid-template-columns: 212px minmax(0, 1fr);
+    grid-template-columns: 226px minmax(0, 1fr);
+  }
+  .app-page,
+  .app-acts > [data-on] {
+    display: none;
   }
 }
 @media (max-width: 767px) {
   .app {
+    --edge: 6px;
     display: block;
-    height: 640px;
-    border-radius: 18px;
+    border-radius: 20px;
   }
-  .app-side {
+  .app-side,
+  .app .app-where {
     display: none;
-  }
-  .app-pane {
-    height: 100%;
-    border-radius: 12px;
   }
   .app-turn,
   .app-box {
@@ -448,5 +858,10 @@
   }
   .app-tools-text {
     display: none;
+  }
+  /* On the window's lower edge: there is no quiet corner in it. */
+  .app-stage > .replay {
+    right: calc(50% - 22px);
+    bottom: -26px;
   }
 }

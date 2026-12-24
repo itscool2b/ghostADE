@@ -63,6 +63,15 @@ async function show(
     await wait(120, over);
     await ghost[trick]();
   };
+  // The first time, the blue it comes out of is still on its way up (home.css, `hero-wait`).
+  const opening = box.getAnimations();
+  if (opening.length) {
+    box.dataset.pose = "down";
+    await Promise.race([
+      Promise.allSettled(opening.map(({ finished }) => finished)),
+      wait(3000, over),
+    ]);
+  }
   for (;;) {
     const { at, how } = VISITS[visit.current % VISITS.length] as (typeof VISITS)[number];
     if (how === "pop") {
