@@ -332,6 +332,7 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   assert.match(site(".a { line-height: 1.4; }")[0], /--l-\* height/);
   assert.deepEqual(site(".a { font-weight: 500; }"), []);
   assert.deepEqual(site(".a { font-weight: var(--s-heavy); }"), []);
+  assert.deepEqual(site('@font-face { font-family: "A"; font-weight: 600 900; }'), []);
   assert.equal(site(".a { font-weight: 450; }").length, 1);
   assert.match(site(".a { font-weight: 650; }")[0], /400, 500 and var\(--s-heavy\)/);
   // Raw colours outside base.css, which defines the palettes.

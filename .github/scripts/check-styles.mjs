@@ -433,7 +433,11 @@ export function siteScaleProblems(property, value) {
     problems.push(`font-size ${plain}; use a --t-* size`);
   if (property === "line-height" && !/^(?:inherit|normal|var\(--l-\d\))$/.test(plain))
     problems.push(`line-height ${plain}; use the --l-* height of its size`);
-  if (property === "font-weight" && !/^(?:inherit|400|500|var\(--s-heavy\))$/.test(plain))
+  // Two numbers are the weights an @font-face covers; no other rule can hold them.
+  if (
+    property === "font-weight" &&
+    !/^(?:inherit|400|500|var\(--s-heavy\)|\d{3} \d{3})$/.test(plain)
+  )
     problems.push(`font-weight ${plain}; the site uses 400, 500 and var(--s-heavy)`);
   return problems;
 }
