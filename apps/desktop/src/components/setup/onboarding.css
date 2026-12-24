@@ -272,8 +272,8 @@
 .setup-welcome {
   --g-text-hello: clamp(40px, min(5.2vw, 8.6vh), 72px);
   --g-leading-hello: 1.04;
-  /* The ghost's own head room: it nods, hops and cheers under the greeting. */
-  --setup-hello-gap: 0.12em;
+  /* The ghost's own head room: it nods, hops and cheers under the greeting, never into it. */
+  --setup-hello-gap: 0.22em;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;

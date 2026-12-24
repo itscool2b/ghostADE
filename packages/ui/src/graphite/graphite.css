@@ -634,7 +634,12 @@
   white-space: nowrap;
 }
 
-.g-button-primary .g-keycap {
+/* A button that cannot be pressed has its key as quiet as its words. */
+.g-button:where(:disabled) .g-keycap {
+  color: inherit;
+}
+
+.g-button-primary:where(:not(:disabled)) .g-keycap {
   background-color: var(--g-primary-active);
   box-shadow: none;
   color: var(--g-surface-4);
