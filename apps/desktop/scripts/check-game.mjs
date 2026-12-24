@@ -41,7 +41,8 @@ async function axe(page, label, scope = "aside[aria-label=Game]") {
   );
 }
 
-async function until(fn, label, ms = 5000) {
+/** Chromium makes a note's picture while the page rests, or after six seconds: GitHub's Macs never rest. */
+async function until(fn, label, ms = 15_000) {
   const deadline = Date.now() + ms;
   for (;;) {
     if (await fn()) return;
