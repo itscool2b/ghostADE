@@ -232,9 +232,11 @@
   padding-right: var(--g-space-8);
 }
 
+/* Its basis is its content, not a percentage: with a question alone the panel has no height of its
+   own, and WebKitGTK and the Mac's WebKit then read 0% as nothing. */
 .terminal-panel-body {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
