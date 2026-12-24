@@ -107,6 +107,12 @@
     color: CanvasText;
   }
 }
+/* Its words come in as boxes: not balanced in WebKit 18 (window.css says why). */
+@supports not (field-sizing: content) {
+  .close-title {
+    text-wrap: wrap;
+  }
+}
 
 /* Every installer, in white on the field. */
 .close .expand {

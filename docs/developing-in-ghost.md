@@ -825,6 +825,10 @@ page, New chat was blank, and a chat stood at the window's left edge.
   face of a control one pixel wide in there, a WebKit that draws with Cairo gives up, and nothing that
   comes after it on the page is drawn: the bar, the ghost and the next part were gone in 17.4 and 18.2
   while the hand-off was on screen. `input.sr-only` has `appearance: none`, and the suite asks.
+- **`text-wrap: balance`** gives a text a line too many in 18 when boxes stand among its words: an
+  icon, a word that comes in by itself, a link with an arrow. The website's longest sentence was 155px
+  higher than its lines on a phone. Such a text is balanced inside `@supports (field-sizing: content)`,
+  which is 26 and later. A picture lays the page out again and hides it: read the height instead.
 - **`field-sizing`** came with 26. A message box measures itself without it (`lib/fitTextarea.ts`).
 - **`document.fonts.check`** says yes in every WebKit to a face that is still loading, if something
   on the page asked for it first. What measures letters waits for `document.fonts.load`.

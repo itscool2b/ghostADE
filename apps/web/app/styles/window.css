@@ -20,7 +20,16 @@
 /* Where a clause needs two lines, the second is a phrase of its own, with the piece at its end. */
 .clause {
   display: block;
-  text-wrap: balance;
+}
+/*
+ * WebKit 18 gives a balanced text a line too many when boxes stand among its words, as the pieces do
+ * here, the close's words that come in one by one and the changelog's link with its arrow. Those
+ * three are balanced where `field-sizing` is known, which WebKit is from 26 on.
+ */
+@supports (field-sizing: content) {
+  .clause {
+    text-wrap: balance;
+  }
 }
 /* Everywhere else it has the one, in any letters: the page must not change its length with a font. */
 @media (min-width: 768px) {

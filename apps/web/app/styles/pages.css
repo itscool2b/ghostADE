@@ -28,6 +28,12 @@ body > .page {
 .page[data-layout="wide"] .page-lead {
   text-wrap: balance;
 }
+/* The changelog's has a link among its words: not in WebKit 18 (window.css says why). */
+@supports not (field-sizing: content) {
+  .page[data-layout="wide"] .page-lead:has(.text-link) {
+    text-wrap: wrap;
+  }
+}
 .page-lead .text-link {
   margin-left: var(--sp-1);
   font-size: inherit;
