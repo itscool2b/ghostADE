@@ -320,10 +320,44 @@ async function dialogsHoldTheirPlace(browser, what) {
   await context.close();
 }
 
+/**
+ * The history of a chat, and one step out of it that takes half a second to read: the list the
+ * person pressed it in stands as it was until there is something in its place.
+ */
+async function listStandsUntilRead(browser, what) {
+  const context = await browser.newContext({
+    viewport: { width: 960, height: 640 },
+    colorScheme: "light",
+  });
+  const page = await context.newPage();
+  patience(page, 12000);
+  await page.goto(`${url}/?preview=history&late=500`);
+  await page.getByLabel("Chat details and controls").first().click();
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  const list = page.locator(".conversation-turns");
+  await list.waitFor();
+  const frames = await list.evaluate(async (list) => {
+    const stands = () => (list.isConnected ? `stands at ${list.offsetTop}` : "gone");
+    const seen = [stands()];
+    [...list.querySelectorAll("button")].find((one) => one.textContent === "Fork here").click();
+    const began = performance.now();
+    while (performance.now() - began < 400) {
+      await new Promise(requestAnimationFrame);
+      if (stands() !== seen.at(-1)) seen.push(stands());
+    }
+    return seen;
+  });
+  assert.equal(frames.length, 1, what(`the history stands while a step is read: ${frames}`));
+  await list.waitFor({ state: "detached" });
+  await page.getByRole("heading", { name: "Review continuation" }).waitFor();
+  await context.close();
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
   try {
     await dialogsHoldTheirPlace(browser, (text) => `${engine}: ${text}`);
+    await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
