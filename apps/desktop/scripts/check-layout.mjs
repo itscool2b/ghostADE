@@ -17,6 +17,9 @@
  *    app, and with the system's transparency switched off, where the panes are a step lighter.
  * 6. A covered answer: a button in a row held at a dialog's foot, with something that scrolls under
  *    the row lying over it, seen or clear, so a click goes there.
+ * 7. A height only some engines give: a part of a column that is as high as its content and has a
+ *    percentage for its basis (`flex: 1` is `1 1 0%`). WebKitGTK reads it as no height, so on Linux
+ *    the list is squashed to its padding, which no engine here shows. `flex: 1 1 auto` is safe.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -755,6 +758,26 @@ function probe({ strictGrid = false } = {}) {
     const other = at?.closest("dialog") !== element.closest("dialog");
     if (at && !other && !row.contains(at))
       findings.push({ kind: "covered", target: path(element), detail: `by ${path(at)}` });
+  }
+
+  // 7. A percentage basis that only holds where the engine reads it as the content's height: with
+  // the same basis in pixels the box must keep its height. (Search's list, on Linux: 8px of 278.)
+  for (const element of document.body.querySelectorAll("*")) {
+    if (!(element instanceof HTMLElement) || hidden(element)) continue;
+    if (!getComputedStyle(element).flexBasis.endsWith("%")) continue;
+    const column = getComputedStyle(element.parentElement);
+    if (!column.display.includes("flex") || !column.flexDirection.startsWith("column")) continue;
+    const height = element.getBoundingClientRect().height;
+    const saved = element.style.flexBasis;
+    element.style.flexBasis = "0px";
+    const without = element.getBoundingClientRect().height;
+    element.style.flexBasis = saved;
+    if (Math.abs(height - without) > 1)
+      findings.push({
+        kind: "basis",
+        target: path(element),
+        detail: `${Math.round(height)}px high, ${Math.round(without)}px where 0% is no height`,
+      });
   }
 
   // 5. Text contrast against the opaque surface behind it.

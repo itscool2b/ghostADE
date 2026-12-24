@@ -3156,7 +3156,11 @@ details.setup-install-review[open] > summary::before {
 }
 
 .palette-results {
-  flex: 1;
+  /*
+   * As high as its rows, never `flex: 1`: the dialog is as high as what is in it, and WebKitGTK
+   * reads that shorthand's 0% as no height there, so on Linux Search showed no results at all.
+   */
+  flex: 1 1 auto;
   /* Half the window at most, snapped down to the 4px grid like the palette's offset. */
   max-height: min(432px, round(down, 50vh, var(--g-space-4)));
   padding: var(--g-space-4);
