@@ -280,6 +280,47 @@ async function checkAnnotateKeys(browser, url, engine) {
     await state(false, "at the end");
     assert.deepEqual(await stops(), [], `${engine}: annotating by keyboard reached the agent`);
 
+    // Already back in the chat when the page is on screen again: the message box keeps the keyboard.
+    await start();
+    await pick();
+    await page.evaluate(() => {
+      const key = { key: "Escape", bubbles: true, cancelable: true };
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", key));
+      document.querySelector('[data-testid="composer-input"]').focus();
+    });
+    await note.waitFor({ state: "detached" });
+    await until(() => frameShown(page), `${engine}: the page is back after the note`);
+    await page.waitForTimeout(200);
+    await page.keyboard.type("moved on");
+    assert.equal(await message.inputValue(), "moved on", `${engine}: the message box kept it`);
+    await message.fill("");
+    await page.keyboard.press("Escape");
+    await state(false, "from the message box");
+
+    // A page can ask for Annotate by itself. The keyboard stays with the person: nothing they type
+    // in the chat may reach the page, also after a note they did not ask for is closed.
+    const given = () => page.evaluate(() => window.browserFixture.focused.length);
+    const ask = () =>
+      page.evaluate(() => {
+        const { ipc } = window.browserFixture.page().defaultView;
+        ipc.postMessage(JSON.stringify({ kind: "key", action: "annotate" }));
+      });
+    const before = await given();
+    await message.click();
+    await ask();
+    await state(true, "when the page asks for it");
+    await page.keyboard.type("still mine");
+    assert.equal(await message.inputValue(), "still mine", `${engine}: the chat kept the keyboard`);
+    await pick();
+    await page.keyboard.press("Escape");
+    await note.waitFor({ state: "detached" });
+    await page.waitForTimeout(200);
+    assert.equal(await given(), before, `${engine}: a page that asks never gets the keyboard`);
+    await page.keyboard.press("Escape");
+    await state(false, "after Escape, with the keyboard still here");
+    assert.deepEqual(await stops(), [], `${engine}: leaving it did not reach the agent`);
+    await message.fill("");
+
     // And the agent still has its own Escape, in the chat.
     await page.waitForTimeout(500);
     await message.click();

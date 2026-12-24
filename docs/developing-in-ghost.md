@@ -263,7 +263,8 @@ Before a change that people can see is merged:
    beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
    which works wherever the keyboard is, and what may stop the turn is decided in one place
-   (`lib/chat/turnEscape.ts`).
+   (`lib/chat/turnEscape.ts`). The keyboard goes to a web page only through what the person does
+   in Ghost's own window, never because the page asks, and never while they type in the chat.
 6. **Motion has a still form.** Anything that moves stays whole and readable under reduced
    motion.
 7. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in

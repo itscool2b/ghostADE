@@ -250,18 +250,31 @@ export function BrowserPanel({
   }, []);
   holdRef.current = frozen || note !== null;
   // While Annotate picks, the keyboard is the page's: its script takes the arrows, Enter and Esc.
-  // Left in Ghost's own window they were the chat's, and Esc stopped the agent instead. A page that
-  // is coming back (a note just closed) takes it once it is on screen: a hidden view takes none.
+  // Left in Ghost's own window they were the chat's, and Esc stopped the agent instead. It is handed
+  // over only when the person began Annotate in this window: a page can ask for Annotate by itself,
+  // and must not get what they are typing in the chat. (With the shortcut really pressed in the
+  // page, the page has the keyboard already.) A page that is coming back, its note just closed,
+  // takes it once it is on screen, for a hidden view takes none; whoever is back in the chat by
+  // then keeps it.
+  const begunHere = useRef(false);
   const handover = useRef(false);
+  const giveKeyboard = useCallback(
+    (id: string) => {
+      handover.current = false;
+      const at = document.activeElement;
+      if (!at || at === document.body || panel.current?.contains(at))
+        store.api.focus(id).catch(() => {});
+    },
+    [store],
+  );
   useEffect(() => {
-    if (!choosing || !tabId) return;
-    if (shown.current.tab === tabId && shown.current.visible)
-      store.api.focus(tabId).catch(() => {});
+    if (!choosing || !tabId || !begunHere.current) return;
+    if (shown.current.tab === tabId && shown.current.visible) giveKeyboard(tabId);
     else handover.current = true;
     return () => {
       handover.current = false;
     };
-  }, [choosing, tabId, store]);
+  }, [choosing, tabId, giveKeyboard]);
   useEffect(() => {
     if (!tabId) return;
     let frame = 0;
@@ -323,9 +336,7 @@ export function BrowserPanel({
         shown.current = { tab: tabId, rect, visible };
         store.api.place(tabId, rect, visible).then(
           () => {
-            if (!visible || !handover.current) return;
-            handover.current = false;
-            store.api.focus(tabId).catch(() => {});
+            if (visible && handover.current) giveKeyboard(tabId);
           },
           () => {
             // The next frame tries again.
@@ -343,7 +354,7 @@ export function BrowserPanel({
       cover.current = "clear";
       void store.api.place(tabId, null, false).catch(() => {});
     };
-  }, [tabId, live, view, store]);
+  }, [tabId, live, view, store, giveKeyboard]);
 
   // ------------------------------------------------------------------ actions
 
@@ -383,21 +394,25 @@ export function BrowserPanel({
     [chat, tab, chatId, store, fail],
   );
 
-  const toggleAnnotate = useCallback(() => {
-    if (!tab || !live) return;
-    setNote(null);
-    setNoteError(null);
-    setFrozen(false);
-    releasePicture();
-    store.api
-      .annotate(
-        tab.id,
-        !annotating,
-        themeColor("--g-volt", "rgb(59, 130, 246)"),
-        themeColor("--g-bg", "rgb(255, 255, 255)"),
-      )
-      .catch(fail);
-  }, [tab, live, annotating, store, fail, releasePicture]);
+  const toggleAnnotate = useCallback(
+    (asked: "here" | "by the page" = "here") => {
+      if (!tab || !live) return;
+      begunHere.current = asked === "here" && !annotating;
+      setNote(null);
+      setNoteError(null);
+      setFrozen(false);
+      releasePicture();
+      store.api
+        .annotate(
+          tab.id,
+          !annotating,
+          themeColor("--g-volt", "rgb(59, 130, 246)"),
+          themeColor("--g-bg", "rgb(255, 255, 255)"),
+        )
+        .catch(fail);
+    },
+    [tab, live, annotating, store, fail, releasePicture],
+  );
 
   // Leaving the panel (or the chat) ends Annotate.
   useEffect(
@@ -451,7 +466,7 @@ export function BrowserPanel({
                 onClose();
                 return;
               case "annotate":
-                toggleAnnotate();
+                toggleAnnotate("by the page");
                 return;
               case "next-tab":
                 cycle(1);
@@ -799,7 +814,7 @@ export function BrowserPanel({
                 : "Open a page to annotate it"
             }
             disabled={!live}
-            onClick={toggleAnnotate}
+            onClick={() => toggleAnnotate()}
           >
             <span className="browser-annotate-icon" aria-hidden="true">
               <SquareDashedMousePointer size={15} />
