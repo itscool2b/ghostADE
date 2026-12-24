@@ -182,7 +182,8 @@ function direct(
   };
   const live = (over: AbortSignal) => {
     shows = true;
-    return Promise.all([acts(tricks, 0, 1500, over), acts(gestures, 3, 850, over)]);
+    // The first thing any of them does is to come up and see: nobody is missing from the first look.
+    return Promise.all([acts(tricks, 0, 1500, over), acts(gestures, 5, 850, over)]);
   };
   /** Ends what is going on, and starts something else. */
   const go = (what: (over: AbortSignal) => Promise<unknown>) => {
