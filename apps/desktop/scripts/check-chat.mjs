@@ -1650,6 +1650,24 @@ async function inspect(engine, launcher) {
       ],
       `${engine}: native smoke reader lost short-history rows`,
     );
+    // A slow machine draws the rows of a new place late: at eleven frames a second the native smoke
+    // run once read past three turns. Hold React's own work back, and the reader still reads all.
+    const late = await page.evaluate(async () => {
+      const { readFullTranscript } = await import("/src/lib/smokePage.ts");
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (...message) {
+        setTimeout(() => post.apply(this, message), 150);
+      };
+      try {
+        return (await readFullTranscript()).map((turn) => ({
+          prompt: turn.prompt,
+          items: turn.items,
+        }));
+      } finally {
+        MessagePort.prototype.postMessage = post;
+      }
+    });
+    assert.deepEqual(late, complete, `${engine}: the smoke reader read past rows drawn late`);
     await page.getByTestId("composer-input").fill("Stay pinned after the prompt boundary");
     await page.getByTestId("composer-input").press("Enter");
     await page

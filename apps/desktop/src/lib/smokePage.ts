@@ -305,20 +305,67 @@ function atBottom(transcript: HTMLElement): boolean {
   return transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2;
 }
 
-/** The scroll offset can reach the bottom before React mounts the last virtual row. */
+/** A row of the virtual list that is on the page: its place in the list, and where it stands. */
+export interface DrawnRow {
+  readonly index: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/**
+ * Whether every row that belongs between `top` and `bottom` is drawn. The list keeps a few rows
+ * beyond each edge of its view, so the view is whole when the rows in it follow one another and
+ * each edge has its neighbor or the list's own end.
+ */
+export function rowsFillView(
+  rows: readonly DrawnRow[],
+  count: number,
+  top: number,
+  bottom: number,
+): boolean {
+  if (count === 0) return true;
+  const drawn = new Set(rows.map((row) => row.index));
+  const inView = rows.filter((row) => row.bottom > top && row.top < bottom).map((row) => row.index);
+  if (inView.length === 0) return false;
+  const first = Math.min(...inView);
+  const last = Math.max(...inView);
+  for (let index = Math.max(0, first - 1); index <= Math.min(count - 1, last + 1); index++)
+    if (!drawn.has(index)) return false;
+  return true;
+}
+
+function viewIsDrawn(transcript: HTMLElement): boolean {
+  const list = one("virtual-transcript", transcript);
+  const count = Number(list?.dataset.rowCount);
+  if (!list || !count) return true;
+  const view = transcript.getBoundingClientRect();
+  const rows = [...list.querySelectorAll<HTMLElement>("[data-row-key]")].map((row): DrawnRow => {
+    const box = row.getBoundingClientRect();
+    return { index: Number(row.dataset.index), top: box.top, bottom: box.bottom };
+  });
+  if (atBottom(transcript) && !rows.some((row) => row.index === count - 1)) return false;
+  return rowsFillView(rows, count, view.top, view.bottom);
+}
+
+/**
+ * Waits until the rows in view are drawn, and opens the stretches of work among them. The scroll
+ * offset moves at once, and React draws the rows of the new place later: two frames were enough
+ * until a Linux runner drew eleven a second, and the sweep went past three turns it never saw.
+ */
 async function waitForTranscriptRows(transcript: HTMLElement): Promise<void> {
+  const drawn = () => viewIsDrawn(transcript);
   await waitForPaint();
+  await waitFor("the transcript to draw the rows in view", drawn);
   const closed = all("tool-group", transcript).filter(
     (node) => node.getAttribute("aria-expanded") === "false",
   );
+  if (closed.length === 0) return;
   for (const group of closed) group.click();
-  if (closed.length) await waitForPaint();
-  await waitFor("the final virtual transcript row to render", () => {
-    if (!atBottom(transcript)) return true;
-    const list = one("virtual-transcript", transcript);
-    const count = Number(list?.dataset.rowCount);
-    return !count || !!list?.querySelector(`[data-row-key][data-index="${count - 1}"]`);
-  });
+  await waitFor("the stretches of work in view to open", () =>
+    closed.every((group) => !group.isConnected || group.getAttribute("aria-expanded") === "true"),
+  );
+  await waitForPaint();
+  await waitFor("the transcript to draw the rows of an opened stretch", drawn);
 }
 
 /** Finds an actionable item by walking the loaded history, including offscreen virtual rows. */

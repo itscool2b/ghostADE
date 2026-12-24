@@ -4,6 +4,7 @@ import {
   firstDifference,
   itemSignature,
   POLL_MS,
+  rowsFillView,
   StepError,
   waitFor,
 } from "./smokePage";
@@ -75,6 +76,46 @@ describe("firstDifference", () => {
     expect(firstDifference(["a"], ["a", "extra"])).toBe(
       "segment 2 of 1: nothing expected, but the page shows extra",
     );
+  });
+});
+
+describe("rowsFillView", () => {
+  /** Rows of 40px, one after another, as the list stands in a view of 100 to 300. */
+  const rows = (from: number, to: number, top: number) =>
+    Array.from({ length: to - from + 1 }, (_, offset) => ({
+      index: from + offset,
+      top: top + offset * 40,
+      bottom: top + offset * 40 + 40,
+    }));
+
+  it("is content when the rows in view follow one another and each edge has its neighbor", () => {
+    expect(rowsFillView(rows(7, 18, -20), 50, 100, 300)).toBe(true);
+  });
+
+  it("is content at the list's own ends", () => {
+    expect(rowsFillView(rows(0, 7, 124), 50, 100, 300)).toBe(true);
+    expect(rowsFillView(rows(40, 49, -132), 50, 100, 300)).toBe(true);
+    expect(rowsFillView(rows(0, 1, 124), 2, 100, 300)).toBe(true);
+    expect(rowsFillView([], 0, 100, 300)).toBe(true);
+  });
+
+  it("waits while the view still shows the rows of the place before it", () => {
+    // The offset has moved on; the rows end in the middle of the view, or stand above all of it.
+    expect(rowsFillView(rows(0, 9, -180), 50, 100, 300)).toBe(false);
+    expect(rowsFillView(rows(0, 9, -400), 50, 100, 300)).toBe(false);
+    // Going back up, they begin in the middle of it.
+    expect(rowsFillView(rows(20, 30, 180), 50, 100, 300)).toBe(false);
+  });
+
+  it("waits for a row missing between two others", () => {
+    expect(
+      rowsFillView(
+        rows(7, 18, -20).filter((row) => row.index !== 12),
+        50,
+        100,
+        300,
+      ),
+    ).toBe(false);
   });
 });
 
