@@ -1,6 +1,8 @@
 import {
   defaultRangeExtractor,
   elementScroll,
+  measureElement,
+  observeElementOffset,
   observeElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
@@ -23,6 +25,7 @@ import {
   type ReadingAnchor,
   readingAnchorOffset,
 } from "../../lib/chat/readingAnchor";
+import { laidOut } from "../../lib/laidOut";
 import type { StickToBottom } from "../../lib/stick";
 import { useMessageMedia } from "./ChatImages";
 
@@ -60,7 +63,13 @@ const MAX_ARRIVALS = 3;
 /** How long rows follow a gliding height frame by frame after a disclosure was toggled. */
 const REVEAL_HOLD_MS = 450;
 
-/** Stable row keys retain measured heights and the reading anchor as older history is prepended. */
+/**
+ * Stable row keys retain measured heights and the reading anchor as older history is prepended.
+ *
+ * The list is often behind Settings, mounted and not laid out: every row then measures nothing,
+ * and its scroller has no height and stands at 0. It takes none of that for true, or it would come
+ * back with its rows over one another and its reader somewhere else.
+ */
 export function VirtualRows({
   rows,
   leading,
@@ -99,7 +108,9 @@ export function VirtualRows({
   const [leadingHeight, setLeadingHeight] = useState(0);
   const leadingRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const measure = () => setLeadingHeight(node.getBoundingClientRect().height);
+    const measure = () => {
+      if (laidOut(node)) setLeadingHeight(node.getBoundingClientRect().height);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -142,6 +153,8 @@ export function VirtualRows({
   const [, follow] = useReducer((count: number) => count + 1, 0);
   const follower = useRef<ResizeObserver | null>(null);
   const followed = useRef(new Set<Element>());
+  /** The list is not laid out. What has grown meanwhile has its place before it is seen again. */
+  const away = useRef(false);
   const reveal = useMemo(
     () => ({
       hold: (ms: number) => {
@@ -157,11 +170,26 @@ export function VirtualRows({
     // reaches further down than that, in its padding (PaneRoom, chat.css).
     observeElementRect: (instance, report) =>
       observeElementRect(instance, ({ width, height }) => {
+        if (width === 0 && height === 0) return;
         const beyond = instance.scrollElement
           ? Number.parseFloat(getComputedStyle(instance.scrollElement).paddingBottom) || 0
           : 0;
         report({ width, height: height - Math.round(beyond) });
       }),
+    observeElementOffset: (instance, report) =>
+      observeElementOffset(instance, (offset, scrolls) => {
+        const hidden = instance.scrollElement !== null && !laidOut(instance.scrollElement);
+        report(hidden ? (instance.scrollOffset ?? offset) : offset, scrolls);
+      }),
+    measureElement: (node, entry, instance) => {
+      const height = measureElement(node, entry, instance);
+      if (height > 0 || laidOut(node)) return height;
+      const index = instance.indexFromElement(node);
+      return (
+        instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+        instance.options.estimateSize(index)
+      );
+    },
     scrollToFn: (offset, options, instance) => {
       // Size corrections, and retries of a correction the old height clamped, are computed from the
       // last scroll offset the virtualizer read. A reader's jump (Home, a scrollbar drag) can land
@@ -216,7 +244,10 @@ export function VirtualRows({
       }
       if (typeof ResizeObserver === "undefined") return;
       follower.current ??= new ResizeObserver((entries) => {
-        if (performance.now() > followUntil.current) return;
+        const hidden = scroller.current === null || !laidOut(scroller.current);
+        const back = away.current && !hidden;
+        away.current = hidden;
+        if (hidden || (!back && performance.now() > followUntil.current)) return;
         for (const entry of entries)
           if (entry.target.isConnected) virtual.measureElement(entry.target as HTMLDivElement);
         flushSync(follow);
@@ -234,7 +265,7 @@ export function VirtualRows({
           followed.current.delete(element);
         }
     },
-    [virtual, stick],
+    [virtual, stick, scroller],
   );
   useLayoutEffect(() => {
     seen.current = { keys: new Set(rows.map((row) => row.key)), revision: historyRevision };
@@ -283,6 +314,10 @@ export function VirtualRows({
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
+    if (!laidOut(element)) {
+      away.current = true;
+      return;
+    }
     const top = element.getBoundingClientRect().top;
     const previous = viewportTop.current;
     viewportTop.current = top;
@@ -393,6 +428,12 @@ export function VirtualRows({
   // biome-ignore lint/correctness/useExhaustiveDependencies: measured height changes must follow the bottom only while the reader is pinned.
   useLayoutEffect(() => {
     stick.current?.follow();
+    // Nothing scrolls while the list is away. One held at its end goes on there all the same, so
+    // that its last rows are drawn when it comes back, and not a frame after an empty one.
+    const end = Math.max(0, total - (virtual.scrollRect?.height ?? 0));
+    if (!away.current || !stick.current?.pinned || virtual.scrollOffset === end) return;
+    virtual.scrollOffset = end;
+    follow();
   }, [total, stick]);
   if (typeof window === "undefined") {
     return (

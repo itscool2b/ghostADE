@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   describeSegment,
   firstDifference,
+  firstUnread,
   itemSignature,
   POLL_MS,
   rowsFillView,
@@ -76,6 +77,15 @@ describe("firstDifference", () => {
     expect(firstDifference(["a"], ["a", "extra"])).toBe(
       "segment 2 of 1: nothing expected, but the page shows extra",
     );
+  });
+});
+
+describe("firstUnread", () => {
+  it("is the first row of the list that no page showed", () => {
+    expect(firstUnread([], 0)).toBe(0);
+    expect(firstUnread([], 3)).toBe(0);
+    expect(firstUnread([2, 0, 1], 3)).toBe(3);
+    expect(firstUnread([0, 1, 2, 5, 6], 7)).toBe(3);
   });
 });
 

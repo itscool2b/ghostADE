@@ -13,23 +13,30 @@ import {
 /** A scroll container: the browser clamps `scrollTop` to what the content allows. */
 class FakeScroller implements Scroller {
   #top = 0;
+  readonly #height: number;
   contentHeight: number;
-  readonly clientHeight: number;
+  /** Not laid out: a browser then says 0 to everything, and puts it back where it stood after. */
+  hidden = false;
 
   constructor(contentHeight: number, clientHeight = 400) {
     this.contentHeight = contentHeight;
-    this.clientHeight = clientHeight;
+    this.#height = clientHeight;
+  }
+
+  get clientHeight(): number {
+    return this.hidden ? 0 : this.#height;
   }
 
   get scrollHeight(): number {
-    return Math.max(this.contentHeight, this.clientHeight);
+    return this.hidden ? 0 : Math.max(this.contentHeight, this.#height);
   }
 
   get scrollTop(): number {
-    return this.#top;
+    return this.hidden ? 0 : this.#top;
   }
 
   set scrollTop(value: number) {
+    if (this.hidden) return;
     this.#top = Math.min(Math.max(0, value), this.scrollHeight - this.clientHeight);
   }
 
@@ -55,6 +62,17 @@ describe("StickToBottom", () => {
   let scroller: FakeScroller;
   let stick: StickToBottom;
 
+  /** The log goes behind Settings and comes back; the agent writes on meanwhile. */
+  const visitSettings = () => {
+    scroller.hidden = true;
+    stick.onScroll();
+    stick.follow();
+    commit(scroller, stick, 300);
+    stick.acknowledgeAdjustment();
+    scroller.hidden = false;
+    stick.follow();
+  };
+
   beforeEach(() => {
     scroller = new FakeScroller(2_000);
     stick = new StickToBottom(scroller);
@@ -78,6 +96,22 @@ describe("StickToBottom", () => {
     stick.acknowledgeAdjustment();
     const reading = scroller.scrollTop;
     commit(scroller, stick);
+    expect(stick.pinned).toBe(false);
+    expect(scroller.scrollTop).toBe(reading);
+  });
+
+  it("is held at its end after a visit to Settings, with what was written meanwhile", () => {
+    visitSettings();
+    expect(stick.pinned).toBe(true);
+    expect(scroller.distance).toBe(0);
+  });
+
+  it("leaves a reader where they were while Settings was open", () => {
+    stick.release();
+    scroller.scrollTop -= 700;
+    stick.onScroll();
+    const reading = scroller.scrollTop;
+    visitSettings();
     expect(stick.pinned).toBe(false);
     expect(scroller.scrollTop).toBe(reading);
   });

@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { laidOut } from "../../lib/laidOut";
 import { rememberedNames } from "../../lib/terminalMemory";
 import {
   CLOSED_PANEL,
@@ -103,7 +104,9 @@ export function TerminalPanel({
   useEffect(() => {
     const parent = section.current?.parentElement;
     if (!panel.open || !parent) return;
-    const measure = () => setRoom(parent.clientHeight);
+    const measure = () => {
+      if (laidOut(parent)) setRoom(parent.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(parent);

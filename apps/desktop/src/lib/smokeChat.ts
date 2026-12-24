@@ -20,6 +20,7 @@ import {
   clickInView,
   clickWhenEnabled,
   describeSegment,
+  expectTranscriptLeftAt,
   firstDifference,
   one,
   pressEnter,
@@ -31,7 +32,9 @@ import {
   StepError,
   setValue,
   sleep,
+  type TranscriptPlace,
   text,
+  transcriptAtRest,
   waitFor,
 } from "./smokePage";
 
@@ -801,6 +804,7 @@ async function returnToRetainedChat(
   chatId: string,
   input: HTMLTextAreaElement,
   draft: string,
+  place: TranscriptPlace,
 ): Promise<void> {
   click(
     namedButton(
@@ -818,6 +822,7 @@ async function returnToRetainedChat(
       document.querySelector('aside[aria-label="Settings navigation"]') === null
     );
   });
+  await expectTranscriptLeftAt(place);
   if (one("composer-input") !== input || input.value !== draft) {
     throw new StepError("Settings navigation replaced the composer or lost its unsent draft");
   }
@@ -832,6 +837,7 @@ async function settingsCustomize(chatId: string, appearance: "light" | "dark"): 
   setValue(input, draft);
   try {
     return await withAppearanceRestored(setupApi, async () => {
+      const place = await transcriptAtRest();
       const navigation = await openSettings();
       const sections = () =>
         navigation.querySelector('nav[aria-label="Settings sections"]') ?? navigation;
@@ -874,8 +880,8 @@ async function settingsCustomize(chatId: string, appearance: "light" | "dark"): 
           throw new StepError(`Settings' ${label} lost the selected appearance`);
         }
       }
-      await returnToRetainedChat(chatId, input, draft);
-      return `${appearance}: Appearance saved natively, and Customize, Instructions and Project memory opened in Settings with heading focus; chat ${chatId}, session and draft stayed mounted`;
+      await returnToRetainedChat(chatId, input, draft, place);
+      return `${appearance}: Appearance saved natively, and Customize, Instructions and Project memory opened in Settings with heading focus; chat ${chatId}, session and draft stayed mounted, and the transcript came back where it stood`;
     });
   } finally {
     if (input.isConnected) setValue(input, previousDraft);
@@ -889,6 +895,7 @@ async function customizeScopes(chatId: string): Promise<string> {
   const draft = "Unsent scoped Instructions draft";
   setValue(input, draft);
   try {
+    const place = await transcriptAtRest();
     // The command palette carries this chat's exact scope through the real App callback.
     click(
       one("chat-list")?.querySelector('[aria-keyshortcuts="Control+K Meta+K"]') ?? null,
@@ -909,7 +916,7 @@ async function customizeScopes(chatId: string): Promise<string> {
       "the exact chat Instructions scope",
       () => fieldValue(destination, "Applies to") === `chat:${chatId}`,
     );
-    await returnToRetainedChat(chatId, input, draft);
+    await returnToRetainedChat(chatId, input, draft, place);
 
     const workspace = await settle(
       commands.workspaceSnapshot({ include_archived: false, project_id: null }),
@@ -943,7 +950,7 @@ async function customizeScopes(chatId: string): Promise<string> {
       "the exact project folder Instructions scope",
       () => fieldValue(destination, "Applies to") === `folder:${folder.id}`,
     );
-    await returnToRetainedChat(chatId, input, draft);
+    await returnToRetainedChat(chatId, input, draft, place);
     return "the chat command, and a folder's Instructions on the project page's Settings tab, opened Settings' Instructions on their exact scope, with destination focus and the unsent chat draft retained";
   } finally {
     if (input.isConnected) setValue(input, previousDraft);

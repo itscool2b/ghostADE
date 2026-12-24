@@ -60,6 +60,7 @@ export class StickToBottom {
   /** Content or the container changed size (a commit, a resize): follow to the bottom if pinned. */
   follow(): void {
     const scroller = this.#scroller;
+    if (this.#hidden) return;
     if (scroller.scrollHeight <= scroller.clientHeight) {
       // Nothing to scroll (a fresh turn, say): follow again from here.
       this.#setPinned(true);
@@ -77,6 +78,7 @@ export class StickToBottom {
   /** A `scroll` event. */
   onScroll(): void {
     const scroller = this.#scroller;
+    if (this.#hidden) return;
     const top = scroller.scrollTop;
     const previous = this.#lastTop;
     if (Math.abs(top - previous) < ROUNDING) return; // the echo of a write, or no movement
@@ -111,7 +113,15 @@ export class StickToBottom {
 
   /** A virtual layout compensated for measured rows; this is not a reader's scroll gesture. */
   acknowledgeAdjustment(): void {
-    this.#lastTop = this.#scroller.scrollTop;
+    if (!this.#hidden) this.#lastTop = this.#scroller.scrollTop;
+  }
+
+  /**
+   * The log is not laid out: it is behind Settings (App.tsx). It then stands at 0 and has nothing
+   * to scroll, which says nothing about where its reader was.
+   */
+  get #hidden(): boolean {
+    return this.#scroller.clientHeight === 0;
   }
 
   #distance(): number {

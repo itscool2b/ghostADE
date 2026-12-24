@@ -29,6 +29,56 @@ const toTop = (log) =>
     node.scrollTop = 0;
   });
 
+/**
+ * Settings opens over the chats, which stay mounted behind it and hidden (App.tsx). What the first
+ * frame after it shows: where the log stands, and the rows in view with the room between them.
+ * `meanwhile` is an event sent to the fixture while they are hidden.
+ */
+const behindSettings = (page, meanwhile) =>
+  page.evaluate(async (meanwhile) => {
+    const chats = document.getElementById("root").firstElementChild;
+    const log = document.querySelector('[data-testid="transcript"]');
+    const list = document.querySelector('[data-testid="virtual-transcript"]');
+    const painted = () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => {
+          const after = new MessageChannel();
+          after.port1.onmessage = done;
+          after.port2.postMessage(null);
+        }),
+      );
+    const look = () => {
+      const view = log.getBoundingClientRect();
+      const rows = [...list.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ index: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+        .filter(({ box }) => box.bottom > view.top && box.top < view.bottom)
+        .sort((a, b) => a.index - b.index);
+      return {
+        top: Math.round(log.scrollTop),
+        below: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop),
+        rows: rows.map(({ index, box }) => [index, Math.round(box.top - view.top)]),
+        room: rows
+          .slice(1)
+          .map(({ index, box }, at) =>
+            index === rows[at].index + 1 ? Math.round(box.top - rows[at].box.bottom) : null,
+          ),
+        last: rows.at(-1)?.index === Number(list.dataset.rowCount) - 1,
+      };
+    };
+    const left = look();
+    chats.hidden = true;
+    for (let frame = 0; frame < 3; frame++) await painted();
+    if (meanwhile) {
+      window.dispatchEvent(new CustomEvent(meanwhile));
+      await new Promise((done) => setTimeout(done, 400));
+    }
+    chats.hidden = false;
+    await painted();
+    const first = look();
+    await new Promise((done) => setTimeout(done, 400));
+    return { left, first, later: look() };
+  }, meanwhile);
+
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -1535,6 +1585,9 @@ async function inspect(engine, launcher) {
       boundary.every((frame) => Math.abs(frame.total - frame.height - frame.top) < 2),
       `${engine}: prompt boundary did not remain at the bottom`,
     );
+    const visited = await behindSettings(page);
+    assert.deepEqual(visited.first, visited.left, `${engine}: back from Settings at the end`);
+    assert.deepEqual(visited.later, visited.left, `${engine}: and it stays there`);
     const scrollSurface = page.getByTestId("transcript");
     await scrollSurface.hover();
     // WebKit on Linux animates a wheel's scroll, and the prompt returning as the end is left
@@ -1570,6 +1623,9 @@ async function inspect(engine, launcher) {
         prompt && Math.abs(prompt.getBoundingClientRect().top - log.getBoundingClientRect().top) < 3
       );
     });
+    const amid = await behindSettings(page);
+    assert.deepEqual(amid.first, amid.left, `${engine}: back from Settings while reading`);
+    assert.deepEqual(amid.later, amid.left, `${engine}: and the reader stays there`);
     // The dismissed prompt's coordinates can become its header again during the scroll.
     // Keep this real wheel gesture over the stable middle of the transcript instead.
     await scrollSurface.hover();
@@ -1668,6 +1724,37 @@ async function inspect(engine, launcher) {
       }
     });
     assert.deepEqual(late, complete, `${engine}: the smoke reader read past rows drawn late`);
+    // A chat held at its end goes on there: twelve turns came while it was behind Settings, and the
+    // first frame shows the last of them, whole and in their places.
+    const { first: grown, later: held } = await behindSettings(page, "auracode-preview-more");
+    assert.ok(
+      grown.below === 0 && grown.last && grown.rows[0][1] <= 0,
+      `${engine}: what came behind Settings is not all there: ${JSON.stringify(grown)}`,
+    );
+    assert.deepEqual([...new Set(grown.room)], [8], `${engine}: rows over one another`);
+    assert.deepEqual(held.rows, grown.rows, `${engine}: the first frame is what stays`);
+    // The list may go past rows of its own accord. Once it went from one end to the other, and the
+    // reader goes back for what it has not seen.
+    const prompts = await page.getByTestId("transcript").evaluate(async (node) => {
+      const { readFullTranscript } = await import("/src/lib/smokePage.ts");
+      const jump = () => {
+        if (node.scrollTop < 400) return;
+        node.removeEventListener("scroll", jump);
+        node.scrollTop = node.scrollHeight;
+      };
+      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
+      node.scrollTop = 0;
+      node.addEventListener("scroll", jump);
+      return (await readFullTranscript()).map((turn) => turn.prompt);
+    });
+    assert.deepEqual(
+      prompts,
+      [
+        ...complete.map((turn) => turn.prompt),
+        ...Array.from({ length: 12 }, (_, turn) => `/echo more-${turn + 1}`),
+      ],
+      `${engine}: the smoke reader left out what the list went past`,
+    );
     await page.getByTestId("composer-input").fill("Stay pinned after the prompt boundary");
     await page.getByTestId("composer-input").press("Enter");
     await page

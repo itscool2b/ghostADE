@@ -12,7 +12,7 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-24
 
-- Ghost has a new look, and a ghost of its own. It flies you through a new tour where you try things yourself, and it cheers when an agent finishes. Light mode is a true white, dark is cleaner, and there is one new font throughout. In Annotate, Escape closes your note and no longer stops the agent. Git results show at the top, and a queued note shows its words. New installs open in the Ghost theme and follow your system. If you were on Gruvbox Dark, the default until now, Ghost switches you once and stays dark, and What's new can put it back. If you chose another theme, you keep it. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
+- Ghost has a new look, and a ghost of its own. It flies you through a new tour where you try things yourself, and cheers when an agent finishes. Light mode is a true white, dark is cleaner, and there is one new font. In Annotate, Escape closes your note and no longer stops the agent. Git results show at the top, a queued note shows its words, and a chat keeps its place while Settings is open. New installs open in the Ghost theme and follow your system. If you were on Gruvbox Dark, the old default, Ghost switches you once and stays dark, and What's new can put it back. Any other theme stays. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
 
 ## 2026-12-22
 

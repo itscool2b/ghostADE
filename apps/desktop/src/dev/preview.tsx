@@ -1451,6 +1451,22 @@ function Preview() {
     window.addEventListener("auracode-preview-working-step", step);
     return () => window.removeEventListener("auracode-preview-working-step", step);
   }, [mode]);
+  useEffect(() => {
+    if (mode !== "smoke-scroll") return;
+    // Twelve more turns, which end while the chats are behind Settings.
+    const more = () =>
+      publishPreview.current?.(
+        Array.from({ length: 12 }, (_, turn) => `more-${turn + 1}`).flatMap((id) => [
+          ev.turnStarted(id),
+          ev.user(`${id}-user`, `/echo ${id}`),
+          ev.message(`${id}-answer`, `The answer to ${id}.`),
+          ev.messageDone(`${id}-answer`),
+          ev.turnEnded(id),
+        ]),
+      );
+    window.addEventListener("auracode-preview-more", more);
+    return () => window.removeEventListener("auracode-preview-more", more);
+  }, [mode]);
   const transport = useMemo(() => {
     const events =
       mode === "recorded-thinking"

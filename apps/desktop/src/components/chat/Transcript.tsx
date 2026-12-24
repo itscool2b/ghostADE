@@ -72,25 +72,33 @@ export function mergeThoughts(work: readonly WorkItem[]): RenderedThought | unde
   };
 }
 
-/** What each kind of row usually measures, so the rows below hold still while it is measured. */
+/** About how tall words are: a line for every so many letters. */
+const wordsHeight = (text: string, letters: number): number =>
+  24 * Math.max(1, Math.ceil(text.length / letters));
+/** A prompt in its bubble, which folds a long one. */
+const promptHeight = (text: string): number => Math.min(292, 32 + wordsHeight(text, 75));
+
+/**
+ * What each kind of row usually measures, so the rows below hold still while it is measured, and as
+ * many are drawn at once as the view has room for.
+ */
 function estimateOf(item: RenderedItem, grouped: boolean): number {
   switch (item.kind) {
     case "user":
-      return 88;
+      return promptHeight(item.text);
     case "message":
-      return 160;
+      return wordsHeight(item.text, 100);
     case "tool":
-      return grouped ? 24 : 28;
     case "thought":
-      return 28;
+      return grouped ? 24 : 28;
     case "permission":
     case "question":
-      return 180;
+      return 124;
     case "error":
-      return 120;
+      return 144;
     case "notice":
     case "gap":
-      return 32;
+      return 24;
   }
 }
 
@@ -451,7 +459,7 @@ export function Transcript({
   if (sending !== null)
     rows.push({
       key: `sending:${sending.prompt_id}`,
-      estimate: 72,
+      estimate: promptHeight(sending.text),
       arrive: false,
       content: (
         <div

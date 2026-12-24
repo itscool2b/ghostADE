@@ -14,6 +14,7 @@ import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
 import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
 import { steeringState, type UserItem } from "../../lib/chat/transcript";
+import { laidOut } from "../../lib/laidOut";
 import { Answer } from "../Markdown";
 import { MessageImages, useMessageMedia } from "./ChatImages";
 import { CopyAction } from "./CopyAction";
@@ -49,7 +50,9 @@ export function UserMessage({
   const [long, setLong] = useState(() => item.text.split("\n").length > 12);
   const measure = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => setLong(node.scrollHeight > 252);
+    const update = () => {
+      if (laidOut(node)) setLong(node.scrollHeight > 252);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
