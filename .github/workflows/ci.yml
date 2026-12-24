@@ -252,13 +252,20 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/web test:browser firefox
 
+      - name: Check a paired browser's page in Firefox
+        if: ${{ !cancelled() && steps.firefox.outcome == 'success' }}
+        timeout-minutes: 5
+        run: pnpm --filter @ghost/web exec node tests/remote-ui.mjs firefox
+
       - name: Keep what a failed check saw
         if: ${{ failure() && steps.firefox.outcome == 'success' }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: website-firefox
-          path: target/web-checks
+          path: |
+            target/web-checks
+            target/remote-chat-browser
           if-no-files-found: warn
           retention-days: 7
   browser:
@@ -475,6 +482,11 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/web test:browser webkit
 
+      - name: Check a paired browser's page in Chromium and WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
+        timeout-minutes: 10
+        run: pnpm --filter @ghost/web exec node tests/remote-ui.mjs chromium webkit
+
       # Evidence only, so an upload that fails does not fail a job whose checks passed: on 12
       # December 2026 GitHub's Macs twice lost DNS mid-upload (ENOTFOUND) after every check had
       # passed. A failed check still fails its own step.
@@ -506,6 +518,7 @@ jobs:
             target/terminal-chat-browser
             target/new-chat-browser
             target/web-checks
+            target/remote-chat-browser
             target/release-preview-*/*.png
           if-no-files-found: warn
           retention-days: 7

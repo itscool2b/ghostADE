@@ -1,15 +1,19 @@
 // The paired browser's presentation over a synthetic host. No native profile or live relay.
+// Every engine, or the ones named: node tests/remote-ui.mjs firefox
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
+const engines = { chromium, webkit, firefox };
+const asked = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(engines);
+for (const name of asked) assert.ok(engines[name], `There is no engine ${name}`);
 const icons = fileURLToPath(new URL("../../desktop/src-tauri/icons/", import.meta.url));
 const host = "127.0.0.1";
 const base = `http://${host}:1493/`;
@@ -30,7 +34,7 @@ async function inspect(browser, name, theme, appearance) {
     colorScheme: appearance,
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(30_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", (route) =>
@@ -192,7 +196,7 @@ async function small(browser, name) {
     const at = `${name} ${width}x${height}`;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
     const page = await context.newPage();
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(30_000);
     await page.route("**/*", (route) =>
       new URL(route.request().url()).hostname === host ? route.continue() : route.abort(),
     );
@@ -232,7 +236,7 @@ async function small(browser, name) {
           const last = sheet.querySelector(".remote-photos li:last-child").getBoundingClientRect();
           return Math.round(foot.top - last.bottom);
         });
-      const deadline = Date.now() + 3000;
+      const deadline = Date.now() + 10_000;
       while ((await sight()) < 0 && Date.now() < deadline) await page.waitForTimeout(50);
       assert.ok((await sight()) >= 0, `${at}: an added picture is ${-(await sight())}px under`);
     } finally {
@@ -255,8 +259,8 @@ try {
   }
   // Every look at once: each has a window of its own, and most of the time goes into waiting.
   await Promise.all(
-    Object.entries({ chromium, webkit }).map(async ([name, launcher]) => {
-      const browser = await launcher.launch();
+    asked.map(async (name) => {
+      const browser = await engines[name].launch();
       try {
         const themes = name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"];
         const looks = themes.flatMap((theme) =>

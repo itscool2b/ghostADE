@@ -56,8 +56,8 @@ WebKit lacks the OS full-keyboard-access setting, so that harness focuses the sk
 verifies keyboard activation. Real Safari/macOS acceptance remains pending.
 
 `test:release` builds the site with an invented release and checks the download page made from it.
-`tests/remote-ui.mjs` works the remote page in both engines, in several themes, on a development
-server of its own.
+`tests/remote-ui.mjs` works the remote page in all three engines, in several themes, on a development
+server of its own; CI runs it too.
 
 React Router 7.18.5 supports TypeScript through version 6 in its peer contract, so this package pins
 TypeScript 6.0.3 locally. The desktop/workspace compiler remains unchanged. The website uses the
