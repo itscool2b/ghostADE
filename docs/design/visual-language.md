@@ -169,9 +169,9 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 ### Controls, menus and dialogs
 
 - **Bare first.** A control has no fill at rest, a quiet one under the hand and a deeper one while it is open or pressed. A press gives one pixel.
-- **One filled button to a view**, and it is what Enter does: `.g-button-primary`, a flat ink pill. Beside it other actions are ghosts; without one, the soft pill or the outline. `.g-button-accent`, in the ghost's blue, is Send and nothing else.
+- **One filled button to a view**, and it is what Enter does: `.g-button-primary`, a flat ink pill. While it cannot act it keeps its shape and a label that can still be read. Beside it other actions are ghosts; without one, the soft pill or the outline. `.g-button-accent`, in the ghost's blue, is Send and nothing else.
 - **What is chosen** wears `--g-chosen` and ink words in medium. In a segmented control, tabs and a sidebar the fill slides to the next choice. Where a fill would take small text under 4.5:1, the chosen one takes the rim instead.
-- **Menus** are the raised layer at 14px with 30px rows, solid, and grow out of the button that opened them. A row's note stands beside its name in grey.
+- **Menus** are the raised layer at 14px with 30px rows, solid, and grow out of the button that opened them. A row's note stands beside its name in grey. The chosen option wears `--g-chosen` and a tick in the thin blue. A search in a menu is its first line, from edge to edge, never a box inside the box.
 - **Dialogs** are 20px, open on the control they are for (`data-autofocus`: a form's first field) and never on the close button, keep their answers in view while they scroll, and stand over a scrim that covers the window. Escape closes the one in front. One that would lose something typed asks first.
 - **Fields.** The label is quiet and stands 6px over the field; a focused field is one crisp line in the focus colour on its own edge; a field's one action sits beside it.
 
@@ -289,7 +289,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **The tour** is the ghost showing you round. The window stays usable under a thin mist that is clear over the control in question; a hairline follows the control's corners; the ghost flies there and looks at it; a card beside it holds a small moving scene, a heading, a sentence or two, and Back and Next. Some steps ask you to do the thing, and see that you did. It is walked in chapters that remember where you stopped. It never sends a message, starts an agent or keeps what it changed, and Escape ends it. Every feature people can see has a stop in `lib/tour/stops.ts` in the same change; stop ids never change.
 
-**What's new** is the card the window opens on after an update: the ghost, one statement, how many changes there are since which version, then the changelog's own lines, newest first, with Full changelog and the one filled answer, Got it. Never during setup, and never dismissed by the click that brought the window forward.
+**What's new** is the card the window opens on after an update. The ghost comes up behind it and twirls once. The card has one statement, how many changes there are since which version, then the changelog's own lines, newest first, with Full changelog and the one filled answer, Got it. The update that brings a new look opens on a picture of it, offers it in one click to a profile on another theme, gives the earlier theme back as easily, and offers the new tour. Never during setup, and never dismissed by the click that brought the window forward.
 
 **The command palette** (Ctrl+K, ⌘K) finds chats, projects, files and commands in one dialog. What is typed is its title line, at the title's size; under it are the scopes, then rows of an icon, a name and a grey line, and the fill of the row in turn slides with the arrows.
 
@@ -346,7 +346,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **One window a part.** Every part fits a window of 1142 by 1272, and very nearly one of 1440 by 900.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
-- **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view.
+- **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
 - **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached. Targets are 44px. No motion takes the wheel.
 - **Not on it**: an eyebrow, a glow or a halo, a sky or clouds, a serif, a frame of lines round a section, a badge, a stock picture, a claim the app does not keep.
 
@@ -355,14 +355,14 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Part | What it is | After |
 | --- | --- | --- |
 | Opening | a two-line statement in the middle, one ink pill, the plans you bring, and the app's window rising out of a band of the ghost's blue and standing on the page below it; the ghost twirls, goes and pops up elsewhere round it | Aside |
-| Agents (`#agents`) | ten names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of ten windows slides to it | Venice |
+| Agents (`#agents`) | ten names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of ten windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
 | Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
 | The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels, in chapters that can be chosen | |
-| The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a sentence, each with its own link | Aside |
+| The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a short sentence, each with its own link; all twelve fit one window with their heading | Aside |
 | Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
-| Questions (`#faq`) | plain rows with hairlines, what they are about at their left, one open at a time | Aside |
+| Questions (`#faq`) | plain rows with hairlines, what they are about at their left, one open at a time; the ghost goes from the title to the answer that was asked for | Aside |
 | Close and footer (`#download`) | one panel of the ghost's blue to the end of the page: a crowd of seven ghosts coming up over its horizon, a statement, one pill, every installer under one fold, then the footer on the same field | Jack & Jill, Aside |
 
 - **The ghost goes from part to part** (`home/Thread.tsx`): it twirls out where you were and pops up where you are, at a place each part keeps for it, never over words.
@@ -377,7 +377,18 @@ They are the app itself, from public fixtures, in light, saved without loss at e
 
 ### The other pages
 
-Download, Changelog, Ghost Plus and its thank you, the notices and the 404 share one frame (`Page` in `ui.tsx`): a statement, a line, then the page's own parts on white or on the neutral ground. There is no field of blue: under these pages the footer stands on the neutral ground. Download shows every installer with its system, size, format and hash, and keeps its counted links. The Changelog finds and links every entry. Ghost Plus stays unlinked and says what is free now before what comes later. Terms and Privacy take only the frame: their words are never changed here.
+They share one frame (`Page` in `ui.tsx`), after Aside's download page and changelog and Jack & Jill's pricing. None has a field of blue: what is blue on them is the ghost, a mark, or what is chosen, and the footer under them stands on the neutral ground. The frame has two shapes:
+
+- A **wide** page has a heavy title in the middle, one line under it and at most one thing to do. Then come white cards on the neutral ground, or a heading at the left with rows beside it (`pages/parts.tsx`).
+- A **document** has its title beside it, with a list of its own headings, and both stay while it is read.
+
+What each one is:
+
+- **Download**: the visitor's own installer is the one filled button. Under it the three systems stand side by side, each with a drawing of how it installs, every installer with its format and size, and its requirements and hashes in a fold. The ghost sits on the visitor's system, goes to the one pointed at, and twirls when something is taken. Every link is counted.
+- **Changelog**: every entry can be found and linked. The months stand beside it, with the ghost at the one being read.
+- **Ghost Plus** is linked from nowhere. It says what is free now before what comes later, and shows the two plans side by side with a place for every connection and a ghost in as many as the plan has.
+- **The 404**: the ghost is the zero, and cannot keep to its place.
+- **Terms and Privacy** take the frame and nothing else: their words are never changed here.
 
 The **admin page** ([admin.md](../admin.md)) is the same frame, wide, linked from nowhere. A chart shows one measure on one scale, its numbers fold under Table, and colour says only that something failed or asks for a look.
 

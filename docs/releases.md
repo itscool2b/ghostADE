@@ -211,7 +211,9 @@ build, an old preview build) report `disabled` and say to install from the downl
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is
   `whats-new.json` in the data folder: the version that wrote it and the changes it knew, by pull
   request. A first setup records without a card; a copy from before the card (0.16.1 or earlier)
-  counts from what 0.16.1 listed (`src/lib/whatsNewBefore.ts`). Nothing is fetched or sent.
+  counts from what 0.16.1 listed (`src/lib/whatsNewBefore.ts`). Coming to the version that brought
+  the present look (`NEW_LOOK` in `src/lib/whatsNew.ts`, 0.30.0) from any earlier one, the card opens
+  on a picture of it and offers the look and the new tour. Nothing is fetched or sent.
 - **No updater permission is granted to the webview.** Every decision, request, bound and check is
   in Rust.
 
