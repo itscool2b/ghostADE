@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CirclePause,
   Coffee,
+  Info,
   Lock,
   LogIn,
   Monitor,
@@ -369,9 +370,13 @@ export function RemotePanel({
   return (
     <>
       {freeForNow(who) ? (
-        <p className="settings-lead remote-free" data-testid="remote-free-for-now">
+        <Notice
+          className="remote-free"
+          testId="remote-free-for-now"
+          icon={<Info size={16} aria-hidden="true" />}
+        >
           {FREE_FOR_NOW}
-        </p>
+        </Notice>
       ) : null}
       {error ? (
         <Notice tone="danger" role="alert" className="settings-error">

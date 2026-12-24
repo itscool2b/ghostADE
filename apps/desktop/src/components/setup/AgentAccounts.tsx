@@ -121,7 +121,7 @@ export function AgentAccounts({
                   {active ? null : (
                     <button
                       type="button"
-                      className="g-button g-button-28"
+                      className="g-button g-button-outline g-button-28"
                       aria-label={`Use ${label} for new chats`}
                       disabled={busy || accounts === null}
                       onClick={() => void use(id)}

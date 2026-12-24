@@ -96,7 +96,7 @@ export function ReadAloudSettings({
               }
             >
               {sampling ? (
-                <Square size={12} aria-hidden="true" />
+                <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden="true" />
               ) : (
                 <Volume2 size={14} aria-hidden="true" />
               )}

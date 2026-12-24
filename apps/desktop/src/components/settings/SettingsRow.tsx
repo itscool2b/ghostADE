@@ -204,6 +204,7 @@ export function Empty({
 export function Notice({
   tone,
   icon,
+  action,
   children,
   role,
   testId,
@@ -211,6 +212,8 @@ export function Notice({
 }: {
   readonly tone?: "warning" | "danger" | "done";
   readonly icon?: ReactNode;
+  /** The one thing to do about it, at the end of its line. */
+  readonly action?: ReactNode;
   readonly children: ReactNode;
   readonly role?: "status" | "alert" | "note";
   readonly testId?: string;
@@ -226,6 +229,7 @@ export function Notice({
     >
       {icon}
       <div>{children}</div>
+      {action}
     </div>
   );
 }

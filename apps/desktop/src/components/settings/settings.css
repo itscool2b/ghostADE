@@ -115,13 +115,13 @@
 }
 
 .settings-head-lead {
-  max-width: 560px;
+  max-width: 620px;
   margin: var(--g-space-8) 0 0;
   color: var(--g-fg-3);
   font-size: var(--g-text-chat);
   line-height: var(--g-leading-chat);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 /* About's head: the logo, the name and the version in mono. */
@@ -196,6 +196,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* A card sits 12px under what names it; the first thing on a page sits under the head. */
@@ -278,7 +279,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .settings-row > .settings-control {
@@ -746,7 +747,7 @@
  * Appearance (owner, 14 December 2026: the page looked plain). Light or dark is three pictures of
  * the window in the chosen theme; the theme is a large drawing of the window in the theme the
  * pointer or the keyboard is on (the chosen one otherwise), then every theme as a small drawing of
- * itself in three groups: Ghost's colorways, the classics and the agents'. Every drawing is painted
+ * itself in two groups: Ghost's colorways, then Gruvbox and the agents'. Every drawing is painted
  * from that theme's own tokens (--swatch-*, ThemeWindow.tsx), never from the page's palette, and
  * sized as a share of itself (container units), so it draws the same at any width. The chosen
  * picture is the pressed fill and the strong rim of any choice (.g-choice-picture), never a
@@ -762,7 +763,8 @@
   border: 0;
 }
 
-/* System: the light window, and the dark one over it cut on the diagonal. */
+/* System: the light window and the dark one, each cut on the diagonal. The light one goes a hair
+   under the dark one, so no seam shows, and no further, so its white never edges the dark corners. */
 .appearance-mode-split {
   aspect-ratio: 16 / 10;
 }
@@ -772,7 +774,11 @@
   inset: 0;
 }
 
-.appearance-mode-night {
+.appearance-mode-split > .theme-window:first-child {
+  clip-path: polygon(0 0, 100% 0, 100% 1.5%, 1.5% 100%, 0 100%);
+}
+
+.appearance-mode-split > .appearance-mode-night {
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
@@ -780,7 +786,7 @@
   margin-top: var(--g-space-12);
 }
 
-/* The theme: one card holding the large drawing, its caption and the three groups of tiles. */
+/* The theme: one card holding the large drawing, its caption and the two groups of tiles. */
 .settings-theme-card {
   padding: var(--g-space-16);
   container-type: inline-size;
@@ -1164,11 +1170,6 @@
   max-width: none;
   margin: 0;
   padding: 0;
-}
-
-/* The picture of agents joined to Ghost keeps a section's distance from the list. */
-.settings-page .agents-page[data-embedded] > .agent-connect + .settings-section {
-  margin-top: var(--g-space-32);
 }
 
 /* A search's row, tinted with the theme's mark a moment as its page opens. */

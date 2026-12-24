@@ -123,13 +123,12 @@ export function PluginLibraryScreen({
           action={
             <button
               type="button"
-              className="g-button g-button-ghost g-button-icon"
-              aria-label="Look for agents again"
-              title="Look for agents again"
+              className="g-button g-button-outline g-button-28"
               onClick={() => void load(true)}
               disabled={loading || busy !== null}
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              <RefreshCw size={14} aria-hidden="true" />
+              Refresh
             </button>
           }
         >
@@ -149,7 +148,7 @@ export function PluginLibraryScreen({
             <Notice role="status">Looking for your agents…</Notice>
           ) : (
             <Empty title="Nothing to show" art={<SearchDrawing />}>
-              Look for agents again with the button beside Your agents.
+              Refresh looks for your agents again.
             </Empty>
           )}
         </Section>

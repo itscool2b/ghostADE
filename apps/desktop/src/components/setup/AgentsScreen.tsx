@@ -249,6 +249,7 @@ export function AgentsScreen({
       <div className="agents-split">
         <ul
           className="agent-list"
+          data-glide=""
           // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: ARIA in HTML lets a list be a tablist; each row is a tab.
           role="tablist"
           aria-orientation="vertical"
@@ -266,6 +267,12 @@ export function AgentsScreen({
         />
       </div>
     );
+  const joined =
+    connect.length > 0 ? (
+      <div className="agents-joined">
+        <AgentConnect agents={connect} />
+      </div>
+    ) : null;
   // The page is a section like any other: its heading with the one action, the count as its line,
   // then the list beside the agent open.
   const section = (
@@ -283,7 +290,7 @@ export function AgentsScreen({
   if (embedded)
     return (
       <div className="agents-page" data-embedded="" data-setting="Agents">
-        {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
+        {joined}
         {section}
       </div>
     );
@@ -304,7 +311,7 @@ export function AgentsScreen({
           <h1 className="g-statement">Agents</h1>
           <p className="settings-head-lead">{PAGE_LEADS.agents}</p>
         </header>
-        {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
+        {joined}
         {section}
       </div>
     </main>

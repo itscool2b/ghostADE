@@ -32,11 +32,11 @@ describe("Settings' theme gallery", () => {
       "Orchid",
       "Gruvbox",
     ]);
-    // Three groups, each named by a quiet line, never a heading.
+    // Two groups, each named by a quiet line, never a heading.
     const groups = [...html.matchAll(/<legend class="theme-group-name">([^<]+)</g)].map(
       (match) => match[1],
     );
-    expect(groups).toEqual(["Ghost", "Classics", "Agents"]);
+    expect(groups).toEqual(["Colorways", "Gruvbox and the agents"]);
     expect(html).not.toMatch(/<h[1-6]/);
     // Every theme is a drawing of itself, hidden; nine agents carry their mark, also hidden, so a
     // screen reader hears "Claude Code", not "Claude Code, Idle Claude Code".

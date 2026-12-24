@@ -12,8 +12,9 @@ import {
   projectMemoryApi,
 } from "../../lib/projectMemory";
 import { type SetupApi, setupApi } from "../../lib/setup";
+import { NotesDrawing } from "../art/Drawings";
 import { MemoryNotes } from "./MemoryNotes";
-import { Row, Switch } from "./SettingsRow";
+import { Empty, Notice, Row, Switch } from "./SettingsRow";
 import "./settings.css";
 import "./project-memory.css";
 import { Select } from "../Select";
@@ -274,7 +275,11 @@ export function ProjectMemoryPanel({
           {policyError}
         </p>
       ) : null}
-      {!projects.length ? <p>Create a project to keep shared project memory.</p> : null}
+      {!projects.length ? (
+        <Empty title="No project yet" art={<NotesDrawing />}>
+          Create a project to keep shared project memory.
+        </Empty>
+      ) : null}
       {memory ? (
         <section
           className="g-section settings-section project-memory-editor"
@@ -289,23 +294,26 @@ export function ProjectMemoryPanel({
             It goes to every chat, so it is short: your standing rules.
           </p>
           {newer ? (
-            <div className="project-memory-newer" role="status">
-              <span>
-                Memory changed while you were editing. Saving replaces that version with yours.
-              </span>
-              <button
-                type="button"
-                className="g-button g-button-28"
-                disabled={busy}
-                onClick={() => {
-                  setMemory(newer);
-                  setMarkdown(newer.markdown);
-                  setError(null);
-                }}
-              >
-                Use the newer version
-              </button>
-            </div>
+            <Notice
+              role="status"
+              className="project-memory-newer"
+              action={
+                <button
+                  type="button"
+                  className="g-button g-button-outline g-button-28"
+                  disabled={busy}
+                  onClick={() => {
+                    setMemory(newer);
+                    setMarkdown(newer.markdown);
+                    setError(null);
+                  }}
+                >
+                  Use the newer version
+                </button>
+              }
+            >
+              Memory changed while you were editing. Saving replaces that version with yours.
+            </Notice>
           ) : null}
           <div className="g-sheet">
             <div className="g-sheet-head">

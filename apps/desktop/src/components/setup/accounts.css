@@ -134,8 +134,9 @@
 
 /*
  * Usage per account: under each account row, its windows as thin meters (the label, a 4px bar,
- * the share and reset in 12/16 fg-3), then when it reported. A full window turns its share and
- * bar to the warning colour. The composer's rows show one line of shares instead.
+ * the share and reset in 12/16 fg-3), then when it reported. The words keep to one line and the
+ * bar takes what they leave. A full window turns its share and bar to the warning colour. The
+ * composer's rows show one line of shares instead.
  */
 .agent-account {
   flex-wrap: wrap;
@@ -148,7 +149,7 @@
 
 .account-usage {
   display: grid;
-  grid-template-columns: minmax(80px, max-content) minmax(80px, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(80px, max-content) minmax(64px, 1fr) minmax(0, max-content);
   align-items: center;
   gap: var(--g-space-4) var(--g-space-12);
   padding: var(--g-space-2) 0 var(--g-space-8);
@@ -172,6 +173,10 @@
   line-height: var(--g-leading-meta);
 }
 
+.agent-accounts .account-usage-value {
+  white-space: nowrap;
+}
+
 /* The window that limits the chat is nearly or wholly used up: its agent says so, or it is full. */
 .account-usage-window[data-warns] .account-usage-value {
   color: var(--g-warning);
@@ -179,6 +184,19 @@
 
 .account-usage-seen {
   grid-column: 1 / -1;
+}
+
+/* No room for the three beside each other: the share goes under its bar, as in the message box. */
+@container agents (width < 420px) {
+  .agent-accounts .account-usage {
+    grid-template-columns: minmax(80px, max-content) minmax(48px, 1fr);
+  }
+
+  .agent-accounts .account-usage-value {
+    grid-column: 1 / -1;
+    margin-top: calc(var(--g-space-2) * -1);
+    white-space: normal;
+  }
 }
 
 .account-usage-none {

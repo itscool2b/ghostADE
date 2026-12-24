@@ -133,7 +133,7 @@ async function checkLibrary(page, engine) {
   }
 
   // Looking for agents again reads them again.
-  await page.getByRole("button", { name: "Look for agents again" }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.waitForFunction(() => window.pluginsFixture.calls.includes("snapshot:true"));
 
   // A listing that failed, or an update that waits, does not show on this page.

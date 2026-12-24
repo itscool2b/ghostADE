@@ -56,9 +56,9 @@
   }
 }
 
-/* The line about what is free, where the site has no accounts: quiet, over the head. */
+/* What is free and until when, where the site has no accounts: a notice over the head. */
 .remote-free {
-  margin: 0 0 var(--g-space-16);
+  margin: 0 0 var(--g-space-12);
 }
 
 /* The tabs with their one action at the end of the line. */
@@ -140,7 +140,8 @@
   padding: var(--g-space-8) var(--g-space-12) var(--g-space-8) var(--g-space-8);
   border: 0;
   border-radius: var(--g-radius-12);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -471,7 +472,7 @@ textarea.remote-secret {
 }
 
 /*
- * The Ghost account's sign-in: a quiet label, then the field with its one action on the field's
+ * The Ghost account's sign-in: a field's label, then the field with its one action on the field's
  * line, the width of a form.
  */
 .remote-account-form {
@@ -494,6 +495,7 @@ textarea.remote-secret {
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  text-wrap: balance;
 }
 
 .remote-signin > p + p,
@@ -502,9 +504,10 @@ textarea.remote-secret {
 }
 
 .remote-account-label {
-  color: var(--g-fg-2);
+  color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
 }
 
 .remote-account-line {

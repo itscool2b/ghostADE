@@ -182,7 +182,7 @@ export function MemoryNotes({
         </Heading>
         <button
           type="button"
-          className="g-button g-button-28"
+          className="g-button g-button-outline g-button-28"
           disabled={busy || full || open?.kind === "new"}
           title={full ? `A project has at most ${MAX_NOTES} notes.` : undefined}
           onClick={start}
@@ -210,7 +210,7 @@ export function MemoryNotes({
               >
                 <button
                   type="button"
-                  className="g-button g-button-ghost g-button-28"
+                  className="g-button g-button-outline g-button-28"
                   aria-label={`Open ${note.name}`}
                   aria-pressed={existing?.name === note.name}
                   disabled={busy}
@@ -247,7 +247,7 @@ export function MemoryNotes({
           </div>
           <div className="project-memory-note-fields">
             {existing ? null : (
-              <label>
+              <label className="settings-field">
                 <span>Name</span>
                 <input
                   className="g-input"
@@ -268,7 +268,7 @@ export function MemoryNotes({
                 </small>
               </label>
             )}
-            <label>
+            <label className="settings-field">
               <span>When to read it</span>
               <input
                 className="g-input"

@@ -247,7 +247,7 @@ function SignedIn({
           <div className="g-card-aside">
             {status.billing.available && (status.plan === "plus" || status.billing.can_manage) ? (
               <button
-                className="g-button g-button-ghost g-button-28"
+                className="g-button g-button-outline g-button-28"
                 type="button"
                 disabled={busy}
                 data-testid="account-manage"
@@ -274,7 +274,7 @@ function SignedIn({
               </button>
             ) : null}
             <button
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               type="button"
               disabled={busy}
               data-testid="account-sign-out"
@@ -293,7 +293,7 @@ function SignedIn({
             detail={`Signed in to this account. Last seen ${accountDay(computer.last_seen)}.`}
           >
             <button
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               type="button"
               disabled={busy}
               aria-label={`Remove ${computer.name || "another computer"} from this account`}

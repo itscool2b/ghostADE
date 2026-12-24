@@ -11,7 +11,7 @@ import type { ThemePreference } from "../../bindings";
 import { getResolvedAppearance, subscribeAppearance } from "../../lib/appearance";
 import { ThemeWindow } from "./ThemeWindow";
 
-type Family = "ghost" | "classic" | "agent";
+type Family = (typeof THEMES)[number]["family"];
 
 interface Choice {
   readonly id: ThemePreference;
@@ -33,11 +33,10 @@ const CHOICES: readonly Choice[] = [
   })),
 ];
 
-/** The three groups, each named by one quiet line over its tiles. */
-const GROUPS: readonly { readonly family: Family; readonly name: string }[] = [
-  { family: "ghost", name: "Ghost" },
-  { family: "classic", name: "Classics" },
-  { family: "agent", name: "Agents" },
+/** The two groups, each named by one quiet line over its tiles. */
+const GROUPS: readonly { readonly families: readonly Family[]; readonly name: string }[] = [
+  { families: ["ghost"], name: "Colorways" },
+  { families: ["classic", "agent"], name: "Gruvbox and the agents" },
 ];
 
 /** The appearance in effect: what System resolves to, or the one chosen. */
@@ -121,7 +120,7 @@ function Stage({
 /**
  * The theme picker: a large drawing of the window in the theme the pointer or the keyboard is on
  * (the chosen one otherwise), its name and sentence, then every theme as a small drawing of
- * itself, in three groups: Ghost's colorways, the classics, the agents'. One radio group: arrow
+ * itself, in two groups: Ghost's colorways, then Gruvbox and the agents'. One radio group: arrow
  * keys walk all of them, and a choice applies at once.
  */
 export function ThemeGallery({
@@ -150,10 +149,10 @@ export function ThemeGallery({
         </div>
       ) : null}
       {GROUPS.map((group) => (
-        <fieldset key={group.family} className="theme-group">
+        <fieldset key={group.name} className="theme-group">
           <legend className="theme-group-name">{group.name}</legend>
           <div className="theme-tiles">
-            {CHOICES.filter((choice) => choice.family === group.family).map((choice) => (
+            {CHOICES.filter((choice) => group.families.includes(choice.family)).map((choice) => (
               <label
                 key={choice.id}
                 className="g-choice g-choice-picture settings-theme"
