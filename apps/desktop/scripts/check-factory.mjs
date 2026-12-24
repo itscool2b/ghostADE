@@ -227,7 +227,7 @@ try {
           .click();
         await form.getByRole("button", { name: "Delete" }).click();
         await form.waitFor({ state: "detached" });
-        assert.deepEqual(await tasksIn(page, "review"), [3]);
+        await shows(page, "review", [3]);
 
         // Agents: what each chat runs on, why, what it is doing now, its last report, and a
         // way into its chat; then what each kind of work runs on now.

@@ -150,10 +150,13 @@ export function TerminalPanel({
       : active?.status.state === "finished"
         ? "finished"
         : undefined;
+  // Nothing is in it but the question whether to start what was open: it is no taller than that.
+  const asks = Boolean(offer?.length) && tabs.length === 0 && !review;
   return (
     <section
       ref={section}
       className="terminal-panel"
+      data-asks={asks ? "" : undefined}
       aria-label="Terminal"
       data-testid="terminal-panel"
       data-test-tabs={tabs.length}
@@ -170,6 +173,7 @@ export function TerminalPanel({
     >
       <hr
         className="terminal-panel-resizer"
+        hidden={asks}
         tabIndex={0}
         aria-label="Resize terminal panel"
         aria-orientation="horizontal"
@@ -445,7 +449,10 @@ export function TerminalPanel({
             <button
               type="button"
               className="g-button g-button-ghost g-button-24"
-              onClick={() => panels.dismissResume(chatId)}
+              onClick={() => {
+                panels.dismissResume(chatId);
+                if (asks) hide();
+              }}
             >
               Not now
             </button>

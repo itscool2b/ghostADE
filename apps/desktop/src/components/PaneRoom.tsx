@@ -8,8 +8,9 @@ import { atRest, ROOM, roomTiming } from "./MakeRoom";
  * - `glides` goes from where it stood to where it stands.
  * - `follows` would have a whole pane to cross: it comes into its new place over the last stretch.
  * - `right`, `below` and `fades` are the panes themselves, and the sidebar's words. They come when
- *   they were not there before, and never move otherwise: the browser's page is a window of its own
- *   that is laid over its place, so its pane only fades in.
+ *   they were not there before, and never move otherwise, but for a terminal that grows from its one
+ *   question to its height: the browser's page is a window of its own that is laid over its place, so
+ *   its pane only fades in.
  */
 const MOVES = {
   glides: [
@@ -132,10 +133,12 @@ export class PaneRoom extends Component<PaneRoomProps, object, Places | null> {
         ? startOf(mannerOf(part, manner), now, stood.get(part))
         : null;
     });
+    // A pane that rises takes what stands in it along.
+    const risen = parts.find(({ manner }, at) => manner === "below" && starts[at])?.part;
     const sent: { readonly part: Element; readonly way: Animation }[] = [];
     for (const [at, { part, manner }] of parts.entries()) {
       const start = starts[at];
-      if (!start) continue;
+      if (!start || (part !== risen && risen?.contains(part))) continue;
       const { x, y, seen } = start;
       const goes = x !== 0 || y !== 0;
       const from = {

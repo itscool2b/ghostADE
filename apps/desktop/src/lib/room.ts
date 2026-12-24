@@ -71,6 +71,9 @@ export function startOf(manner: Manner, now: Box, was: Box | undefined): Start |
     const way = Math.sign(x) * Math.min(Math.abs(x), STRETCH);
     return Math.abs(x) < 0.5 ? null : { x: way, y: 0, seen: false };
   }
+  // Taller than it was: its head rises from where it stood.
+  if (manner === "below")
+    return was.top - now.top < 0.5 ? null : { x: 0, y: was.top - now.top, seen: true };
   if (manner !== "glides") return null;
   // Another width sets its words anew: where its top stood says nothing any more.
   const y = Math.abs(was.width - now.width) < 0.5 ? was.top - now.top : 0;

@@ -90,6 +90,12 @@ describe("a pane that opens, closes or folds", () => {
       y: 280,
       seen: true,
     });
+    // Taller than it was, it rises from where its head stood.
+    expect(startOf("below", box(264, 512, 1000, 280), box(264, 720, 1000, 72))).toEqual({
+      x: 0,
+      y: 208,
+      seen: true,
+    });
     // The browser's page is a window of its own over its place: its pane only fades in.
     expect(startOf("fades", box(880, 8, 392), undefined)).toEqual({ x: 0, y: 0, seen: false });
     for (const manner of ["right", "over", "below", "fades"] as const)

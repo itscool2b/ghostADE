@@ -2123,12 +2123,16 @@ ul.chat-user-memory-changed {
   min-width: 0;
 }
 
-.chat-plan-title {
+.chat-plan .chat-plan-title {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
   overflow-wrap: anywhere;
 }
 .chat-plan[data-resolved="true"] .chat-plan-title {
-  font-size: var(--g-text-title);
-  line-height: var(--g-leading-title);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
+  letter-spacing: var(--g-tracking-heading);
 }
 .chat-plan-meta {
   display: flex;
@@ -4528,7 +4532,7 @@ ul.chat-user-memory-changed {
   left: auto;
   right: 0;
   width: min(460px, calc(100vw - 80px));
-  max-height: min(560px, 72vh);
+  max-height: min(560px, 72vh, var(--popover-above, 100vh));
   padding: var(--g-space-4);
   gap: 0;
   border-radius: var(--g-radius-14);

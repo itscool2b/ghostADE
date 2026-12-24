@@ -488,6 +488,12 @@ export class TerminalPanels {
     }
   }
 
+  /** Whether the chat's panel holds nothing but the offer of what was open. */
+  asks(chatId: string): boolean {
+    const panel = this.panel(chatId);
+    return Boolean(panel.resume?.length) && panel.tabs.length === 0;
+  }
+
   /** Declines the offer; the chat's panel is remembered afresh from what opens next. */
   dismissResume(chatId: string): void {
     const panel = this.panel(chatId);

@@ -81,6 +81,8 @@ async function inspect(engine, launcher) {
         window.__page = [];
       });
       await page.locator(selector).first().click();
+      // On a slow machine it has not begun yet.
+      if (parts.length > 0) await page.waitForFunction(() => window.__sent.length > 0);
       await page.waitForFunction(() => {
         const moving = document.getAnimations().some((animation) => animation.id === "room");
         return !moving && !document.querySelector("[data-gliding]");

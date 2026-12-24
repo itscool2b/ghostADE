@@ -17,7 +17,7 @@ import {
   SquarePen,
   Workflow,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   ChatSummary,
   CoordinationMember,
@@ -174,6 +174,29 @@ function useMinute(): number {
 }
 
 /**
+ * Takes the list to the part a new thing came into. It stands before MakeRoom, so the list is there
+ * when the rows' new places are read, and they glide to them. The part's place is read and not its
+ * box, which is elsewhere while the part is on its way.
+ */
+function Reveal({
+  list,
+  part,
+  for: thing,
+}: {
+  readonly list: RefObject<HTMLElement | null>;
+  readonly part: RefObject<HTMLElement | null>;
+  /** The new thing, once the list can show it. */
+  readonly for: string | null;
+}) {
+  useLayoutEffect(() => {
+    const [view, target] = [list.current, part.current];
+    if (!thing || !view || !target) return;
+    view.scrollTop = target.offsetTop - (target.offsetParent === view ? 0 : view.offsetTop);
+  }, [list, part, thing]);
+  return null;
+}
+
+/**
  * New chat and Search share the first row. The workspace tools stay above the scrolling list
  * of chats waiting on you, projects with their chats, and the way to the archive.
  */
@@ -269,17 +292,19 @@ export function ChatList({
   const [sectionFolded, setSectionFolded] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  // A project just made is shown: its section unfolds, a search ends, and Reveal goes to it.
   const revealed = useRef<string | null>(null);
+  const reveal =
+    createdProjectId && createdProjectId !== revealed.current && !archived && !rail
+      ? createdProjectId
+      : null;
   useLayoutEffect(() => {
-    if (!createdProjectId || createdProjectId === revealed.current || archived || rail) return;
+    if (!reveal) return;
     if (sectionFolded || query) {
       setSectionFolded(false);
       setQuery("");
-      return;
-    }
-    revealed.current = createdProjectId;
-    sectionRef.current?.scrollIntoView({ block: "start" });
-  }, [createdProjectId, archived, rail, sectionFolded, query]);
+    } else revealed.current = reveal;
+  }, [reveal, sectionFolded, query]);
   const fold = (folder: string, folded: boolean) =>
     setFolded((current) => {
       if (current.has(folder) === folded) return current;
@@ -586,6 +611,7 @@ export function ChatList({
           Finishing the last session
         </p>
       ) : null}
+      <Reveal list={scroll} part={sectionRef} for={sectionFolded || query ? null : reveal} />
       <MakeRoom list={scroll} order={held} still={chats === null || query !== "" || rail} />
       <div ref={scroll} className="chat-project-scroll" data-glide="">
         {waiting.length > 0 ? (

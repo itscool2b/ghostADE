@@ -2482,7 +2482,7 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-12);
   box-sizing: border-box;
   width: 280px;
-  max-height: min(480px, 65vh);
+  max-height: min(480px, 65vh, var(--popover-above, 100vh));
   padding: var(--g-space-16);
   overflow: auto;
   /* The ring is an inset hairline, so the panel's content starts on the grid. */

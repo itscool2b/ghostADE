@@ -128,9 +128,22 @@ export function Popover({
 /** What stays clear between a panel that opens down and the window's foot. */
 const ROOM_KEPT = 24;
 
+/** The same over a panel that opens up, and the least it is given: it scrolls. */
+const ROOM_KEPT_ABOVE = 8;
+const ROOM_LEAST = 160;
+
+/** Where what is drawn in `panel` is cut off at its top: by the window, or by a pane around it. */
+function ceiling(panel: HTMLElement): number {
+  for (let around = panel.parentElement; around; around = around.parentElement)
+    if (getComputedStyle(around).overflowY !== "visible")
+      return Math.max(0, around.getBoundingClientRect().top);
+  return 0;
+}
+
 /**
  * The panel's origin is its button's middle, or the edge of the panel nearest to it.
- * `--popover-room` is the height left under the button, for a panel that opens down to stay in.
+ * `--popover-room` is the height left under the button, for a panel that opens down to stay in, and
+ * `--popover-above` the height over the panel's foot, for one that opens up.
  */
 function placeByButton(details: HTMLDetailsElement): void {
   const button = details.querySelector(":scope > summary")?.getBoundingClientRect();
@@ -144,6 +157,12 @@ function placeByButton(details: HTMLDetailsElement): void {
     const ground = panel.offsetParent.getBoundingClientRect();
     left += ground.left + panel.offsetParent.clientLeft;
     top += ground.top + panel.offsetParent.clientTop;
+  }
+  const foot = top + panel.offsetHeight;
+  if (foot <= button.bottom) {
+    const above = Math.max(ROOM_LEAST, Math.floor(foot - ceiling(panel) - ROOM_KEPT_ABOVE));
+    panel.style.setProperty("--popover-above", `${above}px`);
+    top = foot - panel.offsetHeight;
   }
   const within = (value: number, size: number) => Math.round(Math.min(Math.max(value, 0), size));
   const x = within(button.left + button.width / 2 - left, panel.offsetWidth);

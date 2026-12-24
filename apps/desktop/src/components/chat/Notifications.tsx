@@ -85,9 +85,9 @@ const FOCUSABLE =
 export function Notifications({ items }: { readonly items: readonly NoticeItem[] }) {
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState(false);
-  // While the panel is open, whatever arrives is seen as it arrives.
+  // While the panel is open, whatever arrives is seen as it arrives, before the bell is drawn.
   const keys = items.map((item) => item.key).join("\n");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || keys === "") return;
     setSeen((current) => {
       const next = new Set(current);

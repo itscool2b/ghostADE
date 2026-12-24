@@ -200,6 +200,12 @@ export function ChatView({
     () => terminals?.panel(chatId).open ?? false,
     () => false,
   );
+  // It holds one question until the person answers it, and then has its whole height.
+  const terminalAsks = useSyncExternalStore(
+    terminals?.subscribe ?? noSubscribe,
+    () => terminals?.asks(chatId) ?? false,
+    () => false,
+  );
   // An agent's command runs in the chat's panel: the header's button says so while it is hidden.
   const agentCommandRunning = useSyncExternalStore(
     terminals?.subscribe ?? noSubscribe,
@@ -1595,7 +1601,7 @@ export function ChatView({
               : undefined
           }
         >
-          <PaneRoom within={view} order={`${pane} ${terminalOpen}`} />
+          <PaneRoom within={view} order={`${pane} ${terminalOpen} ${terminalAsks}`} />
           <Header
             state={state}
             listed={listed}

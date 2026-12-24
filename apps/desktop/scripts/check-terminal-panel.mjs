@@ -291,10 +291,19 @@ async function inspect(engine, launcher) {
       .waitFor();
     assert.deepEqual(await calls(page), [], "nothing started before Resume");
     await audit(page, "resume", engine, scans);
+    // The question is all there is in the panel, and it is no taller than that.
+    assert.ok(
+      (await panel(page).boundingBox()).height < 100,
+      "the panel is as tall as its question",
+    );
     await offer.getByRole("button", { name: "Resume", exact: true }).click();
     await offer.waitFor({ state: "detached" });
     await tabs(page).nth(1).waitFor();
     assert.deepEqual(await tabs(page).allTextContents(), ["Tests", "PowerShell"]);
+    assert.ok(
+      (await panel(page).boundingBox()).height > 200,
+      "and has its height with a shell in it",
+    );
     // The shown tab starts once its terminal has measured itself, a moment after the tabs show
     // (a slower machine, such as CI's Mac, reads the calls before it).
     await page.waitForFunction(() =>
@@ -319,6 +328,8 @@ async function inspect(engine, launcher) {
     await restart();
     await offer.getByRole("button", { name: "Not now", exact: true }).click();
     await offer.waitFor({ state: "detached" });
+    // Nothing is left in the panel, so it goes too.
+    await panel(page).waitFor({ state: "detached" });
     assert.equal(await tabs(page).count(), 0);
     assert.equal(
       await page.evaluate(() => localStorage.getItem("auracode.terminals.preview")),
