@@ -6,6 +6,7 @@ import {
   type DetectedEditors,
   type GeneralPreferences,
   type SetupAction,
+  type SetupSnapshot,
 } from "../bindings";
 import { applySetupAppearance } from "./appearance";
 import { applyStepsPreference } from "./chat/stepsPreference";
@@ -37,6 +38,19 @@ export const setupApi = {
 };
 export type SetupApi = typeof setupApi;
 export { setMotionPreference };
+
+/**
+ * Saves one change over what is saved now. Preferences are saved against a revision, so a save that
+ * lost a race with another change (a setting flipped in the same moment) reads again and tries once
+ * more.
+ */
+export async function saveChange(
+  api: Pick<SetupApi, "snapshot" | "apply">,
+  action: SetupAction,
+): Promise<SetupSnapshot> {
+  const save = async () => api.apply((await api.snapshot()).preferences.revision, action);
+  return save().catch(save);
+}
 
 /**
  * What Settings' General page lists: the detected agents, the models one has reported, and the

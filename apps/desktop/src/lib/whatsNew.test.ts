@@ -3,6 +3,8 @@ import type { WhatsNewStatus } from "../bindings";
 import {
   loadWhatsNew,
   markSeen,
+  NEW_LOOK,
+  olderThan,
   SHOWN,
   type WhatsNewApi,
   type WhatsNewData,
@@ -42,7 +44,45 @@ describe("what the card shows", () => {
       from: "0.17.0",
       changes: [change(251), change(250)],
       more: 0,
+      look: null,
     });
+  });
+
+  it("brings the look with the version that has it, from any version before, and only then", () => {
+    const at = (current: string, from: string | null, moved: WhatsNewStatus["moved_from"] = null) =>
+      whatsNewFor(
+        {
+          ...status(from === null ? null : { version: from, changes: [240] }, current),
+          moved_from: moved,
+        },
+        data(...(from === null ? BEFORE_WHATS_NEW : []), 240, 300),
+        true,
+      );
+    expect(at(NEW_LOOK, "0.29.2")?.look).toEqual({ movedFrom: null });
+    // The versions that had it first may be skipped, and a copy may have kept no record at all.
+    expect(at("0.31.4", "0.17.0")?.look).toEqual({ movedFrom: null });
+    expect(at("1.0.0", null)?.look).toEqual({ movedFrom: null });
+    // It says which theme it took a profile off.
+    expect(at(NEW_LOOK, "0.29.2", "gruvbox")?.look).toEqual({ movedFrom: "gruvbox" });
+    // Not before that version, nor again after it.
+    expect(at("0.29.3", "0.29.2")?.look).toBeNull();
+    expect(at("0.30.1", NEW_LOOK)?.look).toBeNull();
+    expect(at("0.31.0", "0.30.4", "gruvbox")?.look).toBeNull();
+  });
+
+  it("knows which of two versions came first", () => {
+    for (const [first, second] of [
+      ["0.9.1", "0.30.0"],
+      ["0.29.2", "0.30.0"],
+      ["0.30.0", "0.30.1"],
+      ["0.30.0", "1.0.0"],
+    ] as const) {
+      expect(olderThan(first, second)).toBe(true);
+      expect(olderThan(second, first)).toBe(false);
+    }
+    expect(olderThan("0.30.0", "0.30.0")).toBe(false);
+    // A preview of a version stands for it.
+    expect(olderThan("0.30.0-beta.1", "0.30.0")).toBe(false);
   });
 
   it("shows every change of a skipped run of versions in one card, a dozen at most", () => {

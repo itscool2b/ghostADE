@@ -2,10 +2,11 @@
  * What's new (WhatsNew.tsx; docs/design/visual-language.md, Desktop composition): the card a
  * window opens on after Ghost updates. A native modal dialog that fills the window and draws one
  * panel in its middle, the raised layer at 20px with a hairline and the dialogs' shadow, over the
- * dialogs' scrim. The wing and a two-tone line at display size lead it, centred as New chat's
- * are; the changes follow as a column of paragraphs between hairlines, each opening in ink and
- * explaining itself in grey, as the website's changelog sets them; the foot holds the changelog
- * as a ghost and Got it as the one filled answer. The changes scroll between the two.
+ * dialogs' scrim, with the ghost looking over its upper edge. A two-tone line at display size
+ * leads it, centred as New chat's is; the changes follow as a column of paragraphs between
+ * hairlines, each opening in ink and explaining itself in grey, as the website's changelog sets
+ * them; the foot holds the changelog as a ghost and Got it as the one filled answer. The changes
+ * scroll between the two. The card that brought Ghost's look opens on its picture (new-look.css).
  */
 
 .whats-new {
@@ -20,7 +21,8 @@
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: var(--g-space-24);
+  /* Room above the card for the ghost behind it. */
+  padding: var(--g-space-80) var(--g-space-24) var(--g-space-24);
   border: 0;
   background: transparent;
   color: var(--g-fg-1);
@@ -29,6 +31,7 @@
 
 .whats-new[open] {
   display: grid;
+  grid-template-rows: 100%;
   place-items: center;
 }
 
@@ -41,13 +44,21 @@
   animation: whats-new-fade var(--g-dur-exit) var(--g-ease-out) both;
 }
 
+/* The panel, and behind its upper edge the ghost. */
+.whats-new-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(720px, 100%);
+}
+
 .whats-new-panel {
   position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: min(560px, 100%);
-  max-height: min(720px, 100%);
+  min-height: 0;
   overflow: hidden;
   border-radius: var(--g-radius-20);
   background-color: var(--g-glass-pop);
@@ -63,10 +74,37 @@
   pointer-events: none;
 }
 
+/*
+ * The ghost, half behind the card as it stands half out of the blue on the website. It comes up
+ * once the card has landed and goes down with it, unseen while the panel is still clear.
+ */
+.whats-new-ghost {
+  position: absolute;
+  right: 92px;
+  bottom: calc(100% - 42px);
+  width: 112px;
+  animation: whats-new-up var(--g-dur-arrive) var(--g-ease-bounce) var(--g-dur-land) backwards;
+}
+
+.whats-new[data-closing] .whats-new-ghost {
+  animation: whats-new-down var(--g-dur-exit) var(--g-ease-out) both;
+}
+
 .whats-new-close {
   position: absolute;
+  z-index: 1;
   top: var(--g-space-12);
   right: var(--g-space-12);
+}
+
+/* On the picture's blue the cross is ink, in both appearances. */
+.whats-new-close[data-over] > .g-button {
+  color: var(--swatch-on-accent);
+}
+
+.whats-new-close[data-over] > .g-button:is(:hover, :active) {
+  background-color: color-mix(in srgb, var(--swatch-on-accent) 10%, transparent);
+  color: var(--swatch-on-accent);
 }
 
 /* ---------------------------------------------------------------------------- hero */
@@ -80,11 +118,9 @@
   text-align: center;
 }
 
-/* The wing in ink, still: it is alive only where it flies (setup, the tour, launch, New chat). */
-.whats-new-wing {
-  display: block;
-  margin-bottom: var(--g-space-16);
-  color: var(--g-fg-1);
+/* Under the picture it needs no room of its own. */
+.new-look + .whats-new-hero {
+  padding-top: var(--g-space-24);
 }
 
 /* One line at display size: "What's new" in ink, the version it is in grey. */
@@ -123,6 +159,40 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------- the look */
+
+/* What the look changed for this profile, in two lines, and the one press that settles it. */
+.whats-new-look {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-16);
+  margin: 0 var(--g-space-24) var(--g-space-24);
+  padding: var(--g-space-12) var(--g-space-12) var(--g-space-12) var(--g-space-16);
+  border-radius: var(--g-radius-16);
+  background-color: var(--g-chosen);
+}
+
+.whats-new-look > p {
+  display: grid;
+  margin: 0;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  text-wrap: pretty;
+}
+
+/* On the wash its button is a sheet of the card. */
+.whats-new-look > .g-button:not(:hover, :active) {
+  background-color: var(--g-glass-pop);
+}
+
+.whats-new-look-name {
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
 }
 
 /* ---------------------------------------------------------------------------- changes */
@@ -209,10 +279,13 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-12);
+  gap: var(--g-space-8);
   padding: var(--g-space-16) var(--g-space-24) var(--g-space-20);
   border-top: 1px solid var(--g-line-faint);
+}
+
+.whats-new-changelog {
+  margin-right: auto;
 }
 
 .whats-new-changelog > svg {
@@ -232,6 +305,20 @@
   to {
     opacity: 0;
     transform: translateY(6px) scale(0.99);
+  }
+}
+
+@keyframes whats-new-up {
+  from {
+    transform: translateY(100%);
+    visibility: hidden;
+  }
+}
+
+@keyframes whats-new-down {
+  to {
+    opacity: 0;
+    transform: translateY(40%);
   }
 }
 
@@ -261,6 +348,8 @@
   .whats-new[data-closing]::backdrop,
   .whats-new-panel,
   .whats-new[data-closing] .whats-new-panel,
+  .whats-new-ghost,
+  .whats-new[data-closing] .whats-new-ghost,
   .whats-new-word,
   .whats-new-change {
     animation: none;
@@ -268,11 +357,26 @@
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.whats-new-panel, .whats-new-word, .whats-new-change) {
+  :is(.whats-new-panel, .whats-new-ghost, .whats-new-word, .whats-new-change) {
   animation: none;
 }
 
 /* A pseudo-element cannot sit inside :is(), so the scrim has a rule of its own. */
 :root:is([data-motion="reduced"], [data-motion="off"]) .whats-new::backdrop {
   animation: none;
+}
+
+/* A window short of room (or zoomed in) gives all of it to the words. */
+@media (max-height: 600px) {
+  .whats-new {
+    padding-top: var(--g-space-24);
+  }
+
+  .whats-new-ghost {
+    display: none;
+  }
+
+  .new-look + .whats-new-hero {
+    padding-top: var(--g-space-40);
+  }
 }

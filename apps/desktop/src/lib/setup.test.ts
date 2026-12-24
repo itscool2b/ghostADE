@@ -15,7 +15,7 @@ vi.mock("./appearance", () => ({
 // Two frames, or the timer that stands in for them, in one tick.
 vi.mock("./ready", () => ({ afterPaint: () => Promise.resolve() }));
 
-import { setupApi } from "./setup";
+import { type SetupApi, saveChange, setupApi } from "./setup";
 
 const answers = (settled: () => Promise<unknown>) =>
   invoke.mockImplementation(async (command: string) => {
@@ -30,6 +30,46 @@ beforeEach(() => {
 });
 afterEach(() => {
   invoke.mockReset();
+});
+
+describe("saving one change", () => {
+  const action: SetupAction = { type: "theme", value: "aura" };
+  /** A profile somebody else changes `races` times between the reading and the saving. */
+  const profile = (races: number) => {
+    let revision = 7;
+    let left = races;
+    const tried: number[] = [];
+    const answer = () => ({ preferences: { revision } }) as Awaited<ReturnType<SetupApi["apply"]>>;
+    return {
+      tried,
+      snapshot: async () => answer(),
+      apply: async (at: number) => {
+        tried.push(at);
+        if (left > 0) {
+          left -= 1;
+          revision += 1;
+        }
+        if (at !== revision) throw new Error("Preferences changed. Reload and retry.");
+        revision += 1;
+        return answer();
+      },
+    };
+  };
+
+  it("saves over the newest revision, and reads again once when somebody was faster", async () => {
+    const quiet = profile(0);
+    await saveChange(quiet, action);
+    expect(quiet.tried).toEqual([7]);
+    const raced = profile(1);
+    expect((await saveChange(raced, action)).preferences.revision).toBe(9);
+    expect(raced.tried).toEqual([7, 8]);
+  });
+
+  it("gives up after that and says why", async () => {
+    const busy = profile(5);
+    await expect(saveChange(busy, action)).rejects.toThrow("Preferences changed.");
+    expect(busy.tried).toHaveLength(2);
+  });
 });
 
 describe("the window following its page", () => {

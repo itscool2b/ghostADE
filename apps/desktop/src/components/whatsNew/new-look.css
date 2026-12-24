@@ -1,0 +1,190 @@
+/*
+ * The picture at the head of the card that brought Ghost's look (NewLook.tsx): the app's window at
+ * its own sizes, in light and in dark, one over the other on a field of the ghost's blue. Painted
+ * from Ghost's own colours (--swatch-*), whatever theme the page wears.
+ */
+.new-look {
+  position: relative;
+  flex: none;
+  height: 176px;
+  overflow: hidden;
+  background-color: var(--g-ghost);
+}
+
+/* The window comes up out of the field's lower edge, once the card has landed. */
+.new-look-windows {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  width: 432px;
+  height: 236px;
+  margin-left: -216px;
+  user-select: none;
+  animation: new-look-rise var(--g-dur-arrive) var(--g-ease-expo) var(--g-dur-panel) backwards;
+}
+
+.new-look-window {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
+  background-color: var(--swatch-window);
+  color: var(--swatch-fg);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+/* The night: a circle out of the place under the ghost, as far as the middle of the window. */
+.new-look-window[data-appearance="dark"] {
+  clip-path: circle(var(--night, 0px) at 322px -30px);
+  transition: clip-path var(--g-dur-arrive) var(--g-ease-glide);
+}
+
+.new-look-windows[data-turned] > [data-appearance="dark"] {
+  clip-path: circle(var(--night, 214px) at 322px -30px);
+}
+
+/* Under the pointer it keeps up with the hand. */
+.new-look:hover > [data-turned] > [data-appearance="dark"] {
+  transition-duration: var(--g-dur-letter);
+}
+
+.new-look-side {
+  position: absolute;
+  top: var(--g-space-12);
+  left: var(--g-space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--g-space-2);
+  width: 128px;
+}
+
+.new-look-create,
+.new-look-row {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 var(--g-space-8);
+  border-radius: var(--g-radius-pill);
+  color: var(--swatch-soft);
+}
+
+.new-look-create {
+  margin-bottom: var(--g-space-2);
+  background-color: color-mix(in srgb, var(--swatch-fg) 5%, transparent);
+  color: var(--swatch-fg);
+}
+
+.new-look-row[data-chat] {
+  margin-left: var(--g-space-12);
+  padding-left: var(--g-space-12);
+  border-radius: var(--g-radius-8);
+}
+
+.new-look-row[data-on] {
+  background-color: var(--swatch-chosen);
+  color: var(--swatch-fg);
+}
+
+.new-look-pane {
+  position: absolute;
+  top: var(--g-space-8);
+  right: var(--g-space-8);
+  bottom: 0;
+  left: 152px;
+  border-radius: var(--g-radius-12) var(--g-radius-12) 0 0;
+  background-color: var(--swatch-pane);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 8%, transparent);
+}
+
+.new-look-pane > * {
+  position: absolute;
+}
+
+.new-look-said {
+  top: var(--g-space-12);
+  right: var(--g-space-12);
+  padding: var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--swatch-paper);
+}
+
+.new-look-answer {
+  top: 50px;
+  left: var(--g-space-16);
+}
+
+.new-look-step {
+  top: 74px;
+  left: var(--g-space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  color: var(--swatch-muted);
+}
+
+.new-look-step > span {
+  color: var(--swatch-fg);
+  font-family: var(--g-mono);
+}
+
+.new-look-step > [data-part="add"] {
+  color: var(--swatch-green);
+}
+
+.new-look-step > [data-part="del"] {
+  color: var(--swatch-red);
+}
+
+.new-look-box {
+  right: var(--g-space-12);
+  bottom: 88px;
+  left: var(--g-space-12);
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 var(--g-space-6) 0 var(--g-space-12);
+  border-radius: var(--g-radius-18);
+  background-color: var(--swatch-raised);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 12%, transparent);
+  color: var(--swatch-muted);
+}
+
+.new-look-send {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--swatch-accent);
+  color: var(--swatch-on-accent);
+}
+
+@keyframes new-look-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-look-windows {
+    animation: none;
+  }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"]) .new-look-windows {
+  animation: none;
+}
+
+/* Where the card is short of room its words come first. */
+@media (max-height: 600px) {
+  .new-look {
+    display: none;
+  }
+}

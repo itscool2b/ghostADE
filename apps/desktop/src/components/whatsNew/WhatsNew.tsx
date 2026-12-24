@@ -1,37 +1,66 @@
-import { Logo } from "@ghost/ui/graphite";
+import { Ghost, type GhostHandle, swatch } from "@ghost/ui/graphite";
 import { ArrowUpRight } from "lucide-react";
-import { type CSSProperties, Fragment, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
+import type { SetupApi } from "../../lib/setup";
 import { type WhatsNew, whatsNewSummary } from "../../lib/whatsNew";
 import { DialogClose, showDialog } from "../chat/Modal";
+import { LookOffer, NewLookPicture } from "./NewLook";
 import "./whats-new.css";
 
 /** The website's changelog: every change, by the day it merged. */
 export const CHANGELOG_URL = "https://onghost.dev/changelog";
 
+/** How long the ghost looks about before its magic, and how far into it it turns its fastest, in ms. */
+const LOOKS_ABOUT = 760;
+const SPUN = 620;
+
 /**
  * What's new, the card a window opens on after Ghost updates (owner, 30 November 2026: "make a
  * nice card or something on boot, which really sexy by the way, it matches the styling ...
- * showcasing what is new"). It stands over the chats as a dialog: the wing, "What's new" in ink
- * and "in Ghost 0.17.0" in grey with its words flipping up as New chat's line does, one quiet line
- * that counts the changes and names the version they came after, then each change as the
- * changelog says it, its opening statement in ink and the rest in grey, rising in one after
- * another. A skipped run of versions is one card of everything they brought; past a dozen the rest
- * are counted, with the changelog a click away. Got it, its close button and Escape close it; a
- * click beside it does not, so the click that brings the window forward cannot dismiss it unread.
- * A window that starts hidden (at sign-in) opens the card once it is shown.
+ * showcasing what is new"). It stands over the chats as a dialog, and the ghost comes up behind it
+ * and does its magic once: "What's new" in ink and "in Ghost 0.17.0" in grey with its words
+ * flipping up as New chat's line does, one quiet line that counts the changes and names the version
+ * they came after, then each change as the changelog says it, its opening statement in ink and the
+ * rest in grey, rising in one after another. A skipped run of versions is one card of everything
+ * they brought; past a dozen the rest are counted, with the changelog a click away. Got it, its
+ * close button and Escape close it; a click beside it does not, so the click that brings the window
+ * forward cannot dismiss it unread. A window that starts hidden (at sign-in) opens the card once it
+ * is shown.
+ *
+ * The update that changed Ghost's look brings the look with it (NewLook.tsx): its picture at the
+ * card's head, the look one press away for people on another theme, and the new tour.
  */
 export function WhatsNewCard({
   found,
   onClose,
+  onTour,
+  setup,
 }: {
   readonly found: WhatsNew;
   /** Called once the card has gone; the caller then unmounts it. */
   readonly onClose: () => void;
+  /** Takes the tour, once the card has gone. */
+  readonly onTour?: () => void;
+  /** Where a theme chosen on the card is saved; the profile's own preferences by default. */
+  readonly setup?: Pick<SetupApi, "snapshot" | "apply">;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const ghost = useRef<GhostHandle>(null);
   const title = useId();
   const [closing, setClosing] = useState(false);
+  /** The ghost has come up behind the card, and then: its magic has turned the picture. */
+  const [up, setUp] = useState(false);
+  const [turned, setTurned] = useState(false);
+  const leaving = useRef(onClose);
   // Shown once the window can be seen, so a copy that opened in the tray shows it when it is
   // opened; closed before it leaves the page.
   useLayoutEffect(() => {
@@ -47,15 +76,27 @@ export function WhatsNewCard({
       node.close();
     };
   }, []);
+  useEffect(() => {
+    if (!up) return;
+    const timers = [
+      setTimeout(() => void ghost.current?.twirl(), LOOKS_ABOUT),
+      setTimeout(() => setTurned(true), LOOKS_ABOUT + SPUN),
+    ];
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [up]);
   // It settles out before it goes; where nothing animates (reduced motion, the app's motion
   // setting: whats-new.css) it goes at once.
-  const close = () => {
+  const close = (then = onClose) => {
+    leaving.current = then;
     const panel = dialog.current?.querySelector(".whats-new-panel");
     const moving = panel ? getComputedStyle(panel).animationName !== "none" : false;
     if (moving) setClosing(true);
-    else onClose();
+    else then();
   };
   const versionWords = `in Ghost ${found.version}`;
+  const { look } = found;
   return createPortal(
     <dialog
       ref={dialog}
@@ -77,74 +118,103 @@ export function WhatsNewCard({
         if (event.key === "Escape") event.stopPropagation();
       }}
     >
-      <div
-        className="whats-new-panel"
-        onAnimationEnd={(event) => {
-          if (closing && event.target === event.currentTarget) onClose();
-        }}
-      >
-        <div className="whats-new-close">
-          <DialogClose label="Close What's new" onClick={close} />
-        </div>
-        <header className="whats-new-hero">
-          <Logo size={56} className="whats-new-wing" />
-          <h2 id={title} className="whats-new-title">
-            <Words text="What's new" />{" "}
-            <span className="whats-new-tone">
-              <Words text={versionWords} from={2} />
-            </span>
-          </h2>
-          <p className="whats-new-summary" data-testid="whats-new-summary">
-            {whatsNewSummary(found)}
-          </p>
-        </header>
-        {/*
-         * The changes scroll under the hero and over the foot; the list is a stop for Tab, so a
-         * long run of them scrolls from the keyboard too.
-         */}
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must take focus. */}
-        <section className="whats-new-scroll" tabIndex={0} aria-label="The changes">
-          <ol className="whats-new-list">
-            {found.changes.map((change, index) => (
-              <li
-                key={change.pull}
-                className="whats-new-change"
-                style={{ "--whats-new-row": index } as CSSProperties}
-                data-testid="whats-new-change"
-              >
-                <p>
-                  <span className="whats-new-statement">{change.head}</span>
-                  {change.rest ? ` ${change.rest}` : null}
-                </p>
-              </li>
-            ))}
-          </ol>
-          {found.more > 0 ? (
-            <p className="whats-new-more" data-testid="whats-new-more">
-              And {found.more} more {found.more === 1 ? "change" : "changes"}, on the changelog.
+      <div className="whats-new-card">
+        <span
+          className="whats-new-ghost"
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) setUp(true);
+          }}
+        >
+          <Ghost ref={ghost} look />
+        </span>
+        <div
+          className="whats-new-panel"
+          // What stands on the picture's blue takes its colour from Ghost's own theme.
+          style={look ? swatch("aura", "light") : undefined}
+          onAnimationEnd={(event) => {
+            if (closing && event.target === event.currentTarget) leaving.current();
+          }}
+        >
+          <div className="whats-new-close" data-over={look ? "" : undefined}>
+            <DialogClose label="Close What's new" onClick={() => close()} />
+          </div>
+          {look ? <NewLookPicture turned={turned} /> : null}
+          <header className="whats-new-hero">
+            <h2 id={title} className="whats-new-title">
+              <Words text="What's new" />{" "}
+              <span className="whats-new-tone">
+                <Words text={versionWords} from={2} />
+              </span>
+            </h2>
+            <p className="whats-new-summary" data-testid="whats-new-summary">
+              {whatsNewSummary(found)}
             </p>
+          </header>
+          {look ? (
+            <LookOffer
+              movedFrom={look.movedFrom}
+              api={setup}
+              onWorn={() => void ghost.current?.twirl()}
+            />
           ) : null}
-        </section>
-        <footer className="whats-new-foot">
-          <a
-            className="g-button g-button-ghost whats-new-changelog"
-            href={CHANGELOG_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            Full changelog
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </a>
-          <button
-            type="button"
-            className="g-button g-button-primary"
-            data-autofocus=""
-            data-testid="whats-new-done"
-            onClick={close}
-          >
-            Got it
-          </button>
-        </footer>
+          {/*
+           * The changes scroll under the hero and over the foot; the list is a stop for Tab, so a
+           * long run of them scrolls from the keyboard too.
+           */}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must take focus. */}
+          <section className="whats-new-scroll" tabIndex={0} aria-label="The changes">
+            <ol className="whats-new-list">
+              {found.changes.map((change, index) => (
+                <li
+                  key={change.pull}
+                  className="whats-new-change"
+                  style={{ "--whats-new-row": index } as CSSProperties}
+                  data-testid="whats-new-change"
+                >
+                  <p>
+                    <span className="whats-new-statement">{change.head}</span>
+                    {change.rest ? ` ${change.rest}` : null}
+                  </p>
+                </li>
+              ))}
+            </ol>
+            {found.more > 0 ? (
+              <p className="whats-new-more" data-testid="whats-new-more">
+                And {found.more} more {found.more === 1 ? "change" : "changes"}, on the changelog.
+              </p>
+            ) : null}
+          </section>
+          <footer className="whats-new-foot">
+            <a
+              className="g-button g-button-ghost whats-new-changelog"
+              href={CHANGELOG_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Full changelog
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+            {look && onTour ? (
+              <button
+                type="button"
+                className="g-button"
+                data-testid="whats-new-tour"
+                onClick={() => close(onTour)}
+              >
+                Take the new tour
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="g-button g-button-primary"
+              data-autofocus=""
+              data-testid="whats-new-done"
+              onClick={() => close()}
+            >
+              Got it
+            </button>
+          </footer>
+        </div>
       </div>
     </dialog>,
     document.body,

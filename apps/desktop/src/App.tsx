@@ -244,6 +244,14 @@ export function App({
     };
   }, [launchType, setUp]);
 
+  const closeWhatsNew = () => {
+    setWhatsNew(null);
+    // A record that could not be saved shows the card again on the next launch.
+    markSeen().catch((error: unknown) =>
+      console.error("Ghost: could not record what's new as seen", error),
+    );
+  };
+
   // Sounds stay silent until the app info says this window may make them (Linux without
   // GStreamer's plugins may not).
   const media = boot.status === "ready" && boot.info.media;
@@ -444,12 +452,12 @@ export function App({
           <WhatsNewCard
             found={whatsNew}
             onClose={() => {
-              setWhatsNew(null);
+              closeWhatsNew();
               restoreFocusSoon();
-              // A record that could not be saved shows the card again on the next launch.
-              markSeen().catch((error: unknown) =>
-                console.error("Ghost: could not record what's new as seen", error),
-              );
+            }}
+            onTour={() => {
+              closeWhatsNew();
+              setTourRequest({ id: String(Date.now()) });
             }}
           />
         ) : null}

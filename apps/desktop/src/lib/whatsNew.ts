@@ -1,4 +1,4 @@
-import { commands, type WhatsNewStatus } from "../bindings";
+import { commands, type ThemePreference, type WhatsNewStatus } from "../bindings";
 import { BEFORE_WHATS_NEW } from "./whatsNewBefore";
 import built from "./whatsNewData";
 
@@ -35,6 +35,13 @@ export interface WhatsNewData {
 /** The most changes the card lists; the rest are counted, with the changelog a click away. */
 export const SHOWN = 12;
 
+/**
+ * The version that gave Ghost the look it has (owner, 23 December 2026). The card that brings a
+ * copy to it, from whatever version before, shows that look and offers it to people on another
+ * theme, and offers the new tour (components/whatsNew/NewLook.tsx).
+ */
+export const NEW_LOOK = "0.30.0";
+
 /** What the card shows. */
 export interface WhatsNew {
   /** The version running now. */
@@ -45,6 +52,11 @@ export interface WhatsNew {
   readonly changes: readonly WhatsNewChange[];
   /** How many more new changes there are than it lists. */
   readonly more: number;
+  /**
+   * There when this update brought Ghost's look (`NEW_LOOK`): the theme it took the profile off,
+   * for the few that had the default before it.
+   */
+  readonly look: { readonly movedFrom: ThemePreference | null } | null;
 }
 
 type Reply<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
@@ -63,6 +75,15 @@ export type WhatsNewApi = {
   readonly status: () => Promise<WhatsNewStatus>;
   readonly seen: (changes: number[]) => Promise<unknown>;
 };
+
+const parts = (version: string) => version.split(/[.+-]/).slice(0, 3).map(Number);
+
+/** Whether one version came before another: `0.9.1` before `0.30.0`. */
+export function olderThan(version: string, other: string): boolean {
+  const [a, b] = [parts(version), parts(other)];
+  const at = a.findIndex((part, index) => part !== b[index]);
+  return at >= 0 && (a[at] ?? 0) < (b[at] ?? 0);
+}
 
 /**
  * What the card shows at this launch, or null when there is nothing new. The person has seen what
@@ -86,6 +107,11 @@ export function whatsNewFor(
     from: record !== null && record.version !== status.current ? record.version : null,
     changes,
     more: fresh.size - changes.length,
+    look:
+      !olderThan(status.current, NEW_LOOK) &&
+      (record === null || olderThan(record.version, NEW_LOOK))
+        ? { movedFrom: status.moved_from }
+        : null,
   };
 }
 
