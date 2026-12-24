@@ -36,6 +36,13 @@ struct ChatScreen: View {
     }
 }
 
+/// The foot of a chat: whether its end is in view, and how much of the screen stands over it
+/// (the message box, the keyboard).
+private nonisolated struct ChatFoot: Equatable {
+    let inView: Bool
+    let covered: CGFloat
+}
+
 private struct ChatContent: View {
     @Environment(\.style) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -334,11 +341,18 @@ private struct ChatContent: View {
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height <= geometry.containerSize.height
-                || geometry.visibleRect.maxY >= geometry.contentSize.height - 80
-        } action: { _, near in
-            atBottom = near
+        .onScrollGeometryChange(for: ChatFoot.self) { geometry in
+            ChatFoot(
+                inView: geometry.contentSize.height <= geometry.containerSize.height
+                    || geometry.visibleRect.maxY >= geometry.contentSize.height - 80,
+                covered: geometry.contentInsets.bottom)
+        } action: { before, now in
+            // The anchor above follows the chat's length and the screen's size, not what stands
+            // over the chat's foot. As that grows (a longer message, photos, the keyboard), an end
+            // that was in view stays in view.
+            let held = before.inView && now.covered > before.covered
+            if held { position.scrollTo(edge: .bottom) }
+            atBottom = now.inView || held
         }
         .onChange(of: chat.segments.last?.revision) {
             // Pinned to the newest words while they arrive, unless the person scrolled up to read.
@@ -361,6 +375,9 @@ private struct ChatContent: View {
         .animation(reduceMotion ? nil : .snappy, value: atBottom)
     }
 
+    /// What the pill on the message box says: the model and how hard it thinks, and the agent
+    /// until that is known. It is there before the chat is read: a pill that came with the chat
+    /// made the box grow over the chat's last line.
     private func chip(_ chat: ChatStore) -> String? {
         guard let session = chat.snapshot?.session else { return nil }
         let parts = [session.model, session.effort].compactMap { $0 }.filter { !$0.isEmpty }
