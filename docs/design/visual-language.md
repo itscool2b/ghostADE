@@ -178,6 +178,7 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 - **What is chosen** wears `--g-chosen` and ink words in medium. In a segmented control, tabs, a sidebar and the answers to a question the fill slides to the next choice. The tick of a box and the dot of a radio stand up as they are chosen and fold away again. Where a fill would take small text under 4.5:1, the chosen one takes the rim instead.
 - **Menus** are the raised layer at 14px with 30px rows, solid, and grow out of the button that opened them. A row's note stands beside its name in grey. The chosen option wears `--g-chosen` and a tick in the thin blue. A search in a menu is its first line, from edge to edge, never a box inside the box.
 - **Dialogs** are 20px, open on the control they are for (`data-autofocus`: a form's first field) and never on the close button, keep their answers in view while they scroll, and stand over a scrim that covers the window. Escape closes the one in front. One that would lose something typed asks first.
+- **A dialog holds its place.** It opens whole, in the middle of the window, and its top stays where it was for as long as it is open: an error, a field or a preview comes under what was there. It goes up only when there is no room left below it. One that changes a lot, in steps or with long results (`.g-dialog-stepped`), opens about an eighth of the window from the top, where each step has its room. Its foot glides to where a step puts it, and its buttons go with it.
 - **Fields.** The label is quiet and stands 6px over the field; a focused field is one crisp line in the focus colour on its own edge; a field's one action sits beside it.
 
 ### The message box
@@ -209,7 +210,7 @@ Styling:
 - **Tokens only.** Colour, space, size, radius, type, weight and time come from the tokens. `pnpm lint` refuses the rest (`.github/scripts/check-styles.mjs`).
 - **Shared parts only.** A page is made of the parts under [Shared foundation](#shared-foundation). A part that is missing is added there, once, and never drawn a second time beside the page that needs it.
 - **Every state is drawn**: loading, empty, error, off, busy and done, long text, and the smallest window (960 by 640).
-- **Nothing moves by itself.** A page appears once it is whole. No answer that comes later pushes aside what was already drawn, and what only the network knows stands last.
+- **Nothing moves by itself.** A page, a dialog and a surface over the window appear once they are whole. No answer that comes later pushes aside what was already drawn, and what only the network knows stands last. That something is still coming is said only when it takes long enough to wonder about.
 - **Both appearances, three themes**: Ghost, one other colorway and one agent's theme, light and dark.
 - **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, and the line under the head of a page that scrolls by keys.
 - **A still form.** What moves is whole and readable without motion.
@@ -250,12 +251,13 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | `.g-tabs`, `.g-segmented` | a row of choices, the chosen one a flat pill; tabs have no track and may hold a count |
 | `.g-choice`, `-picture` | a choice among a few, each a card with its name and one line, or its picture |
 | `.g-meter`, `.g-progress` | how much is used or done; a travelling line for a wait of unknown length |
+| `.g-slow` | words that say something is coming: they have their room at once and are drawn after 300ms |
 | `.g-steps`, `.g-numbered` | where a stepped dialog stands; things to do in order |
 | `.g-plate` | something shown to be read or scanned, such as a pairing code |
 | `.g-sheet` | a text being edited: its name and size at the head, what happened and its actions at the foot |
 | `.g-switch`, `.g-input`, `.g-select`, `.g-menu`, `.g-dialog`, `.g-tooltip`, `.g-keycap`, `.g-copy` | the controls |
 
-The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
+The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `Modal` (the frame of a dialog: its title and close button, a body that scrolls, its answers held at the foot), `useWhole` and `Awaited` (a part says that it waits for its first answers, and the page, dialog or surface it is in is drawn once it has them, after 150ms at the latest), `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
 
 No surface blurs what is behind it. No box larger than 40% of the window casts a soft shadow, since a window painted by the processor paints it again with every change inside. No filled layer covers the whole window but a dialog's scrim. `check-layout.mjs` holds all three.
 
@@ -419,8 +421,8 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 
 ## Motion and accessibility
 
-- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, whose one row grows as it opens. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
-- **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening.
+- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, whose one row grows as it opens, and a dialog, whose foot glides to where a step puts it. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
+- **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening. A wait is put into words after 300.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
 - **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.

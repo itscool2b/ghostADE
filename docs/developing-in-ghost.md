@@ -302,15 +302,25 @@ Before a change that people can see is merged:
 7. **Nothing moves by itself.** A view opens before its answers are here, and what an answer
    brings must not push aside what a person is already looking at. What the window knows is there
    from the first frame: the preferences it read last (`setupApi.last`), how the account stood,
-   whether answers can be read aloud. A page of Settings is laid out at once and drawn when the
-   parts that say so (`useWhole` in `SettingsPane.tsx`) have their first answers, a frame or two
-   later and never more than 150 ms; meanwhile what it was opened at is held in view
-   (`lib/keepInView.ts`). What only the network knows stands last, with nothing under it. Waiting
-   is put into words only once it is long enough to wonder about (`useLasting`). A line that comes
+   whether answers can be read aloud. What is opened again starts from what it showed and is read
+   again behind that (`lib/last.ts`: a chat's repository, a project's board, a message's pictures).
+   The rest is waited for, not made room for: a page of Settings, a dialog and a surface over the
+   window are laid out at once and drawn when their parts have their first answers, a frame or two
+   later and never more than 150 ms (`components/whole.tsx`). A part says `useWhole(ready)`,
+   `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
+   `Modal` `waits`. Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
+   What only the network knows stands last, with nothing under it.
+   A dialog keeps its top for as long as it is open (`chat/dialogPlace.ts`), so whatever comes in
+   it comes under what was there, and its foot glides to another height by itself. One that changes
+   a lot takes `.g-dialog-stepped`, which opens it near the window's top, where it has the room.
+   That something is coming is said only once it is long enough to wonder about: `.g-slow` where
+   the words have their room in any case, `useLasting` where they would bring it. A line that comes
    or goes while a program starts lies on its terminal, not above it: above it the terminal changes
    size, the program is told, and a shell writes its prompt again.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
-   the app does, and `check-settings-navigation.mjs` and `check-opening.mjs` ask before every frame
+   the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
+   history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
+   a workspace. `check-settings-navigation.mjs` and `check-opening.mjs` ask before every frame
    whether anything is laid out elsewhere than it was. The engine's own `layout-shift` entries, which
    the development build's window gives over DevTools, are a first look and no verdict: they also
    name what was laid out but not drawn yet.
@@ -338,12 +348,13 @@ Before a change that people can see is merged:
     appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
     corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
     a box of paths, arguments or commands says `spellCheck={false}` itself.
-11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
-    nothing dense fades over something dense. A list whose rows come and go stands beside a
-    `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What is moved
-    from code goes by `send` (`lib/send.ts`), never by `animate` itself: Chromium can otherwise leave
-    it dead to the pointer and the keyboard once a dialog has been open between two of its ways. The
-    style gate refuses the bare call. What moves stays whole and readable under reduced motion. After a change to how the app moves, set
+11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, but
+    for a fold's one row and a dialog's height, and nothing dense fades over something dense. A list
+    whose rows come and go stands beside a `MakeRoom` (`components/MakeRoom.tsx`), so the other rows
+    glide to their places. What is moved from code goes by `send` (`lib/send.ts`), never by `animate`
+    itself: Chromium can otherwise leave it dead to the pointer and the keyboard once a dialog has
+    been open between two of its ways. The style gate refuses the bare call. What moves stays whole
+    and readable under reduced motion. After a change to how the app moves, set
     `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
     from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
     frames in a dozen things a person does all day. CI does not run it, since a shared runner's
