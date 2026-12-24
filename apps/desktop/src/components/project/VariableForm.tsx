@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectEnvEntry, ProjectEnvironment } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import {
@@ -65,7 +65,8 @@ export function VariableForm({
   const nameField = useRef<HTMLInputElement>(null);
   const valueField = useRef<HTMLInputElement>(null);
   // Replacing starts in the value; adding with a value already there (a pasted key) in the name.
-  useEffect(() => {
+  // The dialog shows the form once the project is read: it has the keyboard from its first frame.
+  useLayoutEffect(() => {
     (replacing ? valueField : nameField).current?.focus();
   }, [replacing]);
   const dirty = value !== "" || (!replacing && name.trim() !== "");
