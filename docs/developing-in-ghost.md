@@ -235,11 +235,13 @@ brings up in the window and what its end puts back. `Tour.tsx` holds the offer, 
 layer over the window, `Flight.tsx` goes from stop to stop, and `StopCard.tsx` is a stop's card.
 `stage.ts` moves the light, the ghost and the card together, a frame at a time, and `sight.ts` reads
 where a control is and what it has opened. `lib/tour/stand.ts` is where the ghost and the card
-stand, tested without a window; how the ghost flies is the design system's (`ghostFlier` in
-`packages/ui`). The stops a profile has seen are `tour_seen` in its setup preferences
-(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. How far
-each chapter was walked is kept on the computer, for each profile (`lib/tour/progress.ts`). Setup
-hands the ghost to the tour where it last stood (`lib/tour/handover.ts`).
+stand, tested without a window: off the control, the box it is part of and the list a step asks to
+have opened, whose size `sight.ts` knows beforehand, so nothing moves as it opens. How the ghost
+flies is the design system's (`ghostFlier` in `packages/ui`). The stops a profile has seen are
+`tour_seen` in its setup preferences (`crates/ghost-core/src/onboarding.rs`), which accepts only
+stop names and only ever grows. How far each chapter was walked is kept on the computer, for each
+profile (`lib/tour/progress.ts`). Setup hands the ghost to the tour where it last stood
+(`lib/tour/handover.ts`).
 
 ## Looks
 
@@ -288,7 +290,9 @@ Before a change that people can see is merged:
    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
    which works wherever the keyboard is, and what may stop the turn is decided in one place
    (`lib/chat/turnEscape.ts`). The keyboard goes to a web page only through what the person does
-   in Ghost's own window, never because the page asks, and never while they type in the chat.
+   in Ghost's own window, never because the page asks, and never while they type in the chat. A page
+   of the browser is a window of its own and keeps the keyboard when it is hidden, so what opens in
+   front of one takes the focus: `BrowserPanel` then asks the keyboard back for it.
 8. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
    nothing dense fades over something dense. What moves stays whole and readable under reduced
    motion. After a change to how the app moves, set
