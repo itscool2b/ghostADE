@@ -107,7 +107,8 @@
   transform: translate(-50%, -50%);
 }
 
-.agent-connect-hub > .g-ghost {
+/* Its box is the grid's item: were the living ghost, the page would be laid out at each of its frames. */
+.agent-connect-ghost {
   width: 42px;
 }
 

@@ -128,7 +128,9 @@ export function AgentConnect({ agents }: { readonly agents: readonly ConnectAgen
         })}
       </svg>
       <div className="agent-connect-hub">
-        <Ghost look />
+        <span className="agent-connect-ghost">
+          <Ghost look />
+        </span>
       </div>
       {shown.map((agent, index) => {
         const place = places[index] ?? HUB;
