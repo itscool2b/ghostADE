@@ -19,6 +19,16 @@ const openWork = async (page) => {
   for (let left = await closed.count(); left > 0; left -= 1) await closed.first().click();
 };
 
+/**
+ * A reader's way to the top: their wheel, then the jump. Without the wheel a page of history that
+ * is still settling (up to 200 ms, longer on a busy machine) puts its own reading position back.
+ */
+const toTop = (log) =>
+  log.evaluate((node) => {
+    node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
+    node.scrollTop = 0;
+  });
+
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -2173,9 +2183,7 @@ async function inspect(engine, launcher) {
       await transcript.evaluate((node) => document.activeElement === node),
       "jump to latest lost keyboard focus",
     );
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(transcript);
     const firstLoaded = page.locator('[data-test-turn-id="history-250"][data-part="0"]');
     await firstLoaded.waitFor();
     await page.waitForTimeout(300);
@@ -2188,9 +2196,7 @@ async function inspect(engine, launcher) {
       beforePrepend && afterPrepend && Math.abs(beforePrepend.y - afterPrepend.y) < 3,
       "loading earlier history moved the text being read",
     );
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(transcript);
     await page.locator('[data-test-turn-id="history-0"]').first().waitFor();
     const revealed = await page.evaluate(async () => {
       const { revealTranscriptItem } = await import("/src/lib/smokePage.ts");
@@ -2199,9 +2205,7 @@ async function inspect(engine, launcher) {
     });
     assert.equal(revealed.connected, true, "older-item reveal returned a detached snapshot");
     assert.match(revealed.text ?? "", /Review 21:/);
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(transcript);
     await page.locator('[data-test-turn-id="history-0"]').first().waitFor();
     assert.ok(
       (await page.locator('[data-testid="segment"]').count()) < 30,
@@ -2229,9 +2233,7 @@ async function inspect(engine, launcher) {
     await page.goto(`${url}/?preview=history-question`);
     await page.getByTestId("question-input").fill("Keep this unsent answer");
     await page.getByTestId("composer-input").focus();
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     await page.waitForTimeout(300);
     assert.equal(
       await page.getByTestId("question-input").inputValue(),
@@ -2268,10 +2270,7 @@ async function inspect(engine, launcher) {
       .locator("details");
     await lastTool.locator("summary").click();
     await page.getByTestId("composer-input").focus();
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     // Unmounting follows the next layout pass; under load WebKit can take longer than a fixed sleep.
     await lastTool.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
     assert.equal(await lastTool.count(), 0, "old tool remained mounted");
@@ -2287,10 +2286,7 @@ async function inspect(engine, launcher) {
       null,
       "tool disclosure choice was forgotten",
     );
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     await group.waitFor();
     assert.equal(await group.getAttribute("aria-expanded"), "true");
     await page.getByTestId("transcript").evaluate((node) => {
@@ -2324,9 +2320,7 @@ async function inspect(engine, launcher) {
     for (const mode of ["partial-history", "partial-message"]) {
       await page.goto(`${url}/?preview=${mode}`);
       await page.locator('[data-test-phase="live"]').waitFor();
-      await page.getByTestId("transcript").evaluate((node) => {
-        node.scrollTop = 0;
-      });
+      await toTop(page.getByTestId("transcript"));
       const partial = page.getByText(/^Paragraph 40:/).first();
       await partial.waitFor();
       await page.waitForTimeout(300);
