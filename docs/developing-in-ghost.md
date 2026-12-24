@@ -834,11 +834,13 @@ page, New chat was blank, and a chat stood at the window's left edge.
   comes after it on the page is drawn: the bar, the ghost and the next part were gone in 17.4 and 18.2
   while the hand-off was on screen. `input.sr-only` has `appearance: none`, and the suite asks.
 - **`text-wrap: balance`** gives a text a line too many in 18 when boxes stand among its words: an
-  icon, a word that comes in by itself, a link with an arrow. The website's longest sentence was 155px
-  higher than its lines on a phone. Such a text is balanced inside `@supports (field-sizing: content)`,
-  which is 26 and later. A picture lays the page out again and hides it: read the height instead. In
-  the app New chat opened with its title in two lines and jumped. That title, What's new's and a
-  paragraph of Settings with a button in it are not balanced at all, and `check-layout.mjs` asks.
+  icon, a word that comes in by itself, a link, a button. The website's longest sentence was 155px
+  higher than its lines on a phone, New chat opened with its title in two lines and jumped to one,
+  and 33 lines of Settings stood in one line more than they need (`check-layout.mjs` asks).
+  In the app a sheet says `text-wrap: var(--g-balance)`, a token that balances from 26 on
+  (`@supports (field-sizing: content)`) and wraps as it comes before; the style gate refuses the
+  plain word. On the website, where every text is written by hand, one with such a box is balanced
+  inside that `@supports`. A picture lays the page out again and hides it: read the heights.
 - **A box that hides what is over its edge** has room, up to 18, for its own padding beside a part that
   reaches over it, and whatever takes the focus in there slides the whole box: a new step of Link a bot
   stood 24px to the left of its dialog. With `overflow: clip` there is nothing to slide.

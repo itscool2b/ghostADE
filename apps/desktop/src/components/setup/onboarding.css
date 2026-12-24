@@ -324,7 +324,7 @@
 .setup-welcome .setup-lead {
   max-width: 400px;
   margin-bottom: var(--g-space-24);
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 .setup-looks {

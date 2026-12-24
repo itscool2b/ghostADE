@@ -54,7 +54,7 @@
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;

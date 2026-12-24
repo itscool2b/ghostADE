@@ -491,7 +491,7 @@ textarea.remote-secret {
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 .remote-signin > p + p,

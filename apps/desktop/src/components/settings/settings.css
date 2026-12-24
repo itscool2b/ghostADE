@@ -125,7 +125,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 /* About's head: the logo, the name and the version in mono. */
@@ -200,6 +200,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
+  text-wrap: var(--g-balance);
 }
 
 /* A card sits 12px under what names it; the first thing on a page sits under the head. */
@@ -282,7 +283,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 .settings-row > .settings-control {
@@ -331,12 +332,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
-}
-
-/* Not with a button among its words: macOS 15's WebKit breaks a balanced paragraph at every button,
-   even where all of it fits in a line. */
-:is(.settings-lead, .settings-footnote):not(:has(button)) {
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 /* A quiet line inside a row, under its label. */

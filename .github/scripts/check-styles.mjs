@@ -953,13 +953,17 @@ export function lintUndefined(css, file, defined) {
  *   window's edge). It stands in `@supports (scrollbar-width: thin)`, which came with 18.2, beside
  *   a plain measure for the rest. A multiple of a plain length (the site's --pt) is rounded right;
  * - a colour that fades to `transparent` goes through black in WebKitGTK before 2.46, and leaves a
- *   grey band on white. It ends in 1% of itself instead. A mask has no colour, so its fades may.
+ *   grey band on white. It ends in 1% of itself instead. A mask has no colour, so its fades may;
+ * - a balanced text with a box among its words, a link or a button, gets a line too many in 18. In
+ *   the app any line may have one, so it says `var(--g-balance)`, which knows; the website's pages
+ *   are written by hand, and its suite measures them.
  */
 const MIXED_INK = /color-mix\([^;{}]*\bcurrentcolor\b/i;
 const ROUNDED = /\bround\((?!\s*[\d.]+\s*\*\s*var\(--pt\)\s*,)/i;
 const MIX = /color-mix\((?:[^()]|\([^()]*\))*\)/gi;
 const FADED = /^(?!-?[\w-]*mask)[^:]+:.*gradient\((?:.*,)?\s*transparent\s*[,)]/is;
 const SINCE_18_2 = /^@supports[^{]*\(\s*scrollbar-width\s*:\s*thin\s*\)/i;
+const BALANCED = /^text-wrap(?:-style)?\s*:\s*balance\b/i;
 
 /** The declarations of one stylesheet that an older WebKit cannot take. */
 export function lintOlder(css, file) {
@@ -982,6 +986,9 @@ export function lintOlder(css, file) {
         : []),
       ...(FADED.test(declaration.replace(MIX, ""))
         ? ["a fade to transparent goes through black in WebKitGTK before 2.46"]
+        : []),
+      ...(BALANCED.test(declaration) && !file.startsWith("apps/web/")
+        ? ["a balanced text with a link in it is a line too high in WebKit 18: var(--g-balance)"]
         : []),
     ];
     for (const problem of problems)

@@ -238,6 +238,8 @@
   --g-leading-statement-lg: 36px;
   --g-tracking-statement-lg: -0.03em;
   --g-weight-statement: 500;
+  /* Lines of one length, where the engine draws them right: see the end of the springs. */
+  --g-balance: wrap;
   --g-text-code: 13px;
   --g-leading-code: 20px;
   --g-text-code-inline: 0.9em; /* inline code, relative to the sentence around it */
@@ -710,6 +712,16 @@
       1.001 90%,
       1
     );
+  }
+}
+
+/*
+ * WebKit 18 (macOS 15) gives a balanced text a line too many when a box stands among its words, a
+ * link or a button, until something lays it out again. `field-sizing` is what it knows from 26 on.
+ */
+@supports (field-sizing: content) {
+  :root {
+    --g-balance: balance;
   }
 }
 

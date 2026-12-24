@@ -191,7 +191,7 @@
   line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-heading);
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 .tour-head > .tour-title {

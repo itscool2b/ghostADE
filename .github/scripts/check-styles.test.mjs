@@ -358,6 +358,10 @@ test("what an older WebKit cannot take fails, on the website too", async () => {
     .edge { -webkit-mask-image: linear-gradient(transparent, black 3px); mask-image: linear-gradient(transparent, black 3px); }`),
     [],
   );
+  // Lines of one length: the app's token knows where they are right.
+  assert.equal(older(".lead { text-wrap: balance; }").length, 1);
+  assert.deepEqual(older(".lead { text-wrap: var(--g-balance); }"), []);
+  assert.deepEqual(lintOlder(".lead { text-wrap: balance; }", "apps/web/app/styles/x.css"), []);
 });
 
 test("eyebrows fail wherever they hide", async () => {

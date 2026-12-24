@@ -136,7 +136,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-variant-numeric: tabular-nums;
-  text-wrap: balance;
+  text-wrap: var(--g-balance);
 }
 
 .overlay-actions {
