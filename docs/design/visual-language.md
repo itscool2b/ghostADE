@@ -188,7 +188,7 @@ The raised layer at 20px, room for two lines, one calm row of controls under the
 
 ### The sidebar
 
-256px, or a 56px rail. New chat and Search at the top; Dashboard, Software Factory while it is on, Automations and Customize under them; then the chats, which scroll alone; the living ghost, the bell and Settings at the foot.
+256px, or a 56px rail. New chat and Search at the top, New chat in the chosen fill while its page is open; Dashboard, Software Factory while it is on, Automations and Customize under them; then the chats, which scroll alone; the living ghost, the bell and Settings at the foot.
 
 - Needs you comes first, then the projects, newest first. Renaming a project or working in a chat moves nothing.
 - Rows are 30px. Fine curved lines tie a project to its chats. The open chat wears `--g-chosen` and medium weight, and the fill slides to the next one opened. The agent's mark shows under the hand and to the keyboard, and always in the rail.
@@ -249,7 +249,7 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | `.g-sheet` | a text being edited: its name and size at the head, what happened and its actions at the foot |
 | `.g-switch`, `.g-input`, `.g-select`, `.g-menu`, `.g-dialog`, `.g-tooltip`, `.g-keycap`, `.g-copy` | the controls |
 
-The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage` and `ThemeWindow`.
+The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
 
 No surface blurs what is behind it. No box larger than 40% of the window casts a soft shadow, since a window painted by the processor paints it again with every change inside. No filled layer covers the whole window but a dialog's scrim. `check-layout.mjs` holds all three.
 
@@ -403,7 +403,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 
 `apps/ios`, native SwiftUI ([ios-app.md](../ios-app.md)). It takes the remote page's surfaces and wears iOS's own chrome round them.
 
-- **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. The desktop's rule against translucency does not reach the app's chrome; leave it.
+- **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. In light a card is white with an edge, and a list's rows, which have none, are a solid step off the white they stand on. The desktop's rule against translucency does not reach the app's chrome; leave it.
 - **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too.
 - **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status words are the remote page's.
 - **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The launch screen is Ghost's own window in each appearance.
@@ -415,6 +415,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
+- **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
 - **Loops** are few, share one clock, and stop when hidden or off screen. Nothing loops beside text that is being read.

@@ -294,8 +294,9 @@ Before a change that people can see is merged:
    of the browser is a window of its own and keeps the keyboard when it is hidden, so what opens in
    front of one takes the focus: `BrowserPanel` then asks the keyboard back for it.
 8. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
-   nothing dense fades over something dense. What moves stays whole and readable under reduced
-   motion. After a change to how the app moves, set
+   nothing dense fades over something dense. A list whose rows come and go stands beside a
+   `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
+   whole and readable under reduced motion. After a change to how the app moves, set
    `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
    from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
    frames in a dozen things a person does all day. CI does not run it, since a shared runner's
