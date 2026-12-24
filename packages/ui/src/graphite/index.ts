@@ -15,6 +15,13 @@ export { BOTS, type BotId, type BotKind, botNamed } from "./bots";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
 export { Ghost, type GhostHandle, GhostLine, type GhostProps } from "./Ghost";
 export {
+  type FlyOptions,
+  type GhostFlier,
+  ghostFlier,
+  perchIn,
+  poseIn,
+} from "./ghostFlier";
+export {
   bezierEase,
   type FlightOptions,
   type FlightPoint,
