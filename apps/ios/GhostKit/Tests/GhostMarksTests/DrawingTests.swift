@@ -20,7 +20,7 @@ struct DrawingTests {
                 #expect((0...12).contains(line.turn), "\(drawing)")
             }
         }
-        #expect(GhostDrawing.lineWidth == 1.5 && GhostDrawing.width == 168)
+        #expect(GhostDrawing.lineWidth == 1.5 && GhostDrawing.width == 132)
     }
 
     @Test("the ghost is at home in every drawing, inside its box and large enough for its own eyes")
