@@ -28,6 +28,9 @@ export const GHOST_RATIO = LOGO_VIEWBOX[1] / LOGO_VIEWBOX[0];
 const NEAR = 24;
 /** How long it lingers in a loop, in ms. */
 const LOOP_MS = 520;
+/** The share of the way at which a loop begins, and the share it takes. */
+const LOOP_FROM = 0.18;
+const LOOP_FOR = 0.6;
 
 const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(Math.max(low, high), value));
@@ -82,10 +85,35 @@ function bend(from: FlightPoint, to: FlightPoint, across: number, most: number):
   return { x: middle.x + (dy / way) * bow, y: middle.y - (dx / way) * bow };
 }
 
-/** How wide the loop is: a share of the way, and never higher than the room over it. */
+/** A point of the arc between two places that bends round `by`. */
+const arc = (from: FlightPoint, by: FlightPoint, to: FlightPoint, at: number): FlightPoint => ({
+  x: (1 - at) ** 2 * from.x + 2 * (1 - at) * at * by.x + at * at * to.x,
+  y: (1 - at) ** 2 * from.y + 2 * (1 - at) * at * by.y + at * at * to.y,
+});
+
+/** How wide a loop is, from its middle: a share of the way, within bounds. */
 function loopOf(from: FlightPoint, to: FlightPoint): number {
   const way = Math.hypot(to.x - from.x, to.y - from.y);
   return clamp(way * 0.12, 28, 84);
+}
+
+/** How far round its loop the ghost is so much of the way, from 0 to a whole turn in radians. */
+function turned(at: number): number {
+  const round = clamp((at - LOOP_FROM) / LOOP_FOR, 0, 1);
+  return 2 * Math.PI * round * round * (3 - 2 * round);
+}
+
+/**
+ * Whether a loop so wide stays under the window's top from its first moment to its last. It is asked
+ * of the whole flight, never of the moment: a loop that changed its mind on the way would jump.
+ */
+function roomOver(from: FlightPose, by: FlightPoint, to: FlightPose, wide: number): boolean {
+  for (let step = 1; step < 12; step += 1) {
+    const at = LOOP_FROM + (LOOP_FOR * step) / 12;
+    const half = (mix(from.size, to.size, at) * GHOST_RATIO) / 2;
+    if (arc(from, by, to, at).y - wide * (1 - Math.cos(turned(at))) < half) return false;
+  }
+  return true;
 }
 
 /**
@@ -104,15 +132,13 @@ export function flightPose(
   if (Math.hypot(to.x - from.x, to.y - from.y) < NEAR)
     return { x: mix(from.x, to.x, at), y: mix(from.y, to.y, at), size };
   const by = bend(from, to, across, bow);
-  const x = (1 - at) ** 2 * from.x + 2 * (1 - at) * at * by.x + at * at * to.x;
-  const y = (1 - at) ** 2 * from.y + 2 * (1 - at) * at * by.y + at * at * to.y;
+  const { x, y } = arc(from, by, to, at);
   if (!loop) return { x, y, size };
-  const round = clamp((at - 0.18) / 0.6, 0, 1);
-  const turn = 2 * Math.PI * round * round * (3 - 2 * round);
+  const turn = turned(at);
   const wide = loopOf(from, to);
   const way = to.x >= from.x ? 1 : -1;
   // It climbs into the loop, unless the window's top is in the way: then it dives into it.
-  const over = y - wide * 2 - (size * GHOST_RATIO) / 2 > 0 ? 1 : -1;
+  const over = roomOver(from, by, to, wide) ? 1 : -1;
   return {
     x: x + wide * Math.sin(turn) * way,
     y: y - wide * (1 - Math.cos(turn)) * over,
