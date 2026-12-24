@@ -1,0 +1,206 @@
+/**
+ * The row of windows under the agents' names (Agents.tsx): one element, moved by one transform. It
+ * goes round, so there is always a window on both sides of the one in the middle, and the way from
+ * any window to any other is never longer than half of them. It rests where its stylesheet puts it
+ * for `--at`, and everything on the way there is an animation that ends exactly on that place, so
+ * nothing has to be put right once it has landed.
+ */
+
+/** By itself it sets off gently (--s-camera); after a hand it answers at once (--s-glide). */
+const CAMERA = "cubic-bezier(0.5, 0, 0.12, 1)";
+const GLIDE = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** How long the next window takes to come, and what each one further adds, in ms. */
+const STEP_MS = 800;
+const MORE_MS = 110;
+/** By itself it takes its time, and after a flick it is moving already. */
+const OWN_MS = 1000;
+const FLICK_MS = 560;
+/** How much faster it finishes the way it is on when it is wanted somewhere else. */
+const HURRY = 3;
+/** How far sideways a finger or a pressed pointer goes before the row follows it, in px. */
+const SLACK = 6;
+/** Let go of faster than this, in px a ms, it goes on to the next window however short the way. */
+const FLUNG = 0.35;
+
+export interface Reel {
+  /** Brings a window to the middle, as soon as what is moving has come to rest. */
+  go(to: number, how?: { itself?: boolean }): void;
+  /** Stands still where it belongs, now: the room has changed. */
+  settle(): void;
+  /** Takes its hands off the row. */
+  leave(): void;
+}
+
+/**
+ * `room` is what the row runs through and `first` the window in the middle of it. `calm` says that
+ * nobody wants to see it move, `held` hears a hand take hold of it and let go, and `picked` which
+ * window it was let go at.
+ */
+export function reel(
+  room: HTMLElement,
+  row: HTMLElement,
+  first: number,
+  on: { calm(): boolean; held(is: boolean): void; picked(at: number): void },
+): Reel {
+  const windows = Array.from(row.children).filter((node) => node instanceof HTMLElement);
+  const count = windows.length;
+  /** The place in the middle. A row that goes round has a place before the first and one after the last. */
+  let at = first;
+  let flight: Animation | undefined;
+  /** Where it is wanted once it has landed. */
+  let next: { to: number; itself: boolean } | undefined;
+
+  const windowAt = (place: number) => ((place % count) + count) % count;
+  const step = () => (windows[1]?.offsetLeft ?? 0) - (windows[0]?.offsetLeft ?? 0);
+  /** How many windows show at each side of the one in the middle. */
+  const beside = () => {
+    const free = (room.clientWidth - (windows[0]?.offsetWidth ?? 0)) / 2;
+    return Math.max(1, Math.ceil(free / (step() || 1)));
+  };
+  /** Every window in the place it has when the row's places begin at `from`. */
+  const lay = (from: number) => {
+    for (const [index, each] of windows.entries()) {
+      const round = (from + windowAt(index - from) - index) / count;
+      each.style.translate = round ? `calc(var(--step) * ${round * count}) 0` : "none";
+    }
+  };
+  const rest = (place: number) => {
+    at = place;
+    row.style.setProperty("--at", String(place));
+  };
+  /** Where the row is, in px. */
+  const now = () => new DOMMatrixReadOnly(getComputedStyle(row).transform).m41;
+  const halt = () => {
+    if (flight) flight.onfinish = null;
+    flight?.cancel();
+    flight = undefined;
+  };
+  /** Slides from a place, in px, to the one it now rests at. */
+  const slide = (from: number, duration: number, easing: string) => {
+    flight = row.animate(
+      [{ transform: `translateX(${from}px)` }, { transform: `translateX(${-at * step()}px)` }],
+      { duration, easing },
+    );
+    flight.onfinish = () => {
+      flight = undefined;
+      const then = next;
+      next = undefined;
+      if (then) go(then.to, then);
+    };
+  };
+
+  const go = (to: number, { itself = false }: { itself?: boolean } = {}) => {
+    if (flight) {
+      next = to === windowAt(at) ? undefined : { to, itself };
+      if (next) flight.updatePlaybackRate(HURRY);
+      return;
+    }
+    const from = windowAt(at);
+    if (to === from) return;
+    // The shorter way round.
+    const ahead = windowAt(to - from);
+    const steps = ahead * 2 > count ? ahead - count : ahead;
+    if (on.calm() || !row.animate) {
+      lay(to - beside() - 1);
+      rest(to);
+      return;
+    }
+    lay(Math.min(from, from + steps) - beside());
+    rest(from + steps);
+    const ms = (itself ? OWN_MS : STEP_MS) + (Math.abs(steps) - 1) * MORE_MS;
+    slide(-from * step(), ms, itself ? CAMERA : GLIDE);
+  };
+
+  /** Where the hand took hold, where the row was then, and the hand's last places. */
+  let hold: { id: number; x: number; y: number; from: number; moves: [number, number][] } | null =
+    null;
+  let dragging = false;
+
+  const take = (event: PointerEvent) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    hold = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      from: 0,
+      moves: [[event.timeStamp, event.clientX]],
+    };
+  };
+  const follow = (event: PointerEvent) => {
+    if (!hold || event.pointerId !== hold.id) return;
+    const by = event.clientX - hold.x;
+    if (!dragging) {
+      if (Math.abs(by) < SLACK || Math.abs(by) < Math.abs(event.clientY - hold.y)) return;
+      hold.from = now();
+      hold.x = event.clientX;
+      next = undefined;
+      halt();
+      lay(Math.round(-hold.from / step()) - Math.floor(count / 2));
+      dragging = true;
+      room.setPointerCapture(hold.id);
+      room.toggleAttribute("data-dragged", true);
+      on.held(true);
+    }
+    hold.moves = [...hold.moves.slice(-4), [event.timeStamp, event.clientX]];
+    row.style.transform = `translateX(${hold.from + event.clientX - hold.x}px)`;
+  };
+  const drop = (event: PointerEvent) => {
+    if (!hold || event.pointerId !== hold.id) return;
+    const { moves } = hold;
+    hold = null;
+    if (!dragging) return;
+    dragging = false;
+    dropped = event.timeStamp;
+    room.toggleAttribute("data-dragged", false);
+    const from = now();
+    const [then, was] = moves[0] ?? [event.timeStamp, event.clientX];
+    const speed = (event.clientX - was) / Math.max(1, event.timeStamp - then);
+    const flung = event.type === "pointerup" && Math.abs(speed) > FLUNG;
+    // On in the way of the flick, or to whichever window is nearest.
+    const place = -from / step();
+    const to = flung ? (speed < 0 ? Math.ceil(place) : Math.floor(place)) : Math.round(place);
+    row.style.transform = "";
+    rest(to);
+    if (!on.calm()) slide(from, FLICK_MS, GLIDE);
+    on.held(false);
+    on.picked(windowAt(to));
+  };
+  /** What a hand let go of is not what it pressed. */
+  let dropped = Number.NEGATIVE_INFINITY;
+  const pressed = (event: MouseEvent) => {
+    if (event.timeStamp - dropped > 60) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  lay(at - Math.floor(count / 2));
+  rest(at);
+  room.addEventListener("pointerdown", take);
+  room.addEventListener("pointermove", follow);
+  room.addEventListener("pointerup", drop);
+  room.addEventListener("pointercancel", drop);
+  room.addEventListener("click", pressed, true);
+  return {
+    go,
+    settle: () => {
+      const then = next;
+      next = undefined;
+      halt();
+      if (then) {
+        lay(then.to - Math.floor(count / 2));
+        rest(then.to);
+      }
+    },
+    leave: () => {
+      halt();
+      room.removeEventListener("pointerdown", take);
+      room.removeEventListener("pointermove", follow);
+      room.removeEventListener("pointerup", drop);
+      room.removeEventListener("pointercancel", drop);
+      room.removeEventListener("click", pressed, true);
+      row.style.removeProperty("--at");
+      row.style.transform = "";
+      for (const each of windows) each.style.translate = "";
+    },
+  };
+}

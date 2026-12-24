@@ -41,18 +41,6 @@ export const AGENT_OPTIONS = AGENT_BRAND_IDS.map((id) => ({
   label: id === "generic" ? "Any agent that speaks ACP" : AGENT_BRANDS[id].name,
 }));
 
-/** The agent's mark, or a plus for any agent that speaks ACP. */
-export function AgentGlyph({ agent, size = 28 }: { agent: AgentBrandId; size?: number }) {
-  if (agent !== "generic") return <SpriteMark agent={agent} size={size} />;
-  return (
-    <span aria-hidden="true">
-      <svg width="24" height="24" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-        <path d="M6 1.5v9M1.5 6h9" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-    </span>
-  );
-}
-
 const symbolId = (agent: string) => `agent-logo-${agent}`;
 
 /**

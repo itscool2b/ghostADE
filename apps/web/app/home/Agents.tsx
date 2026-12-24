@@ -1,6 +1,7 @@
 import type { AgentBrandId } from "@ghost/ui";
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useInView, usePageVisible, useReducedMotion } from "../motion";
+import { type Reel, reel } from "./reel";
 import { AGENT_OPTIONS, AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
 import { Perch, watch } from "./Thread";
@@ -20,15 +21,18 @@ const ORDER: readonly AgentBrandId[] = [
 ];
 const NAMES = ORDER.flatMap((id) => AGENT_OPTIONS.filter((option) => option.id === id));
 
-/**
- * Three photographs of the app in each agent's theme (scripts/product-images.mjs), back to front.
- * They are taken at two pixels to a point of a window this large and shown smaller than that.
- */
-const VIEWS = ["chat"] as const;
-const WINDOW = { width: 900, height: 640 };
-const pictureOf = (agent: AgentBrandId, _view: string) => `/product/agents/${agent}-1800.webp`;
+/** A name as the statement says it: the word its mark stands with, and the rest. */
+function said(agent: AgentBrandId, name: string): [string, string] {
+  const words = agent === "generic" ? "any agent that speaks ACP" : name;
+  const [first = "", ...rest] = words.split(" ");
+  return [first, rest.map((word) => ` ${word}`).join("")];
+}
 
-/** What is true of each: how it signs in, and that the app wears its colours. */
+/** The app with each agent, in that agent's theme (scripts/product-images.mjs), at two densities. */
+const WINDOW = { width: 900, height: 640 };
+const pictureOf = (agent: AgentBrandId, width: number) => `/product/agents/${agent}-${width}.webp`;
+
+/** What is true of each: how it signs in, and that the app wears its colors. */
 function note(agent: AgentBrandId, name: string): string {
   if (agent === "generic")
     return "Whatever speaks the Agent Client Protocol runs beside the others, through its own harness.";
@@ -36,74 +40,106 @@ function note(agent: AgentBrandId, name: string): string {
   return `${name} signs in ${plan ? `with your ${plan} plan` : "its own way"} and runs through its own harness. Ghost can wear its colors, too.`;
 }
 
-/** How long a name stands before the next one takes its turn. */
-const STAND_MS = 2800;
+/** How long a name stands before the next one takes its turn, in ms. */
+const STAND_MS = 3400;
+/** How long a hand rests on a name before it has picked it: one that passes over has not. */
+const REST_MS = 110;
+
+/** Has a picture ready to be drawn, whether it was wanted yet or not. */
+const ready = (picture: HTMLImageElement | undefined) => {
+  if (!picture) return Promise.resolve();
+  picture.loading = "eager";
+  return picture.decode().catch(() => undefined);
+};
 
 /**
- * Every agent, set as one sentence in the page's largest letters. The one whose turn it is stands in
- * ink with its mark, and three views of the app in its theme fan out at the foot. The turn goes
- * round by itself while the part is being read; pointing at a name takes it, and a press keeps it
- * until another is pressed. They are radios, so all of it works by keyboard and without scripts.
+ * Every agent, as Venice sets the names of those it works for: one statement in the page's largest
+ * letters, over one row of windows. The names stand; the one in turn is blue, a line under them
+ * says what is true of it, and the row brings its window to the middle. The turn goes round by
+ * itself while the part is being read. A hand on a name takes it, and a press on a name or a window
+ * keeps it. They are radios, and the stylesheet follows the one that is checked, so all of it works
+ * by keyboard and without scripts.
  */
 export function Agents() {
   const part = useRef<HTMLElement>(null);
   const names = useRef<HTMLDivElement>(null);
-  /** Where the hand last was: a page that goes by under one that rests must not pick a name. */
-  const hand = useRef({ x: -1, y: -1 });
+  const room = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const windows = useRef<Reel>(null);
+  /** The name wanted last: a picture that comes late must not move the row to it. */
+  const wanted = useRef(0);
+  const [turn, setTurn] = useState(0);
   const [kept, setKept] = useState(false);
   const [held, setHeld] = useState(false);
-  const [turn, setTurn] = useState(0);
+  /** The name under the hand. It is blue at once; it has its turn once the hand has rested. */
+  const [aimed, setAimed] = useState(-1);
   const reduced = useReducedMotion();
+  const calm = useRef(reduced);
+  calm.current = reduced;
   const visible = usePageVisible();
   const near = useInView(part, { threshold: 0.3 });
+  const soon = useInView(part, { rootMargin: "100% 0px" });
 
-  /** The names after the one in turn, on its line, move along to let its mark in. */
-  const makeRoom = useCallback(() => {
-    const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name-tag") ?? []);
-    const index = all.findIndex((tag) => tag.parentElement?.hasAttribute("data-on"));
-    for (const [i, tag] of all.entries())
-      tag.parentElement?.toggleAttribute(
-        "data-pushed",
-        index >= 0 && i > index && tag.offsetTop === all[index]?.offsetTop,
-      );
+  /** Gives a name its turn: its radio, and its window once that can be drawn. */
+  const choose = useCallback((index: number, itself = false) => {
+    const radio = names.current?.querySelectorAll("input")[index];
+    if (!radio) return;
+    radio.checked = true;
+    wanted.current = index;
+    setTurn(index);
+    const pictures = row.current?.querySelectorAll("img");
+    void ready(pictures?.[index]).then(() => {
+      if (wanted.current !== index) return;
+      windows.current?.go(index, { itself });
+      const tag = radio.closest(".name");
+      if (tag) watch(tag, STAND_MS / 1000);
+    });
   }, []);
 
-  /** Gives a name its turn: its radio, room for its mark, and the last one out. */
-  const choose = useCallback(
-    (index: number) => {
-      const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name") ?? []);
-      const before = all.findIndex((name) => name.hasAttribute("data-on"));
-      const radio = all[index]?.querySelector("input");
-      const tag = radio?.closest<HTMLElement>(".name-tag");
-      if (!radio || !tag) return;
-      radio.checked = true;
-      for (const [i, name] of all.entries()) {
-        name.toggleAttribute("data-on", i === index);
-        name.toggleAttribute("data-past", i === before && before !== index);
-      }
-      makeRoom();
-      watch(tag, STAND_MS / 1000);
-      setTurn(index);
-    },
-    [makeRoom],
-  );
-
   useEffect(() => {
-    const all = names.current?.querySelectorAll("input");
-    choose(
-      Math.max(
-        0,
-        Array.from(all ?? []).findIndex((radio) => radio.checked),
-      ),
+    if (!names.current || !room.current || !row.current) return;
+    // Somebody may have picked one before the scripts were there.
+    const radios = Array.from(names.current.querySelectorAll("input"));
+    const at = Math.max(
+      0,
+      radios.findIndex((radio) => radio.checked),
     );
-    // The lines break elsewhere in another window, or once the letters are in.
-    if (!names.current || typeof ResizeObserver === "undefined") return;
-    const resized = new ResizeObserver(makeRoom);
-    const box = names.current.closest(".roll");
-    if (box) resized.observe(box);
-    return () => resized.disconnect();
-  }, [choose, makeRoom]);
+    wanted.current = at;
+    setTurn(at);
+    const moved = reel(room.current, row.current, at, {
+      calm: () => calm.current,
+      held: setHeld,
+      picked: (index) => {
+        setKept(true);
+        choose(index);
+      },
+    });
+    windows.current = moved;
+    const wide = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(moved.settle);
+    wide?.observe(room.current);
+    return () => {
+      wide?.disconnect();
+      moved.leave();
+      windows.current = null;
+    };
+  }, [choose]);
 
+  const turning = near && visible && !reduced && !kept && !held && aimed < 0;
+  useEffect(() => {
+    if (!turning) return;
+    const timer = setTimeout(() => choose((turn + 1) % NAMES.length, true), STAND_MS);
+    return () => clearTimeout(timer);
+  }, [turning, turn, choose]);
+
+  // A hand that rests on a name takes the turn.
+  useEffect(() => {
+    if (aimed < 0 || kept || aimed === turn) return;
+    const timer = setTimeout(() => choose(aimed), REST_MS);
+    return () => clearTimeout(timer);
+  }, [aimed, kept, turn, choose]);
+
+  /** Where the hand last was: a page that goes by under one that rests must not pick a name. */
+  const hand = useRef({ x: -1, y: -1 });
   useEffect(() => {
     const at = ({ clientX, clientY }: MouseEvent) => {
       hand.current = { x: Math.floor(clientX), y: Math.floor(clientY) };
@@ -116,39 +152,27 @@ export function Agents() {
     };
   }, []);
 
-  const turning = near && visible && !reduced && !kept && !held;
+  // Every window's picture is fetched and decoded before the part is read, one after another. On a
+  // connection that asks to be spared each one waits for its turn.
   useEffect(() => {
-    if (!turning) return;
-    const timer = setTimeout(() => choose((turn + 1) % NAMES.length), STAND_MS);
-    return () => clearTimeout(timer);
-  }, [turning, turn, choose]);
-
-  // The other agents' pictures come one after another once the part is being read, so a name that is
-  // pointed at has its own at once. Not on a connection that asks to be spared.
-  useEffect(() => {
-    if (!near) return;
+    if (!soon) return;
     const device = navigator as Navigator & { connection?: { saveData?: boolean } };
     if (device.connection?.saveData) return;
     let gone = false;
     (async () => {
-      for (const { id } of NAMES)
-        for (const view of VIEWS) {
-          if (gone) return;
-          await new Promise((done) => {
-            const image = new Image();
-            image.onload = image.onerror = done;
-            image.src = pictureOf(id, view);
-          });
-        }
+      for (const picture of row.current?.querySelectorAll("img") ?? []) {
+        if (gone) return;
+        await ready(picture);
+      }
     })();
     return () => {
       gone = true;
     };
-  }, [near]);
+  }, [soon]);
 
   return (
     <section className="agents" id="agents" ref={part} aria-labelledby="agents-title" data-zone="">
-      <div className="wrap agents-in">
+      <div className="wrap">
         <div className="roll" data-reveal="rise">
           <h2 id="agents-title">Ghost runs the agents you already use:</h2>{" "}
           <div
@@ -157,68 +181,79 @@ export function Agents() {
             id="all-agents"
             role="radiogroup"
             aria-label="Agents Ghost runs"
-            data-held={held ? "" : undefined}
-            onPointerLeave={() => setHeld(false)}
+            data-aimed={aimed < 0 ? undefined : ""}
+            onPointerLeave={() => setAimed(-1)}
           >
-            {NAMES.map(({ id, label }, index) => (
-              <div className="name" key={id}>
-                <label
-                  className="name-tag"
-                  onPointerMove={({ clientX, clientY, pointerType }) => {
-                    const { x, y } = hand.current;
-                    const rests = x === Math.floor(clientX) && y === Math.floor(clientY);
-                    if (pointerType !== "mouse" || rests || kept) return;
-                    setHeld(true);
-                    if (index !== turn) choose(index);
-                  }}
-                >
-                  <input
-                    className="sr-only"
-                    type="radio"
-                    name="agent"
-                    value={id}
-                    defaultChecked={index === 0}
-                    aria-describedby={`agent-${id}`}
-                    // A hand on a name has picked it already, so a press on it changes nothing.
-                    onClick={() => {
-                      setKept(true);
-                      setHeld(false);
+            {NAMES.map(({ id, label }, index) => {
+              const [first, rest] = said(id, label);
+              return (
+                <Fragment key={id}>
+                  <label
+                    className="name"
+                    data-aim={aimed === index ? "" : undefined}
+                    onPointerMove={({ clientX, clientY, pointerType }) => {
+                      const { x, y } = hand.current;
+                      const rests = x === Math.floor(clientX) && y === Math.floor(clientY);
+                      if (pointerType === "mouse" && !rests) setAimed(index);
                     }}
-                    onChange={() => choose(index)}
-                  />
-                  <span className="name-mark">
-                    <AgentTile agent={id} />
-                  </span>
-                  <span className="name-word">
-                    {id === "generic" ? "any agent that speaks ACP" : label}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="agent"
+                      id={`pick-${id}`}
+                      value={id}
+                      defaultChecked={index === 0}
+                      aria-labelledby={`name-${id}`}
+                      aria-describedby={`agent-${id}`}
+                      // A hand on a name has picked it already, so a press on it changes nothing.
+                      onClick={() => setKept(true)}
+                      onChange={() => choose(index)}
+                    />
+                    <span id={`name-${id}`}>
+                      <span className="name-head">
+                        <span className="name-mark">
+                          <AgentTile agent={id} />
+                        </span>
+                        {first}
+                      </span>
+                      {rest}
+                    </span>
                     <span aria-hidden="true">{index < NAMES.length - 1 ? "," : "."}</span>
-                  </span>
-                </label>{" "}
-                <div className="name-more">
-                  <p id={`agent-${id}`}>{note(id, label)}</p>
-                  <div className="fan">
-                    {VIEWS.map((view, place) => (
-                      <figure className="shot" key={view} style={{ "--i": place } as CSSProperties}>
-                        <img
-                          src={pictureOf(id, view)}
-                          {...WINDOW}
-                          alt={
-                            view === "chat"
-                              ? id === "generic"
-                                ? "Settings lists the agents on this computer, those installed first."
-                                : `A chat with ${label} in Ghost, in ${label}’s own theme.`
-                              : ""
-                          }
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </figure>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ))}
+                  </label>{" "}
+                </Fragment>
+              );
+            })}
           </div>
+        </div>
+        <div className="about">
+          {NAMES.map(({ id, label }) => (
+            <p id={`agent-${id}`} key={id}>
+              {note(id, label)}
+            </p>
+          ))}
+        </div>
+      </div>
+      <div className="reel" ref={room} data-reveal="reel">
+        <div className="reel-row" ref={row}>
+          {NAMES.map(({ id, label }) => (
+            <label className="reel-window" key={id} htmlFor={`pick-${id}`}>
+              <img
+                src={pictureOf(id, 1350)}
+                srcSet={`${pictureOf(id, 1350)} 1350w, ${pictureOf(id, 1800)} 1800w`}
+                sizes="min(900px, 84vw, 78.7vh)"
+                {...WINDOW}
+                alt={
+                  id === "generic"
+                    ? "Settings lists the agents on this computer, those installed first."
+                    : `A chat with ${label} in Ghost, in ${label}’s own theme.`
+                }
+                loading="lazy"
+                decoding="sync"
+                draggable={false}
+              />
+            </label>
+          ))}
         </div>
         <Perch className="agents-perch" />
       </div>

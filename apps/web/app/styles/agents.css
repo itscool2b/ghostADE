@@ -1,265 +1,248 @@
 /*
- * The agents (home/Agents.tsx): one sentence in the page's largest letters, a radio in every name.
- * The one whose turn it is stands in ink. Its mark takes a place at the front of its name, for which
- * the names after it on the same line move along; the list keeps that much free at the end of every
- * line, so nothing wraps. Without scripts the name simply makes room.
+ * The agents (home/Agents.tsx), as Venice sets the names of those it works for: one statement in the
+ * page's largest letters, over one row of windows. The names are solid and never move. The checked
+ * radio says whose turn it is: that name is blue, its line stands under the names, and the row has
+ * moved its window to the middle, so all of it works without scripts.
  */
 .agents {
+  /* Which window stands in the middle. */
+  --at: 0;
   position: relative;
   padding-top: clamp(var(--sp-20), 8vw, var(--sp-32));
 }
-.agents-in {
-  /* The view of the app in front, and the part's foot: that view, with the corners of the two that
-     lean out behind it. */
-  --shot: min(47vw, 640px);
-  --foot: calc(var(--shot) * 0.7112 + var(--sp-12));
-  position: relative;
-  padding-bottom: calc(var(--foot) + var(--sp-6));
+.agents:has(.name:nth-child(2) :checked) {
+  --at: 1;
 }
+.agents:has(.name:nth-child(3) :checked) {
+  --at: 2;
+}
+.agents:has(.name:nth-child(4) :checked) {
+  --at: 3;
+}
+.agents:has(.name:nth-child(5) :checked) {
+  --at: 4;
+}
+.agents:has(.name:nth-child(6) :checked) {
+  --at: 5;
+}
+.agents:has(.name:nth-child(7) :checked) {
+  --at: 6;
+}
+.agents:has(.name:nth-child(8) :checked) {
+  --at: 7;
+}
+.agents:has(.name:nth-child(9) :checked) {
+  --at: 8;
+}
+.agents:has(.name:nth-child(10) :checked) {
+  --at: 9;
+}
+
 .roll {
-  /* The mark's own width and the space after it. */
-  --mark: 0.92em;
-  padding-right: var(--mark);
+  /* The page's largest step, and less in a low window, so the names and the row are seen at once. */
+  --t-8: clamp(32px, min(4.8vw, 6.4vh), 74px);
+  /* The plate under a white mark is the ink of the letters it stands with. */
+  --g-brand-plate: var(--s-ink);
   color: var(--s-ink);
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-6);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-8);
 }
 .roll h2 {
-  display: inline;
   font: inherit;
   letter-spacing: inherit;
 }
-.roll-names,
+/* A name keeps to one line; the last is a few words, and its mark keeps to the first of them. */
 .name {
-  display: inline;
-}
-.name-tag {
+  /* What is between a mark and its name, and what a name has over the space after it. */
+  --near: 0.17em;
+  --apart: 0.12em;
   position: relative;
-  display: inline-block;
-  max-width: 100%;
-  /* Large type: 3.5 to 1 on the page at rest. */
-  color: var(--s-line-strong);
+  margin-right: var(--apart);
   cursor: pointer;
 }
-.name-tag:hover {
-  color: var(--s-faint);
+.name:not(:last-child),
+.name-head {
+  white-space: nowrap;
 }
-.name-tag:has(:checked) {
-  color: var(--s-ink);
-}
+/* Its maker's mark, as tall as the capitals and a hair more. */
 .name-mark {
-  position: absolute;
-  top: 0.23em;
-  left: 0;
-  width: 0.76em;
-  opacity: 0;
+  position: relative;
+  display: inline-block;
+  width: 0.78em;
+  height: 0.78em;
+  margin-right: var(--near);
+  vertical-align: -0.03em;
 }
 .agent-tile {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: 1;
+  height: 100%;
   border-radius: 22%;
 }
-.agent-tile.g-agent-mark {
-  display: flex;
+.name:has(:checked),
+.name[data-aim] {
+  color: var(--s-mark);
 }
-.name-tag:has(:checked) .name-mark {
-  opacity: 1;
+/* While a hand is on the names, the one under it is the one. */
+.roll-names[data-aimed] .name:not([data-aim]) {
+  color: inherit;
 }
-/* Printed, or without scripts, the name makes room for its mark by itself. */
-html:not(.js) .name-tag:has(:checked) {
-  padding-left: var(--mark);
-}
-html.js .name[data-on] .name-word,
-html.js .name[data-pushed] .name-tag {
-  translate: var(--mark) 0;
-}
-.name-word {
-  display: inline-block;
-  max-width: 100%;
-}
-.name-tag:has(:focus-visible) {
+.name:has(:focus-visible) {
   border-radius: var(--r-md);
   outline: 2px solid var(--s-focus);
   outline-offset: 2px;
 }
 
-/* What belongs to a name stands at the part's foot: a line about it, and three views of the app. */
-.name-more {
-  position: absolute;
-  inset: auto 0 0;
-  display: none;
-  grid-template-columns: minmax(0, 1fr) 68%;
-  align-items: end;
-  gap: var(--sp-8);
-  height: var(--foot);
-  font-family: var(--g-sans);
-  font-weight: 400;
-  font-variation-settings: normal;
-  letter-spacing: normal;
-}
-.name:has(:checked) .name-more {
+/* One cell for all ten lines, as tall as the longest of them. */
+.about {
   display: grid;
-  z-index: 1;
+  margin-top: var(--sp-6);
 }
-.name-more p {
-  max-width: 300px;
-  padding-bottom: var(--sp-2);
+.about p {
+  grid-area: 1 / 1;
+  max-width: 600px;
   color: var(--s-soft);
   font-size: var(--t-4);
   line-height: var(--l-4);
   text-wrap: pretty;
+  visibility: hidden;
 }
+.agents:has(.name:nth-child(1) :checked) .about :nth-child(1),
+.agents:has(.name:nth-child(2) :checked) .about :nth-child(2),
+.agents:has(.name:nth-child(3) :checked) .about :nth-child(3),
+.agents:has(.name:nth-child(4) :checked) .about :nth-child(4),
+.agents:has(.name:nth-child(5) :checked) .about :nth-child(5),
+.agents:has(.name:nth-child(6) :checked) .about :nth-child(6),
+.agents:has(.name:nth-child(7) :checked) .about :nth-child(7),
+.agents:has(.name:nth-child(8) :checked) .about :nth-child(8),
+.agents:has(.name:nth-child(9) :checked) .about :nth-child(9),
+.agents:has(.name:nth-child(10) :checked) .about :nth-child(10) {
+  visibility: visible;
+}
+
+/*
+ * From one side of the screen to the other. A window is as wide as its picture was taken, and less
+ * where the screen is narrow or low. Every measure is a multiple of 4px, a whole number of pixels on
+ * every screen, so the letters in the pictures stay as sharp as they are.
+ */
+.reel {
+  --w: min(900px, 84vw, 78.7vh);
+  --gap: var(--sp-6);
+  --step: calc(var(--w) + var(--gap));
+  position: relative;
+  margin-top: var(--sp-10);
+  container-type: inline-size;
+  overflow-x: clip;
+  touch-action: pan-y pinch-zoom;
+}
+.reel-row {
+  --side: calc((100cqw - var(--w)) / 2);
+  display: flex;
+  gap: var(--gap);
+  width: max-content;
+  padding-left: var(--side);
+  transform: translateX(calc(var(--step) * var(--at) * -1));
+}
+@supports (width: round(down, 1px, 1px)) {
+  .reel {
+    --w: round(down, min(900px, 84vw, 78.7vh), 4px);
+  }
+  .reel-row {
+    --side: round(down, (100cqw - var(--w)) / 2, 4px);
+  }
+}
+/* The row goes round: before the first window stand the last ones, and after the last the first. */
+.agents:not(:has(.name:nth-child(n + 3) :checked)) .reel-window:nth-last-child(-n + 2) {
+  translate: calc(var(--step) * -10) 0;
+}
+.agents:has(.name:nth-child(n + 9) :checked) .reel-window:nth-child(-n + 2) {
+  translate: calc(var(--step) * 10) 0;
+}
+.reel-window {
+  flex: none;
+  width: var(--w);
+  border-radius: var(--r-md);
+  background: var(--m-window);
+  box-shadow: var(--m-float);
+  cursor: pointer;
+  user-select: none;
+  will-change: transform;
+}
+.reel-window img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+.reel[data-dragged] .reel-window {
+  cursor: grabbing;
+}
+/* The ghost sits on the upper edge of the window in the middle, its hem over it. */
 .agents-perch {
   position: absolute;
-  bottom: 168px;
-  left: 0;
-  width: 88px;
-}
-.fan {
-  /* How far each card behind stands out from the one before it, and how much it leans. */
-  --out: -9%;
-  --up: -4%;
-  --tilt: -5deg;
-  position: relative;
-  height: 100%;
-}
-/* A hand of three cards: the one in front stands straight, the others lean out behind it. */
-.fan .shot {
-  --lean: calc(2 - var(--i));
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: var(--shot);
-  border-radius: var(--r-md);
-  transform-origin: 100% 100%;
-  transform: translate(calc(var(--lean) * var(--out)), calc(var(--lean) * var(--up)))
-    rotate(calc(var(--lean) * var(--tilt)));
-  box-shadow: var(--m-float);
-}
-.fan .shot img {
-  border-radius: inherit;
+  z-index: 1;
+  bottom: calc(100% - var(--sp-3));
+  left: calc(50% + var(--w) * 0.24);
+  width: 84px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .name-tag {
-    transition:
-      color var(--d-swap) var(--s-swift),
-      translate var(--d-rail) var(--s-expo);
+  .name {
+    transition: color var(--d-fast) var(--s-swift);
   }
-  .name-word {
-    transition: translate var(--d-rail) var(--s-expo);
+  .name:has(:checked) .name-mark {
+    animation: name-hop var(--d-soft) var(--s-out);
   }
-  .name-mark {
-    scale: 0.4;
-    rotate: -30deg;
-    transition:
-      opacity var(--d-base) var(--s-swift),
-      scale var(--d-rail) var(--s-spring),
-      rotate var(--d-rail) var(--s-expo);
+  .about p {
+    animation: about-in var(--d-swap) var(--s-out);
   }
-  .name-tag:has(:checked) .name-mark {
-    scale: 1;
-    rotate: 0deg;
+  /* The row is moved by a script (home/reel.ts); without one it finds its own way. */
+  html:not(.js) .reel-row {
+    transition: transform 800ms var(--s-glide);
   }
-  /* While a hand is on the list the others step back, out of focus only as they go. */
-  .roll-names[data-held] .name-tag:not(:has(:checked)) {
-    color: var(--s-pale);
-    animation: name-back var(--d-soft) var(--s-swift);
+  /* It rolls in as the reader comes to it. */
+  html.js .reel[data-reveal] .reel-row {
+    translate: var(--sp-52) 0;
   }
-  html.js .name[data-on] .fan .shot {
-    animation: fan-in var(--d-arrive) var(--s-expo) calc(var(--i) * 70ms) backwards;
-  }
-  html.js .name[data-on] .name-more p {
-    animation: note-in var(--d-slow) var(--s-expo) backwards;
-  }
-  /* The hand before it goes back down as the new one comes. */
-  html.js .name[data-past] .name-more {
-    display: grid;
-    z-index: 0;
-  }
-  html.js .name[data-past] .name-more p {
-    animation: note-out var(--d-fast) var(--s-swift) both;
-  }
-  html.js .name[data-past] .fan .shot {
-    animation: fan-out var(--d-swap) var(--s-swift) both;
+  html.js .reel[data-revealed] .reel-row {
+    translate: none;
+    transition: translate var(--d-arrive) var(--s-expo);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .name[data-past] .name-more {
-    display: none;
-  }
-}
-@keyframes name-back {
+@keyframes name-hop {
   35% {
-    filter: blur(5px);
+    translate: 0 -0.16em;
+    rotate: -7deg;
   }
 }
-@keyframes fan-in {
+@keyframes about-in {
   from {
     opacity: 0;
-    transform: translate(10%, 44%) rotate(9deg);
-  }
-}
-@keyframes fan-out {
-  to {
-    opacity: 0;
-    transform: translate(calc(var(--lean) * var(--out) - 6%), 16%)
-      rotate(calc(var(--lean) * var(--tilt) - 5deg));
-  }
-}
-@keyframes note-in {
-  from {
-    opacity: 0;
-    translate: 0 var(--sp-4);
-  }
-}
-@keyframes note-out {
-  to {
-    opacity: 0;
+    translate: 0 var(--sp-3);
   }
 }
 
-/* The words stand narrower here, and higher for it. */
 @media (max-width: 1023px) {
+  .reel {
+    margin-top: var(--sp-16);
+  }
   .agents-perch {
-    bottom: 204px;
+    left: auto;
+    right: calc(50% - var(--w) / 2 + var(--sp-6));
+    width: 64px;
   }
 }
 @media (max-width: 767px) {
-  .agents-in {
-    --shot: 77vw;
-    /* The view, the words under it, and the space between them. */
-    --foot: calc(var(--shot) * 0.7112 + var(--sp-36));
-    padding-bottom: calc(var(--foot) + var(--sp-16));
+  .reel {
+    --gap: var(--sp-3);
   }
-  .roll {
-    line-height: var(--l-6);
-  }
-  .name-more {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: var(--sp-8);
-  }
-  .fan {
-    --out: -7%;
-    --tilt: -3.5deg;
-    order: -1;
-  }
-  .name-more p {
-    max-width: none;
-    min-height: calc(3 * var(--l-0));
+  .about p {
     font-size: var(--t-0);
     line-height: var(--l-0);
-  }
-  .agents-perch {
-    bottom: calc(var(--foot) + var(--sp-3));
-    left: auto;
-    right: 0;
-    width: 64px;
   }
 }
