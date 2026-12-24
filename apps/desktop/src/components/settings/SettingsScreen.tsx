@@ -35,6 +35,7 @@ import {
 } from "react";
 import type { AppInfo, InstructionsTarget } from "../../bindings";
 import type { AccountApi } from "../../lib/account";
+import { bringIntoView } from "../../lib/bringIntoView";
 import type { BrowserStore } from "../../lib/browser";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
@@ -337,33 +338,52 @@ export function SettingsScreen({
     heading.current?.focus();
   }, [turned]);
   // A search result opens its page with its row in view, marked a moment, and its control focused.
-  useEffect(() => {
-    if (!found) return;
-    const entry = found.entry;
-    const frame = requestAnimationFrame(() => {
-      const pane = main.current?.querySelector(`[data-settings-page="${entry.page}"]`);
-      const row = [...(pane?.querySelectorAll<HTMLElement>("[data-setting]") ?? [])].find(
-        (node) => node.dataset.setting === entry.title,
-      );
-      if (!row) {
-        main.current?.scrollTo({ top: 0 });
-        heading.current?.focus();
-        return;
-      }
-      row.scrollIntoView({ block: "center" });
-      row.dataset.found = "";
-      const control = row.querySelector<HTMLElement>(
-        "input:not([disabled]), select:not([disabled]), button:not([disabled])",
-      );
-      (control ?? heading.current)?.focus({ preventScroll: true });
-    });
-    const clear = window.setTimeout(() => {
-      for (const node of main.current?.querySelectorAll<HTMLElement>("[data-found]") ?? [])
-        delete node.dataset.found;
-    }, 1600);
+  // The row stays in view while the page fills in, and the keyboard goes on to its control once
+  // that can be used.
+  useLayoutEffect(() => {
+    const scroller = main.current;
+    const pane = found
+      ? scroller?.querySelector<HTMLElement>(`[data-settings-page="${found.entry.page}"]`)
+      : null;
+    if (!found || !scroller || !pane) return;
+    const title = heading.current;
+    let marked: HTMLElement | null = null;
+    let clear = 0;
+    let given = false;
+    const release = bringIntoView(
+      scroller,
+      pane,
+      () =>
+        [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
+          (node) => node.dataset.setting === found.entry.title,
+        ) ?? null,
+      (row) => {
+        if (row !== marked) {
+          if (marked) delete marked.dataset.found;
+          marked = row;
+          row.dataset.found = "";
+          window.clearTimeout(clear);
+          clear = window.setTimeout(() => delete row.dataset.found, 1600);
+        }
+        const control = row.querySelector<HTMLElement>(
+          "input:not([disabled]), select:not([disabled]), button:not([disabled])",
+        );
+        // Later it goes on from the title only, or from a control that has gone.
+        const held = document.activeElement;
+        if (given && held !== title && held !== document.body) return;
+        (control ?? title)?.focus({ preventScroll: true });
+        given = true;
+      },
+    );
+    if (!given) {
+      scroller.scrollTo({ top: 0 });
+      title?.focus();
+      given = true;
+    }
     return () => {
-      cancelAnimationFrame(frame);
+      release();
       window.clearTimeout(clear);
+      if (marked) delete marked.dataset.found;
     };
   }, [found]);
   useEffect(() => {

@@ -24,7 +24,7 @@ const PAGES = [
 /**
  * One Settings screen (owner's plan, 4 November 2026): every page opens from its section with the
  * heading focused, Customize's pages keep what was typed in them, and the search finds every row
- * on every page and opens it.
+ * on every page and opens it, in view also in the smallest window and while the page fills in.
  */
 export async function checkSettingsNavigation(page, url) {
   const nextFrames = () =>
@@ -119,6 +119,8 @@ export async function checkSettingsNavigation(page, url) {
     () => document.activeElement?.closest('[data-setting="Text size"]') != null,
   );
   assert.equal(await search.inputValue(), "");
+  await foundRowStays(page, url);
+  await page.goto(`${url}/?preview=settings`);
   // Esc clears a search before it leaves Settings.
   await search.fill("nothing at all matches this");
   await page.getByRole("status").filter({ hasText: "No setting matches" }).waitFor();
@@ -141,4 +143,73 @@ export async function checkSettingsNavigation(page, url) {
   await page.evaluate(() => window.dictationFixture.complete());
   await page.getByRole("status").filter({ hasText: "Heard: Testing one, two, three." }).waitFor();
   await page.getByRole("button", { name: "Test again", exact: true }).waitFor();
+}
+
+/**
+ * A page is drawn before its answers are here. In a real window the account's card came above
+ * "New automation" a moment after the page had moved to it, and left it at the very bottom.
+ */
+async function foundRowStays(page, url) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 960, height: 640 });
+  for (const [id, title] of [
+    ["voice", "Voice"],
+    ["chats", "Auto-delete"],
+    ["appearance", "Theme"],
+    ["instructions", "Copy into new worktree chats"],
+    ["remote", "Automations"],
+    ["remote", "New automation"],
+  ]) {
+    await page.goto(`${url}/?preview=settings&page=${id}&setting=${encodeURIComponent(title)}`);
+    const row = page.locator(`[data-settings-page="${id}"] [data-setting="${title}"]`);
+    await row.waitFor();
+    /** How far the row's head is from the pane's bar, and its first lines from the pane's end. */
+    const room = () =>
+      row.evaluate((node) => {
+        const pane = node.closest(".settings-main").getBoundingClientRect();
+        const bar = document.querySelector(".settings-bar").getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return {
+          above: Math.round(box.top - bar.bottom),
+          below: Math.round(pane.bottom - Math.min(box.bottom, box.top + 60)),
+        };
+      });
+    const inView = async (when) => {
+      const { above, below } = await room();
+      assert.ok(above >= 0 && below >= 0, `${title} ${when}: ${above} above, ${below} below`);
+    };
+    const card = () =>
+      page.evaluate(async (pane) => {
+        const late = document.createElement("div");
+        late.style.height = "300px";
+        document.querySelector(`[data-settings-page="${pane}"]`).prepend(late);
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }, id);
+    // The fixture's own answers come in this time, as the app's do.
+    await page.waitForTimeout(500);
+    await inView("as its page filled in");
+    await card();
+    await inView("under a card that came late");
+    if (title !== "New automation") continue;
+    // Its button takes the keyboard once it can be used, and the row is nobody's any more as soon
+    // as somebody moves.
+    await page.waitForFunction(() => document.activeElement?.textContent === "New automation");
+    const top = () => page.evaluate(() => document.querySelector(".settings-main").scrollTop);
+    const from = await top();
+    await page.mouse.move(600, 400);
+    await page.mouse.wheel(0, -160);
+    await page.waitForFunction(
+      (was) => document.querySelector(".settings-main").scrollTop < was,
+      from,
+    );
+    await page.waitForTimeout(200);
+    const before = await room();
+    await card();
+    const after = await room();
+    assert.ok(
+      after.above >= before.above - 1,
+      `pulled back from ${before.above} to ${after.above}`,
+    );
+  }
+  await page.setViewportSize(size);
 }

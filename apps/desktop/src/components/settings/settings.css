@@ -39,6 +39,8 @@
   outline: var(--ui-pane-outline);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+  /* What is brought into view stands clear of the bar that sticks at the top. */
+  scroll-padding-block: calc(var(--g-app-header) + var(--g-space-16)) var(--g-space-16);
 }
 
 /*
