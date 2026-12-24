@@ -1,108 +1,135 @@
 /*
- * One sentence that inks in as it is read (home/Statement.tsx), and what the window has in it
- * (home/Features.tsx). The film between them has a sheet of its own (film.css).
+ * One sentence that inks in as it is read (home/Statement.tsx), and what else the window has in it
+ * (home/Library.tsx). The film between them has a sheet of its own (film.css).
  */
 .statement {
-  padding-block: var(--s-section) clamp(var(--sp-20), 9vw, var(--sp-36));
+  /* As large as its longest clause can be and still have a line of its own. */
+  --t-8: clamp(34px, 5.2vw, 75px);
+  /* With what the film keeps over its heading, a section's room under it as well as over it. */
+  padding-block: var(--s-section) clamp(var(--sp-6), 4vw, var(--sp-12));
 }
 .statement p {
-  max-width: 1200px;
   color: var(--s-ink);
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-6);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-8);
+}
+/* Where a clause needs two lines, the second is a phrase of its own, with the piece at its end. */
+.clause {
+  display: block;
+  text-wrap: balance;
 }
 .ink-end {
   display: inline-block;
   white-space: nowrap;
 }
+/* What it comes to, in the ghost's own strong blue. */
+.ink-mark {
+  color: var(--s-mark);
+}
 /*
- * A piece of the app set in the line like a word, as tall as the letters beside it. Its measures
- * are the line's, so they go through properties and not the page's scale.
+ * A piece of the app set in the line like a word, solid and as tall as the letters beside it. Its
+ * measures are the line's, so they go through properties and not the page's scale.
  */
 .piece {
-  --room: 0 0.22em 0 0.5em;
-  --ends: 0 0.66em;
-  --between: 0.42em;
-  --corner: 0.22em;
-  position: relative;
+  --room: 0 0 0 0.46em;
+  --ends: 0 0.7em;
+  --between: 0.36em;
   display: inline-flex;
   align-items: center;
   gap: var(--between);
   box-sizing: border-box;
-  height: 1.86em;
+  height: 1.84em;
   margin: var(--room);
   padding: var(--ends);
   border-radius: var(--r-pill);
-  vertical-align: 0.16em;
+  vertical-align: 0.14em;
   font-family: var(--g-sans);
-  font-size: 0.4em;
-  font-weight: 500;
+  font-size: 0.44em;
   font-variation-settings: normal;
   letter-spacing: normal;
   line-height: var(--l-9);
+  /* It comes out of the word it stands by. */
+  transform-origin: 0 60%;
 }
 .piece .glyph {
-  width: 1em;
-  height: 1em;
+  width: 1.1em;
+  height: 1.1em;
+  stroke-width: 1.8;
 }
 .piece-branch {
-  background: var(--s-chosen);
+  background: var(--s-ghost);
 }
 .piece-allow {
   background: var(--s-primary);
   color: var(--s-on-primary);
 }
 .piece-lines {
-  background: var(--s-raised);
-  box-shadow: inset 0 0 0 1px var(--s-rim);
+  background: var(--s-stage);
   font-variant-numeric: tabular-nums;
 }
 .piece-lines b {
-  color: var(--s-green);
-  font-weight: 500;
+  font-weight: inherit;
 }
-.piece-lines b + b {
+.adds {
+  color: var(--s-green);
+}
+.cuts {
   color: var(--s-red);
 }
-/* Three notes, held like cards. */
+/* Between two whole numbers WebKit hands over a fraction, which only calc() rounds. */
+.adds::after {
+  counter-reset: lines calc(var(--adds, 84));
+  content: "+" counter(lines, decimal-leading-zero);
+}
+.cuts::after {
+  counter-reset: lines calc(var(--cuts, 12));
+  content: "\2212" counter(lines, decimal-leading-zero);
+}
+/* The library's own drawing of the notes, cut out of its stage. */
 .piece-notes {
   --ends: 0;
-  width: 2.7em;
+  height: 2.24em;
+  vertical-align: -0.24em;
 }
-.piece-notes i {
-  position: absolute;
-  inset: 0 auto 0 0.6em;
-  width: 1.5em;
-  border-radius: var(--corner);
-  background:
-    linear-gradient(var(--s-mark), var(--s-mark)) 0.3em 0.42em / 0.9em 0.1em no-repeat,
-    linear-gradient(var(--s-line), var(--s-line)) 0.3em 0.78em / 0.9em 0.1em no-repeat,
-    linear-gradient(var(--s-line), var(--s-line)) 0.3em 1.1em / 0.6em 0.1em no-repeat,
-    var(--s-raised);
-  box-shadow: 0 0 0 1px var(--s-rim);
-  transform-origin: 50% 130%;
+.piece-notes > svg {
+  width: auto;
+  height: 100%;
+  border-radius: 0;
+  background: none;
 }
-.piece-notes i:first-child {
-  rotate: -16deg;
-}
-.piece-notes i:last-child {
-  rotate: 16deg;
+.piece-notes .is-white {
+  stroke: var(--s-rim);
+  stroke-width: 1.5;
 }
 .statement-perch {
-  --room: 0 0 0 0.22em;
+  --room: 0 0 0 0.16em;
   display: inline-block;
-  width: 0.92em;
+  width: 0.94em;
   margin: var(--room);
-  vertical-align: -0.16em;
+  vertical-align: -0.14em;
+}
+
+/* Lines added and cut, as whole numbers, so they can be counted up to. */
+@property --adds {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 84;
+}
+@property --cuts {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 12;
 }
 
 /*
  * Each word has its own stretch of the paragraph's way up the window, so the ink runs along the
- * lines at the reader's pace, on the browser's own time.
+ * lines at the reader's pace, on the browser's own time. All of it is in by the time the last line is
+ * where the reader's eyes are. What is set in the line comes up as its word does; then the notes
+ * open, and the lines are counted while the rest is read.
  */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
@@ -110,25 +137,47 @@
       view-timeline: --statement block;
     }
     .statement .ink {
+      --in: calc(15% + var(--i) * 1.25%);
       animation: ink linear both;
       animation-timeline: --statement;
-      animation-range: cover calc(16% + var(--i) * 1.75%) cover calc(23% + var(--i) * 1.75%);
+      animation-range: cover var(--in) cover calc(var(--in) + 3.5%);
     }
     .statement .piece {
-      animation: piece linear both;
+      animation: piece var(--s-spring) both;
       animation-timeline: --statement;
-      animation-range: inherit;
+      animation-range: cover var(--in) cover calc(var(--in) + 5%);
+    }
+    .statement .piece-notes .fan {
+      animation: notes var(--s-draw) both;
+      animation-timeline: --statement;
+      animation-range: cover calc(var(--in) + 1%) cover calc(var(--in) + 9%);
+    }
+    .statement .piece-lines :is(.adds, .cuts) {
+      animation: count linear both;
+      animation-timeline: --statement;
+      animation-range: cover var(--in) cover calc(var(--in) + 10%);
     }
   }
 }
 @keyframes ink {
   from {
-    opacity: 0.16;
+    opacity: 0.18;
   }
 }
 @keyframes piece {
   from {
-    scale: 0.7;
+    scale: 0.6;
+  }
+}
+@keyframes notes {
+  from {
+    rotate: 0deg;
+  }
+}
+@keyframes count {
+  from {
+    --adds: 0;
+    --cuts: 0;
   }
 }
 

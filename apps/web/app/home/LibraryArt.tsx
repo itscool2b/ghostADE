@@ -277,9 +277,10 @@ const DRAWINGS = {
 
 export type Drawing = keyof typeof DRAWINGS;
 
-export function LibraryArt({ name }: { name: Drawing }) {
+/** A drawing on its stage, or with a `box` of its own only what is in that. */
+export function LibraryArt({ name, box = "0 0 240 136" }: { name: Drawing; box?: string }) {
   return (
-    <svg className={`art art-${name}`} viewBox="0 0 240 136" aria-hidden="true" focusable="false">
+    <svg className={`art art-${name}`} viewBox={box} aria-hidden="true" focusable="false">
       {DRAWINGS[name]}
     </svg>
   );
