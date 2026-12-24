@@ -34,6 +34,7 @@ import {
   fieldsBlue,
   ghostsBoxed,
   linesHold,
+  nothingBig,
   partsFit,
   typeHolds,
 } from "./look.mjs";
@@ -615,6 +616,7 @@ async function still({ open, base, name }) {
   ]) {
     await resize(page, width, height);
     await partsFit(page, windows);
+    await nothingBig(page);
     await cardsLevel(page);
     await linesHold(page);
     await closeWhole(page);
@@ -741,6 +743,7 @@ async function phone({ open, base, name }) {
     scale: "css",
   });
   await typeHolds(page);
+  await nothingBig(page);
   await fieldsBlue(page);
   await linesHold(page);
   await chooseSecond(page, ".faq-item");

@@ -503,7 +503,7 @@ svg {
   gap: var(--sp-2);
   box-sizing: border-box;
   height: 34px;
-  padding: 0 14px;
+  padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-pill);
   font-family: var(--g-sans);

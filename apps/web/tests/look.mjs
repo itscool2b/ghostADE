@@ -54,8 +54,41 @@ export async function fieldsBlue(page) {
 }
 
 /**
- * Every heading is heavy and solid, in ink, or in white on the phone's field; what is read under one
- * is of an ordinary weight; and all of it is the page's one face.
+ * Nothing is big ("i hate hwo eveything is so big. zoom out damn", 24 December 2026): the opening
+ * alone has a large line, no larger than Grok's; everything else stays within Aside's part titles.
+ */
+export async function nothingBig(page) {
+  const { width } = page.viewportSize();
+  const [opening, title] = width < 600 ? [44, 32] : [64, 44];
+  const large = await page.evaluate(
+    ([opening, title]) =>
+      [...document.querySelectorAll("body *")]
+        .filter(
+          (node) =>
+            node instanceof HTMLElement &&
+            // The clock of the phone that is drawn is part of a picture.
+            !node.closest("[aria-hidden='true']") &&
+            [...node.childNodes].some(({ nodeType, data }) => nodeType === 3 && data.trim()),
+        )
+        .map((node) => [
+          Number.parseFloat(getComputedStyle(node).fontSize),
+          node.closest("h1") ? opening : title,
+          node.textContent.trim().slice(0, 30),
+        ])
+        .filter(([size, most]) => size > most)
+        .map(([size, , words]) => `${words} at ${size}px`),
+    [opening, title],
+  );
+  assert.deepEqual(
+    large,
+    [],
+    `nothing is set larger than ${title}px at ${width}px but the opening`,
+  );
+}
+
+/**
+ * Every heading is medium and solid, as Aside sets its own, in ink, or in white on the phone's field;
+ * what is read under one is of an ordinary weight; and all of it is the page's one face.
  */
 export async function typeHolds(page) {
   const wrong = await page.evaluate(() => {
@@ -80,7 +113,7 @@ export async function typeHolds(page) {
     ask(
       "main :is(h1, h2, h3, h4):not(.faq-group > h3), .statement p",
       ({ fontWeight, color, opacity }, one) =>
-        Number(fontWeight) >= 650 &&
+        fontWeight === "500" &&
         opacity === "1" &&
         color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
     );
