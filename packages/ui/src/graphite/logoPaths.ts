@@ -41,15 +41,18 @@ export const LOGO_EYE_PATHS = [
 /** The full logo, above `LOGO_SMALL_MAX` px wide. */
 export const LOGO_PATH = LOGO_OUTLINE_PATH + LOGO_EYE_PATHS.join("");
 
-/** The eyes of the small variant: a fifth wider, and as much further apart. */
+/**
+ * The eyes of the small variant: a little larger, with twice the room between them. Drawn a few
+ * pixels wide, the full logo's two eyes run into one mark.
+ */
 export const LOGO_SMALL_EYE_PATHS = [
-  "M594.2 256.7C609.2 223.5 648.2 208.6 681.5 223.6C714.7 238.5 729.6 277.6 714.6 310.8" +
-    "L645.8 464.1C630.8 497.3 591.8 512.2 558.5 497.2C525.3 482.3 510.4 443.2 525.4 410Z",
-  "M810.2 256.7C825.2 223.5 864.2 208.6 897.5 223.6C930.7 238.5 945.6 277.6 930.6 310.8" +
-    "L861.8 464.1C846.8 497.3 807.8 512.2 774.5 497.2C741.3 482.3 726.4 443.2 741.4 410Z",
+  "M588.6 243.8C602.1 213.6 637.6 200.1 667.9 213.7C698.1 227.2 711.6 262.7 698 293" +
+    "L615.4 477C601.9 507.2 566.4 520.7 536.1 507.1C505.9 493.6 492.4 458.1 506 427.8Z",
+  "M846.6 243.8C860.1 213.6 895.6 200.1 925.9 213.7C956.1 227.2 969.6 262.7 956 293" +
+    "L873.4 477C859.9 507.2 824.4 520.7 794.1 507.1C763.9 493.6 750.4 458.1 764 427.8Z",
 ] as const;
 
-/** The small variant: the same outline with wider eyes, which stay open at icon sizes. */
+/** The small variant: the same outline with those eyes, which stay two at icon sizes. */
 export const LOGO_SMALL_PATH = LOGO_OUTLINE_PATH + LOGO_SMALL_EYE_PATHS.join("");
 
 /** The widest box, in px, that draws the small variant. */

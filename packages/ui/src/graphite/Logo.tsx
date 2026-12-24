@@ -19,8 +19,8 @@ export interface LogoProps {
 
 /**
  * The Ghost logo in its own light blue (`--g-ghost`), a little wider than tall, so `size` is its
- * width. At `LOGO_SMALL_MAX` px and below it draws the small variant, whose wider eyes stay open at
- * that size. `Ghost` is the same shape alive.
+ * width. At `LOGO_SMALL_MAX` px and below it draws the small variant, whose eyes stand further apart
+ * and stay two at that size. `Ghost` is the same shape alive.
  */
 export function Logo({ size = 20, tone = "ghost", className, label }: LogoProps) {
   const box = Number.isFinite(size) ? Math.max(8, Math.min(1024, Math.round(size))) : 20;
