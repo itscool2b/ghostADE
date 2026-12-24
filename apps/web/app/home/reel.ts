@@ -20,7 +20,14 @@ const HURRY = 3;
 /** How far sideways a finger or a pressed pointer goes before the row follows it, in px. */
 const SLACK = 6;
 /** Let go of faster than this, in px a ms, it goes on to the next window however short the way. */
-const FLUNG = 0.35;
+const FLUNG = 0.25;
+/** How much of a hand's way says how fast it was, in ms. */
+const RECENT_MS = 100;
+/** How far a trackpad is swiped before the next window comes, in px, and how long that swipe lasts. */
+const SWEPT = 40;
+const SWIPE_MS = 420;
+/** A wheel that has been still for this long, in ms, begins anew. */
+const STILL_MS = 120;
 
 export interface Reel {
   /** Brings a window to the middle, as soon as what is moving has come to rest. */
@@ -34,7 +41,7 @@ export interface Reel {
 /**
  * `room` is what the row runs through and `first` the window in the middle of it. `calm` says that
  * nobody wants to see it move, `held` hears a hand take hold of it and let go, and `picked` which
- * window it was let go at.
+ * window it was let go at, swiped to or pressed on.
  */
 export function reel(
   room: HTMLElement,
@@ -111,11 +118,13 @@ export function reel(
     slide(-from * step(), ms, itself ? CAMERA : GLIDE);
   };
 
-  /** Where the hand took hold, where the row was then, and the hand's last places. */
+  /** Where the hand took hold, where the row was then, and where the hand was of late. */
   let hold: { id: number; x: number; y: number; from: number; moves: [number, number][] } | null =
     null;
   let dragging = false;
 
+  const recent = (moves: [number, number][], now: number) =>
+    moves.filter(([time]) => now - time < RECENT_MS);
   const take = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary) return;
     hold = {
@@ -141,7 +150,7 @@ export function reel(
       room.toggleAttribute("data-dragged", true);
       on.held(true);
     }
-    hold.moves = [...hold.moves.slice(-4), [event.timeStamp, event.clientX]];
+    hold.moves = [...recent(hold.moves, event.timeStamp), [event.timeStamp, event.clientX]];
     row.style.transform = `translateX(${hold.from + event.clientX - hold.x}px)`;
   };
   const drop = (event: PointerEvent) => {
@@ -153,7 +162,7 @@ export function reel(
     dropped = event.timeStamp;
     room.toggleAttribute("data-dragged", false);
     const from = now();
-    const [then, was] = moves[0] ?? [event.timeStamp, event.clientX];
+    const [then, was] = recent(moves, event.timeStamp)[0] ?? [event.timeStamp, event.clientX];
     const speed = (event.clientX - was) / Math.max(1, event.timeStamp - then);
     const flung = event.type === "pointerup" && Math.abs(speed) > FLUNG;
     // On in the way of the flick, or to whichever window is nearest.
@@ -165,21 +174,53 @@ export function reel(
     on.held(false);
     on.picked(windowAt(to));
   };
-  /** What a hand let go of is not what it pressed. */
   let dropped = Number.NEGATIVE_INFINITY;
+  /**
+   * A press on a window picks it. Without scripts it does so as the label of a radio; a browser
+   * would then go to that radio, up among the names, and take the page and the arrow keys with it.
+   * What a hand has just let go of is not what it pressed.
+   */
   const pressed = (event: MouseEvent) => {
-    if (event.timeStamp - dropped > 60) return;
+    const index = windows.findIndex((each) => each.contains(event.target as Node));
+    if (index < 0) return;
     event.preventDefault();
-    event.stopPropagation();
+    if (event.timeStamp - dropped > 60) on.picked(index);
+  };
+
+  /**
+   * A swipe on a trackpad is a wheel that turns sideways, on and on after the fingers have left it.
+   * Each brings one window: what follows belongs to it for as long as it only gets weaker.
+   */
+  const swipe = { by: 0, last: Number.NEGATIVE_INFINITY, until: 0, weakest: 0, spent: false };
+  const sweep = (event: WheelEvent) => {
+    const { deltaX, timeStamp: time } = event;
+    const strength = Math.abs(deltaX);
+    if (strength <= Math.abs(event.deltaY)) return;
+    // Nor is it a way back to the page before this one.
+    event.preventDefault();
+    const still = time - swipe.last > STILL_MS;
+    swipe.last = time;
+    if (swipe.spent) {
+      const more = strength > swipe.weakest * 2 + 8;
+      swipe.weakest = time < swipe.until ? strength : Math.min(swipe.weakest, strength);
+      if (time < swipe.until || !(still || more)) return;
+    }
+    if (still || swipe.spent) swipe.by = 0;
+    swipe.spent = false;
+    swipe.by += deltaX;
+    if (Math.abs(swipe.by) < SWEPT || dragging) return;
+    Object.assign(swipe, { spent: true, weakest: strength, until: time + SWIPE_MS });
+    on.picked(windowAt((next?.to ?? at) + Math.sign(swipe.by)));
   };
 
   lay(at - Math.floor(count / 2));
   rest(at);
+  room.addEventListener("wheel", sweep, { passive: false });
   room.addEventListener("pointerdown", take);
   room.addEventListener("pointermove", follow);
   room.addEventListener("pointerup", drop);
   room.addEventListener("pointercancel", drop);
-  room.addEventListener("click", pressed, true);
+  room.addEventListener("click", pressed);
   return {
     go,
     settle: () => {
@@ -193,11 +234,12 @@ export function reel(
     },
     leave: () => {
       halt();
+      room.removeEventListener("wheel", sweep);
       room.removeEventListener("pointerdown", take);
       room.removeEventListener("pointermove", follow);
       room.removeEventListener("pointerup", drop);
       room.removeEventListener("pointercancel", drop);
-      room.removeEventListener("click", pressed, true);
+      room.removeEventListener("click", pressed);
       row.style.removeProperty("--at");
       row.style.transform = "";
       for (const each of windows) each.style.translate = "";

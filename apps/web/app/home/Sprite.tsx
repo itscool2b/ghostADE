@@ -1,22 +1,8 @@
-import { AGENT_BRAND_IDS, AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
-import {
-  agentCode,
-  agentLogo,
-  LOGO_PATH,
-  LOGO_VIEWBOX,
-  LogoSymbol,
-  logoSide,
-} from "@ghost/ui/graphite";
+import { AGENT_BRAND_IDS, type AgentBrandId } from "@ghost/ui";
+import { agentLogo, LogoSymbol, logoSide } from "@ghost/ui/graphite";
 
 /** A tile whose size follows the type it stands in, one em wide. */
 export function AgentTile({ agent }: { agent: AgentBrandId }) {
-  if (agent === "generic")
-    return (
-      <svg className="agent-tile" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <rect width="16" height="16" rx="3.5" fill="var(--s-ghost)" />
-        <path d="M8 4.4v7.2M4.4 8h7.2" fill="none" stroke="var(--s-ink)" strokeWidth="1.3" />
-      </svg>
-    );
   const side = `${logoSide(100)}%`;
   return (
     <span className="g-agent-mark agent-tile" data-agent={agent} data-state="idle" data-logo="">
@@ -33,13 +19,8 @@ export function AgentTile({ agent }: { agent: AgentBrandId }) {
   );
 }
 
-/** Every agent with a designed brand, in brand order (never the generic one). */
+/** Every agent Ghost runs, in brand order. */
 export const AGENTS: readonly AgentBrandId[] = AGENT_BRAND_IDS.filter((id) => id !== "generic");
-
-export const AGENT_OPTIONS = AGENT_BRAND_IDS.map((id) => ({
-  id,
-  label: id === "generic" ? "Any agent that speaks ACP" : AGENT_BRANDS[id].name,
-}));
 
 const symbolId = (agent: string) => `agent-logo-${agent}`;
 
@@ -55,9 +36,6 @@ export function AgentSprite() {
           const logo = agentLogo(agent);
           return logo ? <LogoSymbol key={agent} logo={logo} id={symbolId(agent)} /> : null;
         })}
-        <symbol id="ghost-mark" viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}>
-          <path fillRule="evenodd" d={LOGO_PATH} />
-        </symbol>
       </defs>
     </svg>
   );
@@ -68,14 +46,13 @@ export function AgentSprite() {
  * the agent's name always sits beside it.
  */
 export function SpriteMark({ agent, size = 24 }: { agent: AgentBrandId; size?: number }) {
-  const logo = agentLogo(agent);
   const side = logoSide(size);
   return (
     <span
       className="g-agent-mark"
       data-agent={agent}
       data-state="idle"
-      data-logo={logo ? "" : undefined}
+      data-logo=""
       aria-hidden="true"
       style={{
         width: `${size}px`,
@@ -83,19 +60,15 @@ export function SpriteMark({ agent, size = 24 }: { agent: AgentBrandId; size?: n
         borderRadius: `${Math.max(3, Math.round(size * 0.22))}px`,
       }}
     >
-      {logo ? (
-        <svg
-          className="g-agent-mark-logo"
-          width={side}
-          height={side}
-          aria-hidden="true"
-          focusable="false"
-        >
-          <use href={`#${symbolId(agent)}`} />
-        </svg>
-      ) : (
-        <span className="g-agent-mark-glyph">{agentCode(agent)}</span>
-      )}
+      <svg
+        className="g-agent-mark-logo"
+        width={side}
+        height={side}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <use href={`#${symbolId(agent)}`} />
+      </svg>
     </span>
   );
 }

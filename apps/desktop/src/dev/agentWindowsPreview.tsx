@@ -1,11 +1,10 @@
 /**
  * The website's pictures of the app with each agent (`?preview=agent-windows&agent=<id>`,
  * apps/web/scripts/product-images.mjs): one invented workspace behind the app's real screens, in
- * which nine agents have a chat each. `agent` says whose is open, beside five or six of the others,
- * and each shows something else the app does, one that agent's driver really gives: a finished
- * answer, a plan to approve, an edit, a permission, the docked terminal, a diagram, waiting
- * messages, a question and a table. `any` is a tenth chat, for the menu that hands a chat from one
- * agent to another. Everything fits the window, so nothing is cut. No native command runs.
+ * which nine agents have a chat each. `agent` says whose is open, beside five of the others, and
+ * each shows something else the app does, one that agent's driver really gives: a finished answer, a
+ * plan to approve, an edit, a permission, the docked terminal, a diagram, waiting messages, a
+ * question and a table. Everything fits the window, so nothing is cut. No native command runs.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -65,14 +64,10 @@ const NAMES = {
   hermes: "Hermes",
 } as const;
 type Agent = keyof typeof NAMES;
-
-/** The pictures: one for each agent, and one of the menu that hands a chat from one to another. */
-type Shot = Agent | "any";
+const AGENTS = Object.keys(NAMES) as Agent[];
 
 /** A chat: where it stands, and what was said. */
 interface Scene {
-  /** The agent, where the picture is not named after it. */
-  readonly agent?: Agent;
   readonly project: "cadence" | "website";
   readonly title: string;
   readonly ago: number;
@@ -114,7 +109,7 @@ const says = (id: string, ...parts: string[]): GhostEvent[] => [
   ev.messageDone(id),
 ];
 
-const SCENES: Record<Shot, Scene> = {
+const SCENES: Record<Agent, Scene> = {
   claude: {
     project: "cadence",
     title: "Speed up the waveform",
@@ -346,42 +341,15 @@ const SCENES: Record<Shot, Scene> = {
       ev.turnEnded("feedback", "end_turn", { durationMs: 33_700 }),
     ],
   },
-  any: {
-    agent: "codex",
-    project: "cadence",
-    title: "Fix the build server",
-    ago: 12 * MINUTE,
-    access: "Workspace access",
-    model: "GPT-6 Astra",
-    effort: "high",
-    events: [
-      ev.turnStarted("build"),
-      ev.user("build.u", "The tests pass here and fail on the build server. Why?"),
-      run("gh run view --log-failed"),
-      read("src/audio/device.ts"),
-      ...says(
-        "build.a",
-        "The build server has no sound card, so the first test stops where it opens one.",
-        "- **Here** it finds your speakers.\n- **There** it finds nothing.",
-        "Two ways to go on:",
-        "1. Let the tests use a silent device.\n2. Give the server a virtual one.",
-        "I would take the first.",
-      ),
-      ev.turnEnded("build", "end_turn", { durationMs: 26_100 }),
-    ],
-  },
 };
-const SHOTS = Object.keys(SCENES) as Shot[];
-const AGENTS = Object.keys(NAMES) as Agent[];
-const idOf = (shot: Shot) => `window-${shot}`;
-const agentOf = (shot: Shot): Agent => (shot === "any" ? (SCENES.any.agent ?? "claude") : shot);
+const idOf = (agent: Agent) => `window-${agent}`;
 
 /** Whose chat is open. */
 const OPEN =
-  SHOTS.find((shot) => shot === new URLSearchParams(location.search).get("agent")) ?? "claude";
+  AGENTS.find((agent) => agent === new URLSearchParams(location.search).get("agent")) ?? "claude";
 
 /** The sidebar's chats, as many as fit: the open one takes the last place of its project. */
-const USUAL: readonly Shot[] = ["claude", "codex", "cursor", "opencode", "grok", "pi"];
+const USUAL: readonly Agent[] = ["claude", "codex", "cursor", "opencode", "grok", "pi"];
 const LISTED = USUAL.includes(OPEN)
   ? USUAL
   : USUAL.with(SCENES[OPEN].project === "cadence" ? 2 : 5, OPEN);
@@ -416,15 +384,15 @@ const PROJECTS = [project("cadence", "#d98a6a"), project("website", "#7fa7d6")];
 /** The open chat's project stands first: the list has the newest at its top. */
 for (const each of PROJECTS) if (each.id === SCENES[OPEN].project) each.created_at += HOUR;
 
-const CHATS = LISTED.map((shot): ChatSummary => {
-  const { project, title, status = "ready", ago } = SCENES[shot];
-  return chatSummary(idOf(shot), {
+const CHATS = LISTED.map((agent): ChatSummary => {
+  const { project, title, status = "ready", ago } = SCENES[agent];
+  return chatSummary(idOf(agent), {
     title,
-    agent_id: agentOf(shot),
-    agent_name: NAMES[agentOf(shot)],
+    agent_id: agent,
+    agent_name: NAMES[agent],
     folder: `C:/work/${project}`,
     status,
-    needs_attention: shot === WAITING,
+    needs_attention: agent === WAITING,
     created_at: Date.now() - ago - HOUR,
     updated_at: Date.now() - ago,
   });
@@ -432,10 +400,10 @@ const CHATS = LISTED.map((shot): ChatSummary => {
 
 const snapshot = (): WorkspaceSnapshot => ({
   projects: structuredClone(PROJECTS),
-  chats: LISTED.map((shot, index) => ({
+  chats: LISTED.map((agent, index) => ({
     chat: CHATS[index] as ChatSummary,
-    project_id: SCENES[shot].project,
-    folder_id: `${SCENES[shot].project}-folder`,
+    project_id: SCENES[agent].project,
+    folder_id: `${SCENES[agent].project}-folder`,
     pinned: false,
     archived: false,
   })),
@@ -531,12 +499,12 @@ const listsOf = ({ access, model = "Default", effort }: Scene): SessionLists =>
   });
 
 /** What a chat's session says when the window joins it. */
-const joined = (shot: Shot, chat: ChatSummary): Partial<ChatSnapshot> => {
-  const { queue = [] } = SCENES[shot];
+const joined = (agent: Agent, chat: ChatSummary): Partial<ChatSnapshot> => {
+  const { queue = [] } = SCENES[agent];
   return {
     chat,
     session: sessionInfo({
-      agent_name: NAMES[agentOf(shot)],
+      agent_name: NAMES[agent],
       status: chat.status,
       queue_wait: queue.length ? { reason: "working" } : null,
     }),
@@ -572,15 +540,15 @@ function fixture() {
       agentsList: async () => structuredClone(ENTRIES),
       chatsList: async () => structuredClone(CHATS),
       lists: async (id) =>
-        structuredClone(listsOf(SCENES[SHOTS.find((shot) => idOf(shot) === id) ?? OPEN])),
+        structuredClone(listsOf(SCENES[AGENTS.find((agent) => idOf(agent) === id) ?? OPEN])),
       attach: async (id) => {
-        const index = LISTED.findIndex((shot) => idOf(shot) === id);
-        const shot = LISTED[index];
+        const index = LISTED.findIndex((agent) => idOf(agent) === id);
+        const agent = LISTED[index];
         const chat = CHATS[index];
-        if (!shot || !chat) throw new Error("Unknown chat in the picture.");
-        const { events } = SCENES[shot];
+        if (!agent || !chat) throw new Error("Unknown chat in the picture.");
+        const { events } = SCENES[agent];
         // Its server starts once the chat is open, which opens the terminal under it.
-        if (shot === "opencode" && !serving) {
+        if (agent === "opencode" && !serving) {
           serving = true;
           setTimeout(() => commands.print(commands.start(id, "pnpm dev"), SERVER), 300);
         }
@@ -588,7 +556,7 @@ function fixture() {
           id,
           events.length,
           historyPage(id, items(numbered(events.map((event) => [null, event] as const)))),
-          joined(shot, chat),
+          joined(agent, chat),
         );
       },
       send: unavailable,

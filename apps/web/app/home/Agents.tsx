@@ -1,48 +1,83 @@
-import type { AgentBrandId } from "@ghost/ui";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import {
+  Fragment,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useInView, usePageVisible, useReducedMotion } from "../motion";
 import { type Reel, reel } from "./reel";
-import { AGENT_OPTIONS, AgentTile } from "./Sprite";
+import { AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
 import { Perch, watch } from "./Thread";
 
-/** As people would say them, the ones most of them have first, and what is seen in each one's window. */
-const SHOWN: readonly (readonly [AgentBrandId, string])[] = [
-  [
-    "claude-code",
-    "Claude Code says how it made a waveform faster, with the code and the file it changed.",
-  ],
-  ["codex", "Codex has a plan of four steps, to accept or to change."],
-  ["cursor", "Cursor has edited a file. The new lines stand under the old ones."],
-  ["grok", "Grok Build has fixed fifteen links and asks before it runs a command."],
-  ["opencode", "OpenCode has built a page. Its server runs in the terminal under the chat."],
-  ["antigravity", "Antigravity explains what an import does with a diagram."],
-  ["pi", "Pi is writing the release notes, and two more messages wait in line for it."],
-  ["oh-my-pi", "oh-my-pi asks which key should play and pause, with two answers to choose from."],
-  ["hermes", "Hermes has read a week of feedback and sums it up in a table."],
-  ["generic", "The menu that hands a chat from one agent to another, with all that are installed."],
-];
-const NAMES = SHOWN.flatMap(([id, shown]) =>
-  AGENT_OPTIONS.filter((option) => option.id === id).map((option) => ({ ...option, shown })),
-);
-
-/** A name as the statement says it: the word its mark stands with, and the rest. */
-function said(agent: AgentBrandId, name: string): [string, string] {
-  const words = agent === "generic" ? "any agent that speaks ACP" : name;
-  const [first = "", ...rest] = words.split(" ");
-  return [first, rest.map((word) => ` ${word}`).join("")];
+interface Shown {
+  id: AgentBrandId;
+  /** Something Ghost does with it, beside how it signs in. */
+  line: string;
+  /** What is seen in its window, which shows that at work. */
+  seen: string;
 }
+
+/** As people would say them, the ones most of them have first. */
+const AGENTS: readonly Shown[] = [
+  {
+    id: "claude-code",
+    line: "What it changed stands under its answer, ready to review.",
+    seen: "Claude Code says how it made a waveform faster, with the code and the file it changed.",
+  },
+  {
+    id: "codex",
+    line: "Let it say what it will do first, and change that before it writes a line.",
+    seen: "Codex has a plan of four steps, to accept or to change.",
+  },
+  {
+    id: "cursor",
+    line: "Each of its edits opens right in the chat, line by line.",
+    seen: "Cursor has edited a file. The new lines stand under the old ones.",
+  },
+  {
+    id: "grok",
+    line: "You decide whether it asks before it runs a command.",
+    seen: "Grok Build has fixed fifteen links and asks before it runs a command.",
+  },
+  {
+    id: "opencode",
+    line: "A server it starts goes on running in the terminal under the chat.",
+    seen: "OpenCode has built a page. Its server runs in the terminal under the chat.",
+  },
+  {
+    id: "antigravity",
+    line: "When it answers with a diagram, you see it drawn.",
+    seen: "Antigravity explains what an import does with a diagram.",
+  },
+  {
+    id: "pi",
+    line: "Write on while it works: your messages wait in line until it is done.",
+    seen: "Pi is writing the release notes, and two more messages wait in line for it.",
+  },
+  {
+    id: "oh-my-pi",
+    line: "When it has a question, you pick the answer.",
+    seen: "oh-my-pi asks which key should play and pause, with two answers to choose from.",
+  },
+  {
+    id: "hermes",
+    line: "Every window here wears its agent’s colors, and yours can, too.",
+    seen: "Hermes has read a week of feedback and sums it up in a table.",
+  },
+];
 
 /** The app with each agent, in that agent's theme (scripts/product-images.mjs), at two densities. */
 const WINDOW = { width: 900, height: 640 };
 const pictureOf = (agent: AgentBrandId, width: number) => `/product/agents/${agent}-${width}.webp`;
 
-/** What is true of each: how it signs in, and that the app wears its colors. */
-function note(agent: AgentBrandId, name: string): string {
-  if (agent === "generic")
-    return "Whatever speaks the Agent Client Protocol runs beside the others, through its own harness.";
-  const plan = PLANS.find((each) => each.agent === agent)?.name;
-  return `${name} signs in ${plan ? `with your ${plan} plan` : "its own way"} and runs through its own harness. Ghost can wear its colors, too.`;
+/** What is true of each: how it signs in, and what its window shows. */
+function note({ id, line }: Shown): string {
+  const plan = PLANS.find((each) => each.agent === id)?.name;
+  return `${AGENT_BRANDS[id].name} signs in ${plan ? `with your ${plan} plan` : "its own way"}. ${line}`;
 }
 
 /** How long a name stands before the next one takes its turn, in ms. */
@@ -78,6 +113,10 @@ export function Agents() {
   const [held, setHeld] = useState(false);
   /** The name under the hand. It is blue at once; it has its turn once the hand has rested. */
   const [aimed, setAimed] = useState(-1);
+  /** Somebody goes through the names by keyboard. */
+  const [keyed, setKeyed] = useState(false);
+  /** When a hand last moved over the windows: the one it is on stands its whole time from then. */
+  const [stirred, setStirred] = useState(0);
   const reduced = useReducedMotion();
   const calm = useRef(reduced);
   calm.current = reduced;
@@ -129,12 +168,13 @@ export function Agents() {
     };
   }, [choose]);
 
-  const turning = near && visible && !reduced && !kept && !held && aimed < 0;
+  const turning = near && visible && !reduced && !kept && !held && !keyed && aimed < 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a hand on the windows starts it anew.
   useEffect(() => {
     if (!turning) return;
-    const timer = setTimeout(() => choose((turn + 1) % NAMES.length, true), STAND_MS);
+    const timer = setTimeout(() => choose((turn + 1) % AGENTS.length, true), STAND_MS);
     return () => clearTimeout(timer);
-  }, [turning, turn, choose]);
+  }, [turning, turn, stirred, choose]);
 
   // A hand that rests on a name takes the turn.
   useEffect(() => {
@@ -156,6 +196,9 @@ export function Agents() {
       window.removeEventListener("wheel", at);
     };
   }, []);
+  const moved = ({ clientX, clientY, pointerType }: ReactPointerEvent) =>
+    pointerType === "mouse" &&
+    (hand.current.x !== Math.floor(clientX) || hand.current.y !== Math.floor(clientY));
 
   // Every window's picture is fetched and decoded before the part is read, one after another. On a
   // connection that asks to be spared each one waits for its turn.
@@ -188,67 +231,68 @@ export function Agents() {
             aria-label="Agents Ghost runs"
             data-aimed={aimed < 0 ? undefined : ""}
             onPointerLeave={() => setAimed(-1)}
+            onFocus={({ target }) => setKeyed(target.matches(":focus-visible"))}
+            onBlur={() => setKeyed(false)}
           >
-            {NAMES.map(({ id, label }, index) => {
-              const [first, rest] = said(id, label);
-              return (
-                <Fragment key={id}>
-                  <label
-                    className="name"
-                    data-aim={aimed === index ? "" : undefined}
-                    onPointerMove={({ clientX, clientY, pointerType }) => {
-                      const { x, y } = hand.current;
-                      const rests = x === Math.floor(clientX) && y === Math.floor(clientY);
-                      if (pointerType === "mouse" && !rests) setAimed(index);
-                    }}
-                  >
-                    <input
-                      className="sr-only"
-                      type="radio"
-                      name="agent"
-                      id={`pick-${id}`}
-                      value={id}
-                      defaultChecked={index === 0}
-                      aria-labelledby={`name-${id}`}
-                      aria-describedby={`agent-${id}`}
-                      // A hand on a name has picked it already, so a press on it changes nothing.
-                      onClick={() => setKept(true)}
-                      onChange={() => choose(index)}
-                    />
-                    <span id={`name-${id}`}>
-                      <span className="name-head">
-                        <span className="name-mark">
-                          <AgentTile agent={id} />
-                        </span>
-                        {first}
-                      </span>
-                      {rest}
+            {AGENTS.map(({ id }, index) => (
+              <Fragment key={id}>
+                <label
+                  className="name"
+                  data-aim={aimed === index ? "" : undefined}
+                  onPointerMove={(event) => {
+                    if (moved(event)) setAimed(index);
+                  }}
+                >
+                  <input
+                    className="sr-only"
+                    type="radio"
+                    name="agent"
+                    id={`pick-${id}`}
+                    value={id}
+                    defaultChecked={index === 0}
+                    aria-labelledby={`name-${id}`}
+                    aria-describedby={`agent-${id}`}
+                    // A hand on a name has picked it already, so a press on it changes nothing.
+                    onClick={() => setKept(true)}
+                    onChange={() => choose(index)}
+                  />
+                  <span id={`name-${id}`}>
+                    <span className="name-mark">
+                      <AgentTile agent={id} />
                     </span>
-                    <span aria-hidden="true">{index < NAMES.length - 1 ? "," : "."}</span>
-                  </label>{" "}
-                </Fragment>
-              );
-            })}
+                    {AGENT_BRANDS[id].name}
+                  </span>
+                  <span aria-hidden="true">{index < AGENTS.length - 1 ? "," : "."}</span>
+                </label>{" "}
+              </Fragment>
+            ))}
           </div>
         </div>
         <div className="about">
-          {NAMES.map(({ id, label }) => (
-            <p id={`agent-${id}`} key={id}>
-              {note(id, label)}
+          {AGENTS.map((each) => (
+            <p id={`agent-${each.id}`} key={each.id}>
+              {note(each)}
             </p>
           ))}
         </div>
       </div>
-      <div className="reel" ref={room} data-reveal="reel">
+      <div
+        className="reel"
+        ref={room}
+        data-reveal="reel"
+        onPointerMove={(event) => {
+          if (moved(event)) setStirred(Math.round(event.timeStamp / 500));
+        }}
+      >
         <div className="reel-row" ref={row}>
-          {NAMES.map(({ id, shown }) => (
+          {AGENTS.map(({ id, seen }) => (
             <label className="reel-window" key={id} htmlFor={`pick-${id}`}>
               <img
                 src={pictureOf(id, 1350)}
                 srcSet={`${pictureOf(id, 1350)} 1350w, ${pictureOf(id, 1800)} 1800w`}
                 sizes="min(900px, 84vw, 78.7vh)"
                 {...WINDOW}
-                alt={shown}
+                alt={seen}
                 loading="lazy"
                 decoding="sync"
                 draggable={false}

@@ -34,13 +34,10 @@
 .agents:has(.name:nth-child(9) :checked) {
   --at: 8;
 }
-.agents:has(.name:nth-child(10) :checked) {
-  --at: 9;
-}
 
 .roll {
   /* The page's largest step, and less in a low window, so the names and the row are seen at once. */
-  --t-8: clamp(32px, min(4.8vw, 6.4vh), 74px);
+  --t-8: clamp(32px, min(4.8vw, 5.6vh), 70px);
   /* The plate under a white mark is the ink of the letters it stands with. */
   --g-brand-plate: var(--s-ink);
   color: var(--s-ink);
@@ -55,18 +52,18 @@
   font: inherit;
   letter-spacing: inherit;
 }
-/* A name keeps to one line; the last is a few words, and its mark keeps to the first of them. */
+/* No line ends with one name on its own. */
+.roll-names {
+  text-wrap: balance;
+}
 .name {
   /* What is between a mark and its name, and what a name has over the space after it. */
   --near: 0.17em;
   --apart: 0.12em;
   position: relative;
   margin-right: var(--apart);
-  cursor: pointer;
-}
-.name:not(:last-child),
-.name-head {
   white-space: nowrap;
+  cursor: pointer;
 }
 /* Its maker's mark, as tall as the capitals and a hair more. */
 .name-mark {
@@ -98,7 +95,7 @@
   outline-offset: 2px;
 }
 
-/* One cell for all ten lines, as tall as the longest of them. */
+/* One cell for all nine lines, as tall as the longest of them. */
 .about {
   display: grid;
   margin-top: var(--sp-6);
@@ -120,8 +117,7 @@
 .agents:has(.name:nth-child(6) :checked) .about :nth-child(6),
 .agents:has(.name:nth-child(7) :checked) .about :nth-child(7),
 .agents:has(.name:nth-child(8) :checked) .about :nth-child(8),
-.agents:has(.name:nth-child(9) :checked) .about :nth-child(9),
-.agents:has(.name:nth-child(10) :checked) .about :nth-child(10) {
+.agents:has(.name:nth-child(9) :checked) .about :nth-child(9) {
   visibility: visible;
 }
 
@@ -158,10 +154,10 @@
 }
 /* The row goes round: before the first window stand the last ones, and after the last the first. */
 .agents:not(:has(.name:nth-child(n + 3) :checked)) .reel-window:nth-last-child(-n + 2) {
-  translate: calc(var(--step) * -10) 0;
+  translate: calc(var(--step) * -9) 0;
 }
-.agents:has(.name:nth-child(n + 9) :checked) .reel-window:nth-child(-n + 2) {
-  translate: calc(var(--step) * 10) 0;
+.agents:has(.name:nth-child(n + 8) :checked) .reel-window:nth-child(-n + 2) {
+  translate: calc(var(--step) * 9) 0;
 }
 .reel-window {
   flex: none;
@@ -182,13 +178,13 @@
 .reel[data-dragged] .reel-window {
   cursor: grabbing;
 }
-/* The ghost sits on the upper edge of the window in the middle, its hem over it. */
+/* The ghost sits on the upper edge of the window in the middle, its hem a little over it. */
 .agents-perch {
   position: absolute;
   z-index: 1;
-  bottom: calc(100% - var(--sp-3));
+  bottom: calc(100% - var(--w) * 0.012);
   left: calc(50% + var(--w) * 0.24);
-  width: 84px;
+  width: clamp(60px, var(--w) * 0.094, 84px);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -234,7 +230,6 @@
   .agents-perch {
     left: auto;
     right: calc(50% - var(--w) / 2 + var(--sp-6));
-    width: 64px;
   }
 }
 @media (max-width: 767px) {
