@@ -19,6 +19,7 @@ import { AgentsDrawing } from "../art/Drawings";
 import { PreferencesError } from "./GeneralPanel";
 import type { Preferences } from "./preferences";
 import { RouteDialog } from "./RouteDialog";
+import { useWhole } from "./SettingsPane";
 import { Card, Empty, Fold, Notice, Row, Section, Switch } from "./SettingsRow";
 
 /**
@@ -98,6 +99,7 @@ export function FactoryPage({
       live = false;
     };
   }, [routes, revision]);
+  useWhole(agents !== null && (resolved !== null || unresolved !== null));
   const disabled = !prefs.saved;
   const ready = routableAgents(agents);
   const editingRule = editing ? (factory.routes[editing] ?? null) : null;

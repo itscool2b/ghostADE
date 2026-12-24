@@ -74,6 +74,7 @@ import { ProfilePicker } from "./ProfilePicker";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { usePreferences } from "./preferences";
 import { RemotePanel } from "./RemotePanel";
+import { Awaited, SettingsPane } from "./SettingsPane";
 import { Card, Row, Section, Switch } from "./SettingsRow";
 import {
   PAGE_GROUPS,
@@ -496,9 +497,9 @@ export function SettingsScreen({
   const title = PAGE_LABELS[page];
   const pane = (id: Page, content: ReactNode) =>
     visited.has(id) ? (
-      <div key={id} className="settings-page" data-settings-page={id} hidden={page !== id}>
+      <SettingsPane key={id} id={id} hidden={page !== id}>
         {content}
-      </div>
+      </SettingsPane>
     ) : null;
   return (
     <div className="settings-shell g-root" data-os={info.os}>
@@ -691,7 +692,9 @@ export function SettingsScreen({
                 openOnLoad={instructionsOpenOnLoad}
               />
             ) : (
-              <p role="status">Loading instruction scope…</p>
+              <Awaited>
+                <p role="status">Loading instruction scope…</p>
+              </Awaited>
             ),
           )}
           {pane(

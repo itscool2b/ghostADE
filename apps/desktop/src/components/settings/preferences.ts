@@ -172,12 +172,12 @@ function paint(preferences: SetupPreferences): void {
 }
 
 export function usePreferences(api: SetupApi): Preferences {
-  const [saved, setSaved] = useState<SetupSnapshot | null>(null);
+  const [saved, setSaved] = useState<SetupSnapshot | null>(() => api.last?.() ?? null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   // The change saving now and those waiting, in the order they were made.
   const [overlay, setOverlay] = useState<readonly SetupAction[]>([]);
-  const savedRef = useRef<SetupSnapshot | null>(null);
+  const savedRef = useRef<SetupSnapshot | null>(saved);
   const inFlight = useRef<SetupAction | null>(null);
   const waiting = useRef(new Map<string, SetupAction>());
   const running = useRef(false);

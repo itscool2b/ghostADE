@@ -38,6 +38,7 @@ import { type SetupApi, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { type ReviewChoice, ReviewDialog } from "./InstructionsReview";
+import { useWhole } from "./SettingsPane";
 import { Empty, Fold, Notice, Row, Section, State, Switch } from "./SettingsRow";
 import "./instructions.css";
 import { Select } from "../Select";
@@ -92,6 +93,11 @@ export function InstructionsPanel({
     | { readonly kind: "switch" }
     | { readonly kind: "review"; readonly text: string };
 }) {
+  // The scope that was chosen, and the one that is drawn: what the page shows stays until the
+  // chosen one's files are read, instead of emptying for a frame.
+  const [asked, setAsked] = useState<InstructionsTarget>(initialTarget);
+  const latest = useRef(asked);
+  latest.current = asked;
   const [target, setTarget] = useState<InstructionsTarget>(initialTarget);
   const [snapshot, setSnapshot] = useState<InstructionsSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -101,7 +107,9 @@ export function InstructionsPanel({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   // The profile's switch for copying Git-ignored files into new worktree chats; on until read.
-  const [preferences, setPreferences] = useState<SetupSnapshot | null>(null);
+  const [preferences, setPreferences] = useState<SetupSnapshot | null>(
+    () => setup.last?.() ?? null,
+  );
   const [savingCopies, setSavingCopies] = useState(false);
   const [copiesError, setCopiesError] = useState<string | null>(null);
   const copiesIgnored = preferences?.preferences.general.copy_instructions_to_worktrees ?? true;
@@ -141,32 +149,33 @@ export function InstructionsPanel({
   const [, setDraftVersion] = useState(0);
   const key = targetKey(target);
   useEffect(() => {
-    setTarget(initialTarget);
+    setAsked(initialTarget);
   }, [initialTarget]);
 
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoadError(null);
       try {
-        const next = await api.snapshot(target);
+        const next = await api.snapshot(asked);
+        // Another scope was chosen meanwhile: its own answer draws the page.
+        if (latest.current !== asked) return;
         setSnapshot(next);
         setLoadError(null);
         setView(next.mode === "per_agent" ? "per_agent" : "universal");
       } catch (error) {
-        if (!quiet) {
-          setSnapshot(null);
-          setLoadError(errorMessage(error));
-        }
+        if (quiet || latest.current !== asked) return;
+        setSnapshot(null);
+        setLoadError(errorMessage(error));
       }
+      setTarget(asked);
+      if (quiet) return;
+      setSelected(null);
+      setStatus(null);
     },
-    [api, target],
+    [api, asked],
   );
-  useEffect(() => {
-    setSnapshot(null);
-    setSelected(null);
-    setStatus(null);
-    void load();
-  }, [load]);
+  useEffect(() => void load(), [load]);
+  useWhole(snapshot !== null || loadError !== null);
   // An edit made in another editor shows up when the window comes back.
   useEffect(() => {
     const refresh = () => {
@@ -347,7 +356,9 @@ export function InstructionsPanel({
   const scopeOptions = [
     { key: "global", label: "Your user files" },
     ...folders.map((folder) => ({ key: `folder:${folder.id}`, label: folder.label })),
-    ...(target.type === "chat" ? [{ key, label: chatLabel ?? "This chat's folder" }] : []),
+    ...(initialTarget.type === "chat"
+      ? [{ key: targetKey(initialTarget), label: chatLabel ?? "This chat's folder" }]
+      : []),
   ];
   const universal =
     snapshot?.mode === "universal" || (snapshot?.mode === "none" && view === "universal");
@@ -397,8 +408,8 @@ export function InstructionsPanel({
             <Select
               className="g-select settings-select settings-control"
               aria-label="Applies to"
-              value={key}
-              onChange={(event) => setTarget(parseTargetKey(event.currentTarget.value))}
+              value={targetKey(asked)}
+              onChange={(event) => setAsked(parseTargetKey(event.currentTarget.value))}
             >
               {scopeOptions.map((option) => (
                 <option key={option.key} value={option.key}>

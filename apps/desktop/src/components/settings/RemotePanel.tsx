@@ -22,7 +22,13 @@ import type {
   RemotePairing,
   RemoteStatus,
 } from "../../bindings";
-import { type AccountApi, accountApi, FREE_FOR_NOW, freeForNow } from "../../lib/account";
+import {
+  type AccountApi,
+  type AccountStanding,
+  accountApi,
+  FREE_FOR_NOW,
+  freeForNow,
+} from "../../lib/account";
 import {
   ago,
   type BotRights,
@@ -40,6 +46,7 @@ import { type BotChoice, BotDialog, LinkMark, RenewedDialog } from "./RemoteBotD
 import { CallbackDialog } from "./RemoteCallback";
 import { PairingDialog } from "./RemotePairing";
 import { message } from "./RemoteParts";
+import { useWhole } from "./SettingsPane";
 import { Empty, Notice, Row, State, Switch } from "./SettingsRow";
 import "./remote.css";
 
@@ -61,6 +68,9 @@ const TAB_OF: Readonly<Record<string, Tab>> = {
   "New automation": "automations",
   Automations: "automations",
 };
+
+/** Nobody is signed in, as far as is known: how the account stands before it was ever asked for. */
+const NOBODY: AccountStanding = { available: true, signed_in: false, paywall_from: null };
 
 /** What a bot link's level lets it do, as its opened row says it: the link dialog's own words. */
 const CAN: Readonly<Record<BotRights["level"], string>> = {
@@ -149,12 +159,16 @@ export function RemotePanel({
   readonly reveal?: { readonly title: string; readonly id: number } | null;
 }) {
   const [status, setStatus] = useState<RemoteStatus | null>(null);
-  /** The Ghost account as the site last said; nothing is shown of it until it has. */
+  /** The Ghost account as the site says now. */
   const [who, setWho] = useState<AccountStatus | null>(null);
+  /** How it stood when the site last answered here, for the fifth of a second it takes. */
+  const [before] = useState(() => account.standing?.() ?? null);
+  /** The site could not be asked. */
+  const [unheard, setUnheard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   /** The devices that were paired when the pairing dialog opened: a new one ends it. */
-  const [before, setBefore] = useState<readonly string[]>([]);
+  const [known, setKnown] = useState<readonly string[]>([]);
   /** The link dialog, opened for one assistant or with none chosen yet. */
   const [linking, setLinking] = useState<{ readonly bot: BotChoice } | null>(null);
   /** The bot link whose call-back dialog is open, by id: its row follows the status. */
@@ -165,7 +179,7 @@ export function RemotePanel({
   /** Whether Ghost opens at sign-in: the system's own record, read when the page opens. */
   const [loginStart, setLoginStart] = useState<LoginStart | null>(null);
   /** The workspace's projects, for an automation's; read when the page opens. */
-  const [projects, setProjects] = useState<readonly RemoteProject[]>([]);
+  const [projects, setProjects] = useState<readonly RemoteProject[] | null>(null);
   /** The new automation dialog is open. */
   const [automating, setAutomating] = useState(false);
   /** An automation's new address, shown once after renewing it. */
@@ -205,7 +219,9 @@ export function RemotePanel({
       (value) => {
         if (live) setProjects(value);
       },
-      () => {},
+      () => {
+        if (live) setProjects([]);
+      },
     );
     api.status().then(
       (value) => {
@@ -223,6 +239,7 @@ export function RemotePanel({
       stop();
     };
   }, [api]);
+  useWhole((status !== null || error !== null) && loginStart !== null && projects !== null);
   // "Last seen 3 min ago" keeps telling the truth while the page stays open.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -236,9 +253,13 @@ export function RemotePanel({
     const ask = () =>
       account.status().then(
         (value) => {
-          if (live) setWho(value);
+          if (!live) return;
+          setWho(value);
+          setUnheard(false);
         },
-        () => {},
+        () => {
+          if (live) setUnheard(true);
+        },
       );
     void ask();
     const stop = account.subscribe((value) => {
@@ -275,7 +296,7 @@ export function RemotePanel({
     setError(null);
     try {
       await ensureOn();
-      setBefore((status?.devices ?? []).map((device) => device.id));
+      setKnown((status?.devices ?? []).map((device) => device.id));
       setPairing(await api.pair());
     } catch (failure) {
       setError(message(failure));
@@ -303,16 +324,23 @@ export function RemotePanel({
   const plan = status?.plan ?? null;
   /** The relay paused this connection: it is over the plan's limit. */
   const paused = (id: string) => plan?.settled === true && plan.paused.includes(id);
+  // The page has the account's shape from its first frame. Before the site was ever asked here,
+  // that is the sign-in where nothing reaches this computer yet, and else nothing.
+  const untouched =
+    status !== null &&
+    !status.enabled &&
+    status.devices.length + status.bots.length + status.automations.length === 0;
+  const standing = who ?? before ?? (untouched && !unheard ? NOBODY : null);
   // Why no new connection can be made now, where the site has accounts: nobody is signed in,
   // or the relay said the plan is full. The relay would pause it anyway; this says so before
   // it is made. What is already paired or linked is never touched here.
   const blocked =
-    who?.available !== true
+    standing?.available !== true
       ? null
-      : !who.signed_in
+      : !standing.signed_in
         ? "Sign in to your Ghost account to pair a device, link a bot or make an automation."
         : plan?.settled === true && plan.used >= plan.limit
-          ? `All ${plan.limit} connections of your plan are in use. Remove one${who.plan === "plus" ? "" : ", or upgrade"} to add another.`
+          ? `All ${plan.limit} connections of your plan are in use. Remove one${who?.plan === "plus" ? "" : ", or upgrade"} to add another.`
           : null;
   const anyPaused =
     plan?.settled === true && (plan.paused.length > 0 || plan.pairing_paused === true);
@@ -320,9 +348,9 @@ export function RemotePanel({
   const bots = status?.bots ?? [];
   const automations = status?.automations ?? [];
   const projectName = (id: string) =>
-    projects.find((project) => project.id === id)?.name ?? "a project that is gone";
+    projects?.find((project) => project.id === id)?.name ?? "a project that is gone";
   const paired = pairing
-    ? (status?.devices.find((device) => !before.includes(device.id)) ?? null)
+    ? (status?.devices.find((device) => !known.includes(device.id)) ?? null)
     : null;
   // Connected to a relay that never said it sends notifications, with a phone that wants them.
   const quietRelay =
@@ -333,9 +361,16 @@ export function RemotePanel({
 
   // The Ghost account. Signed out, it leads the page: nothing here works until someone signs in.
   // Signed in, it follows what reaches this computer, which is what the page is for.
-  const signedOut = who?.available === true && !who.signed_in;
-  const accountSection = who?.available ? (
-    <RemoteAccount api={account} status={who} plan={plan} onChange={setWho} />
+  const signedOut = standing?.available === true && !standing.signed_in;
+  const accountSection = standing?.available ? (
+    <RemoteAccount
+      api={account}
+      status={who}
+      signedIn={standing.signed_in}
+      unheard={unheard}
+      plan={plan}
+      onChange={setWho}
+    />
   ) : null;
 
   // What the head's drawing shows: off, on, or on with someone there.
@@ -369,7 +404,7 @@ export function RemotePanel({
 
   return (
     <>
-      {freeForNow(who) ? (
+      {freeForNow(standing) ? (
         <Notice
           className="remote-free"
           testId="remote-free-for-now"
@@ -834,8 +869,6 @@ export function RemotePanel({
         ) : null}
       </section>
 
-      {signedOut ? null : accountSection}
-
       <details className="g-fold settings-more remote-fold">
         <summary>What the relay can see</summary>
         <p>
@@ -844,6 +877,9 @@ export function RemotePanel({
           could act as that bot. Remote access works while Ghost is open, including in the tray.
         </p>
       </details>
+
+      {/* Last, since it comes when the site has answered: nothing is under it to be moved. */}
+      {signedOut ? null : accountSection}
 
       {pairing ? (
         <PairingDialog
@@ -875,7 +911,7 @@ export function RemotePanel({
       ) : null}
       {automating ? (
         <AutomationDialog
-          projects={projects}
+          projects={projects ?? []}
           create={async (name, project, instruction) => {
             await ensureOn();
             return api.createAutomation(name, project, instruction);

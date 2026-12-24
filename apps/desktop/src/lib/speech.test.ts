@@ -160,6 +160,18 @@ describe("SpeechPlayer", () => {
     }
   });
 
+  it("knows before the first button when the window asks as it opens", async () => {
+    const status = vi.fn(async () => READY);
+    const player = new SpeechPlayer({ status } as unknown as SpeechApi);
+    player.ask();
+    await settled();
+    expect(player.getSnapshot().available).toBe(true);
+    // The buttons that come after have it from their first frame and ask no more.
+    player.subscribe(() => {});
+    player.ask();
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
   it("reads an answer's words in the saved voice and follows the engine's events", async () => {
     const { api, player, emit } = fixture();
     await settled();

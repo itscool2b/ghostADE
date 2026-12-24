@@ -299,37 +299,46 @@ Before a change that people can see is merged:
    window's foot: the window's own page never scrolls, so a pointer cannot get there. After a large
    change, look at those two windows as well ("Looking at it from Windows" under Linux, and under
    macOS, below), and at the engines of older Macs and iPhones ("Older engines", below).
-   A page is drawn before its answers are here. What Settings is opened at is held in view while
-   the page fills in (`lib/keepInView.ts`). A fixture answers at once and shows nothing of it; the
-   development build's window does: its page's own `layout-shift` entries, read over DevTools while
-   each view opens, name every part that jumped. A line that comes or goes while a program starts lies on
-   its terminal, not above it: above it the terminal changes size, the program is told, and a shell
-   writes its prompt again.
-7. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
+7. **Nothing moves by itself.** A view opens before its answers are here, and what an answer
+   brings must not push aside what a person is already looking at. What the window knows is there
+   from the first frame: the preferences it read last (`setupApi.last`), how the account stood,
+   whether answers can be read aloud. A page of Settings is laid out at once and drawn when the
+   parts that say so (`useWhole` in `SettingsPane.tsx`) have their first answers, a frame or two
+   later and never more than 150 ms; meanwhile what it was opened at is held in view
+   (`lib/keepInView.ts`). What only the network knows stands last, with nothing under it. Waiting
+   is put into words only once it is long enough to wonder about (`useLasting`). A line that comes
+   or goes while a program starts lies on its terminal, not above it: above it the terminal changes
+   size, the program is told, and a shell writes its prompt again.
+   A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
+   the app does, and `check-settings-navigation.mjs` and `check-opening.mjs` ask before every frame
+   whether anything is laid out elsewhere than it was. The engine's own `layout-shift` entries, which
+   the development build's window gives over DevTools, are a first look and no verdict: they also
+   name what was laid out but not drawn yet.
+8. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
    are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
    sidebar stands on the window's glass.
-8. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
+9. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
    [visual-language.md](design/visual-language.md#the-living-ghost) names: never in a row, a
    control, a transcript or as a loader. An empty page gets a drawing with the ghost in it
    (`components/art/Drawings.tsx`).
-9. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
-   beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
-   Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
-   which works wherever the keyboard is, and what may stop the turn is decided in one place
-   (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
-   it. The keyboard goes to a web page only through what the person does in Ghost's own window,
-   never because the page asks, and never while they type in the chat. A page of the browser is a
-   window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
-   the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from
-   never offers what was found for other words: what was found carries the question it answers, and
-   until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
-   the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
-   makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
-   appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
-   corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
-   a box of paths, arguments or commands says `spellCheck={false}` itself.
-10. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
+10. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
+    beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
+    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
+    which works wherever the keyboard is, and what may stop the turn is decided in one place
+    (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
+    it. The keyboard goes to a web page only through what the person does in Ghost's own window,
+    never because the page asks, and never while they type in the chat. A page of the browser is a
+    window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
+    the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from
+    never offers what was found for other words: what was found carries the question it answers, and
+    until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
+    the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
+    makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
+    appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
+    corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
+    a box of paths, arguments or commands says `spellCheck={false}` itself.
+11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
     nothing dense fades over something dense. A list whose rows come and go stands beside a
     `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What is moved
     from code goes by `send` (`lib/send.ts`), never by `animate` itself: Chromium can otherwise leave
@@ -343,12 +352,12 @@ Before a change that people can see is merged:
     `::selection` that hangs on nothing.
     The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
     nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
-11. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
+12. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
     the command palette where it fits, and a new thing people see has its tour stop (above). A
     page shown only while an experiment is on keeps its rows in search: while the experiment is
     off they lead to its switch (Software Factory's do), and its tour stop names the experiment
     (`experiment` in `stops.ts`) so the tour offers it only while it is on.
-12. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
+13. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
     own browser and compare it with the references. To see everything at once,
     `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
     `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
@@ -360,7 +369,7 @@ Before a change that people can see is merged:
     `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
     `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
     "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
-13. **On the website**: white in both system appearances, every part within one window, no more blue
+14. **On the website**: white in both system appearances, every part within one window, no more blue
     fields than the three there are, light pictures only, one filled button in view, complete
     without JavaScript, still under reduced motion, no sideways scroll.
 

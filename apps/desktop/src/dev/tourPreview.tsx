@@ -7,7 +7,8 @@
  * chat; `&arrive` flies the ghost in as setup's end does; `&stopped` has every chat's agent stopped,
  * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
  * `&full` fills every chat with a long conversation, so there are words all round the controls;
- * `&run` gives every chat a worktree with a saved command, so the header has its Run button.
+ * `&run` gives every chat a worktree with a saved command, so the header has its Run button;
+ * `&late` answers about drafts and reading aloud as late as the app does (late.ts).
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
@@ -57,6 +58,7 @@ import { FixtureBrowser } from "./browserPreview";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
+import { late } from "./late";
 import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
@@ -437,6 +439,7 @@ export function TourWindow() {
     });
     worktreeRecoveryApi.list = async () => [];
     const whole = Object.assign(transport, {
+      composer: late(transport.composer),
       browser: new BrowserStore(browser),
       mobile: new MobileStore(mobile),
       game: new GameStore(game),
@@ -523,7 +526,7 @@ export function prepareTourPreview(): void {
     projectEnvApi.remove = (id, name) => environment(id).remove(id, name);
   }
   window.speechFixture = speechFixture();
-  speechPlayer.use(window.speechFixture.api);
+  speechPlayer.use(late(window.speechFixture.api));
   window.tourFixture = {
     seen: () => [...seen],
     stops: TOUR_STOPS.map((stop) => stop.id),

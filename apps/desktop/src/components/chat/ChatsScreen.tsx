@@ -377,6 +377,7 @@ export function ChatsScreen({
   // (ChatView): no voice is left talking with its stop button out of reach.
   // biome-ignore lint/correctness/useExhaustiveDependencies: leaving the view is what ends it.
   useEffect(() => () => speechPlayer.stop(), [active]);
+  useEffect(() => speechPlayer.ask(), []);
   useEffect(() => {
     if (!active) return;
     let live = true;

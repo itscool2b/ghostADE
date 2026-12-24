@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import type { StreamSnapshot, StreamStore } from "./session";
@@ -27,6 +28,20 @@ const pageShown = (): boolean =>
 /** Whether the window is on screen. A start at sign-in keeps it hidden until it is opened. */
 export function usePageVisible(): boolean {
   return useSyncExternalStore(followVisibility, pageShown, () => true);
+}
+
+/** Whether `on` has held for `ms`. What is over sooner is not worth a word, nor the room for one. */
+export function useLasting(on: boolean, ms: number): boolean {
+  const [lasted, setLasted] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setLasted(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasted(false);
+    };
+  }, [on, ms]);
+  return on && lasted;
 }
 
 /** The store's current snapshot; re-renders on every frame the stream applies. */

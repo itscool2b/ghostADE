@@ -209,6 +209,7 @@ Styling:
 - **Tokens only.** Colour, space, size, radius, type, weight and time come from the tokens. `pnpm lint` refuses the rest (`.github/scripts/check-styles.mjs`).
 - **Shared parts only.** A page is made of the parts under [Shared foundation](#shared-foundation). A part that is missing is added there, once, and never drawn a second time beside the page that needs it.
 - **Every state is drawn**: loading, empty, error, off, busy and done, long text, and the smallest window (960 by 640).
+- **Nothing moves by itself.** A page appears once it is whole. No answer that comes later pushes aside what was already drawn, and what only the network knows stands last.
 - **Both appearances, three themes**: Ghost, one other colorway and one agent's theme, light and dark.
 - **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, and the line under the head of a page that scrolls by keys.
 - **A still form.** What moves is whole and readable without motion.

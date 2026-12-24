@@ -14,6 +14,7 @@ import {
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
 import { MemoryNotes } from "./MemoryNotes";
+import { useWhole } from "./SettingsPane";
 import { Empty, Notice, Row, Switch } from "./SettingsRow";
 import "./settings.css";
 import "./project-memory.css";
@@ -57,7 +58,9 @@ export function ProjectMemoryPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The profile's switch for agents' edits; on until read, as Rust's default is.
-  const [preferences, setPreferences] = useState<SetupSnapshot | null>(null);
+  const [preferences, setPreferences] = useState<SetupSnapshot | null>(
+    () => setup.last?.() ?? null,
+  );
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
   const agentsEdit = preferences?.preferences.general.agent_memory_writes ?? true;
@@ -68,6 +71,8 @@ export function ProjectMemoryPanel({
   const bytes = memoryBytes(markdown);
   const dirty = memory !== null && markdown !== memory.markdown;
   const newer = newerVersion(memory, saved, markdown);
+
+  useWhole(!projectId || memory !== null || error !== null);
 
   // A project chosen before the list arrived, or one that has since gone.
   useEffect(() => {

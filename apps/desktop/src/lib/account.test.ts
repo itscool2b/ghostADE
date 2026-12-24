@@ -1,6 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountStatus } from "../bindings";
-import { accountDay, billingLine, freeForNow, planName } from "./account";
+
+const { invoke } = vi.hoisted(() => ({
+  invoke: vi.fn(async (_command: string, _args?: object): Promise<unknown> => null),
+}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {}, isTauri: () => false }));
+
+import {
+  accountApi,
+  accountDay,
+  billingLine,
+  freeForNow,
+  parseStanding,
+  planName,
+} from "./account";
 
 const free: AccountStatus = {
   available: true,
@@ -62,6 +75,53 @@ describe("the account's lines", () => {
     expect(billingLine(late)).toBe(
       `A payment failed. Ghost Plus stays until ${accountDay(1_790_000_000)} while your card is tried again.`,
     );
+  });
+});
+
+describe("how the account stood when the site last answered", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is kept for the page's next opening, without whose account it is", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+    });
+    expect(accountApi.standing?.()).toBeNull();
+    invoke.mockResolvedValueOnce(plus);
+    await accountApi.status();
+    const standing = { available: true, signed_in: true, paywall_from: 1_700_000_000 };
+    expect(accountApi.standing?.()).toEqual(standing);
+    expect([...kept.values()].join()).not.toContain("example.com");
+    // Signing out is known at once as well.
+    invoke.mockResolvedValueOnce({ ...free, signed_in: false, email: null });
+    await accountApi.signOut();
+    expect(accountApi.standing?.()).toEqual({ ...standing, signed_in: false });
+    // An answer that never came changes nothing.
+    invoke.mockRejectedValueOnce(new Error("offline"));
+    await expect(accountApi.status()).rejects.toThrow();
+    expect(accountApi.standing?.()).toEqual({ ...standing, signed_in: false });
+  });
+
+  it("costs nothing where nothing can be kept", async () => {
+    const refuse = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse });
+    invoke.mockResolvedValueOnce(free);
+    expect(await accountApi.status()).toEqual(free);
+    expect(accountApi.standing?.()).toBeNull();
+  });
+
+  it("is not guessed from something else that was kept there", () => {
+    for (const text of [null, "", "{", "null", "[]", '"yes"', '{"available":true}'])
+      expect(parseStanding(text)).toBeNull();
+    expect(parseStanding('{"available":"yes","signed_in":true,"paywall_from":1}')).toBeNull();
+    expect(parseStanding('{"available":true,"signed_in":false,"paywall_from":"soon"}')).toEqual({
+      available: true,
+      signed_in: false,
+      paywall_from: null,
+    });
   });
 });
 

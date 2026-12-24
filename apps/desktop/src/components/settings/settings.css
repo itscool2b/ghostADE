@@ -32,6 +32,8 @@
   min-width: 0;
   margin: var(--ui-pane-inset) var(--ui-pane-inset) var(--ui-pane-inset) 0;
   overflow: auto;
+  /* A page that scrolls and one that does not stand in the same place. */
+  scrollbar-gutter: stable;
   /* The pages sit on the pane beside the navigation, as the chat does. */
   border-radius: var(--ui-pane-radius);
   background-color: var(--ui-pane-fill);
@@ -1186,6 +1188,11 @@
 /* A page keeps its place once opened, so a library or a half-written instruction survives a visit. */
 .settings-page[hidden] {
   display: none;
+}
+
+/* Laid out and not drawn, for the frame or two its first answers take (SettingsPane.tsx). */
+.settings-page[data-waits] {
+  opacity: 0;
 }
 
 .settings-page .agents-page[data-embedded] {

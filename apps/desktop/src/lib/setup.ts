@@ -13,19 +13,31 @@ import { applyStepsPreference } from "./chat/stepsPreference";
 import { DEFAULT_FACTORY } from "./factory";
 import { agentsList, settle } from "./ipc";
 
+export interface SetupApi {
+  readonly snapshot: () => Promise<SetupSnapshot>;
+  readonly apply: (revision: number, action: SetupAction) => Promise<SetupSnapshot>;
+  /**
+   * What was last read or saved in this window: a page starts from it and reads again, so its
+   * switches do not move by themselves a moment after it opens.
+   */
+  readonly last?: () => SetupSnapshot | null;
+}
+
+let last: SetupSnapshot | null = null;
+
 async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>) {
   const snapshot = await settle(result);
+  last = snapshot;
   void applySetupAppearance(snapshot.preferences);
   applyStepsPreference(snapshot.preferences);
   return snapshot;
 }
 
-export const setupApi = {
+export const setupApi: SetupApi = {
   snapshot: () => withAppearance(commands.setupSnapshot()),
-  apply: (revision: number, action: SetupAction) =>
-    withAppearance(commands.setupApply(revision, action)),
+  apply: (revision, action) => withAppearance(commands.setupApply(revision, action)),
+  last: () => last,
 };
-export type SetupApi = typeof setupApi;
 export { setMotionPreference };
 
 /**

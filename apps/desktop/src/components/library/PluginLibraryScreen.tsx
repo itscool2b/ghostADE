@@ -6,6 +6,7 @@ import { pluginsApi as nativePluginsApi, type PluginsApi } from "../../lib/plugi
 import { PluginLibraryLoader } from "../../lib/plugins/loading";
 import { customizeTransport, type TerminalTransport } from "../../lib/terminal";
 import { SearchDrawing } from "../art/Drawings";
+import { useWhole } from "../settings/SettingsPane";
 import { Empty, Notice, Section } from "../settings/SettingsRow";
 import { AgentRows, type OpenAgent } from "./AgentCustomize";
 import "./library.css";
@@ -87,6 +88,7 @@ export function PluginLibraryScreen({
   useEffect(() => {
     void load(false);
   }, [api]);
+  useWhole(!loading);
   const Container = embedded ? "section" : "main";
   return (
     <Container

@@ -14,12 +14,15 @@ import type { ComposerAttachment, FileMention } from "../../bindings";
 import type { ComposerTransport, StagingTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
+import { useLasting } from "../../lib/hooks";
 import { MakeRoom } from "../MakeRoom";
 import { AnnotationCard, ChatFileTile, ChatImageTile } from "./ChatImages";
 
 type Selection = string | File | ComposerAttachment;
 type FailedImport = { readonly source: Selection; readonly name: string; readonly reason: string };
 const LIMIT = "Send up to eight attachments and selections at a time.";
+/** A saved draft opens in a few milliseconds. Only one that takes this long is said to be opening. */
+const SLOW_DRAFT_MS = 300;
 
 export function useComposerContext(
   chatId: string | undefined,
@@ -285,8 +288,10 @@ export function ContextChips({
     if (target && files > previousFiles.current) target.scrollTop = target.scrollHeight;
     previousFiles.current = files;
   }, [files]);
-  if (!count && !files && !context.mentions.length && !context.busy && !context.dragging)
-    return null;
+  const opening = !context.ready && !context.saveError;
+  const slow = useLasting(opening, SLOW_DRAFT_MS);
+  const busy = context.busy && (!opening || slow);
+  if (!count && !files && !context.mentions.length && !busy && !context.dragging) return null;
   const held = [
     context.annotations.map((note) => note.label),
     context.attachments.map((item) => item.id),
@@ -388,13 +393,13 @@ export function ContextChips({
         <span className="composer-context-pending" role="status">
           Drop files to attach
         </span>
-      ) : context.busy ? (
+      ) : busy ? (
         <span className="composer-context-pending" role="status">
           {context.ready
             ? "Preparing attachment…"
-            : context.saveError
-              ? "Draft unavailable"
-              : "Opening draft…"}
+            : opening
+              ? "Opening draft…"
+              : "Draft unavailable"}
         </span>
       ) : null}
     </section>

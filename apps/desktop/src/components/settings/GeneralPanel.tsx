@@ -19,6 +19,7 @@ import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { AppearanceModes } from "./AppearanceModes";
 import type { Preferences } from "./preferences";
+import { useWhole } from "./SettingsPane";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 import { ThemeGallery } from "./ThemeGallery";
 
@@ -99,7 +100,7 @@ export function GeneralPage({
   /** Takes the tour. Without it (a view with no chats behind it) the row is not offered. */
   readonly onTour?: () => void;
 }) {
-  const [agents, setAgents] = useState<readonly AgentEntry[]>([]);
+  const [agents, setAgents] = useState<readonly AgentEntry[] | null>(null);
   useEffect(() => {
     let live = true;
     lists.agents().then(
@@ -108,6 +109,7 @@ export function GeneralPage({
       },
       () => {
         // The agent list is a convenience here; without it the saved choice still shows.
+        if (live) setAgents([]);
       },
     );
     return () => {
@@ -116,10 +118,17 @@ export function GeneralPage({
   }, [lists]);
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const agentId = general.default_agent;
-  const { models, levels } = useModelChoices(lists, agentId, general.default_model);
+  const { models, levels, modelsKnown, levelsKnown } = useModelChoices(
+    lists,
+    agentId,
+    general.default_model,
+  );
+  useWhole(
+    (prefs.saved !== null || prefs.error !== null) && agents !== null && modelsKnown && levelsKnown,
+  );
   // Only loading disables a control: a save in flight never takes keyboard focus away.
   const disabled = !prefs.saved;
-  const agentChoices = defaultAgentChoices(agents, agentId);
+  const agentChoices = defaultAgentChoices(agents ?? [], agentId);
   const agentName = agentChoices.find((agent) => agent.id === agentId)?.name ?? agentId ?? "";
   const modelChoices = defaultModelChoices(models, general.default_model);
   const levelChoices = defaultLevelChoices(levels, general.default_effort);
@@ -165,18 +174,20 @@ export function GeneralPage({
             <Row
               title="Model"
               detail={
-                modelChoices.length > 0
+                modelChoices.length > 0 || !modelsKnown
                   ? `New ${agentName} chats start on this model.`
                   : `${agentName} lists its models once one of its chats starts.`
               }
             >
-              {modelChoices.length > 0 ? (
+              {/* A list that is still being read keeps its place: another agent or model is a
+                  frame or two away. */}
+              {modelChoices.length > 0 || !modelsKnown ? (
                 <Select
                   className="g-select settings-control settings-select"
                   aria-label="Default model"
                   data-testid="settings-default-model"
                   value={general.default_model ?? ""}
-                  disabled={disabled}
+                  disabled={disabled || !modelsKnown}
                   onChange={(event) =>
                     prefs.change({
                       type: "default_model",
@@ -198,18 +209,18 @@ export function GeneralPage({
             <Row
               title="Thinking"
               detail={
-                levelChoices.length > 0
+                levelChoices.length > 0 || !levelsKnown
                   ? `New ${agentName} chats start at this thinking level.`
                   : `${agentName} lists this model's thinking levels once it has run it.`
               }
             >
-              {levelChoices.length > 0 ? (
+              {levelChoices.length > 0 || !levelsKnown ? (
                 <Select
                   className="g-select settings-control settings-select"
                   aria-label="Default thinking level"
                   data-testid="settings-default-thinking"
                   value={general.default_effort ?? ""}
-                  disabled={disabled}
+                  disabled={disabled || !levelsKnown}
                   onChange={(event) =>
                     prefs.change({
                       type: "default_effort",
@@ -464,6 +475,7 @@ export function ChatsPage({
       live = false;
     };
   }, [editors]);
+  useWhole(!editors || installed !== null);
   // A saved editor that is no longer installed shows as the one files now open in.
   const chosen =
     installed && general.editor !== null && installed.includes(general.editor)

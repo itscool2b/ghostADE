@@ -29,6 +29,7 @@ import { speechPlayer } from "../lib/speech";
 import type { UpdatesApi } from "../lib/updates";
 import { accountFixture } from "./accountFixture";
 import { createCustomizeFixture } from "./customizePreview";
+import { LATE, late, SITE_MS } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { speechFixture } from "./speechFixture";
@@ -37,7 +38,8 @@ import { speechFixture } from "./speechFixture";
 const mediaOff = new URLSearchParams(location.search).get("media") === "off";
 // `?factory`: the Software Factory experiment is on, so its page is offered. `&routes=fail`
 // cannot read what the router picks; `&routes=slow` is still reading it. `&agents=none`: no agent
-// is ready.
+// is ready. `?agent=codex`: new chats start with it, on its smaller model. `?late`: every answer
+// comes as late as the app's (late.ts), with the preferences known from the window's launch.
 const search = new URLSearchParams(location.search);
 const factoryOn = search.has("factory");
 const noAgents = search.get("agents") === "none";
@@ -76,7 +78,13 @@ const preferences: SetupSnapshot = {
     completed: true,
     first_project_id: null,
     tour_seen: [],
-    general: { ...DEFAULT_GENERAL, coordinated_projects: factoryOn },
+    general: {
+      ...DEFAULT_GENERAL,
+      coordinated_projects: factoryOn,
+      ...(search.get("agent") === "codex"
+        ? { default_agent: "codex", default_model: "gpt-5.5-mini" }
+        : null),
+    },
   },
 };
 const setup: SetupApi = {
@@ -144,6 +152,7 @@ const setup: SetupApi = {
     preferences.preferences.revision++;
     return structuredClone(preferences);
   },
+  last: () => (LATE ? structuredClone(preferences) : null),
 };
 const agent = (id: string, name: string, ready: boolean): AgentEntry => ({
   id,
@@ -425,17 +434,39 @@ Object.assign(window, {
   },
 });
 
-const remote = remoteFixture();
-const account = accountFixture();
+const remote = late(remoteFixture());
+const account = late(accountFixture(), SITE_MS);
 // Voice's read aloud: a built-in model that makes no sound (speechFixture.ts).
 window.speechFixture = speechFixture();
 speechPlayer.use(window.speechFixture.api);
+const speech = late(window.speechFixture.api);
+
+const lateSetup = late(setup);
+const lists = late(general);
+const lateUpdates = late(updates);
+const lateDictation = late(dictation);
+const { routes: lateRoutes } = late({ routes: factoryRoutes });
+
+/** Customize, Instructions and Project memory with their services, as late as the rest. */
+function customizeFixture() {
+  const { workspace, services } = createCustomizeFixture();
+  const { plugins, instructions, memory } = services;
+  return {
+    workspace,
+    services: {
+      ...services,
+      instructions: instructions && late(instructions),
+      memory: memory && late(memory),
+      plugins: plugins && { ...plugins, api: plugins.api && late(plugins.api) },
+    },
+  };
+}
 
 function Preview() {
   const params = new URLSearchParams(location.search);
   const legacy = params.has("legacy-instructions");
   const [closed, setClosed] = useState(false);
-  const [customize] = useState(() => createCustomizeFixture());
+  const [customize] = useState(customizeFixture);
   const [agents] = useState(() => agentsFixture());
   const target: InstructionsTarget =
     params.get("scope") === "chat"
@@ -452,16 +483,16 @@ function Preview() {
   const page = (params.get("page") as Page | null) ?? (legacy ? "instructions" : "general");
   return (
     <SettingsScreen
-      profiles={oneProfile}
+      profiles={late(oneProfile)}
       initialPage={page}
       initialSetting={params.get("setting") ?? undefined}
       instructionsTarget={target}
       info={info}
-      setup={setup}
-      general={general}
-      updates={updates}
-      dictation={dictation}
-      speech={window.speechFixture?.api}
+      setup={lateSetup}
+      general={lists}
+      updates={lateUpdates}
+      dictation={lateDictation}
+      speech={speech}
       remote={remote}
       account={account}
       workspace={customize.workspace}
@@ -469,7 +500,7 @@ function Preview() {
       chatLabel={target.type === "chat" ? "Fixture chat folder" : undefined}
       services={customize.services}
       agents={agents}
-      factoryRoutes={factoryRoutes}
+      factoryRoutes={lateRoutes}
       reveal={async () => {
         calls.push("reveal");
       }}

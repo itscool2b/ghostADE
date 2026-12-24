@@ -6,6 +6,7 @@
  * database's own lists take their place without the rows that stay moving. With nothing kept the
  * sidebar draws placeholders, but never for a list that answers at once; a wait long enough to
  * notice is named in one quiet line, never as an error; a real fault stays an error with Retry.
+ * The first chat that is opened after it (`?preview=tour&late`) is whole from its first frame.
  * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
@@ -42,6 +43,63 @@ async function ready() {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`The preview server did not start.\n${serverOutput}`);
+}
+
+/**
+ * The first chat a window opens has everything it holds in the first frame that draws it: the app
+ * knows by then whether answers can be read aloud, and a saved draft that opens as fast as they do
+ * is not said to be opening. Both used to come a moment later and push what was there aside. Asked
+ * before every frame, with answers as late as the app's (src/dev/late.ts).
+ */
+async function firstChatIsWhole(page, what) {
+  const open = async (late, ms) => {
+    await page.goto(`${url}/?preview=tour&late${late}`);
+    const row = page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
+    await row.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const seen = page.evaluate(
+      (ms) =>
+        new Promise((done) => {
+          const frames = [];
+          let first = 0;
+          const look = (now) => {
+            const footer = document.querySelector('[data-testid="turn-footer"]');
+            const box = document.querySelector(".chat-composer");
+            if (footer && box) {
+              first ||= now;
+              frames.push({
+                after: Math.round(now - first),
+                actions: [...footer.querySelectorAll("button")]
+                  .map((one) => `${one.getAttribute("aria-label")} ${one.offsetLeft}`)
+                  .join(", "),
+                box: box.offsetHeight,
+                says: document.querySelector(".composer-context-pending")?.textContent ?? "",
+              });
+            }
+            if (first && now - first > ms) done(frames);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }),
+      ms,
+    );
+    await row.click();
+    return seen;
+  };
+  const frames = await open("", 400);
+  assert.match(frames[0].actions, /Read aloud/, what("the first frame of a chat has the speaker"));
+  for (const frame of frames) {
+    const { after, ...held } = frame;
+    const { after: _, ...first } = frames[0];
+    assert.deepEqual(held, first, what(`a chat stands still, ${after} ms after it opened`));
+  }
+  assert.equal(frames[0].says, "", what("a draft that opens at once is not mentioned"));
+  // One that takes long enough to wonder is, and only then.
+  const slow = await open("=900", 1200);
+  const said = slow.filter((frame) => frame.says);
+  assert.equal(said[0]?.says, "Opening draft…", what("a slow draft is said to be opening"));
+  assert.ok(said[0].after >= 250, what(`not before it is slow, but ${said[0].after} ms`));
+  assert.equal(slow.at(-1).says, "", what("nor once it is open"));
 }
 
 async function inspect(engine, launcher) {
@@ -182,6 +240,7 @@ async function inspect(engine, launcher) {
       await row("Tidy the sidebar").waitFor();
       assert.equal(await fault.count(), 0);
 
+      if (theme === "light") await firstChatIsWhole(page, (text) => `${engine}: ${text}`);
       assert.deepEqual(errors, [], `${engine} ${theme} page errors`);
       await context.close();
     }
@@ -208,7 +267,7 @@ async function inspect(engine, launcher) {
     assert.equal(settle, "0s", "no fade with reduced motion");
     await still.close();
     console.log(
-      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault`,
+      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault, and the first chat whole`,
     );
   } finally {
     await browser.close();

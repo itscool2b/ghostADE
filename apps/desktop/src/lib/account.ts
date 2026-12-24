@@ -4,8 +4,8 @@ import { inTauri, settle } from "./ipc";
 
 /**
  * The Ghost account (docs/accounts.md): the one thing remote access through the relay needs once
- * the site has accounts. Its only surface in the app is the top of Settings > Remote access, and
- * only where the site has accounts at all.
+ * the site has accounts. Its only surface in the app is Settings > Remote access, and only where
+ * the site has accounts at all.
  */
 export interface AccountApi {
   /** How the account stands, asked of the site now. */
@@ -23,6 +23,43 @@ export interface AccountApi {
   /** Deletes the account, with a fresh code mailed by `start`. */
   readonly remove: (code: string) => Promise<AccountStatus>;
   readonly subscribe: (changed: (status: AccountStatus) => void) => () => void;
+  /** How the account stood when the site last answered on this device. */
+  readonly standing?: () => AccountStanding | null;
+}
+
+/** What the shape of the account's page hangs on. */
+export type AccountStanding = Pick<AccountStatus, "available" | "signed_in" | "paywall_from">;
+
+const STANDING_KEY = "ghost.account-standing";
+
+/** What was kept of an earlier answer, where it can be read. */
+export function parseStanding(text: string | null): AccountStanding | null {
+  if (!text) return null;
+  try {
+    const { available, signed_in, paywall_from } = JSON.parse(text) ?? {};
+    if (typeof available !== "boolean" || typeof signed_in !== "boolean") return null;
+    return {
+      available,
+      signed_in,
+      paywall_from: Number.isFinite(paywall_from) ? paywall_from : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps how the account stands for the page's next opening, which has its shape from the first
+ * frame on: the site takes a fifth of a second to answer. Whose account it is is not kept.
+ */
+function kept(status: AccountStatus): AccountStatus {
+  const { available, signed_in, paywall_from } = status;
+  try {
+    localStorage.setItem(STANDING_KEY, JSON.stringify({ available, signed_in, paywall_from }));
+  } catch {
+    // Without storage the page makes room when the site has answered.
+  }
+  return status;
 }
 
 /**
@@ -47,18 +84,21 @@ export const FREE_FOR_NOW = `Remote access is free for now. From late January or
  * no paywall date yet, or one still to come. From then on a free account holds
  * `FREE_CONNECTIONS`.
  */
-export function freeForNow(status: AccountStatus | null, now = Date.now()): boolean {
+export function freeForNow(
+  status: Pick<AccountStatus, "available" | "paywall_from"> | null,
+  now = Date.now(),
+): boolean {
   if (status?.available !== true) return true;
   return status.paywall_from === null || status.paywall_from * 1000 > now;
 }
 
 export const accountApi: AccountApi = {
-  status: () => settle(commands.accountStatus()),
+  status: async () => kept(await settle(commands.accountStatus())),
   start: async (email) => {
     await settle(commands.accountStart(email));
   },
-  verify: (email, code) => settle(commands.accountVerify(email, code)),
-  signOut: () => settle(commands.accountSignOut()),
+  verify: async (email, code) => kept(await settle(commands.accountVerify(email, code))),
+  signOut: async () => kept(await settle(commands.accountSignOut())),
   checkout: async (interval) => {
     await settle(commands.accountCheckout(interval));
   },
@@ -66,12 +106,21 @@ export const accountApi: AccountApi = {
     await settle(commands.accountPortal());
   },
   forget: (computer) => settle(commands.accountForget(computer)),
-  remove: (code) => settle(commands.accountDelete(code)),
+  remove: async (code) => kept(await settle(commands.accountDelete(code))),
+  standing: () => {
+    try {
+      return parseStanding(localStorage.getItem(STANDING_KEY));
+    } catch {
+      return null;
+    }
+  },
   subscribe: (changed) => {
     if (!inTauri()) return () => {};
     let stopped = false;
     let stop: (() => void) | null = null;
-    void listen<AccountStatus>("ghost-account-changed", (event) => changed(event.payload)).then(
+    void listen<AccountStatus>("ghost-account-changed", (event) =>
+      changed(kept(event.payload)),
+    ).then(
       (unlisten) => {
         if (stopped) unlisten();
         else stop = unlisten;

@@ -12,6 +12,7 @@ import {
 } from "../../lib/speech";
 import { Select } from "../Select";
 import type { Preferences } from "./preferences";
+import { useWhole } from "./SettingsPane";
 import { Card, Notice, Row } from "./SettingsRow";
 
 /** The key the Voice page's sample plays under, so no answer's button shows as speaking. */
@@ -53,6 +54,7 @@ export function ReadAloudSettings({
     },
     [player],
   );
+  useWhole(status !== null);
   const ready = status !== null && status !== "failed" && status.installed && status.supported;
   const voices = ready ? status.voices : [];
   const saved = prefs.shown?.general.speech_voice ?? null;

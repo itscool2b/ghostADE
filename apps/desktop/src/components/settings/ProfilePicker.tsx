@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ProfileMeta } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { type ProfileApi, profileApi, switchProfile } from "../../lib/profiles";
+import { useWhole } from "./SettingsPane";
 import { Notice } from "./SettingsRow";
 import "./settings.css";
 
@@ -41,6 +42,7 @@ export function ProfilePicker({
       live = false;
     };
   }, [api, attempt]);
+  useWhole(profiles !== null || error !== null);
   const choose = async (id: string) => {
     if (acting.current) return;
     acting.current = true;

@@ -24,7 +24,8 @@ const PAGES = [
 /**
  * One Settings screen (owner's plan, 4 November 2026): every page opens from its section with the
  * heading focused, Customize's pages keep what was typed in them, and the search finds every row
- * on every page and opens it, in view also in the smallest window and while the page fills in.
+ * on every page and opens it, in view also in the smallest window and while the page fills in. A
+ * page that opens stands still as its answers come.
  */
 export async function checkSettingsNavigation(page, url) {
   const nextFrames = () =>
@@ -121,6 +122,7 @@ export async function checkSettingsNavigation(page, url) {
   assert.equal(await search.inputValue(), "");
   await everyPageInReach(page, url);
   await foundRowStays(page, url);
+  await pagesStandStill(page, url);
   await page.goto(`${url}/?preview=settings`);
   // Esc clears a search before it leaves Settings.
   await search.fill("nothing at all matches this");
@@ -268,4 +270,75 @@ async function foundRowStays(page, url) {
     );
   }
   await page.setViewportSize(size);
+}
+
+/**
+ * The app answers a frame or two after a page asks, and the site a fifth of a second after
+ * (`?late`, src/dev/late.ts). Cards that came with an answer used to push what was under them, and
+ * switches moved by themselves. Asked before every frame from the first one that draws the page.
+ */
+async function pagesStandStill(page, url) {
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  /**
+   * What is laid out elsewhere or switched over by itself in `ms` on the page that opens. A row
+   * that rises into its place as it enters is in that place all along.
+   */
+  const changes = (ms) =>
+    page.evaluate(
+      (ms) =>
+        new Promise((done) => {
+          const until = performance.now() + ms;
+          const seen = new Map();
+          const changed = new Map();
+          const place = (node) => {
+            let top = 0;
+            let left = 0;
+            for (let at = node; at; at = at.offsetParent) {
+              top += at.offsetTop;
+              left += at.offsetLeft;
+            }
+            return [top, left];
+          };
+          const look = () => {
+            const pane = document.querySelector(".settings-page:not([hidden])");
+            if (!pane.hasAttribute("data-waits"))
+              for (const node of pane.querySelectorAll("*")) {
+                if (!(node instanceof HTMLElement)) continue;
+                const is = [...place(node), node.checked].join();
+                const was = seen.get(node);
+                if (was === undefined) seen.set(node, is);
+                else if (was !== is) changed.set(node, `${was} > ${is}`);
+              }
+            if (performance.now() < until) requestAnimationFrame(look);
+            else
+              done(
+                [...changed].map(
+                  ([node, how]) =>
+                    `${node.getAttribute("class")} "${node.textContent.trim().slice(0, 40)}": ${how}`,
+                ),
+              );
+          };
+          requestAnimationFrame(look);
+        }),
+      ms,
+    );
+  for (const [who, state, pages] of [
+    // As most people have it: an agent chosen, nothing reaching this computer, nobody signed in.
+    ["a new copy", "agent=codex&account=out&paywall=later", PAGES],
+    ["signed out", "account=out&known&remote=on", ["Remote access"]],
+    ["signed in", "account=free&known&remote=on&plan=room", ["Remote access"]],
+    ["a site without accounts", "known&remote=on", ["Remote access"]],
+    ["Software Factory on", "agent=codex&factory", ["General", "Software Factory"]],
+  ]) {
+    await page.goto(`${url}/?preview=settings&late&page=shortcuts&${state}`);
+    await page.getByRole("heading", { level: 1, name: "Shortcuts" }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    for (const label of pages) {
+      await sections.getByRole("button", { name: label, exact: true }).click();
+      // Longer than a page is held back, and than the site takes to say how the account stands.
+      const changed = await changes(label === "Remote access" ? 400 : 200);
+      assert.deepEqual(changed, [], `${label} moved as its answers came (${who})`);
+      assert.equal(await page.locator(".settings-page[data-waits]").count(), 0, label);
+    }
+  }
 }

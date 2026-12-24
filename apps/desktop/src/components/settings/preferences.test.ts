@@ -1,7 +1,9 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SetupPreferences } from "../../bindings";
-import { DEFAULT_GENERAL } from "../../lib/setup";
-import { withAction } from "./preferences";
+import type { SetupPreferences, SetupSnapshot } from "../../bindings";
+import { DEFAULT_GENERAL, type SetupApi } from "../../lib/setup";
+import { usePreferences, withAction } from "./preferences";
 import { PAGE_GROUPS, PAGE_LABELS, SETTINGS_INDEX, searchSettings } from "./settingsIndex";
 
 const base: SetupPreferences = {
@@ -21,6 +23,27 @@ const base: SetupPreferences = {
     default_effort: "high",
   },
 };
+
+/** The theme a page of Settings would draw. */
+function Shown({ api }: { readonly api: SetupApi }) {
+  return usePreferences(api).shown?.theme ?? "nothing yet";
+}
+
+describe("Settings starts from what the window has already read", () => {
+  // What the first frame draws: nothing has been answered by then.
+  const never = () => new Promise<SetupSnapshot>(() => {});
+  const first = (api: Partial<SetupApi>) =>
+    renderToStaticMarkup(createElement(Shown, { api: { snapshot: never, apply: never, ...api } }));
+  const snapshot: SetupSnapshot = { cold_start: false, notice: null, preferences: base };
+
+  it("shows its switches as they are saved from the first frame", () => {
+    expect(first({ last: () => snapshot })).toBe("claude");
+  });
+  it("waits for the first answer where there is none to start from", () => {
+    expect(first({ last: () => null })).toBe("nothing yet");
+    expect(first({})).toBe("nothing yet");
+  });
+});
 
 describe("a waiting preference shows as the backend will save it", () => {
   it("clears a model and level that belonged to the previous agent, as Rust does", () => {

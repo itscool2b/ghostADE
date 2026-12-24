@@ -205,7 +205,7 @@ export class SpeechPlayer {
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
-    this.#ask();
+    this.ask();
     return () => {
       this.#listeners.delete(listener);
     };
@@ -220,7 +220,7 @@ export class SpeechPlayer {
     this.#asked = false;
     this.#prepared = undefined;
     this.#set(IDLE);
-    if (this.#listeners.size > 0) this.#ask();
+    if (this.#listeners.size > 0) this.ask();
   }
 
   /** The saved voice, from the profile's preferences; `null` is the model's own. */
@@ -233,8 +233,12 @@ export class SpeechPlayer {
     for (const listener of this.#listeners) listener();
   }
 
-  /** Asks once whether reading aloud can run here, so the buttons know whether to show. */
-  #ask(): void {
+  /**
+   * Asks once whether reading aloud can run here, so the buttons know whether to show. The window
+   * asks as it opens: asked by the first button, the answer came after the chat was drawn and
+   * moved the others along to make room.
+   */
+  ask(): void {
     if (this.#asked) return;
     this.#asked = true;
     this.#api.status().then(

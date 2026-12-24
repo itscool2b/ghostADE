@@ -77,6 +77,21 @@ describe("saving one change", () => {
   });
 });
 
+describe("what was last read or saved in this window", () => {
+  it("is there for a page to start from, and is never what failed to save", async () => {
+    await setupApi.snapshot();
+    expect(setupApi.last?.()?.preferences.appearance).toBe("light");
+    invoke.mockImplementation(async () => saved("dark"));
+    await setupApi.apply(1, { type: "appearance", value: "dark" });
+    expect(setupApi.last?.()?.preferences.appearance).toBe("dark");
+    invoke.mockImplementation(async () => {
+      throw new Error("Preferences changed. Reload and retry.");
+    });
+    await expect(setupApi.apply(1, { type: "appearance", value: "light" })).rejects.toThrow();
+    expect(setupApi.last?.()?.preferences.appearance).toBe("dark");
+  });
+});
+
 describe("the window following its page", () => {
   const light: SetupAction = { type: "appearance", value: "light" };
 

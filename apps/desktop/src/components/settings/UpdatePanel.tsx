@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { UPDATE_LABEL, type UpdatesApi, updateBusy } from "../../lib/updates";
+import { useWhole } from "./SettingsPane";
 import { Notice } from "./SettingsRow";
 
 /**
@@ -36,6 +37,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
     };
   }, [api]);
 
+  useWhole(status !== null || error !== null);
   const phase = status?.phase;
   useEffect(() => {
     if (!busy && (!phase || !updateBusy(phase))) return;
