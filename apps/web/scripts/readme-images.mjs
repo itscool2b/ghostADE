@@ -7,7 +7,9 @@
  * - hero: a chat at work, its window's corners rounded on a transparent ground with a hairline.
  * - menu: the model menu with Plan and build open.
  * - plan: a plan waiting for review, offering Accept and build with.
- * - wing-light.svg and wing-dark.svg: the logo in each appearance's ink.
+ * - ghost.svg: the logo, in its own blue on either page.
+ * - docs/design/brand/github-avatar.png: the ghost on its dark tile, for the owner to upload as
+ *   the account's picture. GitHub cuts it to a circle or a rounded square itself.
  *
  * The preview's fixture project is called "auracode", the app's first name; the pictures show it
  * as "ghost", the repository's name.
@@ -22,6 +24,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import {
+  LOGO_COLOR,
+  LOGO_PATH,
+  LOGO_VIEWBOX,
+  logoSvg,
+} from "../../../packages/ui/src/graphite/logoPaths.ts";
 
 const { values } = parseArgs({ options: { server: { type: "string" } } });
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,11 +37,6 @@ const root = resolve(web, "../..");
 const desktop = resolve(root, "apps/desktop");
 const out = resolve(root, ".github/assets/readme");
 const url = values.server ?? "http://127.0.0.1:1427";
-
-/** The wing, as packages/ui/src/graphite/logoPaths.ts draws it: outline and eyes, even-odd. */
-const { LOGO_PATH, LOGO_VIEWBOX } = await import(
-  new URL("../../../packages/ui/src/graphite/logoPaths.ts", import.meta.url).href
-);
 
 let server = null;
 let output = "";
@@ -68,7 +71,7 @@ try {
     if (ok) break;
     await new Promise((done) => setTimeout(done, 100));
   }
-  for (const theme of ["light", "dark"]) {
+  const pictures = async (theme) => {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 2,
@@ -122,19 +125,29 @@ try {
       rim: theme,
     });
     await context.close();
-  }
-  for (const [name, ink] of [
-    ["wing-light.svg", "#0a0a0a"],
-    ["wing-dark.svg", "#ededed"],
-  ]) {
-    const [width, height] = LOGO_VIEWBOX;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>Ghost</title><path fill="${ink}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>\n`;
-    await writeFile(resolve(out, name), svg);
-    console.log(`${name}: ${svg.length} bytes`);
-  }
+  };
+  await Promise.all([pictures("light"), pictures("dark")]);
+  const [width, height] = LOGO_VIEWBOX;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>Ghost ADE</title><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>\n`;
+  await writeFile(resolve(out, "ghost.svg"), svg);
+  console.log(`ghost.svg: ${svg.length} bytes`);
+  await avatar();
 } finally {
   await browser.close();
   server?.kill();
+}
+
+/** The ghost on the sheet's dark tile, a whole square with room for a circle to be cut from it. */
+async function avatar() {
+  const size = 1024;
+  const page = await browser.newPage({ viewport: { width: size, height: size } });
+  await page.setContent(
+    `<style>body { margin: 0; } svg { display: block; }</style>${logoSvg({ size, padding: 0.17, radius: 0 })}`,
+  );
+  const png = await page.screenshot();
+  await writeFile(resolve(root, "docs/design/brand/github-avatar.png"), png);
+  console.log(`github-avatar.png: ${png.length} bytes`);
+  await page.close();
 }
 
 /** Opens a preview and waits until it has joined and its fonts are in. */

@@ -188,7 +188,8 @@
   --l-7: 1.06;
   --t-8: clamp(40px, 5.6vw, 84px);
   --l-8: 1.03;
-  --t-9: clamp(46px, 7.6vw, 118px);
+  /* On a phone it is as wide as two lines allow. */
+  --t-9: min(13.6vw, max(52px, 7.6vw), 118px);
   --l-9: 1.02;
 
   /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
@@ -507,7 +508,7 @@ svg {
 /* A quick downstroke and a longer return. Only the status pill moves over the game. */
 @media (prefers-reduced-motion: no-preference) {
   .btn,
-  .rooftop-screen > span {
+  .rooftop-tap > .ui-pill {
     transition:
       color var(--d-fast) var(--s-swift),
       background-color var(--d-fast) var(--s-swift),
@@ -519,7 +520,7 @@ svg {
 
   @media (hover: hover) and (pointer: fine) {
     .btn:not(:disabled, [aria-disabled="true"]):hover,
-    .rooftop-screen:enabled:hover > span {
+    .rooftop-tap:enabled:hover > .ui-pill {
       translate: 0 calc(-1 * var(--s-button-lift));
     }
 
@@ -534,7 +535,7 @@ svg {
   }
 
   .btn:not(:disabled, [aria-disabled="true"]):active,
-  .rooftop-screen:enabled:active > span {
+  .rooftop-tap:enabled:active > .ui-pill {
     translate: none;
     scale: var(--s-button-press);
     transition-duration: var(--d-down);
@@ -821,10 +822,4 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   max-width: 100%;
   hyphens: auto;
   overflow-wrap: anywhere;
-}
-
-/* The ghost stands in whatever box it is given, and never in the way of a hand. */
-.ghost {
-  display: block;
-  pointer-events: none;
 }

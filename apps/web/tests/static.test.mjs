@@ -739,15 +739,29 @@ test("the site manifest and raster icons point to the generated ghost at each si
   assert.equal(manifest.short_name, "Ghost");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
+  // The splash a phone shows while the page opens is as white as the page.
+  assert.equal(manifest.background_color, "#ffffff");
+  assert.equal(manifest.theme_color, "#ffffff");
   assert.deepEqual(manifest.icons, [
     { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
     { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    {
+      src: "/icon-maskable-512.png",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
+    },
   ]);
   for (const { src, sizes } of [...manifest.icons, { src: "/favicon-48.png", sizes: "48x48" }]) {
     const png = await readFile(new URL(src.slice(1), root));
     assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a", src);
     assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
+    // The sheet's icon: the ghost's own blue on its near black tile.
+    const palette = png.subarray(png.indexOf("PLTE") + 4).toString("hex", 0, 32 * 3);
+    assert.ok(palette.startsWith("080808"), `${src} stands on another tile`);
+    assert.ok(palette.endsWith("8cc3ff"), `${src} is drawn in another blue`);
   }
+  assert.match(await readFile(new URL("favicon.svg", root), "utf8"), /#080808.*#8cc3ff/s);
 });
 
 test("the home page describes the site and desktop app in JSON-LD", async () => {

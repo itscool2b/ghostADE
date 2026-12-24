@@ -3,13 +3,14 @@
 import { deflateSync } from "node:zlib";
 import type { Plugin } from "vite";
 import {
+  LOGO_COLOR,
   LOGO_PATH,
   LOGO_SMALL_MAX,
   LOGO_SMALL_PATH,
+  LOGO_TILE,
   LOGO_VIEWBOX,
   logoSvg,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
-import { GRAPHITE_COLORS } from "../../../packages/ui/src/graphite/tokens.ts";
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -38,39 +39,38 @@ function rgb(hex: string): number[] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Encodes palette indices (at most 16 colours) as a 4-bit indexed PNG. */
-export function indexedPng(
+/** Encodes palette indices (at most 256 colours, each with its opacity) as an indexed PNG. */
+function indexedPng(
   width: number,
   height: number,
   indices: Uint8Array,
   palette: readonly string[],
+  opacity: readonly number[],
 ): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header.writeUInt8(4, 8); // bit depth
+  header.writeUInt8(8, 8); // bit depth
   header.writeUInt8(3, 9); // indexed colour
-  const stride = Math.ceil(width / 2);
-  const raw = Buffer.alloc((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    const row = y * (stride + 1);
-    for (let x = 0; x < width; x++) {
-      const value = (indices[y * width + x] ?? 0) & 15;
-      const at = row + 1 + (x >> 1);
-      raw[at] = (raw[at] ?? 0) | (x & 1 ? value : value << 4);
-    }
-  }
+  // Every row opens with its filter: none.
+  const raw = Buffer.alloc((width + 1) * height);
+  for (let y = 0; y < height; y++)
+    raw.set(indices.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
     chunk("PLTE", Uint8Array.from(palette.flatMap(rgb))),
+    chunk(
+      "tRNS",
+      Uint8Array.from(opacity, (value) => Math.round(value * 255)),
+    ),
     chunk("IDAT", deflateSync(raw, { level: 9 })),
     chunk("IEND", new Uint8Array()),
   ]);
 }
 
 /** A path's absolute M, L, C and Z commands, flattened into closed polygons. */
-export function flatten(d: string, steps = 16): number[][] {
+function flatten(d: string, steps = 16): number[][] {
   const tokens = d.match(/[MLCZ]|-?\d+(?:\.\d+)?/g) ?? [];
   const polygons: number[][] = [];
   let current: number[] = [];
@@ -114,7 +114,7 @@ export function flatten(d: string, steps = 16): number[][] {
  * Even-odd coverage, 0 to 1 per pixel, of polygons placed at (x, y) and scaled by `scale`, from a
  * 4x4 grid of samples per pixel.
  */
-export function coverage(
+function coverage(
   polygons: readonly number[][],
   width: number,
   height: number,
@@ -152,12 +152,15 @@ export function coverage(
   return out;
 }
 
-/** `steps` greys from black to fg-1: the anti-aliased logo's palette. */
-function inkRamp(steps: number): string[] {
-  const from = rgb(GRAPHITE_COLORS.bg);
-  const to = rgb(GRAPHITE_COLORS["fg-1"]);
-  return Array.from({ length: steps }, (_, i) => {
-    const t = i / (steps - 1);
+/** Steps of a soft edge. */
+const STEPS = 32;
+
+/** The colours from the tile to the ghost's blue: what the ghost's soft edge is drawn in. */
+function edge(): string[] {
+  const from = rgb(LOGO_TILE);
+  const to = rgb(LOGO_COLOR);
+  return Array.from({ length: STEPS }, (_, i) => {
+    const t = i / (STEPS - 1);
     const channel = (c: number) => {
       const value = (from[c] ?? 0) + ((to[c] ?? 0) - (from[c] ?? 0)) * t;
       return Math.round(value).toString(16).padStart(2, "0");
@@ -173,32 +176,60 @@ function logoPlace(fill: number, width: number, height: number) {
   return { x: (width - vw * scale) / 2, y: (height - vh * scale) / 2, scale };
 }
 
+/** A square's corners, rounded: four quarter circles as one closed polygon. */
+function tile(size: number, radius: number): number[] {
+  const points: number[] = [];
+  for (const [cx, cy, turn] of [
+    [size - radius, radius, -0.5],
+    [size - radius, size - radius, 0],
+    [radius, size - radius, 0.5],
+    [radius, radius, 1],
+  ] as const)
+    for (let i = 0; i <= STEPS; i++) {
+      const angle = (turn + i / STEPS / 2) * Math.PI;
+      points.push(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+    }
+  return points;
+}
+
 /**
- * The logo in fg-1 on a black square, anti-aliased: favicons and the home-screen icon (iOS rounds
- * the corners itself). Rasters up to 32px draw the small variant: without hinting, the full
- * logo's gaps blur shut at a tab icon's size.
+ * The ghost in its own blue on the sheet's near black tile. A tab's icons round their own corners;
+ * a home screen rounds them itself, so its icons are whole squares. Rasters up to 32px draw the
+ * small variant: without hinting, the full ghost's eyes blur shut at a tab icon's size.
  */
-export function logoPng(size: number, fill = 0.82): Buffer {
+function logoPng(size: number, fill: number, radius: number): Buffer {
   const path = size <= Math.max(32, LOGO_SMALL_MAX) ? LOGO_SMALL_PATH : LOGO_PATH;
   const ink = coverage(flatten(path), size, size, logoPlace(fill, size, size));
-  const indices = Uint8Array.from(ink, (value) => Math.round(Math.min(1, value) * 15));
-  return indexedPng(size, size, indices, inkRamp(16));
+  const ground = coverage([tile(size, radius * size)], size, size, { x: 0, y: 0, scale: 1 });
+  const step = (value: number) => Math.round(Math.min(1, value) * (STEPS - 1));
+  // The ghost never reaches a corner, so a pixel is on one edge or on the other: the first half of
+  // the palette is the ghost's, the second the tile's.
+  const indices = ink.map((value, i) => (value > 0 ? step(value) : STEPS + step(ground[i] ?? 0)));
+  return indexedPng(
+    size,
+    size,
+    Uint8Array.from(indices),
+    [...edge(), ...Array.from({ length: STEPS }, () => LOGO_TILE)],
+    [...Array.from({ length: STEPS }, () => 1), ...edge().map((_, i) => i / (STEPS - 1))],
+  );
 }
 
 /** Emits the generated images into the build and serves them from the dev server. */
 export function siteImagesPlugin(): Plugin {
   const images = new Map<string, () => Buffer>([
-    ["/favicon.png", () => logoPng(32)],
-    ["/favicon-48.png", () => logoPng(48)],
-    ["/icon-192.png", () => logoPng(192, 0.72)],
-    ["/icon-512.png", () => logoPng(512, 0.72)],
-    ["/apple-touch-icon.png", () => logoPng(180, 0.72)],
+    ["/favicon.png", () => logoPng(32, 0.82, 0.225)],
+    ["/favicon-48.png", () => logoPng(48, 0.8, 0.225)],
+    ["/icon-192.png", () => logoPng(192, 0.72, 0)],
+    ["/icon-512.png", () => logoPng(512, 0.72, 0)],
+    // Android cuts this one to its own shape: the whole ghost stands inside the circle it keeps.
+    ["/icon-maskable-512.png", () => logoPng(512, 0.56, 0)],
+    ["/apple-touch-icon.png", () => logoPng(180, 0.72, 0)],
   ]);
   const svgs = new Map<string, () => string>([
-    ["/favicon.svg", () => logoSvg({ size: 24, padding: 0.06, radius: 0.2 })],
+    ["/favicon.svg", () => logoSvg({ size: 24, padding: 0.08 })],
   ]);
   return {
-    name: "auracode-site-images",
+    name: "ghost-site-images",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const svg = svgs.get(request.url ?? "");

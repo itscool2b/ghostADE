@@ -20,7 +20,9 @@
  * The gallery's are in Ghost light, as the page is. Each picture's size goes into
  * app/product-images.json, which the site reads for width and height; the agents' are all of one
  * size and share one entry. Then the link-preview card (public/og.jpg, 1200x630): the home page's
- * opening in miniature, the sky, the statement with its ghost, and the window under it.
+ * opening in miniature, the sky, the statement with its ghost, and the window under it. GitHub's
+ * own card (1280x640) is the same picture, docs/design/brand/github-social.jpg, for the owner to
+ * upload.
  *
  * Usage: node apps/web/scripts/product-images.mjs [--server http://127.0.0.1:1427] [--only name]
  *   [--png folder]   (--only agents for the agents' alone, --only og for the card alone)
@@ -31,7 +33,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
@@ -60,6 +62,12 @@ const sizesFile = values.evidence
   ? resolve(out, "product-images.json")
   : resolve(web, "app/product-images.json");
 const url = values.server ?? "http://127.0.0.1:1427";
+
+/** The cards made, each as its own size in points and the pixels to a point. */
+const CARDS = [
+  { path: "apps/web/public/og.jpg", width: 1200, height: 630, scale: 1 },
+  { path: "docs/design/brand/github-social.jpg", width: 1200, height: 600, scale: 1280 / 1200 },
+];
 
 const wanted = (shot) =>
   !values.only || values.only.includes(shot.name) || values.only.includes(shot.group);
@@ -466,10 +474,10 @@ async function record(sizes) {
 }
 
 /**
- * The link-preview card, 1200x630: the home page's opening in miniature. The painted sky, the
- * lockup, the statement with the ghost between its words, and under them the window, cut off by the
- * card's foot. The colours are the site's own tokens and the faces come from the fonts packages;
- * nothing is fetched.
+ * The link-preview card, 1200x630, and GitHub's, 1280x640: the home page's opening in miniature.
+ * The painted sky, the lockup, the statement with the ghost between its words, and under them the
+ * window, cut off by the card's foot. The colours are the site's own tokens and the faces come from
+ * the fonts packages; nothing is fetched.
  */
 async function socialCard() {
   const face = async (from, name, file) => {
@@ -506,7 +514,7 @@ async function socialCard() {
     @font-face { font-family: Geist; font-weight: 100 900; src: url(data:font/woff2;base64,${geist}) format("woff2"); }
     @font-face { font-family: Serif; font-weight: 200 900; src: url(data:font/woff2;base64,${serif}) format("woff2"); }
     html, body { margin: 0; }
-    body { box-sizing: border-box; width: 1200px; height: 630px; overflow: hidden; background: url(${sky}) 50% 0 / cover; color: var(--s-ink); font-family: Geist, sans-serif; text-align: center; -webkit-font-smoothing: antialiased; }
+    body { box-sizing: border-box; width: 100vw; height: 100vh; overflow: hidden; background: url(${sky}) 50% 0 / cover; color: var(--s-ink); font-family: Geist, sans-serif; text-align: center; -webkit-font-smoothing: antialiased; }
     header { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 40px; font-size: 26px; line-height: 28px; font-weight: 600; letter-spacing: -0.03em; }
     .mark { flex: none; width: 48px; height: ${Math.round((48 * vh) / vw)}px; }
     h1 { margin: 26px 0 0; font: 400 104px/104px Serif, serif; font-variation-settings: "opsz" 60; letter-spacing: -0.04em; }
@@ -518,16 +526,21 @@ async function socialCard() {
     <h1>Many agents.<br>One${ghost("set")}window.</h1>
     <figure><img src="${picture}" alt=""></figure>
   </body></html>`;
-  const context = await browser.newContext({ viewport: { width: 1200, height: 630 } });
-  const page = await context.newPage();
-  await page.setContent(html);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all([...document.images].map((image) => image.decode()));
-  });
-  const card = await page.screenshot({ type: "jpeg", quality: 90 });
-  await writeFile(resolve(web, "public/og.jpg"), card);
-  if (values.png) await writeFile(resolve(values.png, "og.jpg"), card);
-  console.log(`og.jpg: 1200x630, ${card.length} bytes`);
-  await context.close();
+  for (const { path, width, height, scale } of CARDS) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: scale,
+    });
+    const page = await context.newPage();
+    await page.setContent(html);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((image) => image.decode()));
+    });
+    const card = await page.screenshot({ type: "jpeg", quality: 90 });
+    await writeFile(resolve(root, path), card);
+    if (values.png) await writeFile(resolve(values.png, basename(path)), card);
+    console.log(`${path}: ${width * scale}x${height * scale}, ${card.length} bytes`);
+    await context.close();
+  }
 }

@@ -76,6 +76,7 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
 }
 .nav-home {
   justify-self: start;
+  min-height: var(--s-target);
 }
 .nav-home .g-wordmark {
   color: inherit;

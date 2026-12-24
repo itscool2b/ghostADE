@@ -1503,6 +1503,36 @@ button.ui-pill,
   background: var(--m-selected);
   font-weight: 500;
 }
+/* The stage's own width decides, not the window's: two stand side by side on a tablet. */
+.mark {
+  container: mark / inline-size;
+}
+@container mark (max-width: 420px) {
+  .mark-tools > span {
+    padding: 0 11px 0 9px;
+  }
+}
+@container mark (max-width: 330px) {
+  .mark-tools > span {
+    gap: 4px;
+    padding: 0 8px 0 6px;
+  }
+  .mark-tools > :first-child {
+    min-width: 58px;
+  }
+}
+@container mark (max-width: 300px) {
+  .mark-tools {
+    font-size: 12px;
+  }
+  .mark-tools > span {
+    gap: 3px;
+    padding: 0 6px 0 4px;
+  }
+  .mark-tools > :first-child {
+    min-width: 0;
+  }
+}
 
 .rooftop {
   position: relative;
@@ -1715,11 +1745,8 @@ html:not([data-ready]) .rooftop-play {
   }
   .mark-note {
     right: 14px;
-    width: 264px;
+    width: min(264px, 100% - 28px);
     padding: 12px;
-  }
-  .mark-tools > span {
-    padding: 0 11px 0 9px;
   }
   .rooftop {
     height: 356px;

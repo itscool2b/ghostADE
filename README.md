@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/wing-dark.svg">
-    <img src=".github/assets/readme/wing-light.svg" alt="Ghost ADE" width="132">
-  </picture>
+  <img src=".github/assets/readme/ghost.svg" alt="" width="104">
 </p>
 
 <h1 align="center">Ghost ADE</h1>
