@@ -562,7 +562,7 @@ test("every page links the public repository from its header, menu and footer", 
     assert.ok(links.length >= 3, `${path}: ${links.length} links to the repository`);
     assert.match(
       html,
-      /<a class="btn btn-quiet nav-github" href="https:\/\/github\.com\/itscool2b\/ghostADE">[\s\S]*?GitHub<\/a>/,
+      /<a class="btn btn-quiet nav-github" href="https:\/\/github\.com\/itscool2b\/ghostADE"[^>]*>[\s\S]*?GitHub<\/a>/,
       path,
     );
   }
