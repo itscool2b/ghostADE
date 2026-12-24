@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CoordinatorSnapshot } from "../../bindings";
 import { type ProjectCoordination, sourceName } from "../../lib/coordinator";
 import { bytesOf } from "../../lib/factory";
+import { fitTextarea } from "../../lib/fitTextarea";
 import { ago } from "../../lib/plugins/format";
 import { DecisionsDrawing } from "../art/Drawings";
 import { Card, Empty, Section } from "../settings/SettingsRow";
@@ -21,6 +22,11 @@ export function Decisions({
   readonly onDirty: (what: "decision", dirty: boolean) => void;
 }) {
   const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text changes the field's height once React has written it.
+  useLayoutEffect(() => {
+    if (field.current) fitTextarea(field.current, 64, 220);
+  }, [text]);
   const bytes = bytesOf(text);
   const typed = text.trim() !== "";
   useEffect(() => {
@@ -33,28 +39,36 @@ export function Decisions({
       note="What has been settled. Every agent reads this log, yours apart from the coordinator's, and nothing in it is ever rewritten."
     >
       <form
-        className="factory-decision-form"
+        className="g-sheet factory-box factory-sheet"
         onSubmit={async (event) => {
           event.preventDefault();
           if (await coordination.apply({ type: "decision_add", text: text.trim() })) setText("");
         }}
       >
         <textarea
-          className="g-textarea"
+          ref={field}
+          className="g-textarea g-sheet-text"
           aria-label="A decision"
           rows={2}
           value={text}
           placeholder="What was decided, why, and what was turned down. For example: TypeScript, not Python, since the rest of the code is."
           onChange={(event) => setText(event.currentTarget.value)}
         />
-        <button
-          type="submit"
-          className="g-button g-button-outline g-button-28"
-          data-testid="project-decision-add"
-          disabled={coordination.busy || !typed || bytes > snapshot.limits.decision_bytes}
-        >
-          Record
-        </button>
+        <div className="g-sheet-foot">
+          <span className="factory-sheet-status" role="status">
+            {bytes > snapshot.limits.decision_bytes
+              ? `A decision holds at most ${snapshot.limits.decision_bytes.toLocaleString()} bytes.`
+              : ""}
+          </span>
+          <button
+            type="submit"
+            className="g-button g-button-outline g-button-28"
+            data-testid="project-decision-add"
+            disabled={coordination.busy || !typed || bytes > snapshot.limits.decision_bytes}
+          >
+            Record
+          </button>
+        </div>
       </form>
       {snapshot.decisions.length === 0 ? (
         <Empty title="Nothing decided yet" art={<DecisionsDrawing />}>

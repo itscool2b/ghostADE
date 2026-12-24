@@ -168,13 +168,14 @@ function AgentRow({
   // the chat's own agent shows instead.
   const runs = route && (!chat || chat.agent_id === route.agent) ? route : null;
   const facts = [
+    state.word,
     runs ? routeWords(runs) : chat?.agent_name,
     worker?.task ? `T-${worker.task}` : null,
     worker ? `${worker.turns} ${worker.turns === 1 ? "turn" : "turns"} finished` : null,
   ].filter(Boolean);
   return (
     <div
-      className="g-card-row settings-row"
+      className="g-card-row settings-row factory-agent"
       data-testid="project-agent"
       data-test-name={name}
       data-closed={worker?.closed ? "" : undefined}
@@ -200,13 +201,16 @@ function AgentRow({
           )}
           <span className="g-card-line factory-state" data-tone={state.tone}>
             <StateMark tone={state.tone} label={state.word} />
-            {[state.word, ...facts].join(" · ")}
-          </span>
-          {runs ? (
-            <span className="g-card-line" title={runs.note}>
-              {sourceWords(runs.source, mode)}
+            <span>
+              {facts.join(" · ")}
+              {runs ? (
+                <>
+                  {" · "}
+                  <span title={runs.note}>{sourceWords(runs.source, mode)}</span>
+                </>
+              ) : null}
             </span>
-          ) : null}
+          </span>
         </div>
       </div>
       <span className="g-card-aside">

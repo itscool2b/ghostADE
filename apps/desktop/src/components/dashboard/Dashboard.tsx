@@ -1,6 +1,6 @@
-import { springs, usePrefersReducedMotion } from "@ghost/ui";
-import { AgentMark, PixelLoader, StatusDot } from "@ghost/ui/graphite";
-import { Check, ChevronRight, Square, X } from "lucide-react";
+import { usePrefersReducedMotion } from "@ghost/ui";
+import { AgentMark } from "@ghost/ui/graphite";
+import { Square, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatProcesses, ChatSummary, ProcessesSnapshot } from "../../bindings";
@@ -35,6 +35,8 @@ import { TaskKindIcon, TaskMark, taskFacts, useClock } from "../chat/BackgroundT
 import { projectName } from "../chat/ChatList";
 import { terminalChats } from "../chat/terminalChatRuntime";
 import { OverlayPanel } from "../OverlayPanel";
+import { cardMotion } from "./cardMotion";
+import { LaneMark } from "./LaneMark";
 import { LineEditsCard } from "./LineEditsCard";
 import "./dashboard.css";
 
@@ -53,27 +55,14 @@ const EMPTY: Record<Lane, string> = {
   finished: "Nothing finished in the last day.",
 };
 
+/** What stands beside each lane's title. */
+const LANE_MARKS = { attention: "wants", working: "works", finished: "done" } as const;
+
 /** A working card lists this many of its running tasks; the programs disclosure has the rest. */
 const TASKS_SHOWN = 3;
 
 /** Finished shows this many cards until asked for every one. */
 export const FINISHED_SHOWN = 8;
-
-/**
- * A card arrives at the top of its lane, rising into place as the lane makes room, and leaves its
- * old lane by fading while the cards below close up. It never crosses the board over the others.
- * Reduced motion places it at once.
- */
-function cardMotion(reduced: boolean) {
-  if (reduced) return {};
-  return {
-    layout: "position" as const,
-    initial: { opacity: 0, y: 6 },
-    animate: { opacity: 1, y: 0 },
-    exit: { opacity: 0, transition: { duration: 0.12, ease: "easeOut" as const } },
-    transition: springs.smooth,
-  };
-}
 
 /**
  * The Dashboard: every chat on a board of three lanes, Needs you, Working and Finished, each a card
@@ -258,14 +247,14 @@ export function Dashboard({
             >
               <div className="dashboard-lane-head">
                 <h3 id={`dashboard-lane-${lane}`} className="dashboard-lane-title">
-                  <LaneMark lane={lane} busy={board[lane].length > 0} />
+                  <LaneMark kind={LANE_MARKS[lane]} busy={board[lane].length > 0} />
                   {LANE_TITLES[lane]}{" "}
                   <span className="dashboard-lane-count">{board[lane].length}</span>
                 </h3>
                 {lane === "finished" && board.finished.length > 0 ? (
                   <button
                     type="button"
-                    className="g-button g-button-ghost g-button-28 dashboard-lane-clear"
+                    className="g-button g-button-ghost g-button-24 dashboard-lane-clear"
                     data-testid="dashboard-clear-finished"
                     title="Take every finished chat off the Dashboard until it is used again"
                     onClick={() => cleared.clear(board.finished, listed)}
@@ -329,25 +318,6 @@ export function Dashboard({
   );
 }
 
-/** Beside a lane's title: a volt dot, the working loader while agents work, or a check. */
-function LaneMark({ lane, busy }: { readonly lane: Lane; readonly busy: boolean }) {
-  return (
-    <span className="dashboard-lane-mark" data-busy={busy ? "" : undefined} aria-hidden="true">
-      {lane === "attention" ? (
-        <StatusDot tone={busy ? "volt" : "neutral"} size={8} />
-      ) : lane === "working" ? (
-        busy ? (
-          <PixelLoader size={12} tempo="tool" />
-        ) : (
-          <StatusDot tone="neutral" size={8} />
-        )
-      ) : (
-        <Check size={14} />
-      )}
-    </span>
-  );
-}
-
 function markState(chat: ChatSummary, lane: Lane) {
   if (lane === "attention") return chat.needs_attention ? "waiting" : "error";
   if (lane === "working") return "tool";
@@ -404,60 +374,63 @@ function DashboardCard({
               title={`${title}\n${chat.folder}`}
               onClick={() => onOpenChat(chat.id)}
             >
-              {title}
+              <span>{title}</span>
             </button>
           </h4>
           <p className="dashboard-card-meta">
             {chat.agent_name} · {place}
           </p>
         </div>
-        <ChevronRight className="dashboard-card-go" size={14} aria-hidden="true" />
+      </div>
+      <div className="dashboard-card-foot">
+        <p className="dashboard-card-state" data-testid="dashboard-card-state">
+          <span className="dashboard-card-line">{line}</span>
+          {lane === "working" ? null : (
+            <span className="dashboard-card-time">
+              {" · "}
+              <span>{ago(chat.updated_at, now)}</span>
+            </span>
+          )}
+        </p>
         {holdsAgent ? (
           <button
             type="button"
-            className="g-button g-button-ghost g-button-28 dashboard-card-action"
+            className="g-button g-button-ghost g-button-24 dashboard-card-action"
             data-testid="dashboard-card-stop"
             aria-label={`Stop the agent in ${title}`}
             title="Stop this chat's agent"
             disabled={stoppingAgent}
             onClick={onStopAgent}
           >
-            <Square size={12} aria-hidden="true" /> {stoppingAgent ? "Stopping…" : "Stop"}
+            <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden="true" />{" "}
+            {stoppingAgent ? "Stopping…" : "Stop"}
           </button>
         ) : (
           <button
             type="button"
-            className="g-button g-button-ghost g-button-icon g-button-28 dashboard-card-action"
+            className="g-button g-button-ghost g-button-24 dashboard-card-action"
             data-testid="dashboard-card-clear"
             aria-label={`Clear ${title} from the Dashboard`}
             title="Take this card off the Dashboard until the chat is used again"
             onClick={onClear}
           >
-            <X size={14} aria-hidden="true" />
+            <X size={12} aria-hidden="true" /> Clear
           </button>
         )}
       </div>
-      <p className="dashboard-card-state" data-testid="dashboard-card-state">
-        <span>{line}</span>
-        {lane === "working" ? null : (
-          <span className="dashboard-card-time"> · {ago(chat.updated_at, now)}</span>
-        )}
-      </p>
       {tasks.length > 0 ? (
         <ul className="dashboard-tasks" aria-label="Running tasks">
           {tasks.slice(0, TASKS_SHOWN).map((task, order) => {
             const item = { task, steps: [], endedIn: null, order, placeholder: false };
+            const facts = taskFacts(item, task.status, now, true);
             return (
               <li key={task.task_id} className="dashboard-task" data-testid="dashboard-task">
                 <TaskKindIcon kind={task.kind} />
                 <span className="dashboard-task-text">
                   <span className="dashboard-task-title">{task.title}</span>
-                  {task.activity ? (
-                    <span className="dashboard-task-activity">{task.activity}</span>
-                  ) : null}
-                </span>
-                <span className="dashboard-task-facts">
-                  {taskFacts(item, task.status, now, true).join(" · ")}
+                  <span className="dashboard-task-line">
+                    {[task.activity, ...facts].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
                 <TaskMark display={task.status} />
               </li>
@@ -471,10 +444,10 @@ function DashboardCard({
       {rows.length > 0 ? (
         <details className="dashboard-programs" data-testid="dashboard-programs">
           <summary>
-            {rows.length} {rows.length === 1 ? "program" : "programs"}
-            {memory > 0 ? (
-              <span className="dashboard-programs-facts"> · {formatBytes(memory)}</span>
-            ) : null}
+            <span>
+              {rows.length} {rows.length === 1 ? "program" : "programs"}
+              {memory > 0 ? ` · ${formatBytes(memory)}` : ""}
+            </span>
           </summary>
           <ul className="dashboard-process-list" aria-label={`Programs of ${title}`}>
             {rows.map(({ row, depth, root }) => {
@@ -507,12 +480,13 @@ function DashboardCard({
                   {root ? null : (
                     <button
                       type="button"
-                      className="g-button g-button-ghost g-button-28"
+                      className="g-button g-button-ghost g-button-24"
                       aria-label={`Stop ${row.name}, process ${row.pid}`}
                       disabled={stopping.has(row.pid)}
                       onClick={() => onStop(chat.id, row.pid, row.name)}
                     >
-                      <Square size={12} aria-hidden="true" /> Stop
+                      <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden="true" />{" "}
+                      Stop
                     </button>
                   )}
                 </li>

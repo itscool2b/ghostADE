@@ -63,7 +63,7 @@
 /*
  * It unrolls from its head down, and rolls back up. A clip, never a transform: the cards inside
  * animate their own moves from where they are measured, and a moving panel would throw those
- * measures off while it opens.
+ * measures off while it opens. Open, the clip stands clear of the panel, or it would cut its shadow.
  */
 @keyframes overlay-in {
   from {
@@ -73,14 +73,14 @@
 
   to {
     opacity: 1;
-    clip-path: inset(0 0 0 0 round var(--g-radius-20));
+    clip-path: inset(calc(var(--g-space-48) * -1) round var(--g-radius-20));
   }
 }
 
 @keyframes overlay-out {
   from {
     opacity: 1;
-    clip-path: inset(0 0 0 0 round var(--g-radius-20));
+    clip-path: inset(calc(var(--g-space-48) * -1) round var(--g-radius-20));
   }
 
   to {
@@ -148,7 +148,7 @@
 /* Tabs or a task box, under the head, which stay while the page scrolls. */
 .overlay-under {
   flex: none;
-  padding: var(--g-space-12) var(--g-space-32) 0;
+  padding: var(--g-space-20) var(--g-space-32) 0;
 }
 
 .overlay-page {

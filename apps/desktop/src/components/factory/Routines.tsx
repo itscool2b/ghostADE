@@ -2,7 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { CoordinatorRoutine, CoordinatorSnapshot } from "../../bindings";
 import { everyWords, type ProjectCoordination, ROUTINE_PRESETS } from "../../lib/coordinator";
-import { ago } from "../../lib/plugins/format";
+import { ago, ahead } from "../../lib/plugins/format";
 import { AutomationsDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
@@ -52,7 +52,7 @@ export function Routines({
                     {routine.enabled
                       ? snapshot.paused
                         ? " · waits while the project is paused"
-                        : ` · next ${ago(routine.next_at)}`
+                        : ` · next ${ahead(routine.next_at)}`
                       : " · off"}
                     {routine.last_at ? ` · last ran ${ago(routine.last_at)}` : ""}
                   </span>

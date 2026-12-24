@@ -1,8 +1,9 @@
 /*
  * Dashboard (docs/design/visual-language.md, Desktop composition): a board of three lanes, Needs
- * you, Working and Finished. Lanes are open columns under their headings; each chat is a card with
- * a hairline rim that opens its chat. A card that needs you wears a volt rim, one that failed a red
- * one; nothing glows. Below a 760px board the lanes stack.
+ * you, Working and Finished. A lane is a quiet ground with its title on it; each chat is a card
+ * standing on it, white in light with one hairline, which opens its chat. A card that needs you
+ * wears the theme's mark as its edge, one that failed a red one; nothing glows. Below a 760px board
+ * the lanes stack. Software Factory's board is made of the same lanes and cards (../factory).
  *
  * It opens over the window and goes again, in the frame every such surface shares
  * (../overlay-panel.css): the board scrolls inside the panel under a head that stays.
@@ -13,44 +14,49 @@
 .dashboard-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--g-space-32);
+  gap: var(--g-space-12);
 }
 
+/* Side by side the lanes are as tall as the longest, so the board is one block. */
 @container (min-width: 760px) {
   .dashboard-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--g-space-16);
-    align-items: start;
   }
 }
 
 .dashboard-lane {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   min-width: 0;
+  padding: var(--g-space-8);
+  border-radius: var(--g-radius-22);
+  background-color: var(--g-glass-control);
 }
 
-/* The lane's title, with Clear finished at its right. */
+/* The lane's title, with what acts on the whole lane at its right. */
 .dashboard-lane-head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--g-space-8);
-  min-height: var(--g-control);
-  margin: 0 0 var(--g-space-12);
-  padding: 0 var(--g-space-4) var(--g-space-12);
-  border-bottom: 1px solid var(--g-line-faint);
+  min-height: var(--g-control-lg);
+  margin: 0 0 var(--g-space-6);
+  padding: 0 var(--g-space-4) 0 var(--g-space-8);
 }
 
 .dashboard-lane-title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--g-space-8);
+  min-width: 0;
   margin: 0;
   color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
   font-weight: var(--g-weight-medium);
+  letter-spacing: var(--g-tracking-heading);
 }
 
 .dashboard-lane-clear {
@@ -60,7 +66,8 @@
 
 .dashboard-lane-mark {
   display: inline-flex;
-  align-self: center;
+  flex: none;
+  align-items: center;
   justify-content: center;
   width: 14px;
   color: var(--g-fg-3);
@@ -70,6 +77,7 @@
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   font-weight: var(--g-weight-regular);
+  letter-spacing: normal;
   font-variant-numeric: tabular-nums;
 }
 
@@ -77,6 +85,7 @@
 .g-empty.dashboard-lane-empty {
   margin: 0;
   padding: var(--g-space-16);
+  border-radius: var(--g-radius-14);
 }
 
 /* A card leaving the lane fades where it was, out of the flow, while the cards below close up. */
@@ -97,60 +106,67 @@
 /* Finished shows its newest cards; the rest wait behind this. */
 .dashboard-lane-more {
   align-self: flex-start;
-  margin-top: var(--g-space-8);
+  margin-top: var(--g-space-6);
   color: var(--g-fg-2);
 }
 
 /* ------------------------------------------------------------------------------- cards */
 
+/*
+ * A card reads down one line of words: its agent's mark at the left, then the title, the agent and
+ * its project, and a foot that says how it stands with Stop or Clear at its end. What it runs
+ * follows as rows of the card, each led by its glyph under the mark.
+ */
 .dashboard-card {
+  --dashboard-card-lead: 28px;
   position: relative;
-  padding: var(--g-space-12) var(--g-space-12) var(--g-space-12) var(--g-space-12);
-  border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    box-shadow var(--g-dur-micro) var(--g-ease);
+  padding: var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
+  transition: box-shadow var(--g-dur-fast) var(--g-ease);
 }
 
-/* A card that needs you keeps a quiet edge in the theme's mark, red when it failed. */
+/* A card that needs you wears the theme's mark as its edge, red when it failed. */
 .dashboard-card[data-lane="attention"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-volt) 30%, transparent);
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
 .dashboard-card[data-lane="attention"]:has([data-state="error"]) {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-red) 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-red) 60%, transparent);
 }
 
+/* Under the hand it stands off its lane, in light by a shadow, in dark by its edge alone. */
 @media (hover: hover) {
   .dashboard-card:hover {
-    background-color: var(--g-glass-control-hover);
+    box-shadow:
+      inset 0 0 0 1px var(--g-glass-rim-strong),
+      var(--g-shadow-inline);
   }
 
-  .dashboard-card:hover .dashboard-card-go {
-    color: var(--g-fg-2);
-    transform: translateX(2px);
+  .dashboard-card[data-lane="attention"]:hover {
+    box-shadow:
+      inset 0 0 0 1px var(--g-chosen-rim),
+      var(--g-shadow-inline);
+  }
+
+  .dashboard-card[data-lane="attention"]:hover:has([data-state="error"]) {
+    box-shadow:
+      inset 0 0 0 1px var(--g-red),
+      var(--g-shadow-inline);
   }
 }
 
 .dashboard-card:has(.dashboard-card-open:focus-visible) {
-  outline: 2px solid var(--g-outline);
+  outline: 2px solid var(--g-focus);
   outline-offset: 2px;
 }
 
 .dashboard-card-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
+  grid-template-columns: var(--dashboard-card-lead) minmax(0, 1fr);
+  align-items: start;
   gap: var(--g-space-12);
-}
-
-/* Stop or Clear: above the title's cover, which makes the rest of the card open the chat. */
-.dashboard-card-action {
-  position: relative;
-  z-index: 1;
-  color: var(--g-fg-2);
 }
 
 .dashboard-card-text {
@@ -167,17 +183,23 @@
 /* The title's button opens the chat; its cover makes the whole card the target. */
 .dashboard-card-open {
   display: block;
-  max-width: 100%;
+  width: 100%;
   padding: 0;
-  overflow: hidden;
   border: 0;
   background: none;
   color: var(--g-fg-1);
   font: inherit;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
+}
+
+/* The title has the card's width to itself, and a second line when it needs one. */
+.dashboard-card-open > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .dashboard-card-open:focus-visible {
@@ -201,44 +223,71 @@
   white-space: nowrap;
 }
 
-.dashboard-card-go {
-  color: var(--g-fg-4);
-  transition:
-    color var(--g-dur-micro) var(--g-ease),
-    transform var(--g-dur-fast) var(--g-ease-out);
+/* How it stands, under the title's words, with Stop or Clear at the end of the line. */
+.dashboard-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  min-height: var(--g-control-sm);
+  margin-top: var(--g-space-6);
+  padding-left: calc(var(--dashboard-card-lead) + var(--g-space-12));
 }
 
 .dashboard-card-state {
-  margin: var(--g-space-8) 0 0;
-  /* Under the title: past the 28px mark and its 12px gap. */
-  padding-left: var(--g-space-40);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+/* What it wants is said in the colour of the card's edge. */
+.dashboard-card[data-lane="attention"] .dashboard-card-line {
+  color: var(--g-volt);
+  font-weight: var(--g-weight-medium);
+}
+
+.dashboard-card[data-lane="attention"]:has([data-state="error"]) .dashboard-card-line {
+  color: var(--g-red);
 }
 
 .dashboard-card-time {
   color: var(--g-fg-3);
 }
 
-/* What a working agent's tasks do now: a sunken well of compact rows. */
+/* On a narrow card the time goes to the next line whole. */
+.dashboard-card-time > span {
+  white-space: nowrap;
+}
+
+/* Above the title's cover, which makes the rest of the card open the chat. Its word ends in line
+   with the card's own edge. */
+.dashboard-card-action {
+  position: relative;
+  z-index: 1;
+  margin-right: calc(var(--g-space-8) * -1);
+  color: var(--g-fg-2);
+}
+
+/* What a working agent's tasks do now: rows of the card, their glyphs under its mark. */
 .dashboard-tasks {
   display: flex;
   flex-direction: column;
-  margin: var(--g-space-8) 0 0;
-  padding: var(--g-space-4) var(--g-space-8);
-  border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-control);
+  gap: var(--g-space-8);
+  margin: var(--g-space-12) 0 0;
+  padding: var(--g-space-12) 0 0;
+  border-top: 1px solid var(--g-glass-rim);
   list-style: none;
 }
 
 .dashboard-task {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--dashboard-card-lead) minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--g-space-8);
-  padding: var(--g-space-4) 0;
+  column-gap: var(--g-space-12);
   color: var(--g-fg-1);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -246,11 +295,12 @@
 
 .dashboard-task .chat-task-kind {
   align-self: start;
-  margin-top: var(--g-space-2);
+  justify-self: center;
+  margin-top: 1px;
   color: var(--g-fg-3);
 }
 
-/* The title, and what the task does now on its own line under it. */
+/* The title, and under it what the task does now and how far it is. */
 .dashboard-task-text {
   display: flex;
   flex-direction: column;
@@ -258,30 +308,21 @@
 }
 
 .dashboard-task-title,
-.dashboard-task-activity {
+.dashboard-task-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Inside the sunken wells, secondary text takes fg-2: fg-3 falls under 4.5:1 there. */
-.dashboard-task-activity {
-  color: var(--g-fg-2);
-}
-
-.dashboard-task-facts,
+.dashboard-task-line,
 .dashboard-task-more {
-  color: var(--g-fg-2);
+  color: var(--g-fg-3);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
+/* Under the task titles. */
 .dashboard-task-more {
-  display: flex;
-  align-items: center;
-  min-height: var(--g-control-sm);
-  /* Under the task titles: past the 14px glyph and its 8px gap. */
-  padding-left: calc(var(--g-space-16) + var(--g-space-6));
+  padding-left: calc(var(--dashboard-card-lead) + var(--g-space-12));
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
 }
@@ -292,90 +333,101 @@
 .dashboard-programs {
   position: relative;
   z-index: 1;
-  margin: var(--g-space-8) 0 0;
+  margin: var(--g-space-12) 0 0;
+  padding: var(--g-space-6) 0 0;
+  border-top: 1px solid var(--g-glass-rim);
+}
+
+/* The last row of a card sits as close to its edge as its first. */
+.dashboard-programs:not([open]) {
+  margin-bottom: calc(var(--g-space-6) * -1);
 }
 
 .dashboard-programs > summary {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: var(--dashboard-card-lead) minmax(0, 1fr);
   align-items: center;
-  gap: var(--g-space-6);
-  height: var(--g-control-sm);
-  margin-left: calc(var(--g-space-8) * -1);
-  padding: 0 var(--g-space-8);
-  border-radius: var(--g-radius-pill);
+  column-gap: var(--g-space-12);
+  min-height: var(--g-control-sm);
+  border-radius: var(--g-radius-8);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
   list-style: none;
   cursor: pointer;
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    color var(--g-dur-micro) var(--g-ease);
+  transition: color var(--g-dur-micro) var(--g-ease);
 }
 
 .dashboard-programs > summary::-webkit-details-marker {
   display: none;
 }
 
+/* The fold's own chevron, under the card's mark. */
+.dashboard-programs > summary::before {
+  content: "";
+  justify-self: center;
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--g-chevron) center / 12px no-repeat;
+  mask: var(--g-chevron) center / 12px no-repeat;
+  transition: transform var(--g-dur-base) var(--g-ease);
+}
+
+.dashboard-programs[open] > summary::before {
+  transform: rotate(90deg);
+}
+
 @media (hover: hover) {
   .dashboard-programs > summary:hover {
-    background-color: var(--g-glass-control-hover);
     color: var(--g-fg-1);
   }
 }
 
 .dashboard-programs > summary:focus-visible {
-  outline: 2px solid var(--g-outline);
+  outline: 2px solid var(--g-focus);
   outline-offset: 1px;
 }
 
 .dashboard-process-list {
-  margin: var(--g-space-4) 0 0;
-  padding: 0;
-  overflow: hidden;
-  border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-control);
+  margin: 0;
+  padding: 0 0 0 calc(var(--dashboard-card-lead) + var(--g-space-12));
   list-style: none;
 }
 
 .dashboard-process {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-6) var(--g-space-4) var(--g-space-6) var(--g-space-12);
+  padding: var(--g-space-6) 0;
 }
 
-.dashboard-process + .dashboard-process::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 1px;
-  background-color: var(--g-line-faint);
+.dashboard-process + .dashboard-process {
+  border-top: 1px solid var(--g-glass-rim);
+}
+
+.dashboard-process:last-child {
+  padding-bottom: 0;
 }
 
 .dashboard-process[data-depth="1"] {
-  padding-left: calc(var(--g-space-12) + var(--g-space-12));
+  padding-left: var(--g-space-12);
 }
 
 .dashboard-process[data-depth="2"] {
-  padding-left: calc(var(--g-space-12) + var(--g-space-12) * 2);
+  padding-left: calc(var(--g-space-12) * 2);
 }
 
 .dashboard-process[data-depth="3"],
 .dashboard-process[data-depth="4"] {
-  padding-left: calc(var(--g-space-12) + var(--g-space-12) * 3);
+  padding-left: calc(var(--g-space-12) * 3);
 }
 
 .dashboard-process-text {
-  display: grid;
+  display: flex;
   flex: 1 1 auto;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--g-space-8);
-  align-items: baseline;
+  flex-direction: column;
   min-width: 0;
 }
 
@@ -384,31 +436,30 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-weight: var(--g-weight-medium);
+  overflow-wrap: anywhere;
 }
 
 .dashboard-process-facts {
-  overflow: hidden;
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dashboard-process-command {
-  grid-column: 1 / -1;
   overflow: hidden;
-  color: var(--g-fg-2);
+  color: var(--g-fg-3);
   font-family: var(--g-mono);
-  font-size: var(--g-text-meta);
-  line-height: var(--g-leading-meta);
+  font-size: var(--g-text-key);
+  line-height: var(--g-leading-key);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dashboard-process .g-button {
   flex: none;
+  margin-right: calc(var(--g-space-8) * -1);
+  color: var(--g-fg-2);
 }
 
 /* --------------------------------------------------------------------------- AI line edits */
@@ -426,10 +477,11 @@
   --dashboard-heat-2: color-mix(in srgb, var(--g-heat) 52%, transparent);
   --dashboard-heat-3: color-mix(in srgb, var(--g-heat) 76%, transparent);
   --dashboard-heat-4: var(--g-heat);
-  margin-top: var(--g-space-40);
+  margin-top: var(--g-space-24);
   padding: var(--g-space-20) var(--g-space-24);
-  border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
+  border-radius: var(--g-radius-22);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .dashboard-activity-head {
@@ -443,9 +495,10 @@
 .dashboard-activity-title {
   margin: 0;
   color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-regular);
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
+  font-weight: var(--g-weight-medium);
+  letter-spacing: var(--g-tracking-heading);
 }
 
 .dashboard-activity-total {
@@ -620,13 +673,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-card-go,
+  .dashboard-card,
+  .dashboard-programs > summary::before,
   .dashboard-activity-day {
     transition: none;
   }
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.dashboard-card-go, .dashboard-activity-day) {
+  :is(.dashboard-card, .dashboard-programs > summary, .dashboard-activity-day),
+:root:is([data-motion="reduced"], [data-motion="off"]) .dashboard-programs > summary::before {
   transition: none;
 }

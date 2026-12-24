@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, featureLabel, harnessText, harnessTone, sourceText } from "./format";
+import { ago, ahead, featureLabel, harnessText, harnessTone, sourceText } from "./format";
 
 describe("Plugin library wording", () => {
   it("words every harness state and gives volt only to an update", () => {
@@ -51,5 +51,15 @@ describe("Plugin library wording", () => {
     expect(ago(now - 60_000, now)).toBe("1 minute ago");
     expect(ago(now - 5 * 60_000, now)).toBe("5 minutes ago");
     expect(ago(now - 3 * 3_600_000, now)).toBe("3 hours ago");
+  });
+
+  it("says when something is still to come", () => {
+    const now = Date.UTC(2026, 9, 28, 12);
+    expect(ahead(now - 60_000, now)).toBe("in a moment");
+    expect(ahead(now + 10_000, now)).toBe("in a moment");
+    expect(ahead(now + 60_000, now)).toBe("in 1 minute");
+    expect(ahead(now + 6 * 60_000, now)).toBe("in 6 minutes");
+    expect(ahead(now + 3 * 3_600_000, now)).toBe("in 3 hours");
+    expect(ahead(now + 3 * 86_400_000, now)).toBe("Oct 31");
   });
 });

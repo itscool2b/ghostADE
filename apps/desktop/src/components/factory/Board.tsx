@@ -1,4 +1,6 @@
+import { usePrefersReducedMotion } from "@ghost/ui";
 import { Bot, Link as LinkIcon, Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type DragEvent, useState } from "react";
 import type { CoordinatorSnapshot, CoordinatorTask, CoordinatorTaskStatus } from "../../bindings";
 import {
@@ -10,8 +12,33 @@ import {
 import { linkHost } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
 import { Modal } from "../chat/Modal";
+import { cardMotion } from "../dashboard/cardMotion";
+import { LaneMark } from "../dashboard/LaneMark";
 import { Select } from "../Select";
 import "../dashboard/dashboard.css";
+
+/** What stands beside each column's title. */
+const COLUMN_MARKS = { todo: "waits", doing: "works", review: "wants", done: "done" } as const;
+
+/** Where a dragged task would land: its column, and the card it goes before (`null`: the end). */
+interface Landing {
+  readonly status: CoordinatorTaskStatus;
+  readonly before: number | null;
+}
+
+/** Over a card, a task lands before it; in a gap, before the card under the gap. */
+function landsBefore(lane: HTMLElement, y: number): number | null {
+  for (const card of lane.querySelectorAll<HTMLElement>("[data-test-task]")) {
+    if (y <= card.getBoundingClientRect().bottom) return Number(card.dataset.testTask);
+  }
+  return null;
+}
+
+/** A leave that only crosses into something the lane itself holds is none. */
+function stillOver({ currentTarget, clientX, clientY }: DragEvent<HTMLElement>): boolean {
+  const box = currentTarget.getBoundingClientRect();
+  return clientX > box.left && clientX < box.right && clientY > box.top && clientY < box.bottom;
+}
 
 /**
  * The project's tasks in four lanes (the Dashboard's): what waits, what a worker is on, what is in
@@ -27,38 +54,49 @@ export function Board({
 }) {
   const [editing, setEditing] = useState<CoordinatorTask | "new" | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
-  const [over, setOver] = useState<CoordinatorTaskStatus | null>(null);
-  const drop = (event: DragEvent, status: CoordinatorTaskStatus, before: number | null) => {
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const reduced = usePrefersReducedMotion();
+  const drop = (event: DragEvent<HTMLElement>, status: CoordinatorTaskStatus) => {
     event.preventDefault();
-    event.stopPropagation();
-    setOver(null);
+    const before = landsBefore(event.currentTarget, event.clientY);
+    setLanding(null);
+    setDragged(null);
     if (dragged === null || dragged === before) return;
     void coordination.apply({ type: "task_move", number: dragged, status, before });
-    setDragged(null);
   };
   return (
     <>
       <div className="factory-board" data-testid="project-board">
         {TASK_COLUMNS.map((column) => {
           const tasks = snapshot.tasks.filter((task) => task.status === column.status);
+          const over = landing?.status === column.status;
           return (
             <section
               key={column.status}
               className="dashboard-lane factory-lane"
-              data-over={over === column.status ? "" : undefined}
+              data-over={over ? "" : undefined}
               aria-labelledby={`factory-lane-${column.status}`}
               data-testid="project-lane"
               data-test-status={column.status}
               onDragOver={(event) => {
                 if (dragged === null) return;
                 event.preventDefault();
-                setOver(column.status);
+                const before = landsBefore(event.currentTarget, event.clientY);
+                setLanding((current) =>
+                  current?.status === column.status && current.before === before
+                    ? current
+                    : { status: column.status, before },
+                );
               }}
-              onDragLeave={() => setOver((current) => (current === column.status ? null : current))}
-              onDrop={(event) => drop(event, column.status, null)}
+              onDragLeave={(event) => {
+                if (stillOver(event)) return;
+                setLanding((current) => (current?.status === column.status ? null : current));
+              }}
+              onDrop={(event) => drop(event, column.status)}
             >
               <div className="dashboard-lane-head">
                 <h2 id={`factory-lane-${column.status}`} className="dashboard-lane-title">
+                  <LaneMark kind={COLUMN_MARKS[column.status]} busy={tasks.length > 0} />
                   {column.name} <span className="dashboard-lane-count">{tasks.length}</span>
                 </h2>
                 {column.status === "todo" ? (
@@ -79,63 +117,73 @@ export function Board({
                   {column.status === "todo" ? "Nothing waiting." : "Nothing here."}
                 </p>
               ) : null}
-              <ul className="dashboard-cards">
-                {tasks.map((task) => (
-                  <li
-                    key={task.number}
-                    className="dashboard-card factory-card"
-                    data-testid="project-task"
-                    data-test-task={task.number}
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/plain", taskName(task));
-                      setDragged(task.number);
-                    }}
-                    onDragEnd={() => {
-                      setDragged(null);
-                      setOver(null);
-                    }}
-                    onDragOver={(event) => {
-                      if (dragged !== null) event.preventDefault();
-                    }}
-                    onDrop={(event) => drop(event, column.status, task.number)}
-                  >
-                    <button
-                      type="button"
-                      className="factory-card-open"
-                      onClick={() => setEditing(task)}
-                    >
-                      <span className="factory-number">{taskName(task)}</span>
-                      <span className="factory-card-title">{task.title}</span>
-                    </button>
-                    {task.worker || task.tags.length > 0 || task.link ? (
-                      <p className="factory-card-meta">
-                        {task.worker ? (
-                          <span className="factory-card-worker">
-                            <Bot size={12} aria-hidden="true" /> {task.worker}
-                          </span>
+              <ul
+                className="dashboard-cards"
+                data-landing={over && landing.before === null ? "" : undefined}
+              >
+                <AnimatePresence initial={false}>
+                  {tasks.map((task) => (
+                    // It leaves its old column at once (no exit): only the one that arrives moves.
+                    <motion.li key={task.number} {...cardMotion(reduced)} exit={undefined}>
+                      {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is the pointer's way; the card's button and its Column field move it too. */}
+                      <div
+                        className="dashboard-card factory-card"
+                        data-testid="project-task"
+                        data-test-task={task.number}
+                        data-dragged={dragged === task.number ? "" : undefined}
+                        data-before={
+                          over && landing.before === task.number && dragged !== task.number
+                            ? ""
+                            : undefined
+                        }
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = "move";
+                          event.dataTransfer.setData("text/plain", taskName(task));
+                          setDragged(task.number);
+                        }}
+                        onDragEnd={() => {
+                          setDragged(null);
+                          setLanding(null);
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="factory-card-open"
+                          onClick={() => setEditing(task)}
+                        >
+                          <span className="factory-number">{taskName(task)}</span>
+                          <span className="factory-card-title">{task.title}</span>
+                        </button>
+                        {task.worker || task.tags.length > 0 || task.link ? (
+                          <p className="factory-card-meta">
+                            {task.tags.map((tag) => (
+                              <span key={tag} className="g-chip">
+                                {tag}
+                              </span>
+                            ))}
+                            {task.worker ? (
+                              <span className="factory-card-worker">
+                                <Bot size={14} aria-hidden="true" /> {task.worker}
+                              </span>
+                            ) : null}
+                            {task.link ? (
+                              <a
+                                className="factory-card-link"
+                                href={task.link}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                title={task.link}
+                              >
+                                <LinkIcon size={14} aria-hidden="true" /> {linkHost(task.link)}
+                              </a>
+                            ) : null}
+                          </p>
                         ) : null}
-                        {task.tags.map((tag) => (
-                          <span key={tag} className="factory-tag">
-                            {tag}
-                          </span>
-                        ))}
-                        {task.link ? (
-                          <a
-                            className="factory-card-link"
-                            href={task.link}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            title={task.link}
-                          >
-                            <LinkIcon size={12} aria-hidden="true" /> {linkHost(task.link)}
-                          </a>
-                        ) : null}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
+                      </div>
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
               </ul>
             </section>
           );

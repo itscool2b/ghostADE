@@ -1,8 +1,9 @@
 import { ArrowUp } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CoordinatorSnapshot, FactoryMode, ProjectSummary } from "../../bindings";
 import type { ProjectCoordination } from "../../lib/coordinator";
 import { bytesOf, FACTORY_MODES, MODE_DETAILS, MODE_LABELS } from "../../lib/factory";
+import { fitTextarea } from "../../lib/fitTextarea";
 import { Select } from "../Select";
 
 /**
@@ -50,6 +51,11 @@ export function TaskBox({
     onDirty("task", value.trim() !== "");
   };
   useEffect(() => () => onDirty("task", false), [onDirty]);
+  // The box grows with what is typed, as a chat's does, then scrolls.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text changes the field's height once React has written it.
+  useLayoutEffect(() => {
+    if (field.current) fitTextarea(field.current, 64, 220);
+  }, [text]);
   const focused = useRef(false);
   useEffect(() => {
     if (!focus || focused.current || !snapshot) return;
@@ -76,7 +82,7 @@ export function TaskBox({
   };
   return (
     <form
-      className="g-sheet factory-task"
+      className="g-sheet factory-box factory-task"
       aria-label="Give the Software Factory a task"
       data-testid="factory-task"
       onSubmit={(event) => {
@@ -86,7 +92,7 @@ export function TaskBox({
     >
       <textarea
         ref={field}
-        className="g-textarea g-sheet-text factory-task-textarea"
+        className="g-textarea g-sheet-text"
         aria-label="Task"
         aria-describedby={hint}
         rows={2}
@@ -145,7 +151,7 @@ export function TaskBox({
         </Select>
         <button
           type="submit"
-          className="g-button g-button-primary g-button-28"
+          className="g-button g-button-accent g-button-28"
           data-testid="factory-task-send"
           disabled={blocked}
         >

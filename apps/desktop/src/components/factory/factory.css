@@ -8,7 +8,11 @@
 
 .factory .overlay-under {
   display: grid;
-  gap: var(--g-space-12);
+  gap: var(--g-space-16);
+}
+
+.factory .overlay-page {
+  padding-top: var(--g-space-20);
 }
 
 .factory-page {
@@ -17,14 +21,22 @@
 
 /* ------------------------------------------------------------------------------ the task box */
 
-.factory-task {
-  margin: 0;
+/*
+ * What is typed and sent (a task, a decision): the text, then its foot with no line between, as in
+ * a chat's box. It grows with the text (fitTextarea), so it needs no corner to pull.
+ */
+.factory-box > .g-sheet-text {
+  resize: none;
+  scrollbar-width: thin;
 }
 
-.factory-task-textarea {
-  min-height: 72px;
-  max-height: 200px;
-  resize: vertical;
+.factory-box > .g-sheet-foot {
+  padding-top: 0;
+  box-shadow: none;
+}
+
+.factory-task {
+  margin: 0;
 }
 
 .factory-task-foot {
@@ -79,14 +91,12 @@
 .factory-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--g-space-24);
+  gap: var(--g-space-12);
 }
 
 @container (min-width: 620px) {
   .factory-board {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--g-space-16);
-    align-items: start;
   }
 }
 
@@ -96,21 +106,41 @@
   }
 }
 
-/* A lane a task is being dragged over takes the control fill, so the drop has a place. */
+/* A lane a task is being dragged over takes the theme's wash, so the drop has a place. */
 .factory-lane {
-  padding: var(--g-space-8);
-  border-radius: var(--g-radius-16);
-  transition: background-color var(--g-dur-micro) var(--g-ease);
+  transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
 .factory-lane[data-over] {
-  background-color: var(--g-glass-control);
+  background-color: var(--g-chosen);
 }
 
-.factory-card {
-  cursor: grab;
+/* The task on its way stays where it was, faint, until it lands. */
+.factory-card[data-dragged] {
+  opacity: 0.4;
 }
 
+/* Where it would land: a line in the gap over the card it goes before, or under the last card. */
+.factory-card[data-before]::before,
+.factory-lane .dashboard-cards[data-landing]:not(:empty)::after {
+  content: "";
+  position: absolute;
+  right: var(--g-space-8);
+  left: var(--g-space-8);
+  height: 2px;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-accent-line);
+}
+
+.factory-card[data-before]::before {
+  top: calc(var(--g-space-4) * -1 - 1px);
+}
+
+.factory-lane .dashboard-cards[data-landing]:not(:empty)::after {
+  bottom: calc(var(--g-space-4) * -1 - 1px);
+}
+
+/* The task's button opens it; its cover makes the whole card the target, as on the Dashboard. */
 .factory-card-open {
   display: flex;
   flex-direction: column;
@@ -126,10 +156,20 @@
   cursor: pointer;
 }
 
+.factory-card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .factory-card-open:focus-visible {
-  outline: 2px solid var(--g-outline);
-  outline-offset: 6px;
-  border-radius: var(--g-radius-6);
+  outline: none;
+}
+
+.factory-card:has(.factory-card-open:focus-visible) {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
 }
 
 .factory-number {
@@ -145,42 +185,52 @@
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
+/* What the task is about, who is on it and where its work shows, in that order on every card. */
 .factory-card-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--g-space-4) var(--g-space-8);
+  gap: var(--g-space-6) var(--g-space-12);
   margin: var(--g-space-8) 0 0;
   color: var(--g-fg-3);
-  font-size: var(--g-text-key);
-  line-height: var(--g-leading-key);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.factory-card-meta > .g-chip + .g-chip {
+  margin-left: calc(var(--g-space-6) * -1);
 }
 
 .factory-card-worker,
 .factory-card-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--g-space-4);
+  gap: var(--g-space-6);
+  min-height: 22px;
 }
 
+/* Above the card's cover: it opens the page it names, not the task. */
 .factory-card-link {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--g-radius-6);
   color: var(--g-fg-2);
   text-decoration: none;
+}
+
+.factory-card-link:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
 }
 
 .factory-card-link:hover {
   color: var(--g-fg-1);
   text-decoration: underline;
-}
-
-.factory-tag {
-  padding: 0 var(--g-space-6);
-  border-radius: var(--g-radius-pill);
-  background-color: var(--g-glass-control);
-  color: var(--g-fg-2);
 }
 
 /* ------------------------------------------------------------------------------ dialogs */
@@ -207,7 +257,8 @@
   flex: 1;
 }
 
-.factory-danger {
+/* The quiet way to delete: the ghost button in the red ink. */
+.g-button-ghost.factory-danger:enabled {
   color: var(--g-red);
 }
 
@@ -221,13 +272,21 @@
   gap: var(--g-space-2) var(--g-space-8);
 }
 
+/* An agent's last report folds right under its facts. */
+.factory-agent {
+  row-gap: var(--g-space-4);
+}
+
 /* A row's state: a mark (a working loader, a dot that wants the person) and its words. */
 .factory-state {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: flex;
   align-items: center;
   gap: var(--g-space-6);
   font-variant-numeric: tabular-nums;
+}
+
+.factory-state > :first-child:not(:last-child) {
+  flex: none;
 }
 
 .factory-route {
@@ -359,7 +418,18 @@
 }
 
 .factory-sheet {
+  margin-top: var(--g-space-12);
+}
+
+.factory-context-grid > .factory-sheet {
   margin-top: 0;
+}
+
+/* A file's name reads as it does in the list beside it. */
+.factory-context-grid .g-sheet-head > strong {
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  font-weight: var(--g-weight-regular);
 }
 
 .factory-file-area {
@@ -377,17 +447,8 @@
 
 /* ------------------------------------------------------------------------------ decisions */
 
-.factory-decision-form {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--g-space-8);
-  margin-top: var(--g-space-12);
-}
-
-.factory-decision-form > .g-textarea {
-  flex: 1;
-  min-width: 0;
-  resize: vertical;
+.factory-sheet + .g-card {
+  margin-top: var(--g-space-16);
 }
 
 .factory-decision-text {
