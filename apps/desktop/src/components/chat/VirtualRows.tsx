@@ -1,4 +1,9 @@
-import { defaultRangeExtractor, elementScroll, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementRect,
+  useVirtualizer,
+} from "@tanstack/react-virtual";
 import {
   createContext,
   type ReactNode,
@@ -148,6 +153,15 @@ export function VirtualRows({
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => scroller.current,
+    // The room for the words themselves: while the terminal comes up under them the scroller
+    // reaches further down than that, in its padding (PaneRoom, chat.css).
+    observeElementRect: (instance, report) =>
+      observeElementRect(instance, ({ width, height }) => {
+        const beyond = instance.scrollElement
+          ? Number.parseFloat(getComputedStyle(instance.scrollElement).paddingBottom) || 0
+          : 0;
+        report({ width, height: height - Math.round(beyond) });
+      }),
     scrollToFn: (offset, options, instance) => {
       // Size corrections, and retries of a correction the old height clamped, are computed from the
       // last scroll offset the virtualizer read. A reader's jump (Home, a scrollbar drag) can land
@@ -406,33 +420,36 @@ export function VirtualRows({
         if (!event.currentTarget.contains(event.relatedTarget)) onFocusKey(null);
       }}
     >
-      {leading ? (
-        <div className="chat-virtual-row" ref={leadingRef} style={{ top: 24 }}>
-          {leading}
-        </div>
-      ) : null}
-      {visibleItems.map((item) => {
-        const row = rows[item.index];
-        if (!row) return null;
-        const motion = row.reveal ?? (arrived(row.key) ? "arrive" : undefined);
-        return (
-          <div
-            key={item.key}
-            ref={measureRow}
-            data-index={item.index}
-            data-row-key={row.key}
-            data-reveal={motion}
-            inert={row.reveal === "close"}
-            className="chat-virtual-row"
-            style={{ transform: `translateY(${item.start}px)` }}
-          >
-            {/* The reveal wraps every row, always, so a reveal never remounts what it shows. */}
-            <div className="chat-reveal">
-              <div className="chat-reveal-clip">{row.content}</div>
-            </div>
+      {/* All of them glide together when a pane beside them opens (PaneRoom). */}
+      <div className="chat-virtual-rows">
+        {leading ? (
+          <div className="chat-virtual-row" ref={leadingRef} style={{ top: 24 }}>
+            {leading}
           </div>
-        );
-      })}
+        ) : null}
+        {visibleItems.map((item) => {
+          const row = rows[item.index];
+          if (!row) return null;
+          const motion = row.reveal ?? (arrived(row.key) ? "arrive" : undefined);
+          return (
+            <div
+              key={item.key}
+              ref={measureRow}
+              data-index={item.index}
+              data-row-key={row.key}
+              data-reveal={motion}
+              inert={row.reveal === "close"}
+              className="chat-virtual-row"
+              style={{ transform: `translateY(${item.start}px)` }}
+            >
+              {/* The reveal wraps every row, always, so a reveal never remounts what it shows. */}
+              <div className="chat-reveal">
+                <div className="chat-reveal-clip">{row.content}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
   return (

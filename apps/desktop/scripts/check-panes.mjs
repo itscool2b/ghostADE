@@ -1,0 +1,215 @@
+/**
+ * Browser fixture evidence that panes slide (components/PaneRoom.tsx). What stands beside a pane that
+ * opens, closes or folds starts exactly where it stood and ends where it stands; the pane comes in
+ * from its edge; the browser's pane never travels, since its page is a window of its own that is laid
+ * over its place; a chat held at its bottom stays held; nothing scrolls sideways meanwhile and nothing
+ * is left on it afterwards. With reduced motion, or where the processor draws the window, nothing
+ * moves at all.
+ *
+ * What is asked of the page is read as it is asked, not caught in a frame, so a slow machine sees what
+ * a fast one does.
+ * Usage: node scripts/check-panes.mjs [--server URL] [--engines chromium,webkit]
+ */
+import assert from "node:assert/strict";
+import { parseArgs } from "node:util";
+import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
+
+const { values } = parseArgs({
+  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+});
+const url = values.server ?? process.env.CHECK_URL ?? "http://localhost:1448";
+
+/** Notes every part that is sent on its way, and where the browser's page stands in every frame. */
+const watch = () => {
+  window.__sent = [];
+  window.__page = [];
+  window.__sideways = 0;
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    if (options?.id === "room") {
+      const [, x = "0", y = "0"] = /translate\((.+)px, (.+)px\)/.exec(frames[0].transform) ?? [];
+      const now = this.getBoundingClientRect();
+      window.__sent.push({
+        part: this.getAttribute("class") ?? this.parentElement.className,
+        x: Number(x),
+        y: Number(y),
+        left: now.left,
+        top: now.top,
+        seen: frames[0].opacity === undefined,
+        fill: options.fill ?? "none",
+      });
+    }
+    return animate.call(this, frames, options);
+  };
+  const look = () => {
+    const page = document.querySelector(".browser-panel");
+    if (page) window.__page.push(page.getBoundingClientRect().left);
+    const log = document.querySelector(".chat-transcript");
+    if (log && log.offsetHeight > log.clientHeight) window.__sideways += 1;
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+
+const near = (one, other) => Math.abs(one - other) <= 1;
+
+async function inspect(engine, launcher) {
+  const browser = await launcher.launch();
+  /** Opens a preview; `act` presses something and says what moved for it. */
+  const open = async (query, viewport, options = {}) => {
+    const page = await browser.newPage({ viewport, ...options });
+    patience(page, 12000);
+    await page.addInitScript(watch);
+    await page.goto(`${url}/?${query}`);
+    await page.locator(".chat-dock").waitFor();
+    // Everything that is there from the start has come in and settled.
+    await page.waitForTimeout(600);
+    const place = (selector) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((part) => {
+          const { left, top } = part.getBoundingClientRect();
+          return { left, top };
+        });
+    const act = async (selector, parts) => {
+      const stood = {};
+      for (const part of parts) stood[part] = await place(`.${part}`);
+      await page.evaluate(() => {
+        window.__sent = [];
+        window.__page = [];
+      });
+      await page.locator(selector).first().click();
+      await page.waitForFunction(() => {
+        const moving = document.getAnimations().some((animation) => animation.id === "room");
+        return !moving && !document.querySelector("[data-gliding]");
+      });
+      await page.waitForTimeout(100);
+      const seen = await page.evaluate(() => ({
+        sent: window.__sent,
+        page: [...new Set(window.__page.map(Math.round))],
+        sideways: window.__sideways,
+        left: document.querySelectorAll('[data-gliding], [style*="--pane-rising"]').length,
+      }));
+      assert.equal(seen.sideways, 0, `${engine} ${query}: the transcript scrolled sideways`);
+      assert.equal(seen.left, 0, `${engine} ${query}: something of the way is left on the page`);
+      const sent = (name) => seen.sent.find(({ part }) => part.split(" ").includes(name));
+      for (const part of parts) {
+        const way = sent(part);
+        const stands = await place(`.${part}`);
+        assert.ok(way, `${engine} ${query}: ${part} was simply there`);
+        // It is measured in its new place, and starts where it stood.
+        assert.ok(
+          near(way.left, stands.left) &&
+            near(way.left + way.x, stood[part].left) &&
+            (way.y === 0 || near(way.top + way.y, stood[part].top)),
+          `${engine} ${query}: ${part} stood at ${JSON.stringify(stood[part])}, was sent ${JSON.stringify(way)} and stands at ${JSON.stringify(stands)}`,
+        );
+      }
+      return { ...seen, sent };
+    };
+    return { page, act };
+  };
+
+  try {
+    // Changes opens: the column and the message box make room, and the pane comes in from the right.
+    const wide = { width: 1280, height: 800 };
+    const changes = 'button[aria-label="Changes"]';
+    const fold = ".chat-sidebar-toggle";
+    const column = ["chat-virtual-rows", "chat-dock"];
+    const beside = await open("preview=settled&sidebar=busy", wide);
+    const opened = await beside.act(changes, column);
+    assert.ok(opened.sent("chat-dock").x > 90, `${engine}: the message box had somewhere to go`);
+    assert.deepEqual(
+      [opened.sent("changes-panel")?.x, opened.sent("changes-panel")?.seen],
+      [24, false],
+      `${engine}: Changes comes in from the right`,
+    );
+    assert.equal(opened.sent("changes-panel").fill, "none", `${engine}: and no way stays behind`);
+
+    // The sidebar folds beside it: the chat's half goes, and the pane keeps its place.
+    const folded = await beside.act(fold, [...column, "chat-header-who", "chat-sidebar-toggle"]);
+    assert.ok(folded.sent("chat-header-who").x > 180, `${engine}: the title goes the whole way`);
+    assert.equal(folded.sent("changes-panel"), undefined, `${engine}: the pane stays`);
+    assert.equal(folded.sent("chat-rail")?.seen, false, `${engine}: the rail fades in`);
+    const unfolded = await beside.act(fold, [...column, "chat-header-who", "chat-sidebar-toggle"]);
+    assert.ok(unfolded.sent("chat-header-who").x < -180, `${engine}: and back`);
+    assert.equal(unfolded.sent("chat-project-scroll")?.seen, false, `${engine}: the list fades in`);
+    // Closing, the pane is gone at once and the column takes its room back.
+    const closed = await beside.act(changes, column);
+    assert.ok(closed.sent("chat-dock").x < -90, `${engine}: the message box goes back`);
+    await beside.page.close();
+
+    // The browser's pane fades in where it stands, and its page is never seen anywhere else.
+    const browsing = await open("preview=browser&share=0.5", { width: 1440, height: 800 });
+    const toggle = ".chat-browser-toggle";
+    if ((await browsing.page.locator(".browser-panel").count()) > 0) await browsing.act(toggle, []);
+    const page = await browsing.act(toggle, ["chat-dock"]);
+    assert.deepEqual(
+      [page.sent("browser-panel")?.x, page.sent("browser-panel")?.seen],
+      [0, false],
+      `${engine}: the browser's pane only fades in`,
+    );
+    assert.equal(page.page.length, 1, `${engine}: the page travelled: ${page.page}`);
+    await browsing.page.close();
+
+    // The terminal comes up from below, and the message box and the words ride up on it. The chat is
+    // longer than its view: held at its bottom before, it is held there after.
+    const short = await open("preview=terminal-panel&tabs=2&height=280", {
+      width: 1280,
+      height: 620,
+    });
+    const held = () =>
+      short.page
+        .locator(".chat-transcript")
+        .evaluate((log) => Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) < 2);
+    const terminal = ".chat-terminal-toggle";
+    const down = await short.act(terminal, column);
+    assert.equal(down.sent("chat-dock").y, -280, `${engine}: the message box goes down`);
+    assert.ok(await held(), `${engine}: the chat is held at its bottom without the terminal`);
+    const up = await short.act(terminal, column);
+    assert.equal(up.sent("terminal-panel").y, 280, `${engine}: the terminal comes up`);
+    assert.equal(up.sent("chat-dock").y, 280, `${engine}: the message box rides on it`);
+    assert.ok(await held(), `${engine}: and over it`);
+    await short.page.close();
+
+    // In a narrow window Changes lies over the chat, which stays, and comes in whole.
+    const narrow = await open("preview=settled", { width: 1000, height: 700 });
+    const over = await narrow.act(changes, []);
+    const sheet = over.sent("changes-panel");
+    assert.ok(sheet.seen && sheet.x > 300, `${engine}: the sheet is never seen through`);
+    assert.equal(over.sent("chat-dock"), undefined, `${engine}: the chat stays under it`);
+    await narrow.page.close();
+
+    // Nothing moves with reduced motion, in the system or in Ghost, nor without a graphics card.
+    for (const [how, options, set] of [
+      ["the system's reduced motion", { reducedMotion: "reduce" }, null],
+      ["Ghost's own", {}, ["motion", "reduced"]],
+      ["the processor drawing", {}, ["paint", "cpu"]],
+    ]) {
+      const still = await open("preview=settled&sidebar=busy", wide, options);
+      if (set)
+        await still.page.evaluate(([name, value]) => {
+          document.documentElement.dataset[name] = value;
+        }, set);
+      for (const press of [changes, fold]) {
+        const { sent } = await still.act(press, []);
+        assert.equal(sent("chat-dock"), undefined, `${engine}: the message box moved under ${how}`);
+      }
+      assert.deepEqual(await still.page.evaluate(() => window.__sent), [], `${engine}: ${how}`);
+      await still.page.close();
+    }
+    console.log(`${engine}: panes come in from their edge, and the chat makes room for them`);
+  } finally {
+    await browser.close();
+  }
+}
+
+const launchers = { chromium, webkit };
+await Promise.all(
+  values.engines.split(",").map((engine) => {
+    if (!launchers[engine]) throw new Error(`Unknown engine: ${engine}`);
+    return inspect(engine, launchers[engine]);
+  }),
+);

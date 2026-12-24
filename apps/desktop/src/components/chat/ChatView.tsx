@@ -52,6 +52,7 @@ import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
 import { DevicePanel } from "../mobile/DevicePanel";
+import { PaneRoom } from "../PaneRoom";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentPill } from "./AgentPill";
@@ -205,6 +206,7 @@ export function ChatView({
     () => terminals?.agentRunning(chatId) ?? false,
     () => false,
   );
+  const view = useRef<HTMLDivElement>(null);
   const [changesOpen, setChangesOpen] = useState(false);
   // The browser beside the chat (the Browser plugin): open or not, its width and Full view, per
   // chat on this device. It shares the side with Changes and the task panel.
@@ -446,7 +448,8 @@ export function ChatView({
         }
         return;
       }
-      if (turnEscape.stops(event) && !document.querySelector("dialog[open]")) void store.escape();
+      // A press with a dialog open is the dialog's, and holds back the one straight after it.
+      if (!document.querySelector("dialog[open]") && turnEscape.stops(event)) void store.escape();
     };
     window.addEventListener("keydown", onPress, true);
     window.addEventListener("keydown", onKeyDown);
@@ -536,6 +539,20 @@ export function ChatView({
   const gameOpen = gameUsable && gamePanels.open(chatId);
   const gameOffered = gameUsable && (gameOpen || gameStore?.offered(chatId) === true);
   gameToggle.current = gameUsable ? () => setGameOpen(!gamePanels.open(chatId)) : null;
+  // The one pane the side holds, as it is drawn below.
+  const pane = gameOpen
+    ? "game"
+    : deviceOpen
+      ? "device"
+      : browserOpen
+        ? placement.full
+          ? "whole browser"
+          : "browser"
+        : changesOpen && transport.changes
+          ? "changes"
+          : openTaskItem && !openTaskItem.placeholder
+            ? "task"
+            : "none";
   // What the chat's folder holds is looked at when the chat is shown and after each of its turns:
   // a game the agent has just made gets its button without anything being reopened.
   const lookAgain = `${chatId}:${status === "running" ? "busy" : "idle"}`;
@@ -1567,6 +1584,7 @@ export function ChatView({
     <ChatImagesProvider chatId={chatId} api={transport.images}>
       <FileLinkContext.Provider value={fileLinks}>
         <div
+          ref={view}
           className="chat-view"
           data-testid="chat-view"
           data-test-chat-id={chatId}
@@ -1577,6 +1595,7 @@ export function ChatView({
               : undefined
           }
         >
+          <PaneRoom within={view} order={`${pane} ${terminalOpen}`} />
           <Header
             state={state}
             listed={listed}

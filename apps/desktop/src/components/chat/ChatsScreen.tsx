@@ -53,6 +53,7 @@ import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
+import { PaneRoom } from "../PaneRoom";
 import { ProjectPanel } from "../project/ProjectPanel";
 import { Tour } from "../tour/Tour";
 import { useTour } from "../tour/useTour";
@@ -401,6 +402,7 @@ export function ChatsScreen({
       live = false;
     };
   }, [active, setup]);
+  const shell = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   // The ghost at the sidebar's foot is glad when an agent finishes out of sight.
   const finished = useFinishes(snapshot.chats, selected);
@@ -657,11 +659,13 @@ export function ChatsScreen({
 
   return (
     <div
+      ref={shell}
       className="chat-app"
       data-glass={info.glass}
       data-os={info.os}
       data-sidebar-collapsed={collapsed}
     >
+      <PaneRoom within={shell} order={String(collapsed)} />
       <aside className="chat-sidebar" aria-label="Sidebar">
         <SidebarBand collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <ChatList

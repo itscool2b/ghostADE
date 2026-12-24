@@ -15,10 +15,31 @@ interface MakeRoomProps {
 }
 
 const MARKED = "[data-room]";
-const ROOM = "room";
+
+/** What the animations of a part on its way are called. */
+export const ROOM = "room";
 
 const milliseconds = (value: string) =>
   Number.parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000) || 0;
+
+/** How a part goes, and how long a new one waits for the others. Null where nothing moves. */
+export function roomTiming(): { way: KeyframeAnimationOptions; wait: number } | null {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  const duration = milliseconds(style.getPropertyValue("--g-dur-glide"));
+  // None with reduced motion, and none where the processor draws the window.
+  if (duration === 0 || root.dataset.paint === "cpu") return null;
+  return {
+    way: { id: ROOM, duration, easing: style.getPropertyValue("--g-ease-glide").trim() },
+    wait: milliseconds(style.getPropertyValue("--g-dur-micro")),
+  };
+}
+
+/** A part still on its way was measured there; its new place is read without that way. */
+export function atRest(parts: readonly Element[]): void {
+  for (const part of parts)
+    for (const animation of part.getAnimations()) if (animation.id === ROOM) animation.cancel();
+}
 
 /** Those of the parts that stood there before and have changed their order among their neighbours. */
 function jumpers(parts: readonly Element[], stood: Places): ReadonlySet<Element> {
@@ -40,15 +61,10 @@ function jumpers(parts: readonly Element[], stood: Places): ReadonlySet<Element>
 
 /** Moves the list's parts from where they stood to where they are now (lib/room.ts). */
 function makeRoom(list: HTMLElement, marks: string, stood: Places): void {
-  const root = document.documentElement;
-  const style = getComputedStyle(root);
-  const duration = milliseconds(style.getPropertyValue("--g-dur-glide"));
-  // None with reduced motion, and none where the processor draws the window.
-  if (duration === 0 || root.dataset.paint === "cpu") return;
+  const timing = roomTiming();
+  if (!timing) return;
   const parts = [...list.querySelectorAll(marks)];
-  // A part still on its way was measured there; its new place is read without that way.
-  for (const part of parts)
-    for (const animation of part.getAnimations()) if (animation.id === ROOM) animation.cancel();
+  atRest(parts);
   const view = list.getBoundingClientRect();
   if (view.width === 0 || view.height === 0) return;
   const jumped = jumpers(parts, stood);
@@ -72,19 +88,13 @@ function makeRoom(list: HTMLElement, marks: string, stood: Places): void {
     box.top < view.bottom &&
     box.right > view.left &&
     box.left < view.right;
-  const easing = style.getPropertyValue("--g-ease-glide").trim();
-  const wait = milliseconds(style.getPropertyValue("--g-dur-micro"));
   for (const [at, { part, now, was, around }] of placed.entries()) {
     if (!seen(now) && !seen(was)) continue;
     const start = starts[at];
     if (start)
       part.animate(
         [{ transform: `translate(${start.x}px, ${start.y}px)` }, { transform: "none" }],
-        {
-          id: ROOM,
-          duration,
-          easing,
-        },
+        timing.way,
       );
     // New here, or new in this place: it fades in as the others have made room for it. What comes
     // inside a part that is itself new comes with that part.
@@ -94,7 +104,7 @@ function makeRoom(list: HTMLElement, marks: string, stood: Places): void {
           { opacity: 0, transform: "translateX(-12px)" },
           { opacity: 1, transform: "none" },
         ],
-        { id: ROOM, duration, easing, delay: wait, fill: "backwards" },
+        { ...timing.way, delay: timing.wait, fill: "backwards" },
       );
   }
 }

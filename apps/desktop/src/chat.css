@@ -24,11 +24,21 @@
 .chat-transcript {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  /* Never sideways: the column may stand right of its place for a moment (PaneRoom). */
+  overflow: hidden auto;
   overflow-anchor: none;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+}
+
+/*
+ * While the terminal comes up under the words (PaneRoom) their scroller still reaches as far down as
+ * it did, so none of them is gone before it is covered. What it scrolls and where stays the same.
+ */
+.chat-transcript:has([data-gliding]) {
+  margin-bottom: calc(var(--pane-rising, 0px) * -1);
+  padding-bottom: var(--pane-rising, 0px);
 }
 
 /*
@@ -66,6 +76,11 @@
   position: relative;
   display: block;
   padding: 0;
+}
+
+.chat-virtual-rows {
+  position: absolute;
+  inset: 0;
 }
 
 /* Rows are positioned by the virtualizer; each lays itself out alone. */

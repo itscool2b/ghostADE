@@ -1,7 +1,8 @@
 /**
  * Run the fixture checks that read their server from CHECK_URL (dictation, images, the
  * Dashboard, typing while a turn streams, agent update notices, terminal chats, Canvas, the
- * browser beside the chat, the sidebar while the app opens, the tour, the plan card, reading aloud and the larger dictation model) against one owned Vite
+ * browser beside the chat, the sidebar while the app opens, the tour, the plan card, reading aloud,
+ * the larger dictation model and the panes that slide) against one owned Vite
  * server, as CI's browser jobs do. Each check covers both browser engines itself. `--part 1` runs
  * the first seven, `--part 2` the browser and the Device pane, `--part 3` the Game pane,
  * `--part 4` web games, the opening sidebar and the tour, and `--part 5` the rest, so each of CI's
@@ -70,6 +71,7 @@ try {
     "check-plan.mjs",
     "check-read-aloud.mjs",
     "check-dictation-larger.mjs",
+    "check-panes.mjs",
     "../../web/tests/remote-ui.mjs",
   ];
   const part = values.part === undefined ? scripts : scripts.slice(...PARTS[values.part]);

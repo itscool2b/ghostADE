@@ -638,15 +638,6 @@ details.setup-install-review[open] > summary::before {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* It slides in from its side, whether the person or the agent opened it. */
-  animation: ui-pane-in var(--g-dur-glide) var(--g-ease-glide) both;
-}
-
-@keyframes ui-pane-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--g-space-32));
-  }
 }
 
 /* Narrow windows: the pane covers the work area; the chat stays behind it. */
@@ -887,7 +878,6 @@ details.setup-install-review[open] > summary::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-pane,
   .ui-pane-notices > .ui-pane-bar {
     animation: none;
   }
@@ -899,8 +889,7 @@ details.setup-install-review[open] > summary::before {
   }
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.ui-pane, .ui-pane-notices > .ui-pane-bar) {
+:root:is([data-motion="reduced"], [data-motion="off"]) .ui-pane-notices > .ui-pane-bar {
   animation: none;
 }
 

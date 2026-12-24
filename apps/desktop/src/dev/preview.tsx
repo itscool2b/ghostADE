@@ -23,6 +23,7 @@ import { LaunchArt } from "../components/chat/LaunchArt";
 import { RemoteLight } from "../components/chat/RemoteLight";
 import { SidebarFooter } from "../components/chat/SidebarFooter";
 import { createAgentXtermRuntime, createXtermRuntime } from "../components/chat/terminalRuntime";
+import { PaneRoom } from "../components/PaneRoom";
 import {
   attachResult,
   chatSummary,
@@ -1303,6 +1304,7 @@ function Preview() {
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // `&collapsed`: the sidebar starts as the rail.
+  const shell = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(new URLSearchParams(location.search).has("collapsed"));
   // The chat the busy sidebar marks as open; the pane keeps showing the preview's own.
   const [listed, setListed] = useState("preview");
@@ -1852,11 +1854,13 @@ function Preview() {
   return (
     // Mirrors ChatsScreen's frame: the drag bands, the sidebar toggle, the panes.
     <div
+      ref={shell}
       className="chat-app"
       data-glass="none"
       data-os={new URLSearchParams(location.search).get("os") ?? "windows"}
       data-sidebar-collapsed={collapsed}
     >
+      <PaneRoom within={shell} order={String(collapsed)} />
       <aside className="chat-sidebar" aria-label="Sidebar">
         <SidebarBand collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <ChatList
