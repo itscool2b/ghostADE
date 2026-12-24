@@ -999,6 +999,12 @@
   font-size: var(--g-text-meta);
 }
 
+.scene-panel .g-segment > .scene-in {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+
 .scene-panel .scene-shell {
   padding-top: var(--g-space-4);
 }

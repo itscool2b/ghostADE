@@ -338,15 +338,16 @@ const terminal: Scene = {
         </span>
       </span>
       <Lines at={[16, 52, 200]} widths={[92, 100, 74]} />
-      <In on={since("shell")} at={[0, 36, 328, 154]} className="scene-panel">
+      <In on={since("shell")} grows="94% 0%" at={[0, 36, 328, 154]} className="scene-panel">
         <span className="g-tabs" style={{ padding: "6px 8px" }}>
           <Segment on={!since("agent")}>PowerShell</Segment>
-          <In on={since("agent")} from="left">
-            <Segment on={since("agent")}>
+          {/* Its words come; the pill behind them slides over from the tab before. */}
+          <Segment on={since("agent")}>
+            <In on={since("agent")} from="here">
               <AgentMark agent="claude-code" size={14} />
               pnpm test
-            </Segment>
-          </In>
+            </In>
+          </Segment>
         </span>
         <span className="scene-stack scene-shell">
           <In on={!since("agent")} from="here">

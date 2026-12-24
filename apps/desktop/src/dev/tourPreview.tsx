@@ -6,7 +6,8 @@
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the ghost in as setup's end does; `&stopped` has every chat's agent stopped,
  * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
- * `&full` fills every chat with a long conversation, so there are words all round the controls.
+ * `&full` fills every chat with a long conversation, so there are words all round the controls;
+ * `&run` gives every chat a worktree with a saved command, so the header has its Run button.
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
@@ -60,7 +61,7 @@ import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
 import { speechFixture } from "./speechFixture";
-import { terminalPanelFixture } from "./terminalPanelFixture";
+import { runFixture, terminalPanelFixture } from "./terminalPanelFixture";
 
 declare global {
   interface Window {
@@ -242,12 +243,12 @@ const underWay = [
 const stopTurn = async () => {
   acts.stopped += 1;
 };
-/** Shells opened and not closed again. */
+/** Shells opened and not closed again, the one of a saved command with them. */
 const shells = () => {
   const { terminalPanelFixture } = window as { terminalPanelFixture?: { calls(): string[] } };
   const calls = terminalPanelFixture?.calls() ?? [];
   const count = (name: string) => calls.filter((call) => call === name).length;
-  return count("reserve") - count("close");
+  return count("reserve") + count("run:reserve") - count("close") - count("run:close");
 };
 
 // The profile's saved setup: finished, with whatever the address says it has seen of the tour.
@@ -441,6 +442,7 @@ export function TourWindow() {
       game: new GameStore(game),
       // The chat's folder has its shells, as every chat in the app does: the header's Terminal.
       projectTools: terminalPanelFixture(),
+      ...(params.has("run") ? { run: runFixture() } : {}),
     });
     return {
       transport: whole,

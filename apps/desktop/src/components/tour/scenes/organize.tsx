@@ -273,7 +273,7 @@ const automations: Scene = {
       </span>
       <In
         on={since("request")}
-        from="left"
+        grows="0% 50%"
         at={[228, 50, 116, 56]}
         className="scene-sheet scene-event"
       >

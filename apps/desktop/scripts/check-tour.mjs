@@ -6,7 +6,8 @@
  * - `light`, `dark`: it is offered and never starts by itself; every stop (lib/tour/stops.ts) is
  *   flown in order by keys and buttons, the ring on the stop's own control, the ghost and the card
  *   beside it and off the box it is part of, no words under the ghost, its scene playing, its heading
- *   in focus, and the control itself still there to press. Once home, the window is as it was.
+ *   in focus, and the control itself still there to press. Once home, the window is as it was. In
+ *   `light` no worktree saved a command, so the stop at Run is passed over and still counts as seen.
  * - `rules`: the owner's rule that every control of the sidebar and of the chat's header has a stop
  *   or a written reason for having none; what is offered to whom; a no is a no.
  * - `tries`: everything a card asks for, done on the real control as a person would, also in a chat
@@ -55,8 +56,8 @@ const require = createRequire(import.meta.url);
 let server;
 let serverOutput = "";
 
-/** Stops whose control this fixture cannot show: no worktree here saved a Run command. */
-const ABSENT_HERE = new Set(["run"]);
+/** The stop whose control is only there with `&run`: a worktree that saved a Run command. */
+const NEEDS_COMMAND = "run";
 /** In the smallest window these two cards go without their scene, so as to keep off their box. */
 const COMPACT_WHEN_SMALL = new Set(["agents", "first-message"]);
 const LARGE = { width: 1440, height: 900 };
@@ -349,9 +350,13 @@ function holds(state, what) {
 
 /* ---------------------------------------------------------------------------- the parts */
 
-/** Offered, then flown whole, by the keyboard and the buttons, in one appearance. */
-async function flight(browser, label, look) {
-  const t = await visit(browser, label, { look, fixture: "&offer" });
+/**
+ * Offered, then flown whole, by the keyboard and the buttons, in one appearance. Without a saved
+ * command one stop has no control here.
+ */
+async function flight(browser, label, look, command) {
+  const t = await visit(browser, label, { look, fixture: command ? "&offer&run" : "&offer" });
+  const shown = (stop) => command || stop !== NEEDS_COMMAND;
   const { page, what, offer, chooser, next } = t;
 
   // Offered, never started: the card waits over the ghost on the sidebar's logo.
@@ -387,7 +392,7 @@ async function flight(browser, label, look) {
   const flown = [];
   for (const topic of topics) {
     if (topic.id !== "intro") await t.take(topic.id);
-    const expected = topic.stops.filter((stop) => !ABSENT_HERE.has(stop));
+    const expected = topic.stops.filter(shown);
     for (const [at, stop] of expected.entries()) {
       const state = await t.stand(stop);
       flown.push(state.stop);
@@ -440,11 +445,7 @@ async function flight(browser, label, look) {
     }
   }
   await t.done();
-  assert.deepEqual(
-    flown,
-    stops.filter((stop) => !ABSENT_HERE.has(stop)),
-    what("every stop was flown in order"),
-  );
+  assert.deepEqual(flown, stops.filter(shown), what("every stop was flown in order"));
   // Finished: every stop reached is saved, with the one this chat had no control for.
   assert.deepEqual([...(await t.seen())].sort(), [...stops].sort(), what("the flight is saved"));
   assert.equal(
@@ -1179,7 +1180,7 @@ async function chapters(browser, label) {
 async function small(browser, label) {
   const t = await visit(browser, label, {
     look: { viewport: SMALL, reducedMotion: "reduce" },
-    fixture: "&go",
+    fixture: "&go&run",
   });
   const { page, what, chooser } = t;
   await chooser.waitFor();
@@ -1190,7 +1191,7 @@ async function small(browser, label) {
   );
   for (const topic of await t.topics()) {
     await t.take(topic.id);
-    for (const stop of topic.stops.filter((id) => !ABSENT_HERE.has(id))) {
+    for (const stop of topic.stops) {
       const state = await t.stand(stop);
       holds(state, what);
       if (!COMPACT_WHEN_SMALL.has(stop))
@@ -1246,8 +1247,9 @@ async function still(browser, label) {
 }
 
 const PARTS = {
-  light: (browser, label) => flight(browser, label, { viewport: LARGE, colorScheme: "light" }),
-  dark: (browser, label) => flight(browser, label, { viewport: USUAL, colorScheme: "dark" }),
+  light: (browser, label) =>
+    flight(browser, label, { viewport: LARGE, colorScheme: "light" }, false),
+  dark: (browser, label) => flight(browser, label, { viewport: USUAL, colorScheme: "dark" }, true),
   tries,
   kept,
   rules,
