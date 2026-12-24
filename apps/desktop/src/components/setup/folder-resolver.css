@@ -186,6 +186,7 @@
 .folder-resolver > section {
   display: grid;
   gap: var(--g-space-12);
+  scroll-margin-block: var(--g-space-16);
   padding-top: var(--g-space-16);
   border-top: 1px solid var(--g-glass-rim);
 }

@@ -11,10 +11,6 @@
   gap: var(--g-space-16);
 }
 
-.factory .overlay-page {
-  padding-top: var(--g-space-20);
-}
-
 .factory-page {
   container-type: inline-size;
 }

@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -56,13 +57,15 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const calls = () => page.evaluate(() => window.folderFixture.calls());
+      // The smallest window: the review opens at the dialog's foot and is brought into view.
+      await page.setViewportSize({ width: 960, height: 640 });
       for (const scenario of ["normal", "stale", "refresh"]) {
         await page.goto(`${origin}/scripts/fixtures/folder-resolution.html?case=${scenario}`);
         await page.getByRole("button", { name: "Search for repository" }).waitFor();
         assert.deepEqual(await calls(), ["inspect"]);
         await page.getByRole("button", { name: "Search for repository" }).click();
         await page.getByRole("button", { name: "C:\\Code\\project", exact: true }).click();
-        await page.getByRole("button", { name: "Use on this device" }).waitFor();
+        await whole(page.getByRole("button", { name: "Use on this device" }));
         assert.deepEqual(await calls(), ["inspect", "search", "review"]);
         await page.getByRole("button", { name: "Use on this device" }).click();
         if (scenario === "stale") {
@@ -77,6 +80,7 @@ try {
           await page.getByRole("alert").filter({ hasText: "location was saved" }).waitFor();
         assert.equal(await page.getByRole("button", { name: "Use on this device" }).count(), 0);
       }
+      await page.setViewportSize({ width: 1100, height: 850 });
       await page.getByRole("button", { name: "Clone this repository" }).click();
       // The project's own repository is fixed: shown, read only.
       const remote = page.getByRole("textbox", { name: "Repository" });

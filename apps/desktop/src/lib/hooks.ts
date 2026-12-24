@@ -152,6 +152,17 @@ export function useStickToBottom<T extends HTMLElement>(
   );
 }
 
+/**
+ * A ref for what opens under a list or a form with its own answer, or in their place (a review): a
+ * small window may have it open out of sight, so it is brought into view as it appears, and from
+ * its head when it is taller than what scrolls it. How much room each keeps from the edge is its
+ * `scroll-margin`.
+ */
+export const bringIntoView: RefCallback<HTMLElement> = (element) => {
+  element?.scrollIntoView({ block: "nearest" });
+  element?.firstElementChild?.scrollIntoView({ block: "nearest" });
+};
+
 /** Whether the media query matches now, following its changes; `false` without a window. */
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(

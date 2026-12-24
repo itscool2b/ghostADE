@@ -232,15 +232,16 @@
   flex-direction: column;
   gap: var(--g-space-8);
   min-height: 0;
-  padding: var(--g-space-4) var(--g-space-12) var(--g-space-12);
+  padding: var(--g-space-2) var(--g-space-12) var(--g-space-12);
+  border-top: 2px solid transparent;
   overflow: auto;
 }
 
-/* A page that scrolls by keys says so with a line at its top; the clear outline is for high contrast. */
+/* A page that scrolls by keys says so with its top edge; the clear outline is for high contrast. */
 .game-log-body:focus-visible {
+  border-top-color: var(--g-focus);
   outline: 2px solid transparent;
   outline-offset: -2px;
-  box-shadow: inset 0 2px 0 0 var(--g-focus);
 }
 
 .game-log-errors {

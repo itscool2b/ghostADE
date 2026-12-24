@@ -423,6 +423,24 @@ export function mountProjectPreview(container: HTMLElement) {
     ...worktreeRecoveryApi,
     list: async () => (settingsPage ? [RETAINED] : []),
     open: async () => {},
+    preview: async (_id, action) => ({
+      token: "recovery-review",
+      worktree: RETAINED,
+      action,
+      folder: {
+        root: RETAINED.path,
+        branch: RETAINED.branch,
+        head: RETAINED.base_commit,
+        files: [],
+        blockers: [],
+        has_submodules: false,
+        is_linked_worktree: true,
+      },
+      target: null,
+      destination: RETAINED.path,
+      warnings: ["All retained files stay in place."],
+      expires_at: Date.now() + 600_000,
+    }),
   };
   const tab = settingsPage ? "Settings" : (TABS[params.get("tab") ?? ""] ?? "Overview");
   container.style.height = "100vh";

@@ -2,6 +2,7 @@ import { ChevronRight, Folder, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FolderLocationReview, FolderResolution, ProjectFolder } from "../../bindings";
 import { type FolderResolutionApi, folderResolutionApi } from "../../lib/folderResolution";
+import { bringIntoView } from "../../lib/hooks";
 import { CloneProject } from "./CloneProject";
 import "./folder-resolver.css";
 import { RepositoryPublisher } from "./RepositoryPublisher";
@@ -234,7 +235,7 @@ export function FolderResolver({
         )}
       </footer>
       {review && (
-        <section aria-label="Review folder location">
+        <section ref={bringIntoView} aria-label="Review folder location">
           <h3>Use this folder</h3>
           <p className="setup-path">{review.path}</p>
           <ul>

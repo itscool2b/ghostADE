@@ -126,6 +126,15 @@
   flex-shrink: 0;
 }
 
+/* What went wrong, and who is in the way, stand over the repository's card, not on it. */
+.git-dialog-body > :is(.git-warning, .chat-move-busy) {
+  margin-bottom: var(--g-space-16);
+}
+
+.git-dialog-body > .git-note {
+  margin-top: var(--g-space-16);
+}
+
 /* A warning leads with a volt dot and says the consequence in words. */
 .git-warning {
   display: flex;
@@ -148,6 +157,7 @@
 .git-review,
 .git-result {
   margin-top: var(--g-space-20);
+  scroll-margin-block: var(--g-space-16);
 }
 
 /* The view's first section starts at the title's own 16px gap, as every dialog's first row does. */
@@ -245,6 +255,20 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
 .git-section > .git-actions {
   justify-content: flex-start;
   margin-top: 0;
+}
+
+/* What is taller than the window is read from its head: a review with its card's edge in view. */
+.git-section > :first-child {
+  scroll-margin-top: var(--g-space-16);
+}
+
+.git-review > :first-child {
+  scroll-margin-top: calc(var(--g-space-16) * 2);
+}
+
+/* What to know before applying it stands apart from the facts above. */
+.git-review > :not(.git-warning, .git-note) + :is(.git-warning, .git-note) {
+  margin-top: var(--g-space-12);
 }
 
 .git-review dl {
@@ -605,6 +629,12 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
   margin-top: 0;
 }
 
+/* That it was saved stands beside the button that did it, and moves nothing. */
+.worktree-setup-form > .git-actions > .git-note {
+  align-self: center;
+  margin: 0 auto 0 0;
+}
+
 .worktree-setup-review > :is(.ui-rows, .ui-rows-group),
 .worktree-setup-result > .ui-rows {
   margin-top: var(--g-space-12);
@@ -625,6 +655,10 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
 
 .worktree-setup-result > p {
   margin: 0;
+}
+
+.worktree-setup-result > :is(p, .ui-rows) + p {
+  margin-top: var(--g-space-12);
 }
 
 @media (max-width: 760px) {

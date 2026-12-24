@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { whole } from "./whole.mjs";
 
 const { values } = parseArgs({
   options: { engines: { type: "string", default: "chromium,webkit" } },
@@ -492,6 +493,28 @@ try {
         await page.getByTestId("project-folder-instructions").click();
         await page.waitForFunction(() => document.body.dataset.instructionsFor !== undefined);
         assert.equal(await dataset(page, "instructionsFor"), "folder-ghost");
+        // The review of a kept worktree opens under its row, and is brought into view there.
+        await page.goto(`${origin}/?preview=project-settings&theme=${scheme}`);
+        const kept = page.getByRole("region", { name: "Retained worktrees" });
+        const review = kept.getByRole("button", { name: "Review recovery" });
+        await review.waitFor();
+        await settled(page);
+        await review.evaluate((button) =>
+          button.scrollIntoView({ block: "end", behavior: "instant" }),
+        );
+        await review.click();
+        await whole(kept.getByRole("button", { name: "Apply reviewed recovery" }));
+        // Reached by the keyboard, the page's top edge lights from side to side: no card covers it.
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        const edge = await page.locator(".overlay-page").evaluate((node) => {
+          node.focus({ focusVisible: true });
+          const style = getComputedStyle(node);
+          return { lit: style.borderTopColor, width: style.borderTopWidth, shade: style.boxShadow };
+        });
+        assert.notEqual(edge.lit, "rgba(0, 0, 0, 0)", "the page's edge lights for the keyboard");
+        assert.equal(edge.width, "2px");
+        assert.equal(edge.shade, "none");
         await page.setViewportSize({ width: 1280, height: 800 });
 
         // Software Factory on the Overview, while the experiment is on.

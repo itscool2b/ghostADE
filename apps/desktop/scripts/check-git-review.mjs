@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -127,7 +128,11 @@ export async function checkGitReview(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-worktree-restore.png`) });
   await page.getByRole("button", { name: "Restore retained worktree" }).click();
   await page.getByRole("button", { name: "Review merge", exact: true }).waitFor();
+  // The form opens over the row whose menu asked for it, and is what is in view then.
+  await page.setViewportSize({ width: 960, height: 640 });
   await fromRowMenu(page, "Prepare pull request");
+  await whole(page.getByLabel("Pull request title", { exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByLabel("Pull request title", { exact: true }).fill("Finish release checks");
   await page
     .getByLabel("Description", { exact: true })
@@ -141,6 +146,7 @@ export async function checkGitReview(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-pull-request-review.png`) });
   await page.getByRole("button", { name: "Publish reviewed pull request" }).click();
   await page.getByRole("heading", { name: "Pull request created" }).waitFor();
+  await whole(page.getByRole("region", { name: "Pull request result", exact: true }));
   assert.equal(
     await page.getByRole("link", { name: "Open on GitHub" }).getAttribute("href"),
     "https://github.com/fixture/orbit/pull/1",
@@ -229,7 +235,11 @@ export async function checkMissingWorktreeStart(page, url, out, engine) {
  */
 export async function checkMergeConflicts(page, url, out, engine) {
   await page.goto(`${url}/?preview=git-conflict`);
+  // A review taller than the smallest window opens at its head, wherever the forms were.
+  await page.setViewportSize({ width: 960, height: 640 });
   await page.getByRole("button", { name: "Review merge", exact: true }).click();
+  await whole(page.getByRole("heading", { name: "Review merge", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("heading", { name: "Conflicts to resolve first" }).waitFor();
   const merge = page.getByRole("button", { name: "Merge reviewed changes" });
   assert.equal(await merge.isDisabled(), true);
@@ -376,16 +386,21 @@ async function commitAndPush(page, url, out, engine) {
   await settled(page);
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
   await page.screenshot({ path: resolve(out, `${engine}-git-commit-review.png`) });
+  // From here in the smallest window: what a press brings is in view by itself, a refusal, a
+  // review with its answer and what came of it, however far down the dialog the press was.
+  await page.setViewportSize({ width: 960, height: 640 });
   // A review the folder outgrew is refused, and nothing is committed.
   await page.evaluate(() => sessionStorage.setItem("git-stale", "yes"));
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
-  await page
-    .getByText("The files changed since the review. Review the commit again.", { exact: true })
-    .waitFor();
+  await whole(
+    page.getByText("The files changed since the review. Review the commit again.", { exact: true }),
+  );
   await page.evaluate(() => sessionStorage.removeItem("git-stale"));
   await review.click();
+  await whole(page.getByRole("heading", { name: "Review commit", exact: true }));
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
   await page.getByRole("heading", { name: "Committed on main", exact: true }).waitFor();
+  await whole(page.getByRole("region", { name: "Commit result", exact: true }));
   // Only the file left out is still there to commit.
   assert.equal(await form.getByRole("checkbox").count(), 1);
   assert.deepEqual(await page.evaluate(() => window.gitFixture.calls()), [
@@ -399,6 +414,8 @@ async function commitAndPush(page, url, out, engine) {
   ]);
   await page.getByRole("button", { name: "Review push", exact: true }).click();
   await page.getByRole("heading", { name: "Review push", exact: true }).waitFor();
+  await whole(page.getByRole("button", { name: "Push reviewed commits", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByText("origin, https://github.com/fixture/orbit.git", { exact: true }).waitFor();
   await page.getByText("7e1f0c9 Add the release checklist", { exact: false }).waitFor();
   await settled(page);
@@ -406,6 +423,7 @@ async function commitAndPush(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-git-push-review.png`) });
   await page.getByRole("button", { name: "Push reviewed commits", exact: true }).click();
   await page.getByRole("heading", { name: "Pushed origin/main", exact: true }).waitFor();
+  await whole(page.getByRole("region", { name: "Push result", exact: true }));
   await blockedCommit(page, url, out, engine);
 }
 
@@ -417,10 +435,15 @@ async function blockedCommit(page, url, out, engine) {
   await page.goto(`${url}/?preview=git&changes&blocked`);
   const form = page.getByRole("form", { name: "Commit changes" });
   await form.getByLabel("Commit message").fill("Add the release checklist");
+  await page.setViewportSize({ width: 960, height: 640 });
   await form.getByRole("button", { name: "Review commit", exact: true }).click();
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
   const busy = page.getByTestId("folder-busy");
   await busy.getByText("A chat is working in this folder", { exact: true }).waitFor();
+  // Its name stands over the review that stays, and is what is in view.
+  await whole(busy.getByText("A chat is working in this folder", { exact: true }));
+  await whole(busy.getByRole("button", { name: "Stop this chat", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await busy.getByText("Fix the tests in orbit: working", { exact: true }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Commit reviewed files", exact: true }).count(),

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -20,7 +21,7 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
     patience(page, 12000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const prepare = async (scenario = "") => {
+    const prepare = async (scenario = "", saved = async () => {}) => {
       await page.goto(`${url}/?preview=worktree-setup&case=${scenario}`);
       await page
         .getByLabel("Files to copy", { exact: true })
@@ -35,6 +36,7 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
         true,
       );
       await page.getByRole("button", { name: "Save setup", exact: true }).click();
+      await saved();
       await page.getByRole("button", { name: "Review setup", exact: true }).click();
       await page.getByRole("region", { name: "Review worktree setup" }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.setupCalls), ["save", "review"]);
@@ -64,6 +66,15 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
     await page.getByRole("button", { name: "Copy reviewed files" }).click();
     await page.getByText("Copied 1 file.", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Open setup terminal" }).count(), 0);
+    // In the smallest window each step ends with the next one in view: saved, reviewed, copied.
+    await page.setViewportSize({ width: 960, height: 640 });
+    await prepare("", async () => {
+      await whole(page.getByText("Setup saved on this device.", { exact: true }));
+      await whole(page.getByRole("button", { name: "Review setup", exact: true }));
+    });
+    await whole(page.getByRole("button", { name: "Copy reviewed files" }));
+    await page.getByRole("button", { name: "Copy reviewed files" }).click();
+    await whole(page.getByRole("button", { name: "Open setup terminal" }));
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

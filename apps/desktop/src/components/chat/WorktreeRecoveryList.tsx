@@ -6,6 +6,7 @@ import type {
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { withoutVerbatimPrefix } from "../../lib/gitWorkspace";
+import { bringIntoView } from "../../lib/hooks";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import "./git-dialog.css";
 
@@ -143,39 +144,54 @@ export function WorktreeRecoveryList({
         ))}
       </ul>
       {review ? (
-        <section className="git-review" aria-label="Review retained worktree recovery">
+        <section
+          ref={bringIntoView}
+          className="git-review"
+          aria-label="Review retained worktree recovery"
+        >
           <h3>{review.value.worktree.branch}</h3>
-          <p>{"destination" in review.value ? review.value.destination : review.value.path}</p>
+          <dl>
+            <dt>Folder</dt>
+            <dd>
+              {withoutVerbatimPrefix(
+                "destination" in review.value ? review.value.destination : review.value.path,
+              )}
+            </dd>
+          </dl>
           {review.value.warnings.map((warning) => (
-            <p key={warning}>{warning}</p>
+            <p className="git-warning" key={warning}>
+              {warning}
+            </p>
           ))}
-          <button
-            type="button"
-            className="g-button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const result = await api.apply(
-                  review.value.worktree.id,
-                  review.value.token,
-                  review.recreate,
-                );
-                setReview(null);
-                onChanged();
-                if (result.error) setError(result.error);
-              })
-            }
-          >
-            Apply reviewed recovery
-          </button>
-          <button
-            type="button"
-            className="g-button g-button-ghost"
-            disabled={busy}
-            onClick={() => setReview(null)}
-          >
-            Cancel
-          </button>
+          <div className="git-actions">
+            <button
+              type="button"
+              className="g-button g-button-ghost"
+              disabled={busy}
+              onClick={() => setReview(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="g-button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const result = await api.apply(
+                    review.value.worktree.id,
+                    review.value.token,
+                    review.recreate,
+                  );
+                  setReview(null);
+                  onChanged();
+                  if (result.error) setError(result.error);
+                })
+              }
+            >
+              Apply reviewed recovery
+            </button>
+          </div>
         </section>
       ) : null}
     </section>

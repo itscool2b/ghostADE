@@ -1162,7 +1162,7 @@
   margin-bottom: calc(var(--g-space-24) * -1);
   padding-inline: var(--g-space-24);
   padding-bottom: var(--g-space-24);
-  background-color: color-mix(in srgb, var(--g-glass-pop) 99%, transparent);
+  background-color: color-mix(in srgb, var(--g-glass-pop) 99.7%, transparent);
 }
 
 .g-dialog-body[data-below] > :is(.g-dialog-actions, footer):last-child,

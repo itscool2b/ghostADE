@@ -84,6 +84,8 @@
   overflow: hidden;
   background-color: var(--g-terminal-bg);
   user-select: text;
+  /* xterm's clear top layer stays the well's own: over the held action row it took Cancel's click. */
+  isolation: isolate;
 }
 
 /* xterm paints its viewport black by default; the well is the terminal's surface to its edge. */

@@ -66,7 +66,9 @@ export function RowMenu({
   const [place, setPlace] = useState<CSSProperties>({});
   const close = (focus = true) => {
     setOpen(false);
-    if (focus) trigger.current?.focus();
+    // The button is in view while its menu is open. WebKit reveals a focused element a moment later,
+    // so without this what the choice just opened would be scrolled away to follow the button.
+    if (focus) trigger.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     if (!open) return;

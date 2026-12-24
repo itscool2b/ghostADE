@@ -1,5 +1,5 @@
 import { GitBranch, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefCallback, useEffect, useRef, useState } from "react";
 import type {
   CommitPreview,
   CommitResult,
@@ -23,6 +23,7 @@ import type {
 import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
 import { type GitWorkspaceApi, sameFolder, withoutVerbatimPrefix } from "../../lib/gitWorkspace";
+import { bringIntoView } from "../../lib/hooks";
 import type { ProjectToolsApi } from "../../lib/projectTools";
 import type { WorktreeSetupApi } from "../../lib/worktreeSetup";
 import { RowMenu } from "../RowMenu";
@@ -90,6 +91,14 @@ function applyLabel(preview: Preview): string {
         : "Retire and keep files";
   }
 }
+
+/**
+ * What came of a change stands over the forms, and what went wrong over all of it: the dialog is
+ * read from its top again, wherever the review that was answered had been scrolled to.
+ */
+const fromTheTop: RefCallback<HTMLElement> = (element) => {
+  element?.parentElement?.scrollIntoView({ block: "start" });
+};
 
 function commitCount(count: number): string {
   return `${count} ${count === 1 ? "commit" : "commits"}`;
@@ -453,12 +462,13 @@ export function GitDialog({
           </div>
         ) : null}
         {error ? (
-          <p role="alert" className="git-warning">
+          <p ref={fromTheTop} role="alert" className="git-warning">
             {error}
           </p>
         ) : null}
         {inTheWay && preview ? (
           <FolderBusy
+            ref={fromTheTop}
             blockers={inTheWay}
             api={folderBusy}
             onStopped={() => {
@@ -467,7 +477,7 @@ export function GitDialog({
             }}
           />
         ) : null}
-        {loading ? <p role="status">Reading repository state…</p> : null}
+        {loading && !workspace ? <p role="status">Reading repository state…</p> : null}
         {workspace ? <Repository workspace={workspace} /> : null}
         {initialized ? (
           <p role="status" className="git-note">
@@ -484,7 +494,12 @@ export function GitDialog({
             onBack={() => setSetupTree(null)}
           />
         ) : preview ? (
-          <section className="git-review" aria-label="Review Git operation">
+          // Come back with chats in its way, it leaves the view to their names, over it.
+          <section
+            ref={inTheWay ? null : bringIntoView}
+            className="git-review"
+            aria-label="Review Git operation"
+          >
             <h3>{reviewTitle(preview)}</h3>
             {preview.type === "commit" ? (
               <>
@@ -677,6 +692,53 @@ export function GitDialog({
           </section>
         ) : (
           <>
+            {result ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Git result">
+                <h3>{result.error ? "Recovery needs attention" : "Workspace updated"}</h3>
+                {result.error ? <p role="alert">{result.error}</p> : null}
+                <p>{result.recovery}</p>
+                <p className="git-path">{result.worktree.path}</p>
+                {result.commit ? <code>{result.commit}</code> : null}
+              </section>
+            ) : null}
+            {committed ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Commit result">
+                <h3>Committed on {committed.branch}</h3>
+                <code>{committed.commit}</code>
+                {committed.warning ? (
+                  <p className="git-warning" role="status">
+                    {committed.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {pushed ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Push result">
+                <h3>
+                  {pushed.created ? "Created" : "Pushed"} {pushed.remote}/{pushed.target}
+                </h3>
+                <p className="git-path">{pushed.head}</p>
+                {pushed.warning ? (
+                  <p className="git-warning" role="status">
+                    {pushed.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {pullRequest ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Pull request result">
+                <h3>{pullRequest.created ? "Pull request created" : "Pull request ready"}</h3>
+                <a href={pullRequest.url} rel="noreferrer">
+                  Open on GitHub
+                </a>
+                <p className="git-path">{pullRequest.head_commit}</p>
+                {pullRequest.warning ? (
+                  <p className="git-warning" role="status">
+                    {pullRequest.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
             {!workspace && !loading ? (
               <section className="git-section">
                 <h3>Initialize a repository</h3>
@@ -834,6 +896,7 @@ export function GitDialog({
             {prDraft ? (
               <form
                 className="git-section"
+                ref={bringIntoView}
                 aria-label="Prepare pull request"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -1021,57 +1084,14 @@ export function GitDialog({
             ) : null}
           </>
         )}
-        {result ? (
-          <section className="git-result" aria-label="Git result">
-            <h3>{result.error ? "Recovery needs attention" : "Workspace updated"}</h3>
-            {result.error ? <p role="alert">{result.error}</p> : null}
-            <p>{result.recovery}</p>
-            <p className="git-path">{result.worktree.path}</p>
-            {result.commit ? <code>{result.commit}</code> : null}
-          </section>
-        ) : null}
-        {committed ? (
-          <section className="git-result" aria-label="Commit result">
-            <h3>Committed on {committed.branch}</h3>
-            <code>{committed.commit}</code>
-            {committed.warning ? (
-              <p className="git-warning" role="status">
-                {committed.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-        {pushed ? (
-          <section className="git-result" aria-label="Push result">
-            <h3>
-              {pushed.created ? "Created" : "Pushed"} {pushed.remote}/{pushed.target}
-            </h3>
-            <p className="git-path">{pushed.head}</p>
-            {pushed.warning ? (
-              <p className="git-warning" role="status">
-                {pushed.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-        {pullRequest ? (
-          <section className="git-result" aria-label="Pull request result">
-            <h3>{pullRequest.created ? "Pull request created" : "Pull request ready"}</h3>
-            <a href={pullRequest.url} rel="noreferrer">
-              Open on GitHub
-            </a>
-            <p className="git-path">{pullRequest.head_commit}</p>
-            {pullRequest.warning ? (
-              <p className="git-warning" role="status">
-                {pullRequest.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
       </div>
       <footer className="git-footer">
         <span role="status">
-          {busy ? "Finishing Git operation…" : "Your index is checked again before changes apply."}
+          {busy
+            ? "Finishing Git operation…"
+            : loading && workspace
+              ? "Reading repository state…"
+              : "Your index is checked again before changes apply."}
         </span>
         <button
           type="button"

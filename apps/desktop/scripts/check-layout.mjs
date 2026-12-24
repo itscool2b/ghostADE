@@ -14,6 +14,8 @@
  *    shadow) and no highlight (a fill or border change), which lists use in place of a ring (3.7).
  * 5. Low contrast: visible text under 4.5:1 against the opaque surface behind it. Disabled
  *    controls are exempt, as WCAG exempts them.
+ * 6. A covered answer: a button in a row held at a dialog's foot, with something that scrolls under
+ *    the row lying over it, seen or clear, so a click goes there.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -740,6 +742,17 @@ function probe({ strictGrid = false } = {}) {
           detail: `overlaps ${path(b.element)} by ${width.toFixed(0)}x${height.toFixed(0)}px`,
         });
     }
+  }
+
+  // 6. A held action row lies over what scrolls under it. (A terminal's clear top layer lay over
+  // the row, and took the click meant for a running installer's Cancel.)
+  for (const { element, box } of interactive) {
+    const row = element.closest(".g-dialog-actions, footer");
+    if (!row || element.disabled || getComputedStyle(row).position !== "sticky") continue;
+    const at = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    const other = at?.closest("dialog") !== element.closest("dialog");
+    if (at && !other && !row.contains(at))
+      findings.push({ kind: "covered", target: path(element), detail: `by ${path(at)}` });
   }
 
   // 5. Text contrast against the opaque surface behind it.
