@@ -4,28 +4,28 @@ import { useReducedMotion } from "../motion";
 import { pause } from "./pause";
 import { settle } from "./Thread";
 
-/** How far one stands out of the blue: gone, its eyes over the edge, as it likes, on tiptoe, over it. */
+/** How far one is out of the blue: gone, its eyes over the edge, as it stands, on tiptoe, in the air. */
 type Pose = "down" | "peek" | "up" | "tall" | "out";
 
 /**
- * Who stands along the horizon, from the left: how large, how deep in the blue (a share of its
- * height, enough to cover its hem), and how it stands in print. The ones on the right look to the
- * left, at the button. A narrow window has no room for two of them.
+ * Who stands along the horizon, from the left: how large, and how deep in the blue, as a share of
+ * its height. Some stand on it and show their hem, some are in it past the hem, two only look over
+ * the edge. The ones on the right look to the left, at the button. A narrow window has no room for
+ * two of them.
  */
 const CROWD: readonly {
   readonly size: number;
   readonly deep: number;
-  readonly rest: Pose;
   readonly left?: boolean;
   readonly wide?: boolean;
 }[] = [
-  { size: 0.8, deep: 36, rest: "up" },
-  { size: 1.12, deep: 34, rest: "up" },
-  { size: 0.86, deep: 33, rest: "peek", wide: true },
-  { size: 1.42, deep: 33, rest: "up" },
-  { size: 0.92, deep: 37, rest: "up", left: true, wide: true },
-  { size: 1.16, deep: 34, rest: "peek", left: true },
-  { size: 0.82, deep: 33, rest: "up", left: true },
+  { size: 0.8, deep: 10 },
+  { size: 1.12, deep: 34 },
+  { size: 0.86, deep: 55, wide: true },
+  { size: 1.42, deep: 12 },
+  { size: 0.92, deep: 37, left: true, wide: true },
+  { size: 1.16, deep: 55, left: true },
+  { size: 0.82, deep: 9, left: true },
 ];
 const MIDDLE = (CROWD.length - 1) / 2;
 /** Places from the middle of the row outward. */
@@ -47,6 +47,7 @@ function luck(seed: number) {
 
 /** The crowd's own life, from when its horizon comes into the window until it leaves it. */
 function direct(
+  row: HTMLElement,
   spots: readonly HTMLElement[],
   ghosts: readonly (GhostHandle | null)[],
   button: HTMLElement,
@@ -135,25 +136,21 @@ function direct(
       await pause(1100, over);
     },
   ];
+  /** Does that for a moment, and is back. */
+  const holds = (how: (deep: number) => Pose, long: number): Act => {
+    return async (i, over) => {
+      pose(i, how(CROWD[i]?.deep ?? 0));
+      await pause(long + some(480), over);
+      await up(i, over);
+    };
+  };
   const gestures: readonly Act[] = [
-    // Ducks, and is back.
-    async (i, over) => {
-      pose(i, "down");
-      await pause(520 + some(480), over);
-      await up(i, over);
-    },
-    // On tiptoe for a moment.
-    async (i, over) => {
-      pose(i, "tall");
-      await pause(1100, over);
-      await up(i, over);
-    },
-    // Only its eyes over the edge.
-    async (i, over) => {
-      pose(i, "peek");
-      await pause(1200, over);
-      await up(i, over);
-    },
+    // Ducks.
+    holds(() => "down", 520),
+    // On tiptoe. One that stands on the horizon already goes down until only its eyes are over it.
+    holds((deep) => (deep < 20 ? "peek" : "tall"), 1000),
+    // Only its eyes over the edge, and one that is always like that comes up to see.
+    holds((deep) => (deep > 50 ? "tall" : "peek"), 1000),
   ];
 
   /** One thing after another for as long as they are left alone, by those who are not busy. */
@@ -181,10 +178,22 @@ function direct(
     what(show.signal).catch(() => {});
   };
 
+  /** When they were last sent under the horizon: it takes them a moment to be there. */
+  let ducked = 0;
+  const hide = () => {
+    show.abort();
+    for (const i of spots.keys()) pose(i, "down");
+    ducked = performance.now();
+  };
   /** First their eyes come up over the horizon, then all of them. */
-  const arrive = (late = 0) =>
+  const arrive = () =>
     go(async (over) => {
-      await pause(late, over);
+      await pause(ducked + 300 - performance.now(), over);
+      // The printed ones are only mirrored. Down there they turn round for good.
+      if (!row.hasAttribute("data-awake")) {
+        row.setAttribute("data-awake", "");
+        for (const [i, who] of CROWD.entries()) ghosts[i]?.face(who.left ? -1 : 1, true);
+      }
       for (const i of here()) under(i);
       await pause(60, over);
       await wave((i) => pose(i, "peek"), 90, over);
@@ -193,6 +202,7 @@ function direct(
       await live(over);
     });
   return {
+    hide,
     arrive,
     /** A hand on the button: they are all up on their toes to see, and glad. */
     called: () =>
@@ -275,31 +285,20 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
     if (!node || !button || reduced) return;
     if (typeof IntersectionObserver === "undefined") return;
     const spots = Array.from(node.querySelectorAll<HTMLElement>(".crowd-spot"));
-    const crowd = direct(spots, ghosts.current, button);
+    const crowd = direct(node, spots, ghosts.current, button);
     const over = new AbortController();
     const on = { signal: over.signal, passive: true } as const;
     /** Whether their horizon is in the window, and whether the button has just been pressed. */
     let there = false;
     let held = false;
-    let turning: ReturnType<typeof setTimeout> | undefined;
-    /** Under the horizon, where they can turn round unseen: the printed ones are only mirrored. */
-    const hide = () => {
-      crowd.stop();
-      for (const spot of spots) spot.setAttribute("data-pose", "down");
-      if (node.hasAttribute("data-awake")) return;
-      turning = setTimeout(() => {
-        node.setAttribute("data-awake", "");
-        for (const [i, who] of CROWD.entries()) ghosts.current[i]?.face(who.left ? -1 : 1);
-      }, 280);
-    };
-    hide();
+    crowd.hide();
     const seen = new IntersectionObserver(
       (entries) => {
         const now = entries.at(-1)?.isIntersecting ?? false;
         if (now === there) return;
         there = now;
-        if (there) crowd.arrive(node.hasAttribute("data-awake") ? 0 : 640);
-        else hide();
+        if (there) crowd.arrive();
+        else crowd.hide();
       },
       { rootMargin: "0px 0px -12% 0px" },
     );
@@ -343,12 +342,10 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
       spot.addEventListener("pointerenter", () => there && !held && crowd.shy(i), on);
     return () => {
       over.abort();
-      clearTimeout(turning);
       seen.disconnect();
       crowd.stop();
       node.removeAttribute("data-awake");
-      for (const [i, spot] of spots.entries())
-        spot.setAttribute("data-pose", CROWD[i]?.rest ?? "up");
+      for (const spot of spots) spot.setAttribute("data-pose", "up");
     };
   }, [reduced, call]);
 
@@ -359,7 +356,7 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
           className="crowd-spot"
           // biome-ignore lint/suspicious/noArrayIndexKey: a ghost's place in a fixed row is its identity
           key={i}
-          data-pose={who.rest}
+          data-pose="up"
           data-left={who.left ? "" : undefined}
           data-wide={who.wide ? "" : undefined}
           style={{ "--size": who.size, "--deep": who.deep } as CSSProperties}
