@@ -1954,7 +1954,7 @@ details.setup-install-review[open] > summary::before {
 
 /* One column in the middle of the rail, however wide it is: 32px for the rows, 28px for the button. */
 .chat-app[data-sidebar-collapsed="true"] .chat-sidebar {
-  padding-inline: calc((var(--ui-rail-width) - 32px) / 2);
+  padding-inline: calc((var(--ui-rail-width) - var(--g-space-32)) / 2);
 }
 
 .chat-app[data-sidebar-collapsed="true"] .chat-sidebar-toggle {
@@ -1966,7 +1966,7 @@ details.setup-install-review[open] > summary::before {
  * would close the window: there the button is the first of the column, under them.
  */
 :root[data-os="macos"] .chat-app[data-sidebar-collapsed="true"] .chat-sidebar {
-  padding-top: calc(var(--ui-titlebar-height) + 32px);
+  padding-top: calc(var(--ui-titlebar-height) + var(--g-space-32));
 }
 
 :root[data-os="macos"] .chat-app[data-sidebar-collapsed="true"] .chat-sidebar-toggle {
