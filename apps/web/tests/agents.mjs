@@ -174,13 +174,15 @@ export async function agentsTurn(page) {
   await roster(page, "hermes");
 
   // A window at the side comes to the middle when it is pressed, as its name would bring it. The row
-  // goes round: after the last window stands the first.
+  // goes round: after the last window stands the first. It is pressed in the middle of what shows of
+  // it: after a scroll a Mac has the page's scroll bar lying over the last pixels at the edge.
   await bring(page, ".reel");
   const { width } = page.viewportSize();
   const { y, height } = await page.locator(".reel").boundingBox();
   const place = () => page.evaluate(() => Math.round(window.scrollY));
   const before = await place();
-  await page.mouse.click(width - 12, y + height / 2);
+  const beside = await page.locator('label[for="pick-claude-code"]').boundingBox();
+  await page.mouse.click((beside.x + width) / 2, y + height / 2);
   await roster(page, "claude-code");
   assert.equal(await place(), before, "the page stays where it is");
   assert.equal(
