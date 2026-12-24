@@ -1,1 +1,1357 @@
-/* The phone part (home/RemoteStory.tsx): a whole phone on a field of the strong blue. */
+/*
+ * The phone part (home/RemoteStory.tsx): a whole phone in the middle of a field of the strong blue,
+ * the words at its left, the chapters at its right, and a few flat shapes behind it, taken from the
+ * ghost: the round of its head, the slant of its eyes, the drips of its hem. On the field everything
+ * is solid, and every word is white and at least 500 heavy.
+ */
+.away {
+  /* How wide the phone is, and one of its points: 390 across the glass and 14 at each side. */
+  --wide: clamp(286px, min(30.6vw, 38.6svh), 352px);
+  --pt: calc(var(--wide) / 418);
+  /* The field over and under the phone. */
+  --air: calc(var(--wide) * 0.2);
+  --dark: var(--s-blue);
+  --light: color-mix(in srgb, var(--s-mark) 70%, var(--s-ghost));
+  --chapter-ink: var(--s-on-primary);
+  --chapter-soft: var(--s-on-primary);
+  --chapter-line: color-mix(in srgb, var(--s-mark) 62%, var(--s-on-primary));
+  --chapter-hover: color-mix(in srgb, var(--s-mark) 34%, var(--s-on-primary));
+  --chapter-bar: var(--s-on-primary);
+  --s-focus: var(--s-on-primary);
+  margin-top: var(--s-section);
+  background: var(--s-mark);
+  color: var(--s-on-primary);
+}
+.away ::selection {
+  color: var(--s-ink);
+}
+.away-in {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--wide) minmax(0, 1fr);
+  column-gap: clamp(40px, 5vw, 96px);
+  padding-block: var(--air);
+}
+.away-head {
+  align-self: start;
+  padding-top: calc(var(--wide) * 0.06);
+}
+.away-head .title {
+  color: inherit;
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
+}
+.away-head .lead {
+  margin-top: var(--sp-5);
+  color: inherit;
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: 500;
+}
+.away-line {
+  margin-top: var(--sp-4);
+  max-width: var(--s-text);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+  text-wrap: pretty;
+}
+.away-list {
+  align-self: end;
+  padding-bottom: calc(var(--wide) * 0.06);
+}
+.away .chapter p {
+  font-size: var(--t-3);
+  line-height: 22px;
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------------------------ the shapes */
+
+/*
+ * On a grid of squares measured from the middle of the phone, --u to a side: --x and --y say where
+ * a shape's middle is, --w and --h how large it is. The darker ones may lie under words, the
+ * lighter ones only where there are none: over the chapters, and under the heading.
+ */
+.away-shapes {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.away-shapes > i {
+  --u: calc(var(--wide) * 0.56);
+  --r: 0deg;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  margin: calc(var(--h) * var(--u) / -2) 0 0 calc(var(--w) * var(--u) / -2);
+  border-radius: var(--r-pill);
+  background: var(--dark);
+  translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--u));
+  rotate: var(--r);
+}
+.away-shapes > [data-shape="head"] {
+  --w: 3.3;
+  --h: 3.3;
+  --x: 2.5;
+  --y: -1.7;
+}
+.away-shapes > [data-shape="dot"] {
+  --w: 0.86;
+  --h: 0.86;
+  --x: 2.2;
+  --y: -1.5;
+  background: var(--light);
+}
+.away-shapes > [data-shape="eye"] {
+  --w: 0.56;
+  --h: 1.3;
+  --x: -2.3;
+  --y: 1.5;
+  --r: 20deg;
+  background: var(--light);
+}
+.away-shapes > [data-shape="eye"]:last-child {
+  --x: -1.5;
+}
+.away-shapes > [data-shape="hem"] {
+  --w: 0.9;
+  --h: 3;
+  --x: -3.2;
+  --y: 2.2;
+}
+.away-shapes > [data-shape="hem"]:nth-child(3) {
+  --x: -2.2;
+  --y: 2.7;
+}
+.away-shapes > [data-shape="hem"]:nth-child(4) {
+  --x: -1.2;
+  --y: 2.4;
+}
+
+/* ------------------------------------------------------------------------------- the phone */
+
+.away-phone {
+  position: relative;
+  width: var(--wide);
+  justify-self: center;
+}
+/* The ghost's place is the phone, and it stands behind it: how far up it comes is all that is seen. */
+.away-ghost {
+  position: absolute;
+  inset: 0;
+}
+.away-ghost > .g-ghost {
+  position: absolute;
+  bottom: 100%;
+  left: 60%;
+  width: 34%;
+  translate: 0 46%;
+}
+.away-ghost[data-pose="down"] > .g-ghost {
+  translate: 0 118%;
+}
+.away-ghost[data-pose="start"] > .g-ghost {
+  translate: 0 24%;
+}
+.away-ghost[data-pose="out"] > .g-ghost {
+  translate: 0 -8%;
+}
+.away-corner {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + var(--sp-4));
+}
+.away-corner > .replay {
+  position: static;
+  width: var(--s-target);
+  height: var(--s-target);
+  box-shadow: none;
+}
+.handset {
+  position: relative;
+  width: calc(418 * var(--pt));
+  height: calc(872 * var(--pt));
+  border-radius: calc(69 * var(--pt));
+  background: linear-gradient(
+    100deg,
+    var(--s-pale),
+    var(--s-bg) 7%,
+    var(--s-pale) 16%,
+    var(--s-line) 50%,
+    var(--s-pale) 84%,
+    var(--s-bg) 93%,
+    var(--s-pale)
+  );
+  box-shadow: var(--m-float);
+}
+/* The black edge of the glass. */
+.handset::before {
+  content: "";
+  position: absolute;
+  inset: calc(4 * var(--pt));
+  border-radius: calc(65 * var(--pt));
+  background: var(--s-ink);
+}
+.handset-key {
+  position: absolute;
+  z-index: -1;
+  left: calc(-3 * var(--pt));
+  width: calc(8 * var(--pt));
+  border-radius: calc(2.5 * var(--pt));
+  background: var(--s-pale);
+}
+.handset-key[data-key="action"] {
+  top: calc(168 * var(--pt));
+  height: calc(34 * var(--pt));
+}
+.handset-key[data-key="louder"] {
+  top: calc(232 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+.handset-key[data-key="softer"] {
+  top: calc(312 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+.handset-key[data-key="power"] {
+  left: auto;
+  right: calc(-3 * var(--pt));
+  top: calc(262 * var(--pt));
+  height: calc(104 * var(--pt));
+}
+.handset-glass {
+  --s-focus: var(--s-mark);
+  position: absolute;
+  inset: calc(14 * var(--pt));
+  isolation: isolate;
+  overflow: clip;
+  border-radius: calc(55 * var(--pt));
+  background: var(--m-surface);
+}
+.handset-glass.ui {
+  font-size: calc(15 * var(--pt));
+  line-height: calc(24 * var(--pt));
+}
+.handset-island {
+  position: absolute;
+  z-index: 9;
+  top: calc(12 * var(--pt));
+  left: 50%;
+  width: calc(120 * var(--pt));
+  height: calc(35 * var(--pt));
+  margin-left: calc(-60 * var(--pt));
+  border-radius: var(--r-pill);
+  background: var(--s-ink);
+}
+.handset-swipe {
+  position: absolute;
+  z-index: 9;
+  bottom: calc(8 * var(--pt));
+  left: 50%;
+  width: calc(138 * var(--pt));
+  height: calc(5 * var(--pt));
+  margin-left: calc(-69 * var(--pt));
+  border-radius: var(--r-pill);
+  background: var(--m-ink);
+}
+.handset-status {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--pt));
+  height: calc(54 * var(--pt));
+  padding: calc(4 * var(--pt)) calc(30 * var(--pt)) 0 calc(48 * var(--pt));
+  box-sizing: border-box;
+  font-size: calc(17 * var(--pt));
+  line-height: calc(22 * var(--pt));
+  font-weight: 600;
+}
+.handset-status > span {
+  margin-right: auto;
+}
+.sign {
+  flex: none;
+  width: calc(20 * var(--pt));
+  height: calc(20 * var(--pt));
+}
+.sign-signal {
+  width: calc(18 * var(--pt));
+  height: calc(12 * var(--pt));
+}
+.sign-wifi {
+  width: calc(17 * var(--pt));
+  height: calc(12 * var(--pt));
+}
+.sign-battery {
+  width: calc(27 * var(--pt));
+  height: calc(13 * var(--pt));
+}
+
+/* ------------------------------------------------------------------- the screens of a phone */
+
+.handset .chapter-scenes,
+.handset .chapter-scene,
+.screen {
+  position: absolute;
+  inset: 0;
+}
+.screen {
+  overflow: clip;
+  background: var(--m-surface);
+}
+.r-page,
+.r-lock,
+.r-home,
+.r-camera,
+.r-under {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background: var(--m-surface);
+}
+.finger {
+  position: absolute;
+  z-index: 8;
+  top: 50%;
+  left: 50%;
+  width: calc(46 * var(--pt));
+  height: calc(46 * var(--pt));
+  margin: calc(-23 * var(--pt)) 0 0 calc(-23 * var(--pt));
+  box-sizing: border-box;
+  border: calc(2 * var(--pt)) solid var(--s-bg);
+  border-radius: 50%;
+  background: rgb(var(--m-k) / 0.28);
+  opacity: 0;
+  pointer-events: none;
+}
+.r-dot {
+  flex: none;
+  width: calc(7 * var(--pt));
+  height: calc(7 * var(--pt));
+  border-radius: 50%;
+  background: var(--m-mark);
+}
+.r-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8 * var(--pt));
+  box-sizing: border-box;
+  height: calc(44 * var(--pt));
+  padding: 0 calc(20 * var(--pt));
+  border: 0;
+  border-radius: calc(22 * var(--pt));
+  background: var(--m-fill-hover);
+  color: var(--m-ink);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.r-pill-ink {
+  background: var(--m-ink);
+  color: var(--m-on-ink);
+}
+button.r-pill {
+  cursor: pointer;
+}
+button.r-pill:disabled {
+  cursor: default;
+}
+/* A name, and a line about it. */
+.r-duo {
+  flex: 1;
+  min-width: 0;
+  color: var(--m-fg-2);
+  font-size: calc(13 * var(--pt));
+  line-height: calc(18 * var(--pt));
+}
+.r-duo > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.r-duo > b {
+  color: var(--m-ink);
+  font-size: calc(15 * var(--pt));
+  line-height: calc(21 * var(--pt));
+  font-weight: 500;
+}
+.r-when {
+  align-self: start;
+  color: var(--m-fg-3);
+  font-size: calc(12 * var(--pt));
+  line-height: calc(18 * var(--pt));
+}
+.handset .agent-tile {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: calc(24 * var(--pt));
+  height: calc(24 * var(--pt));
+  border-radius: calc(5.5 * var(--pt));
+}
+.agent-tile > .r-dot {
+  width: calc(9 * var(--pt));
+  height: calc(9 * var(--pt));
+}
+.agent-tile > svg:not(.g-agent-mark-logo) {
+  width: 100%;
+  height: 100%;
+}
+
+/* A chat, as it is on the remote page. */
+.r-bar {
+  position: absolute;
+  z-index: 2;
+  inset: calc(54 * var(--pt)) 0 auto;
+  display: flex;
+  align-items: center;
+  height: calc(60 * var(--pt));
+  box-sizing: border-box;
+  padding: 0 calc(20 * var(--pt)) 0 calc(20 * var(--pt));
+  border-bottom: 1px solid var(--m-line-faint);
+  background: var(--m-surface);
+}
+.r-bar > .agent-tile {
+  margin: 0 calc(10 * var(--pt)) 0 calc(26 * var(--pt));
+}
+.r-bar > .r-duo > b {
+  font-size: calc(16 * var(--pt));
+  line-height: calc(22 * var(--pt));
+}
+.r-bar > .sign {
+  margin-left: calc(34 * var(--pt));
+}
+.r-bar > .sign:first-child {
+  margin-left: 0;
+}
+.r-bar > .r-duo + .sign {
+  margin-left: calc(12 * var(--pt));
+}
+.r-talk {
+  position: absolute;
+  inset: calc(114 * var(--pt)) 0 0;
+  overflow: clip;
+}
+.r-past,
+.r-ask,
+.r-reply {
+  position: absolute;
+  right: calc(16 * var(--pt));
+  left: calc(16 * var(--pt));
+}
+.r-past {
+  bottom: calc(324 * var(--pt));
+  display: grid;
+  gap: calc(12 * var(--pt));
+}
+.r-past ul {
+  display: grid;
+  gap: calc(4 * var(--pt));
+  margin: 0;
+  padding: 0 0 0 calc(22 * var(--pt));
+}
+.r-past li::marker {
+  font-size: calc(13 * var(--pt));
+}
+.r-past li > b {
+  font-weight: 600;
+}
+.r-past pre {
+  margin: 0;
+  padding: calc(12 * var(--pt)) calc(14 * var(--pt));
+  border-radius: calc(14 * var(--pt));
+  background: var(--m-code);
+  box-shadow: 0 0 0 1px var(--m-line);
+  color: var(--m-code-fg);
+  font-family: var(--g-mono);
+  font-size: calc(13 * var(--pt));
+  line-height: calc(20 * var(--pt));
+  font-variant-ligatures: none;
+}
+.r-asked {
+  justify-self: end;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(334 * var(--pt));
+  margin-top: calc(4 * var(--pt));
+  padding: calc(9 * var(--pt)) calc(14 * var(--pt));
+  border-radius: calc(16 * var(--pt));
+  background: var(--m-paper);
+}
+.r-steps {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--pt));
+  height: calc(20 * var(--pt));
+  padding: calc(10 * var(--pt)) 0 0 calc(8 * var(--pt));
+  color: var(--m-fg-3);
+  font-size: calc(13 * var(--pt));
+  line-height: calc(20 * var(--pt));
+}
+.r-steps[data-now] {
+  color: var(--m-ink);
+}
+.r-steps > svg {
+  width: calc(12 * var(--pt));
+  height: calc(12 * var(--pt));
+}
+.r-ask,
+.r-reply {
+  bottom: calc(162 * var(--pt));
+}
+.r-ask {
+  display: grid;
+  gap: calc(12 * var(--pt));
+  box-sizing: border-box;
+  height: calc(140 * var(--pt));
+  padding: calc(14 * var(--pt)) calc(16 * var(--pt)) calc(16 * var(--pt));
+  border-radius: calc(16 * var(--pt));
+  background: var(--m-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--m-rim-strong),
+    var(--m-pop);
+}
+.r-ask-who {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--pt));
+  font-size: calc(13 * var(--pt));
+  line-height: calc(18 * var(--pt));
+  font-weight: 500;
+}
+.r-ask-what {
+  font-weight: 500;
+}
+.r-ask-ways {
+  display: flex;
+  gap: calc(8 * var(--pt));
+}
+.r-press {
+  position: relative;
+}
+.r-ask[data-gone] {
+  opacity: 0;
+  translate: 0 calc(12 * var(--pt));
+  pointer-events: none;
+}
+.r-reply {
+  height: calc(140 * var(--pt));
+}
+.r-reply:not([data-in]) {
+  visibility: hidden;
+}
+.r-reply > p + p {
+  margin-top: calc(12 * var(--pt));
+}
+.r-again {
+  height: calc(36 * var(--pt));
+  margin-top: calc(14 * var(--pt));
+  padding: 0 calc(16 * var(--pt)) 0 calc(12 * var(--pt));
+}
+.r-again[hidden] {
+  display: none;
+}
+.r-again > .sign {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+}
+.r-box {
+  position: absolute;
+  z-index: 2;
+  right: calc(12 * var(--pt));
+  bottom: calc(34 * var(--pt));
+  left: calc(12 * var(--pt));
+  box-sizing: border-box;
+  height: calc(96 * var(--pt));
+  padding: calc(12 * var(--pt)) calc(16 * var(--pt));
+  border-radius: calc(20 * var(--pt));
+  background: var(--m-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--m-rim),
+    var(--m-pop);
+  color: var(--m-fg-3);
+  font-size: calc(16 * var(--pt));
+  line-height: calc(22 * var(--pt));
+}
+.r-box > .sign {
+  position: absolute;
+  bottom: calc(18 * var(--pt));
+  left: calc(18 * var(--pt));
+  color: var(--m-ink);
+}
+.r-box > .r-pill,
+.r-box > .r-send {
+  position: absolute;
+  right: calc(6 * var(--pt));
+  bottom: calc(6 * var(--pt));
+}
+.r-box > .r-pill {
+  padding: 0 calc(15 * var(--pt));
+  font-size: calc(15 * var(--pt));
+}
+.r-pill > .sign-stop {
+  width: calc(10 * var(--pt));
+  height: calc(10 * var(--pt));
+}
+.r-send {
+  display: grid;
+  place-items: center;
+  width: calc(44 * var(--pt));
+  height: calc(44 * var(--pt));
+  border-radius: 50%;
+  background: var(--s-line);
+  color: var(--m-fg-3);
+}
+.r-send > .sign {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+}
+
+/* The phone locked, and its apps: the ghost is the picture on it. */
+.r-lock,
+.r-home {
+  overflow: clip;
+  background: var(--s-step);
+}
+.r-wall {
+  position: absolute;
+  bottom: calc(-150 * var(--pt));
+  left: calc(-96 * var(--pt));
+  width: calc(520 * var(--pt));
+}
+.r-wall > .g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.r-clock {
+  position: absolute;
+  inset: calc(92 * var(--pt)) 0 auto;
+  font-family: var(--s-display);
+  font-size: calc(108 * var(--pt));
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-align: center;
+}
+.r-note {
+  position: absolute;
+  inset: calc(242 * var(--pt)) calc(12 * var(--pt)) auto;
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--pt));
+  box-sizing: border-box;
+  height: calc(86 * var(--pt));
+  padding: 0 calc(16 * var(--pt)) 0 calc(14 * var(--pt));
+  border-radius: calc(26 * var(--pt));
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+}
+.r-note:not([data-in]) {
+  opacity: 0;
+  translate: 0 calc(-40 * var(--pt));
+  scale: 0.9;
+}
+.r-note > .r-when {
+  margin-top: calc(14 * var(--pt));
+}
+.r-note > .r-duo > b {
+  line-height: calc(20 * var(--pt));
+  font-weight: 600;
+}
+.r-note > .r-duo > :last-child {
+  color: var(--m-ink);
+}
+.r-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(42 * var(--pt));
+  height: calc(42 * var(--pt));
+  border-radius: calc(10 * var(--pt));
+  background: var(--s-bg);
+  box-shadow: inset 0 0 0 1px var(--m-rim-strong);
+}
+.r-icon > .g-ghost {
+  width: 68%;
+  height: auto;
+}
+.r-lock[data-open] {
+  visibility: hidden;
+  translate: 0 -100%;
+}
+.r-ask[data-gone] {
+  scale: 0.97;
+}
+.r-past[data-low] {
+  translate: 0 calc(150 * var(--pt));
+}
+
+/* What the camera sees: the code Ghost shows on the computer. */
+.r-camera {
+  overflow: clip;
+  background: var(--s-step);
+}
+.r-camera[data-gone] {
+  visibility: hidden;
+  translate: 0 100%;
+}
+/* It has the code: a check stands on it. */
+.r-found {
+  position: absolute;
+  top: calc(359 * var(--pt));
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: calc(76 * var(--pt));
+  height: calc(76 * var(--pt));
+  margin: calc(-38 * var(--pt)) 0 0 calc(-38 * var(--pt));
+  border-radius: 50%;
+  background: var(--m-mark);
+  color: var(--s-on-primary);
+}
+.r-found:not([data-in]) {
+  opacity: 0;
+  scale: 0.3;
+}
+.r-found > .sign {
+  width: calc(40 * var(--pt));
+  height: calc(40 * var(--pt));
+}
+.r-seen {
+  position: absolute;
+  inset: calc(150 * var(--pt)) calc(24 * var(--pt)) auto;
+}
+.r-dialog {
+  display: grid;
+  gap: calc(16 * var(--pt));
+  padding: calc(20 * var(--pt)) calc(22 * var(--pt)) calc(22 * var(--pt));
+  border-radius: calc(22 * var(--pt));
+  background: var(--s-bg);
+  box-shadow: var(--m-float);
+}
+.r-dialog > b {
+  font-size: calc(18 * var(--pt));
+  font-weight: 600;
+}
+.r-dialog > svg {
+  display: block;
+  width: 100%;
+  border-radius: calc(14 * var(--pt));
+  background: var(--m-code);
+  fill: var(--m-ink);
+}
+.r-dialog > span {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--pt));
+  font-size: calc(13 * var(--pt));
+  line-height: calc(18 * var(--pt));
+  font-weight: 500;
+}
+.r-finder {
+  position: absolute;
+  inset: calc(200 * var(--pt)) calc(36 * var(--pt)) auto;
+  height: calc(318 * var(--pt));
+}
+.r-finder > i {
+  position: absolute;
+  width: calc(46 * var(--pt));
+  height: calc(46 * var(--pt));
+  box-sizing: border-box;
+  border: calc(5 * var(--pt)) solid var(--m-mark);
+  border-radius: calc(20 * var(--pt)) 0 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+.r-finder > :nth-child(2) {
+  right: 0;
+  rotate: 90deg;
+}
+.r-finder > :nth-child(3) {
+  right: 0;
+  bottom: 0;
+  rotate: 180deg;
+}
+.r-finder > :nth-child(4) {
+  bottom: 0;
+  rotate: 270deg;
+}
+.r-aim {
+  position: absolute;
+  inset: auto calc(40 * var(--pt)) calc(96 * var(--pt));
+  font-size: calc(17 * var(--pt));
+  line-height: calc(24 * var(--pt));
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+}
+.r-sheet {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(470 * var(--pt));
+  border-radius: calc(38 * var(--pt)) calc(38 * var(--pt)) 0 0;
+  background: var(--m-raised);
+  box-shadow: var(--m-float);
+}
+/* It is only as high as what it says. */
+.r-sheet[data-low] {
+  translate: 0 calc(216 * var(--pt));
+}
+.r-sheet:not([data-in]) {
+  translate: 0 102%;
+}
+.r-sheet-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--pt));
+  padding: calc(30 * var(--pt)) calc(24 * var(--pt)) calc(34 * var(--pt));
+  color: var(--m-fg-2);
+  font-size: calc(16 * var(--pt));
+}
+.r-sheet-page > b {
+  color: var(--m-ink);
+  font-family: var(--s-display);
+  font-size: calc(28 * var(--pt));
+  line-height: calc(34 * var(--pt));
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.r-sheet-page > .r-pill {
+  height: calc(50 * var(--pt));
+  border-radius: calc(25 * var(--pt));
+  color: var(--m-ink);
+}
+.r-sheet-page > .r-pill-ink {
+  margin-top: auto;
+  color: var(--m-on-ink);
+}
+.r-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--pt));
+  margin-top: calc(8 * var(--pt));
+  color: var(--m-ink);
+  font-weight: 500;
+}
+.r-step > svg {
+  width: calc(18 * var(--pt));
+  height: calc(18 * var(--pt));
+}
+/* Each is under way, and then it is done. */
+.r-step > svg:first-child {
+  opacity: 0;
+}
+.r-step > .sign {
+  position: absolute;
+  left: 0;
+  color: var(--m-green);
+}
+
+/* The computer's chats. */
+.r-top {
+  position: absolute;
+  inset: calc(54 * var(--pt)) 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--pt));
+  height: calc(60 * var(--pt));
+  padding: 0 calc(20 * var(--pt)) 0 calc(18 * var(--pt));
+}
+.r-top > .g-ghost {
+  width: calc(32 * var(--pt));
+  height: auto;
+}
+.r-top > .r-duo > b {
+  font-size: calc(16 * var(--pt));
+  line-height: calc(22 * var(--pt));
+}
+.r-top > .r-duo > span {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--pt));
+}
+.r-top i {
+  width: calc(7 * var(--pt));
+  height: calc(7 * var(--pt));
+  border-radius: 50%;
+  background: var(--m-green);
+}
+.r-list {
+  box-sizing: border-box;
+  padding: calc(122 * var(--pt)) calc(20 * var(--pt)) 0;
+}
+.r-find {
+  height: calc(44 * var(--pt));
+  margin-inline: calc(-4 * var(--pt));
+  padding: 0 calc(18 * var(--pt));
+  border-radius: calc(22 * var(--pt));
+  background: var(--m-code);
+  box-shadow: inset 0 0 0 1px var(--m-line);
+  color: var(--m-fg-3);
+  font-size: calc(16 * var(--pt));
+  line-height: calc(44 * var(--pt));
+}
+.r-group > p:first-child {
+  padding: calc(20 * var(--pt)) 0 calc(4 * var(--pt));
+  color: var(--m-fg-3);
+  font-size: calc(13 * var(--pt));
+  line-height: calc(20 * var(--pt));
+  font-weight: 500;
+}
+.r-row {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--pt));
+  height: calc(60 * var(--pt));
+}
+.handset .r-row > .agent-tile {
+  width: calc(28 * var(--pt));
+  height: calc(28 * var(--pt));
+}
+.r-row > .r-when {
+  margin-top: calc(12 * var(--pt));
+}
+.r-row [data-now] {
+  color: var(--m-ink);
+}
+.r-new {
+  position: absolute;
+  bottom: calc(40 * var(--pt));
+  left: 50%;
+  translate: -50% 0;
+}
+.r-new > .sign {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+}
+
+/* The assistants, and one of them. */
+.r-apps {
+  position: absolute;
+  inset: calc(84 * var(--pt)) calc(24 * var(--pt)) auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.r-app {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: calc(6 * var(--pt));
+  font-size: calc(12 * var(--pt));
+  line-height: calc(16 * var(--pt));
+  font-weight: 500;
+}
+/* An assistant's own icon, at this phone's size. */
+.r-app-icon {
+  position: relative;
+  display: block;
+  flex: none;
+  width: calc(60 * var(--pt));
+  height: calc(60 * var(--pt));
+  overflow: clip;
+  border-radius: calc(14 * var(--pt));
+  background: var(--s-bg);
+  box-shadow: 0 0 0 1px var(--m-rim-strong);
+}
+.r-app-icon > .g-agent-mark {
+  position: static;
+  outline: none;
+  background: none;
+  box-shadow: none;
+}
+.r-app-icon .g-agent-mark-logo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.r-app-icon > :not([data-app-icon]) > .g-agent-mark-logo {
+  inset: 14%;
+  width: 72%;
+  height: 72%;
+}
+.r-bot-mark > .r-app-icon {
+  width: calc(34 * var(--pt));
+  height: calc(34 * var(--pt));
+  border-radius: calc(9 * var(--pt));
+}
+.r-bot {
+  z-index: 2;
+}
+.r-bot-mark {
+  margin: 0 calc(12 * var(--pt)) 0 calc(18 * var(--pt));
+}
+.r-bot-talk {
+  position: absolute;
+  inset: calc(130 * var(--pt)) calc(16 * var(--pt)) auto;
+  display: grid;
+  gap: calc(16 * var(--pt));
+}
+.r-task {
+  padding: calc(4 * var(--pt)) calc(16 * var(--pt));
+  border-radius: calc(18 * var(--pt));
+  background: var(--m-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--m-rim-strong),
+    var(--m-pop);
+}
+.r-task > * {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--pt));
+}
+.r-task > * + * {
+  border-top: 1px solid var(--m-line-faint);
+}
+.r-task-head {
+  height: calc(44 * var(--pt));
+  font-weight: 600;
+}
+.r-task-head > .g-ghost {
+  width: calc(24 * var(--pt));
+  height: auto;
+}
+.r-task-head > span {
+  margin-left: auto;
+  color: var(--m-fg-3);
+  font-size: calc(13 * var(--pt));
+  font-weight: 400;
+}
+.r-task-row {
+  height: calc(68 * var(--pt));
+}
+.handset .r-task-row > .agent-tile {
+  width: calc(32 * var(--pt));
+  height: calc(32 * var(--pt));
+}
+.r-task-steps {
+  padding: calc(8 * var(--pt)) 0;
+}
+.r-task > .r-task-steps {
+  display: grid;
+  gap: 0;
+}
+.r-task-steps > span {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--pt));
+  height: calc(34 * var(--pt));
+  color: var(--m-fg-2);
+  font-size: calc(14 * var(--pt));
+}
+.r-task-steps .sign {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+  margin-left: calc(8 * var(--pt));
+  color: var(--m-green);
+}
+.r-task-foot {
+  height: calc(46 * var(--pt));
+  font-size: calc(14 * var(--pt));
+  font-weight: 500;
+}
+.r-task-foot > i {
+  width: calc(8 * var(--pt));
+  height: calc(8 * var(--pt));
+  border-radius: 50%;
+  background: var(--m-mark);
+}
+.r-task-foot[data-done] > i {
+  background: var(--m-green);
+}
+.r-say {
+  position: absolute;
+  inset: auto calc(12 * var(--pt)) calc(34 * var(--pt));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: calc(56 * var(--pt));
+  padding: 0 calc(6 * var(--pt)) 0 calc(20 * var(--pt));
+  border-radius: calc(28 * var(--pt));
+  background: var(--m-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--m-rim),
+    var(--m-pop);
+  color: var(--m-fg-3);
+  font-size: calc(16 * var(--pt));
+}
+.screen [data-part]:not([data-in]) {
+  visibility: hidden;
+}
+
+/* --------------------------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html.js .away-phone[data-reveal="rise"] {
+    translate: 0 calc(var(--wide) * 0.36);
+  }
+  html.js .away-phone[data-reveal="rise"][data-revealed] {
+    translate: none;
+    transition:
+      opacity var(--d-fast) var(--s-swift),
+      translate 1300ms var(--s-expo);
+  }
+  .away-shapes > i {
+    transition:
+      translate 1300ms var(--s-glide),
+      scale 1300ms var(--s-glide),
+      rotate 1300ms var(--s-glide);
+  }
+  .away-ghost > .g-ghost {
+    transition: translate 340ms var(--s-swift);
+  }
+  .away-ghost:not([data-pose="down"]) > .g-ghost {
+    transition: translate 560ms var(--s-spring);
+  }
+  .handset:has(.screen[data-on][data-buzz]) {
+    animation: handset-buzz 520ms linear;
+  }
+
+  /* Going on: the next screen comes in over the last one, which gives way and is gone. */
+  .screen[data-turned][data-on] {
+    z-index: 1;
+    animation: screen-in 640ms var(--s-glide) backwards;
+  }
+  .screen[data-left] {
+    animation: screen-out 640ms var(--s-glide);
+  }
+
+  .finger {
+    scale: 1.5;
+    translate: calc(8 * var(--pt)) calc(20 * var(--pt));
+    transition:
+      opacity 200ms var(--s-swift),
+      scale 460ms var(--s-out),
+      translate 460ms var(--s-out);
+  }
+  .finger[data-on] {
+    opacity: 1;
+    scale: 1;
+    translate: none;
+  }
+  .finger[data-down] {
+    scale: 0.76;
+    transition-duration: 200ms, 120ms, 120ms;
+  }
+  .r-pill,
+  .r-note {
+    transition: scale var(--d-press) var(--s-press);
+  }
+  .screen [data-hit] {
+    scale: 0.95;
+    transition-duration: var(--d-down);
+  }
+  button.r-pill:active {
+    scale: 0.95;
+  }
+
+  /* Until it begins, the phone is locked. */
+  html.js .screen[data-screen="answer"]:not([data-started], [data-held]) > .r-lock {
+    visibility: visible;
+    translate: none;
+    transition: none;
+  }
+  .r-lock[data-open] {
+    transition:
+      translate 680ms var(--s-glide),
+      visibility 680ms;
+  }
+  .r-page,
+  .r-under {
+    transition: scale 680ms var(--s-glide);
+  }
+  .r-page[data-under],
+  .r-under[data-under] {
+    scale: 0.9;
+  }
+  .r-note[data-in] {
+    transition:
+      opacity 200ms var(--s-swift),
+      translate 620ms var(--s-spring),
+      scale 620ms var(--s-spring);
+  }
+  .r-note[data-hit] {
+    transition: scale var(--d-down);
+  }
+  .r-ask {
+    transition:
+      opacity var(--d-base) var(--s-swift),
+      scale var(--d-soft) var(--s-expo),
+      translate var(--d-soft) var(--s-expo);
+  }
+  .r-past {
+    transition: translate 680ms var(--s-glide);
+  }
+  .r-reply[data-in] > * {
+    animation: r-come 620ms var(--s-expo) 200ms backwards;
+  }
+  .r-reply[data-in] > :nth-child(2) {
+    animation-delay: 320ms;
+  }
+  .r-reply[data-in] > :last-child {
+    animation-delay: 760ms;
+  }
+  .screen [data-part][data-in]:not(.r-sheet-page) {
+    animation: r-come 560ms var(--s-expo) backwards;
+  }
+
+  /* Held in a hand: it finds the code, and closes on it. */
+  .screen[data-screen="pair"][data-turned][data-on] .r-seen {
+    animation: r-aim 1700ms var(--s-draw) both;
+  }
+  .r-finder {
+    transition: scale 420ms var(--s-spring);
+  }
+  .r-finder:not([data-found]) {
+    scale: 1.1;
+  }
+  .r-found[data-in] {
+    transition:
+      opacity var(--d-down) var(--s-swift),
+      scale 520ms var(--s-spring);
+  }
+  .r-camera[data-gone] {
+    transition:
+      translate 680ms var(--s-glide),
+      visibility 680ms;
+  }
+  .r-sheet {
+    transition: translate 680ms var(--s-glide);
+  }
+  .r-sheet-page[data-in]:last-child > * {
+    animation: r-come 420ms var(--s-expo) calc(140ms + var(--i, 0) * 60ms) backwards;
+  }
+  .r-sheet-page[data-in] > .r-step > svg:first-child {
+    animation: r-under-way calc(360ms + var(--i) * 440ms) step-end;
+  }
+  .r-sheet-page[data-in] > .r-step > .sign {
+    animation: r-tick 420ms var(--s-spring) calc(360ms + var(--i) * 440ms) backwards;
+  }
+
+  /* The app opens out of its icon. */
+  .r-bot {
+    transform-origin: calc(67 * var(--pt)) calc(114 * var(--pt));
+  }
+  .r-bot:not([data-in]) {
+    border-radius: calc(200 * var(--pt));
+    opacity: 0;
+    scale: 0.14;
+  }
+  .r-bot[data-in] {
+    transition:
+      opacity 120ms var(--s-swift),
+      scale 620ms var(--s-expo),
+      border-radius 620ms var(--s-expo);
+  }
+  .r-home {
+    transition: scale 620ms var(--s-expo);
+  }
+  .r-home[data-under] {
+    scale: 1.12;
+  }
+  .r-app > .r-app-icon {
+    transition: scale var(--d-press) var(--s-press);
+  }
+  .screen .r-app[data-hit] {
+    scale: 1;
+  }
+  .r-app[data-hit] > .r-app-icon {
+    scale: 0.86;
+    transition-duration: var(--d-down);
+  }
+  .r-task[data-in] .r-task-steps > span {
+    animation: r-come 460ms var(--s-expo) calc(700ms + var(--i) * 560ms) backwards;
+  }
+  .r-task[data-in] .r-task-steps .sign {
+    animation: r-tick 420ms var(--s-spring) calc(820ms + var(--i) * 560ms) backwards;
+  }
+}
+@keyframes r-aim {
+  0% {
+    translate: calc(70 * var(--pt)) calc(150 * var(--pt));
+    rotate: -13deg;
+    scale: 0.84;
+  }
+  48% {
+    translate: calc(-20 * var(--pt)) calc(-16 * var(--pt));
+    rotate: 4deg;
+    scale: 1.05;
+  }
+  78% {
+    translate: calc(7 * var(--pt)) calc(6 * var(--pt));
+    rotate: -1.4deg;
+    scale: 0.99;
+  }
+  100% {
+    translate: none;
+    rotate: 0deg;
+    scale: 1;
+  }
+}
+@keyframes r-under-way {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes r-tick {
+  from {
+    opacity: 0;
+    scale: 0.2;
+  }
+}
+@keyframes handset-buzz {
+  0%,
+  100% {
+    translate: 0;
+    rotate: 0deg;
+  }
+  12%,
+  36%,
+  60% {
+    translate: -3px;
+    rotate: -0.7deg;
+  }
+  24%,
+  48%,
+  72% {
+    translate: 3px;
+    rotate: 0.7deg;
+  }
+  86% {
+    translate: -1px;
+    rotate: -0.2deg;
+  }
+}
+@keyframes screen-in {
+  from {
+    translate: 100%;
+  }
+}
+@keyframes screen-out {
+  from {
+    visibility: visible;
+  }
+  to {
+    visibility: visible;
+    translate: -30%;
+  }
+}
+@keyframes r-come {
+  from {
+    opacity: 0;
+    translate: 0 calc(16 * var(--pt));
+  }
+}
