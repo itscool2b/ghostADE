@@ -85,7 +85,7 @@ function BoardScene() {
   const said = since("moved")
     ? "One is done. One is ready for you."
     : since("taken")
-      ? "Three agents, each on its own branch."
+      ? "Three agents, three branches."
       : dealt
         ? "Splitting it into tasks."
         : since("sent")

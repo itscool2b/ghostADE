@@ -860,7 +860,9 @@
     white-space: normal;
   }
   .handoff-strip-end {
+    flex: none;
     padding-right: 0;
+    white-space: nowrap;
   }
   .handoff-strip-end + span,
   .dock label > span > span {
@@ -957,7 +959,8 @@
     box-shadow: none;
     font-size: 15px;
     line-height: 20px;
-    translate: 0 var(--rise, 0);
+    /* From the side: the last row has the card's edge right under it. */
+    translate: var(--rise, 0) 0;
     transform: none;
   }
   .board-task + .board-task {
@@ -1046,6 +1049,18 @@
   }
   .handoff-chat .app-step > span:not(.app-step-meta) {
     white-space: normal;
+  }
+  /* The words of the strip keep to two lines, and the longest name leaves the button its shape. */
+  .handoff-strip-end,
+  .handoff-chat .app-tools > .glyph:nth-child(2) {
+    display: none;
+  }
+  .handoff-chat .app-tools {
+    gap: 6px;
+  }
+  .handoff-chat .app-send {
+    flex: none;
+    margin-left: 0;
   }
   .routing-mode {
     padding: 0 10px;
