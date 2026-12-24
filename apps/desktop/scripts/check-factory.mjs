@@ -431,19 +431,24 @@ try {
         await axe(page, `${engine} ${scheme}: the routine dialog`);
         // More under its fields than there is room for: the dialog goes up, and an open list with it.
         await routine.getByLabel("How often").click();
-        await goesAlong(page, {
-          button: "[role=combobox]",
-          popup: "[role=listbox]",
-          start: () =>
-            page.evaluate(() => {
-              const more = document.createElement("div");
-              more.style.height = "480px";
-              document.querySelector(".g-dialog[open] > .g-dialog-body").append(more);
-              window.more = more;
-            }),
-          what: `${engine} ${scheme}: a list open as its dialog glides`,
-        });
-        await page.evaluate(() => window.more.remove());
+        for (const reducedMotion of ["no-preference", "reduce"]) {
+          await page.emulateMedia({ reducedMotion });
+          await goesAlong(page, {
+            button: "[role=combobox]",
+            popup: "[role=listbox]",
+            start: () =>
+              page.evaluate(() => {
+                const more = document.createElement("div");
+                more.style.height = "480px";
+                document.querySelector(".g-dialog[open] > .g-dialog-body").append(more);
+                window.more = more;
+              }),
+            what: `${engine} ${scheme}, motion ${reducedMotion}: a list open in a dialog that grows`,
+          });
+          await page.evaluate(() => window.more.remove());
+          await settled(page);
+        }
+        await page.emulateMedia({ reducedMotion: "no-preference" });
         await page.keyboard.press("Escape");
         await page.getByRole("listbox").waitFor({ state: "detached" });
         await settled(page);
