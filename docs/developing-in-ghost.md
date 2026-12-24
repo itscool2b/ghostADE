@@ -315,7 +315,11 @@ Before a change that people can see is merged:
     `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
     from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
     frames in a dozen things a person does all day. CI does not run it, since a shared runner's
-    frames say nothing.
+    frames say nothing. The style gate refuses what once made every small change style the whole
+    window: a `:has()` whose last part names nothing (a bare tag or any element), and a
+    `::selection` that hangs on nothing.
+    The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
+    nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
 11. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
     the command palette where it fits, and a new thing people see has its tour stop (above). A
     page shown only while an experiment is on keeps its rows in search: while the experiment is
@@ -386,7 +390,7 @@ another folder to look at first. `apps/web/scripts/studio.mjs` is what they shar
 carries every public file inside itself, so there is a ceiling on them
 ([its README](../apps/web-worker/README.md)).
 
-Two things once cost it frames all the way down, and neither shows in the code that has it:
+Three things once cost it frames, and none of them shows in the code that has it:
 
 - **A `:has()` on `main`, `body` or `html`** that is there to style something else
   (`main:has(.btn) + footer`) makes Chromium style the whole page again at every small change below
@@ -394,6 +398,8 @@ Two things once cost it frames all the way down, and neither shows in the code t
   `data-acts` for a filled button of its own.
 - **Something heavy that fades in.** A browser draws nothing ahead that cannot be seen yet, so the
   whole phone was drawn in the one frame its fade began. It rises solid now.
+- **A bare `::selection`** makes Chromium style every element as one page begins to fade into the
+  next and again as it ends. It hangs on what is under the root: `:where(:root) ::selection`.
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.
