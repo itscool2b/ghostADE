@@ -17,6 +17,12 @@ a half, so the material never shows through what is left of the dark page. Turne
 window goes first, since what System means is known only then, and the old page keeps a ground of its
 own until it is gone. The rest of the look is in [design/visual-language.md](design/visual-language.md).
 
+On a Mac the window's own three buttons stand in the middle of the page's top band, on macOS 26 by
+another number than before it (`lights_lower` in `window.rs`), and take every press over them, so the
+page keeps that corner clear. The system is asked to leave typed text alone (`leave_typing_alone` in
+`lib.rs`): it turned two hyphens into a dash, quotes into curly ones, and put words right with the next
+space. A misspelled word is still underlined, and what a person turns on in a field's own menu is kept.
+
 Each page of the browser beside the chat is a view of its own in that window. Windows and macOS leave
 the keyboard in a view that is hidden, and what is typed from then on is lost. So a page that leaves
 the panel hands the keyboard back, the one that follows it takes it over, and a note, the address bar

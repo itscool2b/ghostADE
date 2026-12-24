@@ -779,9 +779,10 @@ in a terminal in the main checkout, fix forward, build an AppImage and run `host
 
 A development build's folder is `~/Library/Application Support/dev.onghost.desktop.dev`, by the
 same rule. WebKit keeps one website-data store per bundle identifier, so a development build shares
-it with the installed app (`LaunchOptions::webview_data_dir` has no effect there). The app keeps
-nothing in web storage except the stress view's frame log, so this is harmless today. Anything
-that starts keeping state in web storage changes that. `host-upgrade` covers Windows and Linux.
+it with the installed app (`LaunchOptions::webview_data_dir` has no effect there). The app keeps how
+a window was left in web storage (the sizes of panes, the terminals and the canvas of a chat, how the
+account stood), so there a development build can open with the installed app's. `host-upgrade` covers
+Windows and Linux.
 On macOS, copy `/Applications/Ghost.app` aside before replacing it.
 
 **Looking at it without a Mac.** `check.yml` with `os=macos` and `smoke=chat` builds the app on

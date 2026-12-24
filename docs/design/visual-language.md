@@ -193,7 +193,7 @@ The raised layer at 20px, room for two lines, one calm row of controls under the
 
 ### The sidebar
 
-256px, or a 56px rail. New chat and Search at the top, New chat in the chosen fill while its page is open; Dashboard, Software Factory while it is on, Automations and Customize under them; then the chats, which scroll alone; the living ghost, the bell and Settings at the foot.
+256px, or a 56px rail (92 on a Mac, whose window has its own three buttons over the page there: what unfolds the rail is the first thing under them). New chat and Search at the top, New chat in the chosen fill while its page is open; Dashboard, Software Factory while it is on, Automations and Customize under them; then the chats, which scroll alone; the living ghost, the bell and Settings at the foot.
 
 - Needs you comes first, then the projects, newest first. Renaming a project or working in a chat moves nothing.
 - Rows are 30px. Fine curved lines tie a project to its chats. The open chat wears `--g-chosen` and medium weight, and the fill slides to the next one opened. The agent's mark shows under the hand and to the keyboard, and always in the rail.
@@ -336,7 +336,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **Notices** wait behind the bell, which wears a count (ink, amber or red by the worst of them) and swings once. Each is a mark, a title, a line, its small actions and an X. Only saving in trouble, and an agent's fresh edit to project memory while Undo matters, float at the pane's top right. An update of an agent stays until its X and is back at the next start.
 
-**Settings** is one screen of pages with one anatomy: a statement, one grey line, then sections in the reading column. Its list has five groups split by hairlines, without labels; its search finds any row on any page. A choice shows at once, saves behind it, and goes back with a reason if the save fails. Nothing is disabled while it saves.
+**Settings** is one screen of pages with one anatomy: a statement, one grey line, then sections in the reading column. Its list has five groups split by hairlines, without labels, and scrolls alone in a low window; its search finds any row on any page. A choice shows at once, saves behind it, and goes back with a reason if the save fails. Nothing is disabled while it saves.
 
 - **Appearance** shows System, Light and Dark, and every theme, as small windows painted from the theme's own tokens (`ThemeWindow`). A larger one over the themes tries on the one under the hand.
 - **Ghost's own tools** (Browser, Mobile, Game, Terminal) share one template, `ToolPage`: a card with the tool, how it stands and its switch, then what agents get.
