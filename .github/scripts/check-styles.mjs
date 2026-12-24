@@ -370,6 +370,21 @@ export function wideAfterHas(selector) {
   });
 }
 
+/**
+ * The selectors in a list that give the root a selection or a highlight of its own, as a bare
+ * `::selection` does. Chromium then styles the whole page as a view transition begins, and again as
+ * it ends: the window stood still for them before it turned to another look (December 2026).
+ */
+export function highlightsRoot(selector) {
+  return splitTop(selector).filter(
+    (one) =>
+      compoundsOf(one).length === 1 &&
+      /^(?:\*|html|:root)?::(?:selection|highlight\(|target-text|spelling-error|grammar-error)/.test(
+        one,
+      ),
+  );
+}
+
 /** Whether a selector list styles only text areas, which are as tall as their lines. */
 export function stylesTextArea(selector) {
   const subjects = subjectsOf(selector);
@@ -761,29 +776,35 @@ function stylesheets(dir) {
   return out.sort();
 }
 
-/** The rules of one stylesheet that put a tag or any element on the list of every `:has()`. */
-export function lintHas(css, file) {
+/** The rules of one stylesheet that have Chromium style the whole page for something small. */
+export function lintWide(css, file) {
   const text = stripComments(css);
+  const problem = (open, selector, says) => ({
+    file,
+    line: text.slice(0, open).split("\n").length,
+    declaration: selector.replace(/\s+/g, " "),
+    problem: says,
+  });
   return blocksOf(text)
     .filter(({ prelude }) => !prelude.startsWith("@"))
-    .flatMap(({ open, prelude }) =>
-      wideAfterHas(prelude).map((selector) => ({
-        file,
-        line: text.slice(0, open).split("\n").length,
-        declaration: selector.replace(/\s+/g, " "),
-        problem: "a :has() before a last part that names no class",
-      })),
-    );
+    .flatMap(({ open, prelude }) => [
+      ...wideAfterHas(prelude).map((selector) =>
+        problem(open, selector, "a :has() before a last part that names no class"),
+      ),
+      ...highlightsRoot(prelude).map((selector) =>
+        problem(open, selector, "a selection or a highlight that is the root's too"),
+      ),
+    ]);
 }
 
 /** The same in the desktop app and the shared primitives. */
-export function lintHasIn(root) {
+export function lintWideIn(root) {
   return ["apps/desktop/src", "packages/ui/src"]
     .map((folder) => resolve(root, folder))
     .filter((folder) => existsSync(folder))
     .flatMap((folder) => stylesheets(folder))
     .flatMap((path) =>
-      lintHas(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
+      lintWide(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
     );
 }
 
@@ -944,15 +965,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       );
       process.exitCode = 1;
     }
-    const wide = lintHasIn(root);
+    const wide = lintWideIn(root);
     if (wide.length === 0) {
-      console.log("No :has() in the app or the shared primitives styles more than it names.");
+      console.log("No rule of the app or the shared primitives styles the whole page for a part.");
     } else {
       for (const { file, line, declaration, problem } of wide) {
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${wide.length} rule(s) have Chromium style the page anew at every small change on it. Let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))).`,
+        `${wide.length} rule(s) have Chromium style the whole page for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
       );
       process.exitCode = 1;
     }

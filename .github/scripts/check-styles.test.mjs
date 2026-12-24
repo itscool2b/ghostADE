@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintHas, lintStylesheet } from "./check-styles.mjs";
+import { lintStylesheet, lintWide } from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -30,9 +30,10 @@ test("a stylesheet on Graphite's tokens passes", () => {
   assert.deepEqual(problems(css), []);
 });
 
+const wide = (css) =>
+  lintWide(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+
 test("what follows a :has() names a class, for every :has() on the page restyles it", () => {
-  const wide = (css) =>
-    lintHas(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
   assert.deepEqual(
     wide(`
     /* .chat:has(> .pane) > * is only written about here. */
@@ -56,6 +57,26 @@ test("what follows a :has() names a class, for every :has() on the page restyles
     .row:has(.menu) :is(.time, .mark) { opacity: 0; }
     .row:has(.menu)::before { opacity: 0; }
     @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("a selection or a highlight is never the root's own, which every view transition restyles", () => {
+  assert.deepEqual(
+    wide(`
+    ::selection { color: var(--g-fg-1); }
+    .away ::selection, :root::selection { color: var(--g-fg-1); }
+    ::highlight(chat-find) { color: var(--g-fg-1); }`),
+    [
+      [2, "::selection"],
+      [3, ":root::selection"],
+      [4, "::highlight(chat-find)"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    :where(.g-root) ::selection { color: var(--g-fg-1); }
+    .chat-transcript ::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
     [],
   );
 });
