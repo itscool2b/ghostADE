@@ -1,13 +1,14 @@
-<p align="center">
-  <img src=".github/assets/readme/ghost.svg" alt="" width="104">
-</p>
-
-<h1 align="center">Ghost ADE</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/lockup-on-dark.svg">
+    <img src="docs/design/brand/lockup-on-light.svg" alt="Ghost ADE" width="380">
+  </picture>
+</h1>
 
 <p align="center">
   <b>One home for every coding agent you use.</b><br>
   Claude Code, Codex, Cursor, Grok Build and more, side by side in one fast desktop app.<br>
-  Local first, open source, no account.
+  Local first and open source, and the app needs no account.
 </p>
 
 <p align="center">
@@ -25,16 +26,15 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/hero-dark.webp">
-    <img src=".github/assets/readme/hero-light.webp" alt="A Ghost window: every project's chats on the left, a finished chat with Claude Code, and the page it built open beside it" width="100%">
+    <img src=".github/assets/readme/hero-light.webp" alt="The ghost looks over a Ghost window: every project's chats on the left, a finished chat with Claude Code, and the page it built open beside it" width="100%">
   </picture>
 </p>
 
 ## Your agents, in one window
 
 Ghost runs the coding agents already on your computer through their own harnesses, with your own
-sign-ins and subscriptions: **Claude Code, Codex, Cursor, Grok Build, OpenCode, Pi, Antigravity,
-Hermes**, and any agent that speaks ACP. It finds them on its own, with their versions, sign-in
-state and updates.
+sign-ins and subscriptions: **Claude Code, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi,
+oh-my-pi and Hermes**. It finds them on its own, with their versions, sign-in state and updates.
 
 - **Projects and chats.** Every chat lives in a project. Run as many as you like at once, each in
   its own Git worktree if you want, and see which one needs you.
@@ -73,8 +73,9 @@ another agent with the plan carried over.
 
 ## Private by design
 
-- **No Ghost account and no sign-in.** Your projects, chats and settings stay on your computer and
-  never sync anywhere.
+- **The app needs no account.** Your projects, chats and settings stay on your computer and never
+  sync anywhere. Only remote access asks for a free Ghost account, which holds your email address,
+  your plan and the computers you connect, never your chats or code.
 - **Nothing is uploaded.** Ghost goes online only to look up new versions of itself and of your
   agents, to install what you ask it to, and for remote access when you turn it on. Your agents
   talk to their own providers, as they always do.

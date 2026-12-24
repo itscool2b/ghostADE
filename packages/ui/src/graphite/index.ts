@@ -36,6 +36,8 @@ export { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
 export { Keycap, type KeycapProps } from "./Keycap";
 export { Logo, type LogoProps, Wordmark, type WordmarkProps } from "./Logo";
 export {
+  APP_ICON,
+  LOCKUP,
   LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,

@@ -59,68 +59,85 @@ export const LOGO_SMALL_PATH = LOGO_OUTLINE_PATH + LOGO_SMALL_EYE_PATHS.join("")
 export const LOGO_SMALL_MAX = 24;
 
 /**
- * The lettering beside the ghost, "Ghost ADE", from the sheet: Geist at 600, set 0.035em tight. It
- * is an outline and not type, so the name looks the same everywhere and never waits for a font.
- * One em is 1000 units and the line it stands on is y 0.
+ * The lettering beside the ghost, "Ghost ADE", from the sheet: Geist at 600, each letter where the
+ * sheet has it. It is an outline and not type, so the name looks the same everywhere and never waits
+ * for a font. One em is 1000 units and the line it stands on is y 0.
  */
 export const WORDMARK_PATH =
   "M367 16Q266 16 193 -31Q120 -79 82 -162Q43 -245 43 -354Q43 -461 83 -545Q122 -629 196 -677" +
   "Q270 -726 374 -726Q464 -726 526 -695Q587 -664 624 -609Q661 -554 676 -482L540 -475" +
-  "Q529 -538 491 -575Q452 -613 375 -613Q307 -613 264 -578Q220 -543 199 -484Q177 -426 177 -354" +
-  "Q177 -280 198 -222Q219 -164 264 -130Q308 -97 376 -97Q429 -97 467 -119Q505 -141 527 -179" +
-  "Q549 -218 551 -265L376 -265L376 -366L678 -366L678 0L594 0L586 -156L602 -146Q591 -98 558 -61" +
-  "Q524 -25 475 -4Q425 16 367 16ZM761 0L761 -710L889 -710L889 -412L873 -412Q881 -458 905 -487" +
-  "Q929 -517 964 -531Q999 -546 1041 -546Q1100 -546 1141 -520Q1181 -495 1202 -449" +
-  "Q1222 -403 1222 -343L1222 0L1094 0L1094 -312Q1094 -377 1072 -409Q1050 -442 1003 -442" +
-  "Q951 -442 920 -408Q889 -374 889 -309L889 0ZM1546 12Q1467 12 1408 -22Q1348 -57 1316 -120" +
-  "Q1283 -183 1283 -267Q1283 -352 1316 -414Q1348 -477 1408 -511Q1467 -546 1546 -546" +
-  "Q1625 -546 1684 -511Q1743 -477 1776 -414Q1808 -352 1808 -267Q1808 -183 1776 -120" +
-  "Q1743 -57 1684 -22Q1625 12 1546 12ZM1546 -92Q1608 -92 1642 -138Q1675 -184 1675 -267" +
-  "Q1675 -349 1642 -395Q1608 -442 1546 -442Q1484 -442 1450 -395Q1416 -349 1416 -267" +
-  "Q1416 -184 1450 -138Q1484 -92 1546 -92ZM2089 12Q2008 12 1955 -11Q1901 -34 1873 -75" +
-  "Q1845 -116 1841 -168L1972 -174Q1979 -132 2006 -109Q2033 -86 2090 -86Q2135 -86 2159 -100" +
-  "Q2182 -115 2182 -146Q2182 -164 2174 -176Q2165 -188 2141 -197Q2116 -206 2069 -215" +
-  "Q1988 -229 1942 -249Q1896 -270 1878 -301Q1859 -332 1859 -378Q1859 -453 1917 -499" +
-  "Q1974 -546 2085 -546Q2162 -546 2212 -521Q2261 -497 2287 -456Q2312 -416 2316 -366L2186 -360" +
-  "Q2185 -385 2174 -405Q2163 -425 2141 -436Q2119 -448 2083 -448Q2038 -448 2015 -430" +
-  "Q1991 -412 1991 -382Q1991 -361 2001 -347Q2010 -333 2033 -324Q2056 -316 2096 -309" +
-  "Q2178 -297 2226 -276Q2274 -255 2295 -223Q2315 -192 2315 -148Q2315 -71 2254 -29" +
-  "Q2192 12 2089 12ZM2576 0Q2496 0 2459 -37Q2421 -74 2421 -153L2421 -659L2549 -659L2549 -165" +
-  "Q2549 -128 2565 -113Q2581 -99 2615 -99L2690 -99L2690 0ZM2337 -435L2337 -534L2690 -534" +
-  "L2690 -435ZM2904 0L3160 -710L3319 -710L3575 0L3439 0L3380 -168L3099 -168L3040 0ZM3137 -279" +
-  "L3342 -279L3240 -579ZM3615 0L3615 -710L3851 -710Q4021 -710 4113 -617Q4204 -525 4204 -354" +
-  "Q4204 -184 4114 -92Q4024 0 3857 0ZM3745 -113L3851 -113Q3962 -113 4016 -173" +
-  "Q4070 -233 4070 -354Q4070 -477 4016 -537Q3962 -597 3851 -597L3745 -597ZM4297 0L4297 -710" +
-  "L4775 -710L4775 -597L4427 -597L4427 -412L4763 -412L4763 -300L4427 -300L4427 -113L4783 -113" +
-  "L4783 0Z";
+  "Q529 -538 491 -575Q452 -613 375 -613Q307 -613 264 -578Q220 -543 199 -484" +
+  "Q177 -426 177 -354Q177 -280 198 -222Q219 -164 264 -130Q308 -97 376 -97Q429 -97 467 -119" +
+  "Q505 -141 527 -179Q549 -218 551 -265L376 -265L376 -366L678 -366L678 0L594 0L586 -156" +
+  "L602 -146Q591 -98 558 -61Q524 -25 475 -4Q425 16 367 16ZM775 0L775 -710L903 -710L903 -412" +
+  "L887 -412Q895 -458 919 -487Q943 -517 978 -531Q1013 -546 1055 -546Q1114 -546 1155 -520" +
+  "Q1195 -495 1216 -449Q1236 -403 1236 -343L1236 0L1108 0L1108 -312Q1108 -377 1086 -409" +
+  "Q1064 -442 1017 -442Q965 -442 934 -408Q903 -374 903 -309L903 0ZM1586 12Q1507 12 1448 -22" +
+  "Q1388 -57 1356 -120Q1323 -183 1323 -267Q1323 -352 1356 -414Q1388 -477 1448 -511" +
+  "Q1507 -546 1586 -546Q1665 -546 1724 -511Q1783 -477 1816 -414Q1848 -352 1848 -267" +
+  "Q1848 -183 1816 -120Q1783 -57 1724 -22Q1665 12 1586 12ZM1586 -92Q1648 -92 1682 -138" +
+  "Q1715 -184 1715 -267Q1715 -349 1682 -395Q1648 -442 1586 -442Q1524 -442 1490 -395" +
+  "Q1456 -349 1456 -267Q1456 -184 1490 -138Q1524 -92 1586 -92ZM2153 12Q2072 12 2019 -11" +
+  "Q1965 -34 1937 -75Q1909 -116 1905 -168L2036 -174Q2043 -132 2070 -109Q2097 -86 2154 -86" +
+  "Q2199 -86 2223 -100Q2246 -115 2246 -146Q2246 -164 2238 -176Q2229 -188 2205 -197" +
+  "Q2180 -206 2133 -215Q2052 -229 2006 -249Q1960 -270 1942 -301Q1923 -332 1923 -378" +
+  "Q1923 -453 1981 -499Q2038 -546 2149 -546Q2226 -546 2276 -521Q2325 -497 2351 -456" +
+  "Q2376 -416 2380 -366L2250 -360Q2249 -385 2238 -405Q2227 -425 2205 -436" +
+  "Q2183 -448 2147 -448Q2102 -448 2079 -430Q2055 -412 2055 -382Q2055 -361 2065 -347" +
+  "Q2074 -333 2097 -324Q2120 -316 2160 -309Q2242 -297 2290 -276Q2338 -255 2359 -223" +
+  "Q2379 -192 2379 -148Q2379 -71 2318 -29Q2256 12 2153 12ZM2681 0Q2601 0 2564 -37" +
+  "Q2526 -74 2526 -153L2526 -659L2654 -659L2654 -165Q2654 -128 2670 -113Q2686 -99 2720 -99" +
+  "L2795 -99L2795 0ZM2442 -435L2442 -534L2795 -534L2795 -435ZM3058 0L3314 -710L3473 -710" +
+  "L3729 0L3593 0L3534 -168L3253 -168L3194 0ZM3291 -279L3496 -279L3394 -579ZM3806 0" +
+  "L3806 -710L4042 -710Q4212 -710 4304 -617Q4395 -525 4395 -354Q4395 -184 4305 -92" +
+  "Q4215 0 4048 0ZM3936 -113L4042 -113Q4153 -113 4207 -173Q4261 -233 4261 -354" +
+  "Q4261 -477 4207 -537Q4153 -597 4042 -597L3936 -597ZM4493 0L4493 -710L4971 -710L4971 -597" +
+  "L4623 -597L4623 -412L4959 -412L4959 -300L4623 -300L4623 -113L4979 -113L4979 0Z";
 
-/** How wide the lettering is, in the same units. */
-export const WORDMARK_WIDTH = 4832;
+/** How wide the lettering is, in the same units, with as much room after it as before it. */
+export const WORDMARK_WIDTH = 5022;
+
+/**
+ * How the sheet sets the ghost and the name together, in em of the lettering. Before the words the
+ * ghost is `ghost` wide with `gap` after it, level with the middle of the capitals. Over them it is
+ * wider, in the middle, and `gap` is what lies between it and the capitals.
+ */
+export const LOCKUP = {
+  before: { ghost: 1.93, gap: 0.327 },
+  over: { ghost: 2.97, gap: 0.45 },
+} as const;
+
+/**
+ * How the sheet sets the app's icon, in shares of its tile: how wide the ghost is, how far it stands
+ * under the middle, and the tile's round corner.
+ */
+export const APP_ICON = { ghost: 0.785, low: 0.0055, corner: 0.225 } as const;
 
 export interface LogoSvgOptions {
   /** Width and height of the icon in px. Default 1024. */
   readonly size?: number;
-  /** Space around the logo as a fraction of the size. Default 0.107, the sheet's icon. */
+  /** Space on either side of the logo as a fraction of the size. Default the sheet's icon. */
   readonly padding?: number;
   /** Logo colour. Default the ghost's own blue. */
   readonly color?: string;
   /** Tile colour, or null for none. Default the sheet's near black. */
   readonly background?: string | null;
-  /** Tile corner radius as a fraction of the size. Default 0.225, the macOS icon shape. */
+  /** Tile corner radius as a fraction of the size. Default the sheet's, the macOS icon shape. */
   readonly radius?: number;
 }
 
 /** A standalone SVG document of the logo, for app icons, favicons and social images. */
 export function logoSvg(options: LogoSvgOptions = {}): string {
   const size = Math.max(8, Math.round(options.size ?? 1024));
-  const padding = Math.min(0.45, Math.max(0, options.padding ?? 0.107));
+  const padding = Math.min(0.45, Math.max(0, options.padding ?? (1 - APP_ICON.ghost) / 2));
   const background = options.background === undefined ? LOGO_TILE : options.background;
-  const radius = Math.round(size * Math.min(0.5, Math.max(0, options.radius ?? 0.225)));
+  const corner = Math.min(0.5, Math.max(0, options.radius ?? APP_ICON.corner));
+  const radius = Math.round(size * corner);
   const [vw, vh] = LOGO_VIEWBOX;
   const inner = size * (1 - 2 * padding);
   const scale = inner / Math.max(vw, vh);
   const x = (size - vw * scale) / 2;
-  const y = (size - vh * scale) / 2;
+  const y = (size - vh * scale) / 2 + (background === null ? 0 : size * APP_ICON.low);
   const d = Math.round(vw * scale) <= LOGO_SMALL_MAX ? LOGO_SMALL_PATH : LOGO_PATH;
   const tile =
     background === null

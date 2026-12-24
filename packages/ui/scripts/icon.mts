@@ -10,6 +10,7 @@
  */
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import {
+  APP_ICON,
   LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
@@ -251,17 +252,15 @@ const SMALL: Readonly<Record<number, readonly [Box, Eyes]>> = {
 };
 /** The widest tile with a drawing of its own. */
 const SMALL_MAX = 48;
-/** The sheet's tile has a corner of 0.225 of its width; a small one keeps a little more of itself. */
-const SMALL_RADIUS = 0.1875;
-/** How much of its tile's width the ghost takes on the sheet. */
-export const SHARE = 0.787;
+/** The corner of a small tile, which keeps a little more of itself than the sheet's. */
+const SMALL_CORNER = 0.1875;
 
-/** Where the ghost stands on a tile of the sheet's proportions, on whole pixels. */
+/** Where a ghost this share of the tile wide stands on it, as on the sheet, on whole pixels. */
 function standing(side: number, share: number): Box {
   const x = Math.round((side * (1 - share)) / 2);
   const width = side - 2 * x;
   const height = Math.round((width * LOGO_VIEWBOX[1]) / LOGO_VIEWBOX[0]);
-  return { x, y: Math.round((side - height) / 2), width, height };
+  return { x, y: Math.round((side - height) / 2 + side * APP_ICON.low), width, height };
 }
 
 /** The app's icon: the ghost on its near black tile, which may leave room round itself (`tile`). */
@@ -272,8 +271,8 @@ export function icon(size: number, tile = size): Picture {
   const shift = (box: Box): Box => ({ ...box, x: box.x + inset, y: box.y + inset });
   const on = (shape: Shape) =>
     shape.map((polygon) => polygon.map(([x, y]): Point => [x + inset, y + inset]));
-  const [box, set] = small ?? [standing(tile, SHARE), undefined];
-  const radius = tile * (small ? SMALL_RADIUS : 0.225);
+  const [box, set] = small ?? [standing(tile, APP_ICON.ghost), undefined];
+  const radius = tile * (small ? SMALL_CORNER : APP_ICON.corner);
   const ground = cover(rounded(tile, radius, inset, inset), size, size);
   const line = Math.max(1, tile * 0.004);
   const rim = small
@@ -308,7 +307,7 @@ export function vector(tile: number): string {
   const scale = `${n(box.width / across, 5)} ${n(box.height / down, 5)}`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tile}" viewBox="0 0 ${tile} ${tile}">` +
-    `<rect width="${tile}" height="${tile}" rx="${n(tile * SMALL_RADIUS)}" fill="${LOGO_TILE}"/>` +
+    `<rect width="${tile}" height="${tile}" rx="${n(tile * SMALL_CORNER)}" fill="${LOGO_TILE}"/>` +
     `<path transform="translate(${box.x} ${box.y}) scale(${scale})" fill="${LOGO_COLOR}" d="${LOGO_OUTLINE_PATH}"/>` +
     `<path stroke="${LOGO_TILE}" stroke-width="${n(thick)}" stroke-linecap="round" ` +
     `d="${lines.map(([upper, lower]) => `M${at(upper)}L${at(lower)}`).join("")}"/></svg>`
@@ -316,7 +315,7 @@ export function vector(tile: number): string {
 }
 
 /** For a home screen, which cuts its own corners: a whole square, the ghost `share` of it wide. */
-export function plate(size: number, share: number): Picture {
+export function plate(size: number, share: number = APP_ICON.ghost): Picture {
   return paint(
     size,
     size,

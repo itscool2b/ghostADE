@@ -2,7 +2,7 @@
 // the app's are. The link-preview picture is a picture of the app (public/og.jpg,
 // scripts/product-images.mjs).
 import type { Plugin } from "vite";
-import { icon, plate, png, SHARE, vector } from "../../../packages/ui/scripts/icon.mts";
+import { icon, plate, png, vector } from "../../../packages/ui/scripts/icon.mts";
 
 /** Every icon by its address: its kind, and what draws it. */
 const ICONS = new Map<string, readonly [type: string, draw: () => Buffer | string]>([
@@ -16,7 +16,7 @@ const ICONS = new Map<string, readonly [type: string, draw: () => Buffer | strin
   // Home screens cut their own corners, so these are whole squares. Android may cut to a circle of
   // four fifths of the width: the whole ghost stands inside it.
   ["/icon-maskable-512.png", ["image/png", () => png(plate(512, 0.58), true)]],
-  ["/apple-touch-icon.png", ["image/png", () => png(plate(180, SHARE), true)]],
+  ["/apple-touch-icon.png", ["image/png", () => png(plate(180), true)]],
 ]);
 
 /** Emits the icons into the build and serves them from the dev server. */

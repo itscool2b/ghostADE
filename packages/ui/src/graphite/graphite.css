@@ -876,7 +876,7 @@
 .g-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 0.375em;
+  gap: 0.327em;
   color: var(--g-fg-1);
   line-height: 1;
 }
@@ -885,7 +885,7 @@
 .g-wordmark-text {
   position: relative;
   flex: none;
-  width: 4.832em;
+  width: 5.022em;
   height: 1em;
 }
 
@@ -905,10 +905,10 @@
   white-space: nowrap;
 }
 
-/* The ghost over the words, in the sheet's proportions. */
+/* The ghost over the words, 0.45em above their capitals, which start 0.145em down in their box. */
 .g-wordmark:where([data-stacked]) {
   flex-direction: column;
-  gap: 0.43em;
+  gap: 0.305em;
 }
 
 /* ------------------------------------------------------------------- copy button */

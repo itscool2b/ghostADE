@@ -1,4 +1,5 @@
 import {
+  LOCKUP,
   LOGO_PATH,
   LOGO_SMALL_MAX,
   LOGO_SMALL_PATH,
@@ -57,20 +58,20 @@ export interface WordmarkProps {
 }
 
 /**
- * "Ghost ADE" as the owner's sheet letters it, with the ghost, in the sheet's proportions: before
- * the words it is 1.9 times as wide as the type is tall, over them 2.9 times. The lettering is an
- * outline, in the colour of the text around it, over the same words as real text, so a wordmark
- * inside a link names the link.
+ * "Ghost ADE" as the owner's sheet letters it, with the ghost before the words or over them, in the
+ * sheet's proportions (`LOCKUP`). The lettering is an outline, in the colour of the text around it,
+ * over the same words as real text, so a wordmark inside a link names the link.
  */
 export function Wordmark({ size, mark = true, stacked = false, className }: WordmarkProps) {
   const fontSize = Math.max(10, Math.min(320, Number.isFinite(size) ? Number(size) : 16));
+  const { ghost } = stacked ? LOCKUP.over : LOCKUP.before;
   return (
     <span
       className={className ? `g-wordmark ${className}` : "g-wordmark"}
       data-stacked={stacked || undefined}
       style={mark || size !== undefined ? { fontSize: `${fontSize}px` } : undefined}
     >
-      {mark ? <Logo size={Math.round(fontSize * (stacked ? 2.9 : 1.9))} /> : null}
+      {mark ? <Logo size={Math.round(fontSize * ghost)} /> : null}
       <span className="g-wordmark-text">
         <svg viewBox={`0 -855 ${WORDMARK_WIDTH} 1000`} aria-hidden="true" focusable="false">
           <path d={WORDMARK_PATH} />

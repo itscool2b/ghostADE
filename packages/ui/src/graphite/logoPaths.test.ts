@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import graphiteCss from "./graphite.css?raw";
 import {
+  APP_ICON,
+  LOCKUP,
   LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
@@ -121,6 +123,16 @@ describe("the logo", () => {
     expect(graphiteCss).toContain(`width: ${WORDMARK_WIDTH / 1000}em;`);
   });
 
+  it("stands before the name and over it with the sheet's room between them", () => {
+    const gaps = [...graphiteCss.matchAll(/\.g-wordmark(?=[:\s])[^{]*\{[^}]*?gap: ([\d.]+)em/g)];
+    // The capitals start this far down in the lettering's box, which is what the stylesheet spaces.
+    const inside = 0.855 - 0.71;
+    expect(gaps.map(([, gap]) => Number(gap))).toEqual([
+      LOCKUP.before.gap,
+      Number((LOCKUP.over.gap - inside).toFixed(3)),
+    ]);
+  });
+
   it("writes a standalone icon SVG, the blue ghost on the sheet's near black tile", () => {
     const svg = logoSvg({ size: 512 });
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="512" height="512"/);
@@ -136,15 +148,20 @@ describe("the logo", () => {
     expect(bare).toContain(LOGO_SMALL_PATH);
   });
 
-  it("centres the logo inside the padding", () => {
-    const svg = logoSvg({ size: 1000, padding: 0.1 });
-    const match = svg.match(/translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)/);
-    expect(match).not.toBeNull();
-    const [, tx, ty, s] = match ?? [];
-    const [w, h] = LOGO_VIEWBOX;
-    const scale = Number(s);
-    expect(scale * Math.max(w, h)).toBeCloseTo(800, 0);
-    expect(Number(tx) * 2 + w * scale).toBeCloseTo(1000, 0);
-    expect(Number(ty) * 2 + h * scale).toBeCloseTo(1000, 0);
+  it("stands in the middle inside the padding, and on a tile as low as on the sheet's", () => {
+    for (const [background, low] of [
+      [null, 0],
+      [LOGO_TILE, APP_ICON.low * 1000],
+    ] as const) {
+      const svg = logoSvg({ size: 1000, padding: 0.1, background });
+      const match = svg.match(/translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)/);
+      expect(match).not.toBeNull();
+      const [, tx, ty, s] = match ?? [];
+      const [w, h] = LOGO_VIEWBOX;
+      const scale = Number(s);
+      expect(scale * Math.max(w, h)).toBeCloseTo(800, 0);
+      expect(Number(tx) + (w * scale) / 2).toBeCloseTo(500, 1);
+      expect(Number(ty) + (h * scale) / 2 - low).toBeCloseTo(500, 1);
+    }
   });
 });

@@ -86,12 +86,12 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 
 ### The mark
 
-`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, a second pair for 24px and under (a little larger and twice as far apart, so they stay two), and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The artwork it was traced from is in [brand/](brand).
+`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, a second pair for 24px and under (a little larger and twice as far apart, so they stay two), and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The owner's sheet it was traced from is [brand/logo-sheet.png](brand/logo-sheet.png).
 
 - The ghost is `#8cc3ff` on every ground and in every theme (`--g-ghost`). `tone="ink"` is for the few places the system draws in one colour: the menu bar and high contrast.
 - Its eyes are holes. What is behind the ghost shows through them.
 - It is a little wider than tall (1092 by 1000). `size` is its width.
-- The name is an outline too, never typed: the ghost before the words at 1.9 times their height, or over them at 2.9 times (`stacked`). These two lockups are the only ones.
+- The name is an outline too, never typed: the ghost before the words, 1.93 times as wide as the type is high, or over them at 2.97 times (`stacked`), as the sheet sets them (`LOCKUP`). These two lockups are the only ones. Which file is for what outside the code is in [brand/](brand).
 - The app's icon is the ghost on a dark tile, `#080808`. The iPhone's is on a white tile in light and the dark tile in dark. An icon is drawn for its size, never shrunk from a larger one: on a tile up to 48px the ghost stands on whole pixels, with eyes set for that size (`packages/ui/scripts/icon.mts`).
 - Never shade it, light it, give it an outline, another colour, a texture or a glow.
 
