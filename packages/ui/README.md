@@ -69,6 +69,13 @@ message box or a transcript, and it is never a loader (that is `PixelLoader`).
 - Every part is one class, and its states sit inside `:where()`, so one class of the app's own, loaded
   later, always wins.
 
+## The shared parts
+
+Buttons, cards, rows, sheets, steps, tabs and the rest are the `g-*` classes of `graphite.css`. Each is
+listed with what it is for in [the visual language](../../docs/design/visual-language.md#shared-foundation).
+The few that do something are components: `CopyButton`, `Keycap`, `Meter`, `PixelLoader` and
+`StatusDot`. Use these before you make one, and never copy one.
+
 ## Marks that are not ours
 
 `AgentMark`, `AgentLogo`, `ModelMark` and `BotMark` (`@ghost/ui/bot-mark`) show the logos of the
