@@ -354,6 +354,13 @@ svg {
   white-space: nowrap;
   border: 0;
 }
+/*
+ * A hidden control has no face to draw. On Linux and Windows a WebKit up to 18.2 fails at a native
+ * one this small in a zoomed scene, and then draws nothing that comes after it on the page.
+ */
+input.sr-only {
+  appearance: none;
+}
 
 .skip {
   position: fixed;

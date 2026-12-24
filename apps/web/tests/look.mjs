@@ -253,6 +253,24 @@ export async function closeWhole(page) {
 }
 
 /**
+ * A control that is there for the keyboard and a screen reader alone draws nothing: an older WebKit
+ * lost the rest of the window at the native face of one (base.css).
+ */
+export async function hiddenUndrawn(page) {
+  const faces = await page
+    .locator("input.sr-only")
+    .evaluateAll((controls) =>
+      controls.map((control) => [getComputedStyle(control).appearance, control.name]),
+    );
+  assert.ok(faces.length > 10, `hidden controls: ${faces.length}`);
+  assert.deepEqual(
+    faces.filter(([face]) => face !== "none"),
+    [],
+    "a hidden control has no face of its own",
+  );
+}
+
+/**
  * A ghost that lives is redrawn at every frame, and as a child of a flex or a grid box each of its
  * frames lays out the whole page. So whatever it stands in is a plain box.
  */

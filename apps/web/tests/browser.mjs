@@ -35,6 +35,7 @@ import {
   facesFetched,
   fieldsBlue,
   ghostsBoxed,
+  hiddenUndrawn,
   linesHold,
   nothingBig,
   partsFit,
@@ -622,6 +623,7 @@ async function still({ open, base, name }) {
   await typeHolds(page);
   await fieldsBlue(page);
   await ghostsBoxed(page);
+  await hiddenUndrawn(page);
   await facesFetched(page, "the home page");
   for (const [width, height, windows] of [
     [1142, 1272, 1],
@@ -1293,7 +1295,10 @@ async function windows({ open, base }) {
 async function opensMidway({ page }, base, part) {
   await page.addInitScript(() => {
     window.shown = [];
-    const look = () => {
+    let began;
+    const look = (now) => {
+      // Five seconds from the first frame on: a busy machine is long in coming to it.
+      began ??= now;
       // The page is there to its end, and the reader has been put where they belong.
       if (document.querySelector("#download") && window.scrollY > 100) {
         const here = [...document.querySelectorAll("[data-reveal]")].filter((block) => {
@@ -1308,7 +1313,7 @@ async function opensMidway({ page }, base, part) {
           });
         window.shown.push([Math.round(window.scrollY), waits.map((one) => one.className)]);
       }
-      if (performance.now() < 5000) requestAnimationFrame(look);
+      if (now - began < 5000) requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
   });
