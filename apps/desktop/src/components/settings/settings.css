@@ -68,6 +68,7 @@
   align-items: center;
   justify-content: center;
   height: var(--g-app-header);
+  padding-left: var(--ui-bar);
   border-bottom: 1px solid transparent;
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
@@ -102,11 +103,13 @@
   transition: none;
 }
 
+/* In the middle of its pane: what the scroll bar keeps on the right is part of the page's margin. */
 .settings-content {
   box-sizing: border-box;
-  width: min(100%, 780px);
+  width: min(100%, calc(780px - var(--ui-bar)));
   margin-inline: auto;
-  padding: var(--g-space-16) var(--g-space-40) var(--g-space-64);
+  padding: var(--g-space-16) calc(var(--g-space-40) - var(--ui-bar)) var(--g-space-64)
+    var(--g-space-40);
 }
 
 /* A page's head: its title, a statement in the display face, and the one line under it. */
@@ -737,7 +740,8 @@
   }
 
   .settings-content {
-    padding: var(--g-space-16) var(--g-space-24) var(--g-space-48);
+    padding: var(--g-space-16) calc(var(--g-space-24) - var(--ui-bar)) var(--g-space-48)
+      var(--g-space-24);
   }
 }
 
@@ -754,7 +758,7 @@
 
 @media (max-width: 560px) {
   .settings-sidebar {
-    flex-basis: 148px;
+    flex-basis: 168px;
     padding-inline: var(--g-space-8);
   }
 
@@ -764,7 +768,7 @@
   }
 
   .settings-content {
-    padding-inline: var(--g-space-16);
+    padding-inline: var(--g-space-16) calc(var(--g-space-16) - var(--ui-bar));
   }
 }
 

@@ -19,9 +19,10 @@
 .agents-page {
   container: agents / inline-size;
   box-sizing: border-box;
-  max-width: 880px;
+  max-width: calc(880px - var(--ui-bar));
   margin: 0 auto;
-  padding: calc(var(--ui-titlebar-height) + var(--g-space-4)) var(--g-space-40) var(--g-space-64);
+  padding: calc(var(--ui-titlebar-height) + var(--g-space-4))
+    calc(var(--g-space-40) - var(--ui-bar)) var(--g-space-64) var(--g-space-40);
 }
 
 /* Ghost pills carry 12px of padding; the bar pulls them out so their words sit on the column. */
