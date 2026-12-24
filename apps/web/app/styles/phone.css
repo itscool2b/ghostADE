@@ -1254,14 +1254,15 @@ button.r-pill:disabled {
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
+  /* It rises solid. A browser draws nothing ahead that cannot be seen yet, and the whole phone in the
+     one frame in which a fade began held that frame for a tenth of a second. */
   html[data-ready] .away-phone[data-reveal="rise"] {
+    opacity: 1;
     translate: 0 calc(var(--wide) * 0.36);
   }
   html[data-ready] .away-phone[data-reveal="rise"][data-revealed] {
     translate: none;
-    transition:
-      opacity var(--d-fast) var(--s-swift),
-      translate 1300ms var(--s-expo);
+    transition: translate 1300ms var(--s-expo);
   }
   .away-shapes > i {
     transition:
