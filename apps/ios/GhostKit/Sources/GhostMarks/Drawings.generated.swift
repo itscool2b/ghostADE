@@ -50,7 +50,7 @@ public enum GhostDrawing: String, CaseIterable, Sendable {
     static let lineWidth: CGFloat = 1.5
 
     /// How wide a drawing stands on an empty page, in points (art.css).
-    public static let width: CGFloat = 168
+    public static let width: CGFloat = 132
 
     /// Where the ghost is at home in it, and what it is up to.
     var ghost: DrawingGhost {
