@@ -15,7 +15,7 @@
 .home + .site-footer {
   --rule: rgb(var(--s-k) / 0.18);
   margin-top: -1px;
-  padding-top: var(--sp-12);
+  padding-block: clamp(var(--sp-6), 3.2vh, var(--sp-10)) var(--sp-6);
   background: var(--s-block);
 }
 .footer-call {
@@ -35,7 +35,6 @@
 }
 /* The lockup, with the ghost in the white tile it has on a phone, so it is its own blue on any ground. */
 .footer-home {
-  --t-lockup: 26px;
   flex: none;
   display: flex;
   align-items: center;
@@ -58,11 +57,13 @@
 .footer-tile > .g-ghost {
   width: 68%;
 }
+/* The last column ends where the page does. */
 .footer-links {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
   gap: var(--sp-10) var(--sp-6);
-  width: min(100%, 720px);
+  width: min(100%, 640px);
 }
 .footer-heading {
   font-weight: var(--s-heavy);
@@ -88,9 +89,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-6);
-  margin-top: var(--sp-12);
-  padding-top: var(--sp-6);
+  margin-top: var(--sp-10);
+  padding-top: var(--sp-5);
   border-top: 1px solid var(--rule);
+}
+.home + .site-footer .footer-base {
+  margin-top: clamp(var(--sp-6), 3.2vh, var(--sp-10));
 }
 .footer-legal {
   flex: 1;
@@ -119,6 +123,7 @@
     gap: var(--sp-10);
   }
   .footer-links {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     width: 100%;
   }
 }

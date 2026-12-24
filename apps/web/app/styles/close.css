@@ -4,15 +4,19 @@
  * there (footer.css). A crowd of ghosts comes up over the horizon (home/Crowd.tsx).
  */
 .close {
-  /* A ghost of the crowd, and the white over the horizon that they come up into. */
-  --g: clamp(58px, 10.4vw, 188px);
+  /*
+   * A ghost of the crowd, and the white over the horizon that they come up into. With the page's
+   * foot the close is no taller than a window, so at the end of the page they are always in it.
+   */
+  --g: clamp(58px, min(10vw, 11.2vh), 176px);
+  --t-9: clamp(52px, min(9.4vw, 10.4vh), 152px);
   position: relative;
   margin-top: var(--s-section);
   padding-top: var(--g);
 }
 .close-field {
   position: relative;
-  padding-block: clamp(var(--sp-14), 7.4vw, var(--sp-32)) var(--sp-6);
+  padding-block: clamp(var(--sp-10), min(6.2vw, 5.2vh), var(--sp-24)) var(--sp-4);
   background: var(--s-block);
   text-align: center;
 }
@@ -29,14 +33,14 @@
   display: block;
 }
 .close-copy > .lead {
-  margin: var(--sp-6) auto 0;
+  margin: var(--sp-5) auto 0;
   color: var(--s-ink);
   font-size: var(--t-5);
   line-height: var(--l-5);
 }
 .close-actions {
   width: fit-content;
-  margin: var(--sp-7) auto 0;
+  margin: var(--sp-6) auto 0;
 }
 
 /*
@@ -71,7 +75,7 @@
   translate: 0 116%;
 }
 .crowd-spot[data-pose="peek"] > .g-ghost {
-  translate: 0 60%;
+  translate: 0 55%;
 }
 .crowd-spot[data-pose="tall"] > .g-ghost {
   translate: 0 7%;
@@ -100,7 +104,7 @@
 
 /* Every installer, in white on the field. */
 .close .expand {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
 }
 .close .expand > summary {
   width: fit-content;
@@ -148,6 +152,11 @@
   gap: var(--sp-2);
   margin-top: auto;
   padding-top: var(--sp-6);
+}
+/* Solid on the white of a card. */
+.system .btn-quiet {
+  background-color: var(--s-stage);
+  box-shadow: none;
 }
 .systems-more {
   display: flex;

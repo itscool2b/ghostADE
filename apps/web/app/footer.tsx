@@ -1,5 +1,6 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
 import { useLocation } from "react-router";
+import { usePlatform } from "./platform";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
@@ -51,6 +52,7 @@ const CLOSED = /^\/(download)?$/;
  */
 export function SiteFooter() {
   const path = useLocation().pathname.replace(/(?!^)\/+$/, "");
+  const platform = usePlatform();
   return (
     <footer className="site-footer">
       <div className="wrap">
@@ -58,7 +60,7 @@ export function SiteFooter() {
           <div className="footer-call">
             <p className="heading">Bring your agents together.</p>
             <a className="btn btn-primary" href="/download">
-              Download Ghost
+              {platform ? `Download for ${platform}` : "Download Ghost"}
             </a>
           </div>
         )}

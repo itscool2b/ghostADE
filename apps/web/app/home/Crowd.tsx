@@ -1,16 +1,16 @@
 import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { type CSSProperties, type RefObject, useEffect, useRef } from "react";
-import { usePageVisible, useReducedMotion } from "../motion";
+import { useReducedMotion } from "../motion";
 import { pause } from "./pause";
 import { settle } from "./Thread";
 
-/** How far one stands out of the blue: gone, its eyes over the edge, as it likes, or all the way. */
+/** How far one stands out of the blue: gone, its eyes over the edge, as it likes, on tiptoe, over it. */
 type Pose = "down" | "peek" | "up" | "tall" | "out";
 
 /**
  * Who stands along the horizon, from the left: how large, how deep in the blue (a share of its
- * height), and how it stands in print. The ones on the right look to the left, at the button. A
- * narrow window has no room for two of them.
+ * height, enough to cover its hem), and how it stands in print. The ones on the right look to the
+ * left, at the button. A narrow window has no room for two of them.
  */
 const CROWD: readonly {
   readonly size: number;
@@ -19,20 +19,24 @@ const CROWD: readonly {
   readonly left?: boolean;
   readonly wide?: boolean;
 }[] = [
-  { size: 0.78, deep: 30, rest: "up" },
-  { size: 1.1, deep: 34, rest: "up" },
-  { size: 0.86, deep: 26, rest: "peek", wide: true },
-  { size: 1.4, deep: 32, rest: "up" },
-  { size: 0.9, deep: 38, rest: "up", left: true, wide: true },
-  { size: 1.16, deep: 30, rest: "peek", left: true },
-  { size: 0.8, deep: 24, rest: "up", left: true },
+  { size: 0.8, deep: 36, rest: "up" },
+  { size: 1.12, deep: 34, rest: "up" },
+  { size: 0.86, deep: 33, rest: "peek", wide: true },
+  { size: 1.42, deep: 33, rest: "up" },
+  { size: 0.92, deep: 37, rest: "up", left: true, wide: true },
+  { size: 1.16, deep: 34, rest: "peek", left: true },
+  { size: 0.82, deep: 33, rest: "up", left: true },
 ];
 const MIDDLE = (CROWD.length - 1) / 2;
-
 /** Places from the middle of the row outward. */
 const OUTWARD = CROWD.map((_, i) => i).sort((a, b) => Math.abs(a - MIDDLE) - Math.abs(b - MIDDLE));
+/** Whose turn it is, over and over: never twice near the same place. */
+const TURNS = [1, 5, 3, 0, 6, 2, 4];
 
-/** The same luck every time, so a film of it can be taken twice. */
+/** How long they are gone once the button is pressed, in ms: a reader who is still here gets them back. */
+const AWAY = 1900;
+
+/** One thing or another, the same every time, so a film of it can be taken twice. */
 function luck(seed: number) {
   let state = seed >>> 0;
   return (below: number) => {
@@ -45,14 +49,16 @@ function luck(seed: number) {
 function direct(
   spots: readonly HTMLElement[],
   ghosts: readonly (GhostHandle | null)[],
-  call: HTMLElement,
+  button: HTMLElement,
 ) {
-  const next = luck(11);
+  const some = luck(11);
   let show = new AbortController();
   /** Popped out of the air, and not back yet. */
   const gone = new Set<number>();
-  /** In the middle of something of its own. */
-  const busy = new Set<number>();
+  /** Who is in the middle of something of its own, and whether a hand on one of them counts. */
+  let busy = new Set<number>();
+  let shows = false;
+  /** Those a window this wide has room for. */
   const here = () => spots.flatMap((spot, i) => (spot.offsetWidth ? [i] : []));
   const pose = (i: number, how: Pose) => spots[i]?.setAttribute("data-pose", how);
   /** Takes its place under the horizon without being seen on the way there. */
@@ -66,16 +72,9 @@ function direct(
     spot.getBoundingClientRect();
     spot.removeAttribute("data-jump");
   };
-  const wave = async (each: (i: number) => void, apart: number, over: AbortSignal) => {
-    const places = here();
-    for (const i of OUTWARD.filter((place) => places.includes(place))) {
-      each(i);
-      await pause(apart, over);
-    }
-  };
-  const stand = (i: number) => {
+  const stand = (i: number, how: Pose = "up") => {
     if (gone.has(i)) under(i);
-    pose(i, "up");
+    pose(i, how);
   };
   /** Up, with a little give when it gets there. */
   const up = async (i: number, over: AbortSignal) => {
@@ -83,157 +82,188 @@ function direct(
     await pause(300, over);
     ghosts[i]?.land();
   };
+  /** One after another, from the middle outward. */
+  const wave = async (each: (i: number) => void, apart: number, over: AbortSignal) => {
+    const places = here();
+    for (const i of OUTWARD) {
+      if (!places.includes(i)) continue;
+      each(i);
+      await pause(apart, over);
+    }
+  };
+  /** The one beside it, on the side with more of them. */
+  const beside = (i: number) => {
+    const places = here();
+    const at = places.indexOf(i);
+    return places[at < places.length / 2 ? at + 1 : at - 1] ?? i;
+  };
+  const watch = (i: number, other: number, seconds: number) =>
+    ghosts[i]?.watch(spots[other] as Element, seconds);
 
-  const acts: readonly ((i: number, over: AbortSignal) => Promise<void>)[] = [
-    // Leaps out of the blue, twirls over it, and drops back in. The others look.
+  type Act = (i: number, over: AbortSignal) => Promise<void>;
+  const tricks: readonly Act[] = [
+    // Leaps out of the blue, twirls over it and drops back in. The rest look, and one is glad.
     async (i, over) => {
-      for (const other of here()) if (other !== i) ghosts[other]?.watch(spots[i] as Element, 1.9);
+      for (const other of here()) if (other !== i) watch(other, i, 1.8);
       pose(i, "out");
       await pause(130, over);
       await ghosts[i]?.twirl();
-      if (over.aborted) return;
-      await up(i, over);
-      ghosts[here().find((other) => other > i) ?? i - 1]?.cheer();
-    },
-    // Ducks, and is back.
-    async (i, over) => {
-      pose(i, "down");
-      await pause(620 + next(500), over);
-      await up(i, over);
-    },
-    // Only its eyes over the edge for a moment.
-    async (i, over) => {
-      pose(i, "peek");
-      await pause(1300, over);
+      if (!over.aborted) ghosts[beside(i)]?.cheer();
       await up(i, over);
     },
     // Pops out of the air, and comes up out of the blue again.
     async (i, over) => {
       pose(i, "out");
-      await pause(130, over);
+      await pause(150, over);
       gone.add(i);
       await ghosts[i]?.vanish();
-      await pause(420, over);
+      watch(beside(i), i, 1.2);
+      await pause(700, over);
+      stand(i, "peek");
+      await pause(620, over);
       await up(i, over);
     },
-    // Two of them look at each other, and one is glad about it.
+    // Two of them look at each other, and both are glad about it.
     async (i, over) => {
-      const other = here().find((place) => place > i) ?? here().at(-2) ?? i;
-      ghosts[i]?.watch(spots[other] as Element, 1.6);
-      ghosts[other]?.watch(spots[i] as Element, 1.6);
-      await pause(500, over);
+      const other = beside(i);
+      watch(i, other, 1.7);
+      watch(other, i, 1.7);
+      await pause(520, over);
       ghosts[i]?.cheer();
+      await pause(260, over);
+      ghosts[other]?.cheer();
       await pause(1100, over);
     },
   ];
+  const gestures: readonly Act[] = [
+    // Ducks, and is back.
+    async (i, over) => {
+      pose(i, "down");
+      await pause(520 + some(480), over);
+      await up(i, over);
+    },
+    // On tiptoe for a moment.
+    async (i, over) => {
+      pose(i, "tall");
+      await pause(1100, over);
+      await up(i, over);
+    },
+    // Only its eyes over the edge.
+    async (i, over) => {
+      pose(i, "peek");
+      await pause(1200, over);
+      await up(i, over);
+    },
+  ];
 
-  /** One thing after another, never two by the same one in a row. */
-  const live = async (over: AbortSignal) => {
-    let last = -1;
-    for (let turn = 0; ; turn += 1) {
-      await pause(900 + next(1300), over);
-      const free = here().filter((i) => i !== last && !busy.has(i));
-      const who = free[next(free.length)];
-      if (who === undefined) continue;
-      last = who;
-      busy.add(who);
-      await acts[turn % acts.length]?.(who, over).finally(() => busy.delete(who));
+  /** One thing after another for as long as they are left alone, by those who are not busy. */
+  const acts = async (all: readonly Act[], from: number, rest: number, over: AbortSignal) => {
+    const taken = busy;
+    for (let turn = from; ; turn += 1) {
+      await pause(rest + some(rest), over);
+      const places = here();
+      const who = TURNS[turn % TURNS.length] as number;
+      if (!places.includes(who) || taken.has(who)) continue;
+      taken.add(who);
+      await all[turn % all.length]?.(who, over).finally(() => taken.delete(who));
     }
   };
+  const live = (over: AbortSignal) => {
+    shows = true;
+    return Promise.all([acts(tricks, 0, 1500, over), acts(gestures, 3, 850, over)]);
+  };
   /** Ends what is going on, and starts something else. */
-  const go = (what: (over: AbortSignal) => Promise<void>) => {
+  const go = (what: (over: AbortSignal) => Promise<unknown>) => {
     show.abort();
     show = new AbortController();
-    busy.clear();
+    busy = new Set();
+    shows = false;
     what(show.signal).catch(() => {});
   };
 
   /** First their eyes come up over the horizon, then all of them. */
-  const arrive = () =>
+  const arrive = (late = 0) =>
     go(async (over) => {
+      await pause(late, over);
       for (const i of here()) under(i);
       await pause(60, over);
       await wave((i) => pose(i, "peek"), 90, over);
-      await pause(520, over);
+      await pause(480, over);
       await wave((i) => void up(i, over).catch(() => {}), 70, over);
       await live(over);
     });
-  /** A hand on the button: they all come up to see. */
-  const called = () =>
-    go(async (over) => {
-      await wave(
-        (i) => {
-          stand(i);
-          pose(i, "tall");
-          ghosts[i]?.watch(call, 60);
-        },
-        34,
-        over,
-      );
-      await pause(160, over);
-      await wave((i) => ghosts[i]?.cheer(), 90, over);
-    });
-  const settled = () =>
-    go(async (over) => {
-      for (const i of here()) ghosts[i]?.watch(call, 0.6);
-      await wave(stand, 40, over);
-      await live(over);
-    });
-  /** The button is pressed: off they go, and they are back if the reader still is. */
-  const pressed = () =>
-    go(async (over) => {
-      await wave(
-        (i) => {
-          if (gone.has(i)) return;
-          gone.add(i);
-          void ghosts[i]?.vanish();
-        },
-        42,
-        over,
-      );
-      await pause(1900, over);
-      arrive();
-    });
-  /** A hand on one of them: it ducks until the hand has gone. */
-  const shy = (i: number, over = show.signal) => {
-    if (busy.has(i) || gone.has(i)) return;
-    busy.add(i);
-    pose(i, "down");
-    const back = async () => {
-      await pause(700, over);
-      await up(i, over);
-    };
-    spots[i]?.addEventListener(
-      "pointerleave",
-      () =>
-        void back()
+  return {
+    arrive,
+    /** A hand on the button: they are all up on their toes to see, and glad. */
+    called: () =>
+      go(async (over) => {
+        await wave(
+          (i) => {
+            stand(i, "tall");
+            ghosts[i]?.watch(button, 60);
+          },
+          34,
+          over,
+        );
+        await pause(140, over);
+        await wave((i) => ghosts[i]?.cheer(), 90, over);
+      }),
+    /** It has gone again. */
+    left: () =>
+      go(async (over) => {
+        for (const i of here()) ghosts[i]?.watch(button, 0.5);
+        await wave(stand, 40, over);
+        await live(over);
+      }),
+    /** The button is pressed: off they go, each in a burst of stars. */
+    pressed: () =>
+      go(async (over) => {
+        await wave(
+          (i) => {
+            if (gone.has(i)) return;
+            gone.add(i);
+            void ghosts[i]?.vanish();
+          },
+          42,
+          over,
+        );
+        await pause(AWAY, over);
+        arrive();
+      }),
+    /** A hand on one of them: it ducks until the hand has gone. */
+    shy: (i: number) => {
+      const [taken, over] = [busy, show.signal];
+      if (!shows || taken.has(i) || gone.has(i)) return;
+      taken.add(i);
+      pose(i, "down");
+      const back = () =>
+        pause(600, over)
+          .then(() => up(i, over))
           .catch(() => {})
-          .finally(() => busy.delete(i)),
-      { once: true },
-    );
+          .finally(() => taken.delete(i));
+      spots[i]?.addEventListener("pointerleave", back, { once: true });
+    },
+    stop: () => show.abort(),
   };
-  return { arrive, called, settled, pressed, shy, stop: () => show.abort() };
 }
 
 /**
  * The crowd at the end of the page: ghosts along the horizon of the blue they are made of, each with
- * a life of its own. They come up when the reader gets there, duck, twirl and pop in and out, all
- * rise for a hand on the button in `call`, and twirl away when it is pressed. In print, and where
- * motion is not welcome, they stand.
+ * a life of its own. They come up when the reader gets there, duck, twirl and pop in and out, rise
+ * for a hand on the button in `call`, and twirl away when it is pressed. In print, and where motion
+ * is not welcome, they stand.
  */
 export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
   const row = useRef<HTMLSpanElement>(null);
   const ghosts = useRef<(GhostHandle | null)[]>([]);
   const reduced = useReducedMotion();
-  const visible = usePageVisible();
-  const awake = !reduced && visible;
 
   useEffect(() => {
     const node = row.current;
     if (!node || reduced) return;
     // The page's one ghost leaves the reader to the crowd once they are here (Thread).
     return settle(node, {
-      ghost: () => ghosts.current[Math.round(MIDDLE)] ?? null,
+      ghost: () => ghosts.current[MIDDLE] ?? null,
       enter: () => {},
       leave: async () => {},
     });
@@ -242,46 +272,67 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
   useEffect(() => {
     const node = row.current;
     const button = call.current;
-    if (!node || !button || !awake || typeof IntersectionObserver === "undefined") return;
+    if (!node || !button || reduced) return;
+    if (typeof IntersectionObserver === "undefined") return;
     const spots = Array.from(node.querySelectorAll<HTMLElement>(".crowd-spot"));
     const crowd = direct(spots, ghosts.current, button);
     const over = new AbortController();
     const on = { signal: over.signal, passive: true } as const;
+    /** Whether their horizon is in the window, and whether the button has just been pressed. */
     let there = false;
-    /** Nobody sees them until the horizon is in the window. */
+    let held = false;
+    let turning: ReturnType<typeof setTimeout> | undefined;
+    /** Under the horizon, where they can turn round unseen: the printed ones are only mirrored. */
     const hide = () => {
       crowd.stop();
-      for (const [i, spot] of spots.entries()) {
-        spot.setAttribute("data-pose", "down");
-        ghosts.current[i]?.face(CROWD[i]?.left ? -1 : 1);
-      }
+      for (const spot of spots) spot.setAttribute("data-pose", "down");
+      if (node.hasAttribute("data-awake")) return;
+      turning = setTimeout(() => {
+        node.setAttribute("data-awake", "");
+        for (const [i, who] of CROWD.entries()) ghosts.current[i]?.face(who.left ? -1 : 1);
+      }, 280);
     };
-    node.setAttribute("data-awake", "");
     hide();
     const seen = new IntersectionObserver(
       (entries) => {
         const now = entries.at(-1)?.isIntersecting ?? false;
         if (now === there) return;
         there = now;
-        if (there) crowd.arrive();
+        if (there) crowd.arrive(node.hasAttribute("data-awake") ? 0 : 640);
         else hide();
       },
       { rootMargin: "0px 0px -12% 0px" },
     );
     seen.observe(node);
-    let held = false;
-    button.addEventListener("pointerenter", () => there && crowd.called(), on);
-    button.addEventListener("pointerleave", () => there && !held && crowd.settled(), on);
-    button.addEventListener("focusin", () => there && crowd.called(), on);
-    button.addEventListener("focusout", () => there && !held && crowd.settled(), on);
+
+    // They wait where they are while the page is out of sight.
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) crowd.stop();
+        else if (there) crowd.left();
+      },
+      on,
+    );
+    const called = () => there && !held && crowd.called();
+    const left = () => there && !held && crowd.left();
     const press = (event: Event) => {
       if (!there || held || !(event.target as Element).closest("a")) return;
       held = true;
       crowd.pressed();
       setTimeout(() => {
         held = false;
-      }, 2000);
+      }, AWAY);
     };
+    button.addEventListener("pointerenter", called, on);
+    button.addEventListener("pointerleave", left, on);
+    button.addEventListener(
+      "focusin",
+      (event) => (event.target as Element).matches(":focus-visible") && called(),
+      on,
+    );
+    button.addEventListener("focusout", left, on);
+    // A finger may only be on its way down the page; a click also comes from the keyboard.
     button.addEventListener(
       "pointerdown",
       (event) => event.pointerType === "mouse" && event.button === 0 && press(event),
@@ -292,13 +343,14 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
       spot.addEventListener("pointerenter", () => there && !held && crowd.shy(i), on);
     return () => {
       over.abort();
+      clearTimeout(turning);
       seen.disconnect();
       crowd.stop();
       node.removeAttribute("data-awake");
       for (const [i, spot] of spots.entries())
         spot.setAttribute("data-pose", CROWD[i]?.rest ?? "up");
     };
-  }, [awake, call]);
+  }, [reduced, call]);
 
   return (
     <span className="perch crowd" ref={row} data-perch="" data-own="" aria-hidden="true">

@@ -134,7 +134,7 @@ export function SiteHeader() {
     if (!header || typeof IntersectionObserver === "undefined") return;
     // The installer list only marks a primary file after it knows the visitor's platform.
     if (path === "/download" && !platform) return;
-    const actions = document.querySelectorAll("main .btn-primary");
+    const actions = document.querySelectorAll("main .btn-primary, .footer-call .btn");
     if (!actions.length) {
       setInBody(false);
       return;
