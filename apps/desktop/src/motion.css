@@ -118,6 +118,7 @@
  * goes to the page itself meanwhile, and the ghost stays in the picture instead of flying.
  */
 :root[data-turn]::view-transition {
+  background: var(--turn-ground, transparent);
   pointer-events: none;
 }
 

@@ -78,8 +78,9 @@ const milliseconds = (value: string) =>
 /**
  * Paints a look by calling `change`, turning the window to it where that is welcome. Settles once
  * the window shows it whole; painting the same look again settles with the turn that is on its way.
+ * `ahead` says that the window behind the page has followed the choice already.
  */
-export function turn(to: Look, change: () => void): Promise<void> {
+export function turn(to: Look, change: () => void, ahead = false): Promise<void> {
   // The last look asked for before the page changes is the one this turn uncovers.
   if (waiting) {
     waiting = change;
@@ -105,6 +106,9 @@ export function turn(to: Look, change: () => void): Promise<void> {
   const easing = style.getPropertyValue("--g-ease").trim();
   waiting = change;
   root.dataset.turn = kind;
+  // Light is behind a dark page on glass by now: the picture of the old look keeps a ground of its own.
+  if (ahead && kind === "grow" && appearance === "dark" && glass !== "none")
+    root.style.setProperty("--turn-ground", style.getPropertyValue("--g-window"));
   const transition = start.call(document, () => {
     const last = waiting;
     waiting = null;
@@ -137,6 +141,7 @@ export function turn(to: Look, change: () => void): Promise<void> {
   const over = () => {
     running = null;
     delete root.dataset.turn;
+    root.style.removeProperty("--turn-ground");
   };
   shown = transition.finished.then(over, over);
   return shown;

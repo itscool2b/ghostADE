@@ -200,10 +200,12 @@ export function setAppearancePreference(preference: AppearancePreference): void 
  */
 export function setLook(appearance: AppearancePreference, next: ThemePreference): Promise<void> {
   initializeAppearance();
-  return turn({ appearance: resolve(appearance), theme: next }, () => {
+  const change = () => {
     setAppearancePreference(appearance);
     setThemePreference(next);
-  });
+  };
+  // What System means is known only once the window follows it, so there the window goes first.
+  return turn({ appearance: resolve(appearance), theme: next }, change, appearance === "system");
 }
 
 /**

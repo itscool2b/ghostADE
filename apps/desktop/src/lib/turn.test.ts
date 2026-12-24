@@ -42,11 +42,11 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
   const skipTransition = vi.fn(() => ends.shift()?.());
   const root = {
     dataset: { theme: "dark", glass } as Record<string, string>,
+    style: { setProperty: vi.fn(), removeProperty: vi.fn() },
     animate: vi.fn(),
   };
-  const style = {
-    getPropertyValue: (name: string) => (name === "--g-dur-ink" ? ink : "ease-out"),
-  };
+  const said: Record<string, string> = { "--g-dur-ink": ink, "--g-window": "#0b0d12" };
+  const style = { getPropertyValue: (name: string) => said[name] ?? "ease-out" };
   vi.stubGlobal("getComputedStyle", () => style);
   vi.stubGlobal("window", {
     innerWidth: 300,
@@ -127,6 +127,26 @@ describe("the window turning", () => {
     );
     // Controls ease again once the new look has been drawn.
     expect(root.dataset.turning).toBeUndefined();
+  });
+
+  it("gives a dark page its own ground when the light window is already behind its glass", async () => {
+    const ground = ["--turn-ground", "#0b0d12"];
+    const choose = async (glass: string, to: ReturnType<typeof look>, ahead: boolean) => {
+      const { turn, press, shoot, finish, root } = await page({ glass });
+      press();
+      const turned = turn(to, () => {}, ahead);
+      shoot();
+      finish();
+      await turned;
+      return root.style;
+    };
+    const system = await choose("mica", look("light"), true);
+    expect(system.setProperty.mock.calls).toEqual([ground]);
+    expect(system.removeProperty).toHaveBeenCalledWith("--turn-ground");
+    // An explicit light look has the window wait, and without glass nothing is behind the page.
+    expect((await choose("mica", look("light"), false)).setProperty).not.toHaveBeenCalled();
+    expect((await choose("none", look("light"), true)).setProperty).not.toHaveBeenCalled();
+    expect((await choose("mica", look("dark", "claude"), true)).setProperty).not.toHaveBeenCalled();
   });
 
   it("uncovers the last look asked for before the page changed", async () => {
