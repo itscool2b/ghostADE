@@ -57,6 +57,7 @@ const ABSENT_HERE = new Set(["run"]);
 /** In the smallest window these two cards go without their scene, so as to keep off their box. */
 const COMPACT_WHEN_SMALL = new Set(["agents", "first-message"]);
 const LARGE = { width: 1440, height: 900 };
+const USUAL = { width: 1280, height: 800 };
 const SMALL = { width: 960, height: 640 };
 const NOTHING_DONE = { sent: 0, started: 0, stopped: 0, created: 0, shells: 0 };
 
@@ -310,11 +311,8 @@ function holds(state, what) {
 /* ---------------------------------------------------------------------------- the parts */
 
 /** Offered, then flown whole, by the keyboard and the buttons, in one appearance. */
-async function flight(browser, label, theme) {
-  const t = await visit(browser, label, {
-    look: { colorScheme: theme },
-    fixture: "&offer",
-  });
+async function flight(browser, label, look) {
+  const t = await visit(browser, label, { look, fixture: "&offer" });
   const { page, what, offer, chooser, next } = t;
 
   // Offered, never started: the card waits over the ghost on the sidebar's logo.
@@ -544,9 +542,45 @@ async function rules(browser, label) {
   await t.close();
 }
 
+/** What a try opened can be seen: neither the card nor the ghost is over it. */
+async function leaves(page, what, stop, opened) {
+  const box = await opened.evaluate((node) => {
+    const { left, top, right, bottom } = node.getBoundingClientRect();
+    return { left, top, right, bottom };
+  });
+  const state = await page.evaluate(measure);
+  assert.equal(state.stop, stop, what(`${stop}: the tour waits while you look at it`));
+  for (const part of ["card", "ghost"])
+    assert.ok(apart(state[part], box), what(`${stop}: the ${part} is off what you opened`));
+}
+
+/**
+ * The list of agents opened at its stop: the ghost and the card were beside where it would come, so
+ * neither is over it, and neither moves out of its way.
+ */
+async function openAgents({ page, control, what }) {
+  const before = await page.evaluate(measure);
+  await control("agents").locator("summary").click();
+  const list = control("agents").locator(".chat-popover-panel");
+  await list.waitFor();
+  await page.waitForFunction(() =>
+    /Pick one/.test(document.querySelector(".tour-step")?.textContent ?? ""),
+  );
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(measure);
+  await leaves(page, what, "agents", list);
+  for (const part of ["card", "ghost"])
+    assert.ok(
+      Math.hypot(after[part].left - before[part].left, after[part].bottom - before[part].bottom) <
+        24,
+      what(`agents: the ${part} keeps its place as the list opens`),
+    );
+  assert.ok(apart(after.card, after.whole), what("agents: the card is off the message box"));
+}
+
 /** Everything a card asks for, done as a person would. The tour goes on by itself after each. */
 async function tries(browser, label) {
-  const t = await visit(browser, label, { fixture: "&go" });
+  const t = await visit(browser, label, { look: { viewport: USUAL }, fixture: "&go" });
   const { page, what, chooser } = t;
   const message = page.getByTestId("new-chat-message");
   /** What a stop asks, before anything is done about it. */
@@ -569,25 +603,10 @@ async function tries(browser, label) {
   await t.did("new-chat");
   assert.equal(await page.getByTestId("new-chat").isVisible(), true, what("New chat opened"));
 
-  // The list of agents: the card is beside the message box, and never over what opens.
   await asked("agents", /Open the list of agents/);
-  await t.control("agents").locator("summary").click();
-  const list = t.control("agents").locator(".chat-popover-panel");
-  await list.waitFor();
-  await page.waitForFunction(() =>
-    /Pick one/.test(document.querySelector(".tour-step")?.textContent ?? ""),
-  );
-  await page.waitForTimeout(500);
-  const open = await page.evaluate(measure);
-  const listed = await list.evaluate((node) => {
-    const { left, top, right, bottom } = node.getBoundingClientRect();
-    return { left, top, right, bottom };
-  });
-  assert.equal(open.asks.done, false, what("agents: opened is only half of it"));
-  for (const part of ["card", "ghost"])
-    assert.ok(apart(open[part], listed), what(`agents: the ${part} is off the list it asked for`));
-  assert.ok(apart(open.card, open.whole), what("agents: the card is off the message box"));
-  await list.locator(".new-chat-agent", { hasText: "Codex" }).click();
+  await openAgents(t);
+  assert.equal((await t.asks()).done, false, what("agents: opened is only half of it"));
+  await t.control("agents").locator(".new-chat-agent", { hasText: "Codex" }).click();
   await t.did("agents");
 
   // The first prompt: an example writes itself, and Enter sends nothing.
@@ -617,6 +636,8 @@ async function tries(browser, label) {
   assert.equal(await t.chat(), "tour-checkout", what("the first chat stands for them all"));
   await page.getByTestId("chat-view-terminal").click();
   await page.getByTestId("terminal-rehearsal").waitFor();
+  await page.waitForTimeout(600);
+  await leaves(page, what, "chat-view", page.locator(".terminal-rehearsal-words"));
   assert.equal(
     await page.getByTestId("terminal-chat").count(),
     0,
@@ -636,6 +657,8 @@ async function tries(browser, label) {
   await globe.click();
   await t.did("browser");
   assert.equal(await page.locator(".browser-panel").isVisible(), true, what("the browser opened"));
+  await page.waitForTimeout(600);
+  await leaves(page, what, "browser", page.locator(".browser-panel"));
   // From the page to its divider it stays open, and the light goes on to the divider itself.
   const divider = await t.stand("browser-divider");
   holds(divider, what);
@@ -644,6 +667,7 @@ async function tries(browser, label) {
     "browser-divider",
     what("with the browser open the divider itself is the control"),
   );
+  await leaves(page, what, "browser-divider", page.locator(".browser-panel"));
   await page.keyboard.press("ArrowRight");
   await t.at("device");
   assert.equal(
@@ -661,6 +685,8 @@ async function tries(browser, label) {
   await t.did("terminal");
   await page.waitForFunction(() => window.tourFixture.acts().shells === 1);
   await nothing("a shell", 1);
+  await page.waitForTimeout(400);
+  await leaves(page, what, "terminal", page.locator(".terminal-panel"));
   await t.at("changes");
   assert.equal(
     await shell.getAttribute("aria-expanded"),
@@ -1039,6 +1065,11 @@ async function small(browser, label) {
         true,
         what(`${stop}: all of the card shows`),
       );
+      if (stop === "agents") {
+        await openAgents(t);
+        await page.keyboard.press("Escape");
+        await t.did(stop);
+      }
       await t.next.click();
     }
     await chooser.waitFor();
@@ -1080,8 +1111,8 @@ async function still(browser, label) {
 }
 
 const PARTS = {
-  light: (browser, label) => flight(browser, label, "light"),
-  dark: (browser, label) => flight(browser, label, "dark"),
+  light: (browser, label) => flight(browser, label, { viewport: LARGE, colorScheme: "light" }),
+  dark: (browser, label) => flight(browser, label, { viewport: USUAL, colorScheme: "dark" }),
   tries,
   kept,
   rules,
