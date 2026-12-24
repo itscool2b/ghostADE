@@ -118,11 +118,16 @@ function parse(value: string, what: string): Rgba {
 
 const channel = (color: Rgba, shift: number) => (color.hex >> shift) & 255;
 
-/** CSS `color-mix(in srgb, a <amount>, b)` of two opaque colours, rounded to 8 bits. */
+/**
+ * CSS `color-mix(in srgb, a <amount>, b)` of two opaque colours, rounded to 8 bits. It is counted in
+ * fractions, as RGBA.swift counts it, so a channel that falls between two steps falls the same way.
+ */
 function mix(a: Rgba, amount: number, b: Rgba): Rgba {
   if (a.alpha !== 1 || b.alpha !== 1) throw new Error("mix: only opaque colours");
   const [r, g, bl] = [16, 8, 0].map((shift) =>
-    Math.round(channel(a, shift) * amount + channel(b, shift) * (1 - amount)),
+    Math.round(
+      ((channel(a, shift) / 255) * amount + (channel(b, shift) / 255) * (1 - amount)) * 255,
+    ),
   );
   return { hex: ((r ?? 0) << 16) | ((g ?? 0) << 8) | (bl ?? 0), alpha: 1 };
 }
@@ -211,11 +216,22 @@ const FIELDS: readonly Field[] = [
   field("hover", "hover", "A solid row under the pointer (`--g-hover`)."),
   field("selected", "selected", "A solid selected row (`--g-selected`)."),
   field("green", "green", "Success. The same in every theme (`--g-green`)."),
+  field(
+    "greenLine",
+    "green-line",
+    "Success as a dot, a bar or a thin line, deep enough to be seen (`--g-green-line`).",
+  ),
   field("greenTint", "green-tint", "A success card's fill (`--g-green-tint`)."),
   field("red", "red", "Failure and destructive actions (`--g-red`)."),
+  field("redLine", "red-line", "Failure as a dot, a bar or a thin line (`--g-red-line`)."),
   field("redHover", "red-hover", "A destructive control under the pointer (`--g-red-hover`)."),
   field("redTint", "red-tint", "An error card's fill (`--g-red-tint`)."),
   field("amber", "warning", "Caution: away, waiting (`--g-warning`)."),
+  field(
+    "amberLine",
+    "warning-line",
+    "Caution as a dot, a bar or a thin line (`--g-warning-line`).",
+  ),
   field("amberTint", "warning-tint", "A caution card's fill (`--g-warning-tint`)."),
   field("onDanger", "on-danger", "The label on a red fill (`--g-on-danger`)."),
   field("inkCard", "glass-card", "Ink ladder: a card's faint fill (`--g-glass-card`)."),
