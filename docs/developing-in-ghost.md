@@ -194,8 +194,9 @@ choosing an agent, a first prompt and Search. After them come three chapters, Ag
 Organizing, and each goes on where it was left. Take the tour, in Settings under General and in the
 command palette, opens the list of chapters with the introduction in it. The window stays usable
 under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
-wherever nothing else wants the key. Under reduced motion the ghost stands beside each control at
-once and the scenes are still.
+wherever nothing else wants the key. The tour holds the keyboard from the first stop to the last, so
+nothing pressed at a card reaches the chat. Under reduced motion the ghost stands beside each
+control at once and the scenes are still.
 
 **Every feature with a UI adds its stop to the tour in the same pull request** (owner,
 22 November 2026).
@@ -210,7 +211,8 @@ once and the scenes are still.
    Set the `side` the ghost stands on and write a short title and one or two plain sentences.
 3. Draw its scene in `apps/desktop/src/components/tour/scenes/`, out of the parts in `kit.tsx`:
    four to eleven seconds of the app at work, told as named moments, one of which is the still
-   picture. `?preview=scenes&only=<id>` plays it by itself. A stop without a scene fails the tests.
+   picture. Nothing in it fades over something else: `grows` opens a part out of what was pressed.
+   `?preview=scenes&only=<id>` plays it by itself. A stop without a scene fails the tests.
 4. Where doing the thing is safe, ask for it: `try` holds the words, and
    `components/tour/tries.ts` what counts as done and what is put back after. The tour never
    presses anything for the person. Nothing it asks for may send a message, start an agent or
@@ -232,20 +234,20 @@ step a card asks for is done on the real control, with nothing sent and no agent
 open is put back, and what a person did stays. It fails when a control of the sidebar or of the
 chat's header has neither a stop nor a reason; a new surface that should be held to the same rule is
 added to its list of controls. `--only tries,keys` runs some of its parts, `--engines chromium`
-one engine.
+one engine. `?preview=tour&run` has a chat with a Run button, and `&full` one full of words.
 
 How it is built, in `components/tour/`: `useTour.ts` says when the tour is offered, what a flight
 brings up in the window and what its end puts back. `Tour.tsx` holds the offer, the chapters and the
 layer over the window, `Flight.tsx` goes from stop to stop, and `StopCard.tsx` is a stop's card.
 `stage.ts` moves the light, the ghost and the card together, a frame at a time, and `sight.ts` reads
 where a control is and what it has opened. `lib/tour/stand.ts` is where the ghost and the card
-stand, tested without a window: off the control, the box it is part of and the list a step asks to
-have opened, whose size `sight.ts` knows beforehand, so nothing moves as it opens. How the ghost
-flies is the design system's (`ghostFlier` in `packages/ui`). The stops a profile has seen are
-`tour_seen` in its setup preferences (`crates/ghost-core/src/onboarding.rs`), which accepts only
-stop names and only ever grows. How far each chapter was walked is kept on the computer, for each
-profile (`lib/tour/progress.ts`). Setup hands the ghost to the tour where it last stood
-(`lib/tour/handover.ts`).
+stand, tested without a window: off the control, the box it is part of, the words near by and the
+list a step asks to have opened, whose size `sight.ts` knows beforehand, so nothing moves as it
+opens. A card stays in its control's pane. How the ghost flies is the design system's (`ghostFlier`
+in `packages/ui`). The stops a profile has seen are `tour_seen` in its setup preferences
+(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. How far
+each chapter was walked is kept on the computer, for each profile (`lib/tour/progress.ts`). Setup
+hands the ghost to the tour where it last stood (`lib/tour/handover.ts`).
 
 ## Looks
 
@@ -287,6 +289,8 @@ Before a change that people can see is merged:
 6. **Every size.** The desktop from its smallest window (960 by 640) to a 4K screen, the website from
    320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
    Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
+   What a press brings (a review, a refusal, a result) comes into view by itself: `bringIntoView` in
+   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`.
 7. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
    are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
@@ -381,6 +385,15 @@ another folder to look at first. `apps/web/scripts/studio.mjs` is what they shar
 [website's README](../apps/web/README.md) says how the pages are built and checked. The Worker
 carries every public file inside itself, so there is a ceiling on them
 ([its README](../apps/web-worker/README.md)).
+
+Two things once cost it frames all the way down, and neither shows in the code that has it:
+
+- **A `:has()` on `main`, `body` or `html`** that is there to style something else
+  (`main:has(.btn) + footer`) makes Chromium style the whole page again at every small change below
+  it. A page says such a thing itself, with an attribute on its `main`: `data-layout` for its kind,
+  `data-acts` for a filled button of its own.
+- **Something heavy that fades in.** A browser draws nothing ahead that cannot be seen yet, so the
+  whole phone was drawn in the one frame its fade began. It rises solid now.
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.

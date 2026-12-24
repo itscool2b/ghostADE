@@ -112,7 +112,7 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 
 ### Drawings
 
-Where a whole page or list is empty, and at the head of Remote access, stands a drawing by hand: the thing the page is about in the boiling line, 160 by 96, with the ghost at home in it as its one spot of colour. The kit is `packages/ui/src/art`; the desktop's drawings are `components/art/Drawings.tsx`, styled by `art.css`.
+Where a whole page or list is empty, and at the head of Remote access, stands a drawing by hand: the thing the page is about in the boiling line, 132px wide, with the ghost at home in it as its one spot of colour. It is drawn on a field of 160 by 96, and the iPhone's copy is generated from it (`apps/ios/scripts/write-drawings.mts`). The kit is `packages/ui/src/art`; the desktop's drawings are `components/art/Drawings.tsx`, styled by `art.css`.
 
 Where the ghost looks over something, that thing hides its whole hem: a hem that shows by a hair reads as bitten. A drawing draws itself once as it arrives. Its lines boil only while what it shows is live, or under the hand. The words beside it say what it shows. It never stands in a row, a control or a list that has rows in it.
 
@@ -220,6 +220,7 @@ Organisation:
 - **A section** is a heading, at most one action beside it, and one card of rows.
 - **A row** is one thing: its name, at most one line under it, and one control. More than that opens in place or in a dialog.
 - **One button that acts** to a view.
+- **What a press brings is in view**, in the smallest window too: a review, a refusal, a result. It never lands under what was there before, out of sight.
 - **Text on the face stays short.** What explains folds under one line.
 - **Steps.** What shows a secret once, or asks for more than about five things, is stepped: one decision a step.
 - **Findable.** Every new row is in Settings' search, every new action in the command palette where it fits, and every new thing people see has its stop in the tour.
@@ -424,7 +425,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
 - **Loops** are few, share one clock, and stop when hidden or off screen. Nothing loops beside text that is being read.
-- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. What is on screen as the scripts come goes on standing, at the top of the page or in its middle, and only what lies below still arrives.
+- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. What is on screen as the scripts come goes on standing, at the top of the page or in its middle, and only what lies below still arrives. What is heavy, like the phone, rises solid and never fades in.
 - **Smooth is measured**: `node apps/desktop/scripts/measure-smooth.mjs` counts late frames in the app's busiest moments on a production build. It is run by hand on a quiet machine.
 
 Reduced motion, from the system or from Settings > Appearance, removes movement and duration, and every state stays clear without it. The website honours the system's setting while it changes. Preserve visible focus, native dialogs, accessible names, announced errors, contrast, zoom to 200% and reflow. High contrast draws the ghost in its own ink.
