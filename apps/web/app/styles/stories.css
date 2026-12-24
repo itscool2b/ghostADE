@@ -101,7 +101,8 @@
 .chapter-again:hover {
   background: var(--s-chosen);
 }
-.chapter:has(> :focus-visible) {
+.chapter:has(> :focus-visible),
+[data-keys] > .chapter:has(> :focus) {
   border-radius: var(--r-xs);
   outline: 2px solid var(--s-focus);
   outline-offset: var(--sp-2);

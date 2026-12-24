@@ -1,7 +1,7 @@
 import type { AgentBrandId } from "@ghost/ui";
 import { PixelLoader } from "@ghost/ui/graphite";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { type Chapter, useChapter } from "./Chapters";
+import { type Chapter, keys, useChapter } from "./Chapters";
 import { Glyph } from "./Glyph";
 import { Split } from "./Split";
 import { SpriteMark } from "./Sprite";
@@ -156,7 +156,7 @@ function NextScene() {
           </p>
         </div>
       </div>
-      <div className="sheet dock" role="radiogroup" aria-label="Who takes the next turn">
+      <div className="sheet dock" role="radiogroup" aria-label="Who takes the next turn" {...keys}>
         {DOCK.map(({ agent, name, short = name }) => (
           <label key={agent} data-hand={agent} data-grip="0.66 0.42">
             <input
@@ -247,7 +247,7 @@ function PlanScene() {
             data-hand="accept"
             data-gone={accepted ? "" : undefined}
           >
-            Accept and build with Claude Code
+            Accept and build<span className="wide">&nbsp;with Claude Code</span>
           </span>
           <span className="planned-built" {...part(accepted)}>
             <span className="ui-meter">

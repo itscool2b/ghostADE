@@ -1,6 +1,8 @@
 import {
   createContext,
   Fragment,
+  type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   useCallback,
   useContext,
@@ -224,6 +226,19 @@ export function Chapters({
   );
 }
 
+/**
+ * For a group of radios whose ring is drawn round something else: Safari forgets `:focus-visible`
+ * when an arrow goes from one to the next, so the group says that the keyboard is at work in it.
+ */
+export const keys = {
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+    event.currentTarget.dataset.keys = "";
+  },
+  onPointerDown: (event: PointerEvent<HTMLElement>) => {
+    delete event.currentTarget.dataset.keys;
+  },
+};
+
 /** The chapters to choose from. With `again` the one that has come to its end offers itself anew. */
 export function ChapterList({
   className = "",
@@ -238,6 +253,7 @@ export function ChapterList({
       className={`chapter-list ${className}`.trim()}
       role="radiogroup"
       aria-labelledby={`${id}-title`}
+      {...keys}
       // The keyboard has come to the list: it stays as it is until something is chosen.
       onFocus={(event) => {
         if (event.target.matches(":focus-visible")) hold();

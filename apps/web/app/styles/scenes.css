@@ -361,7 +361,8 @@
 .dock label:has(:checked) {
   background: var(--m-selected);
 }
-.dock label:has(:focus-visible) {
+.dock label:has(:focus-visible),
+.dock[data-keys] label:has(:focus) {
   outline: 2px solid var(--s-focus);
   outline-offset: 1px;
 }
