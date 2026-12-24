@@ -43,12 +43,12 @@ export function Numbers({
     <div className="numbers">
       <div className="numbers-bar">
         <Segmented label="Span" options={SPANS} value={span} onChange={setSpan} />
-        <p className="note numbers-span">
+        <p className="numbers-span">
           {shortDay(days[0] ?? "")} to {shortDay(days.at(-1) ?? "")}, US Eastern days
         </p>
         <button
           type="button"
-          className="btn btn-quiet btn-sm"
+          className="btn btn-quiet"
           aria-disabled={reloading || undefined}
           onClick={() => {
             if (reloading) return;
@@ -60,7 +60,7 @@ export function Numbers({
         </button>
       </div>
 
-      <div className="stats" aria-busy={reloading}>
+      <div className="admin-cards stats" aria-busy={reloading}>
         {site ? (
           <>
             <StatTile
@@ -98,17 +98,17 @@ export function Numbers({
       </div>
 
       {site ? (
-        <section className="numbers-section" aria-labelledby="numbers-app">
-          <h2 id="numbers-app" className="numbers-heading">
-            The app
-          </h2>
-          <p className="note numbers-lead">
-            Downloads through the site's buttons; copies of Ghost that ran on a day and copies
-            counting themselves for the first time, from copies with automatic update checks on. All
-            time: {plural(site.totals.download, ["download", "downloads"])},{" "}
-            {plural(site.totals.installed, ["new copy", "new copies"])}.
-          </p>
-          <div className="charts">
+        <section aria-labelledby="numbers-app">
+          <div className="part-top">
+            <h2 id="numbers-app">The app</h2>
+            <p>
+              Downloads through the site's buttons; copies of Ghost that ran on a day and copies
+              counting themselves for the first time, from copies with automatic update checks on.
+              All time: {plural(site.totals.download, ["download", "downloads"])},{" "}
+              {plural(site.totals.installed, ["new copy", "new copies"])}.
+            </p>
+          </div>
+          <div className="admin-cards">
             <Columns
               title="Downloads"
               unit={["download", "downloads"]}
@@ -127,8 +127,6 @@ export function Numbers({
               days={days}
               values={slice(site.installed)}
             />
-          </div>
-          <div className="rankings">
             <Ranking
               title="Downloads by system, last 30 days"
               shares={site.downloads_by_system}
@@ -147,23 +145,32 @@ export function Numbers({
           </div>
         </section>
       ) : (
-        <p className="note">The site's counts are not reachable from here.</p>
+        <p className="numbers-error" role="status">
+          The site's counts are not reachable from here.
+        </p>
       )}
 
-      <section className="numbers-section" aria-labelledby="numbers-site">
-        <h2 id="numbers-site" className="numbers-heading">
-          The site
-        </h2>
-        {traffic ? (
-          <>
-            <p className="note numbers-lead">
+      <section aria-labelledby="numbers-site">
+        <div className="part-top">
+          <h2 id="numbers-site">The site</h2>
+          {traffic ? (
+            <p>
               Cloudflare's own totals for onghost.dev, by UTC day. The site sets no cookie and runs
               no analytics script; these are what Cloudflare counts as it serves the site. In these{" "}
               {span} days: {size(sum(slice(traffic.bytes)))} served,{" "}
               {plural(sum(slice(traffic.requests)), ["request", "requests"])},{" "}
               {plural(sum(slice(traffic.threats)), ["threat", "threats"])} stopped.
             </p>
-            <div className="charts">
+          ) : null}
+        </div>
+        {stats.trafficError ? (
+          <p className="numbers-error" role="alert">
+            {stats.trafficError}
+          </p>
+        ) : null}
+        <div className="admin-cards" data-across="2">
+          {traffic ? (
+            <>
               <Columns
                 title="Page views"
                 unit={["page view", "page views"]}
@@ -176,55 +183,37 @@ export function Numbers({
                 days={days}
                 values={slice(traffic.visitors)}
               />
-            </div>
-            <div className="rankings">
               <Ranking
                 title="Requests by country, last 30 days"
                 shares={traffic.countries}
                 name={countryName}
               />
-            </div>
-          </>
-        ) : null}
-        {stats.trafficError ? (
-          <p className="note numbers-error" role="alert">
-            {stats.trafficError}
-          </p>
-        ) : null}
-        <Cloudflare connected={stats.cloudflare} onChange={onReload} />
+            </>
+          ) : null}
+          <Cloudflare connected={stats.cloudflare} onChange={onReload} />
+        </div>
       </section>
 
-      <section className="numbers-section" aria-labelledby="numbers-github">
-        <h2 id="numbers-github" className="numbers-heading">
-          GitHub
-        </h2>
+      <section aria-labelledby="numbers-github">
+        <div className="part-top">
+          <h2 id="numbers-github">GitHub</h2>
+          {stats.github ? (
+            <p>
+              Each release's files downloaded from GitHub (installers, and the packages installed
+              copies update from), and its update manifest read by installed copies while it was the
+              newest.
+            </p>
+          ) : null}
+        </div>
         {stats.github ? (
-          <>
-            <dl className="data-rows numbers-facts">
-              <div className="data-row">
-                <dt>Stars</dt>
-                <dd>{count(stats.github.stars)}</dd>
-              </div>
-              <div className="data-row">
-                <dt>Forks</dt>
-                <dd>{count(stats.github.forks)}</dd>
-              </div>
-              <div className="data-row">
-                <dt>Watching</dt>
-                <dd>{count(stats.github.watchers)}</dd>
-              </div>
-              <div className="data-row">
-                <dt>Open issues and pull requests</dt>
-                <dd>{count(stats.github.open_issues)}</dd>
-              </div>
-            </dl>
+          <div className="admin-cards" data-across="4">
+            <StatTile label="Stars" value={stats.github.stars} />
+            <StatTile label="Forks" value={stats.github.forks} />
+            <StatTile label="Watching" value={stats.github.watchers} />
+            <StatTile label="Open issues and PRs" value={stats.github.open_issues} />
             <div className="table-wrap">
               <table className="numbers-table">
-                <caption>
-                  Each release's files downloaded from GitHub (installers, and the packages
-                  installed copies update from), and its update manifest read by installed copies
-                  while it was the newest.
-                </caption>
+                <caption className="chart-title">Releases</caption>
                 <thead>
                   <tr>
                     <th scope="col">Release</th>
@@ -247,9 +236,9 @@ export function Numbers({
                 </tbody>
               </table>
             </div>
-          </>
+          </div>
         ) : (
-          <p className="note numbers-error" role="status">
+          <p className="numbers-error" role="status">
             {stats.githubError ?? "GitHub's numbers are not here yet."}
           </p>
         )}
@@ -291,13 +280,14 @@ function Cloudflare({
     <div className="connect" ref={panel} tabIndex={-1}>
       {connected ? (
         <>
-          <p className="note">
+          <h3 className="chart-title">Cloudflare is connected</h3>
+          <p>
             Page views and visitors are read with a read-only Cloudflare token the site keeps and
             never shows again.
           </p>
           <button
             type="button"
-            className="btn btn-quiet btn-sm"
+            className="btn btn-quiet"
             aria-disabled={busy || undefined}
             onClick={() => void run(() => admin.cloudflare(null))}
           >
@@ -317,7 +307,7 @@ function Cloudflare({
           }}
         >
           <h3 className="chart-title">Page views and visitors</h3>
-          <p className="note">
+          <p>
             Cloudflare already counts the site's page views and visitors as it serves it. To show
             them here, make a read-only token at{" "}
             <a className="text-link" href="https://dash.cloudflare.com/profile/api-tokens">

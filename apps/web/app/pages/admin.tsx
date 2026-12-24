@@ -1,9 +1,9 @@
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type AdminError, type AdminState, admin, type LegalState, type Stats } from "../admin/api";
 import { DocumentEditor } from "../admin/Documents";
 import { nextIndex } from "../admin/figures";
 import { Numbers } from "../admin/Numbers";
-import { Page } from "../ui";
 
 export const meta = () => [
   { title: "Admin · Ghost" },
@@ -14,8 +14,8 @@ type Tab = "numbers" | "terms" | "privacy";
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: "numbers", label: "Numbers" },
-  { id: "terms", label: "Terms of Service" },
-  { id: "privacy", label: "Privacy Policy" },
+  { id: "terms", label: "Terms" },
+  { id: "privacy", label: "Privacy" },
 ];
 
 /**
@@ -45,42 +45,50 @@ export default function Admin() {
   useEffect(() => {
     void read();
   }, [read]);
+  const signedIn = !failure && state?.signedIn === true;
   return (
-    <Page
-      title="Admin."
-      tone={state?.signedIn ? "The numbers, and the documents." : "For the owner."}
-      wide
+    <main
+      id="main"
+      className="page"
+      data-layout="tool"
+      data-opening={!failure && state === null ? "" : undefined}
     >
-      <div className="admin-root">
-        <noscript>
-          <p className="note admin-note">This page needs JavaScript.</p>
-        </noscript>
-        {failure ? (
-          <div className="admin-card">
-            <p className="form-error" role="alert">
-              {failure}
-            </p>
-            <button type="button" className="btn btn-quiet" onClick={() => void read()}>
-              Try again
-            </button>
-          </div>
-        ) : state === null ? (
-          <p className="note admin-note script-loading" role="status">
-            Opening…
-          </p>
-        ) : state.signedIn ? (
+      <div className="wrap admin-root">
+        {signedIn ? (
           <SignedIn focusFirst={moved} onSignedOut={reread} />
         ) : (
-          <SignIn configured={state.configured} focusFirst={moved} onSignedIn={reread} />
+          <div className="admin-door">
+            <h1 className="page-title">Admin.</h1>
+            <noscript>
+              <p className="note admin-note">This page needs JavaScript.</p>
+            </noscript>
+            {failure ? (
+              <div className="admin-card">
+                <p className="form-error" role="alert">
+                  {failure}
+                </p>
+                <button type="button" className="btn btn-quiet" onClick={() => void read()}>
+                  Try again
+                </button>
+              </div>
+            ) : state === null ? (
+              <p className="note admin-note script-loading" role="status">
+                Opening…
+              </p>
+            ) : (
+              <SignIn configured={state.configured} focusFirst={moved} onSignedIn={reread} />
+            )}
+          </div>
         )}
       </div>
-    </Page>
+    </main>
   );
 }
 
 /**
  * The owner's username and password, as a form a password manager knows: it can fill both and
- * offer to keep them. The Worker checks them against its `ADMIN_LOGIN` secret.
+ * offer to keep them. The Worker checks them against its `ADMIN_LOGIN` secret. The ghost on the
+ * card reads along, and shuts its eyes for the password.
  */
 function SignIn({
   configured,
@@ -95,6 +103,8 @@ function SignIn({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [secret, setSecret] = useState(false);
+  const ghost = useRef<GhostHandle>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusFirst) heading.current?.focus();
@@ -116,6 +126,9 @@ function SignIn({
   };
   return (
     <form className="admin-card" onSubmit={(event) => void submit(event)}>
+      <span className="admin-ghost" aria-hidden="true">
+        <Ghost ref={ghost} look mood={secret ? "asleep" : "idle"} />
+      </span>
       <h2 ref={heading} tabIndex={-1} className="numbers-heading">
         Sign in
       </h2>
@@ -133,7 +146,10 @@ function SignIn({
           autoCapitalize="none"
           spellCheck={false}
           value={username}
-          onChange={(event) => setUsername(event.target.value)}
+          onChange={(event) => {
+            setUsername(event.target.value);
+            ghost.current?.watch(event.target, 2);
+          }}
         />
       </label>
       <label className="field">
@@ -145,17 +161,17 @@ function SignIn({
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+          onFocus={() => setSecret(true)}
+          onBlur={() => setSecret(false)}
         />
       </label>
-      <div className="admin-actions">
-        <button
-          type="submit"
-          className="btn btn-primary"
-          aria-disabled={busy || empty || !configured || undefined}
-        >
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </div>
+      <button
+        type="submit"
+        className="btn btn-primary btn-lg"
+        aria-disabled={busy || empty || !configured || undefined}
+      >
+        {busy ? "Signing in…" : "Sign in"}
+      </button>
       {error ? (
         <p className="form-error" role="alert">
           {error}
@@ -212,7 +228,8 @@ function SignedIn({
   }, [unsaved]);
   return (
     <div className="admin">
-      <div className="admin-top">
+      <header className="admin-top">
+        <h1 className="page-title">Admin.</h1>
         {/* The arrow keys, Home and End move between the tabs; Tab goes on into the open one. */}
         <div className="tabs" role="tablist" aria-label="Admin">
           {TABS.map((choice, at) => (
@@ -243,33 +260,26 @@ function SignedIn({
             </button>
           ))}
         </div>
-        <div className="admin-account">
-          <button
-            type="button"
-            className="btn btn-quiet btn-sm"
-            onClick={async () => {
-              try {
-                await admin.signOut();
-              } finally {
-                onSignedOut();
-              }
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={async () => {
+            try {
+              await admin.signOut();
+            } finally {
+              onSignedOut();
+            }
+          }}
+        >
+          Sign out
+        </button>
+      </header>
       {error ? (
         <p className="form-error" role="alert">
           {error}
         </p>
       ) : null}
-      <div
-        id={`admin-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`admin-tab-${tab}`}
-        className="admin-panel"
-      >
+      <div id={`admin-panel-${tab}`} role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
         {tab === "numbers" ? (
           stats ? (
             <Numbers stats={stats} onReload={readStats} />

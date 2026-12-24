@@ -1,340 +1,276 @@
 /*
- * The owner's admin page (pages/admin.tsx, admin/*): the site's own frame and palette. White panels
- * in one hairline, ink for what is said and grey for what explains it, the site's pills. Charts are
- * the ghost's blue: thin columns rounded at the top and square on the baseline, ranked bars rounded
- * at their end, hairline grids. Red says something failed and amber asks for a look; nothing else
- * is coloured, and nothing glows.
+ * The owner's admin page (pages/admin.tsx, admin/*), in the inner pages' language: the title, the
+ * tabs and the way out in one row, and under each part's heading white cards of one kind on the one
+ * neutral ground. What is counted is heavy ink; the charts are the ghost's strong blue. Red says
+ * something failed and amber asks for a look; nothing else is coloured.
  */
-
-.admin-root
-  :is(
-    .admin-card,
-    .stat,
-    .chart,
-    .ranking,
-    .table-wrap,
-    .connect,
-    .editor-preview,
-    .editor-publish
-  ) {
-  box-sizing: border-box;
-  border-radius: var(--r-md);
-  background-color: var(--s-bg);
-  box-shadow: inset 0 0 0 1px var(--s-line);
+.page[data-layout="tool"] {
+  min-height: 72svh;
+  padding-top: clamp(var(--sp-8), 4vw, var(--sp-12));
 }
-
 .admin-root {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-8);
-  margin-top: var(--sp-8);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+/* It says nothing until it knows who is there: the title has another place for each. */
+html.js [data-opening] .page-title {
+  visibility: hidden;
 }
 
-.admin-root .admin-card {
+/* --------------------------------------------------------------------------------- door */
+
+.admin-door {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-20);
+  padding-top: var(--sp-10);
+}
+.admin-door .page-title {
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-tracking-8);
+}
+.admin-card {
+  position: relative;
   display: grid;
   gap: var(--sp-5);
-  max-width: 520px;
+  box-sizing: border-box;
+  width: min(100%, 440px);
   padding: var(--sp-8);
-}
-
-.admin-root .admin-note {
-  color: var(--s-soft);
-}
-
-.admin-root .admin-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.admin-root .admin {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-6);
-}
-
-.admin-root .admin-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-}
-
-.admin-root .admin-account {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-/* -------------------------------------------------------------------------- tabs and choices */
-
-/* A row of quiet pills in one hairline; the open one wears the blue wash of what is chosen. */
-.admin-root :is(.tabs, .segmented) {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  padding: var(--sp-1);
   border-radius: var(--r-stage);
-  box-shadow: inset 0 0 0 1px var(--s-rim);
+  background: var(--s-stage);
+}
+/* It sits on the card, as it does on the windows of the download page. */
+.admin-ghost {
+  position: absolute;
+  right: var(--sp-8);
+  bottom: calc(100% - var(--sp-1));
+  width: 88px;
+}
+.numbers-heading {
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
 }
 
+/* ---------------------------------------------------------------------------------- top */
+
+.admin-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-5);
+  margin-bottom: var(--sp-10);
+}
+.admin-top .btn {
+  justify-self: end;
+}
+
+/* A row of choices is a small stage, and the chosen one the white card on it. */
+.admin-root :is(.tabs, .segmented) {
+  display: inline-grid;
+  grid-auto-flow: column;
+  padding: var(--sp-1);
+  border-radius: var(--r-pill);
+  background: var(--s-stage);
+}
 .admin-root :is(.tab, .segmented-option) {
-  height: var(--sp-8);
-  padding: 0 var(--sp-4);
+  height: 36px;
+  padding: 0 var(--sp-5);
   border: 0;
   border-radius: var(--r-pill);
-  background-color: transparent;
+  background: none;
   color: var(--s-soft);
   font-family: var(--g-sans);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    color var(--d-fast) var(--s-swift),
-    background-color var(--d-fast) var(--s-swift);
+  transition: color var(--d-fast) var(--s-swift);
 }
-
 .admin-root .segmented-option {
   height: var(--sp-7);
   padding: 0 var(--sp-3);
 }
-
 .admin-root :is(.tab, .segmented-option):hover {
   color: var(--s-ink);
 }
-
 .admin-root :is(.tab[aria-selected="true"], .segmented-option[aria-checked="true"]) {
-  background-color: var(--s-chosen);
+  background: var(--s-raised);
+  box-shadow: 0 0 0 1px var(--s-rim);
   color: var(--s-ink);
 }
-
-.admin-root :is(.tab, .segmented-option, .btn, .text-link, summary):focus-visible {
+.admin-root :is(.tab, .segmented-option):focus-visible {
   outline: 2px solid var(--s-focus);
   outline-offset: 2px;
 }
-
 /* Where the page puts the focus after something changes; the next Tab goes on from there. */
 .admin-root [tabindex="-1"]:focus {
   outline: none;
 }
-
 /* A button busy with what it started keeps the focus: it says so with aria-disabled. */
 .admin-root .btn[aria-disabled="true"] {
   cursor: default;
   opacity: 0.5;
 }
-
 .admin-root .btn[aria-disabled="true"]:active {
   scale: none;
 }
-
 .admin-root .btn-primary[aria-disabled="true"]:hover {
   background-color: var(--s-primary);
 }
-
 .admin-root .btn-quiet[aria-disabled="true"]:hover {
   background-color: var(--s-quiet);
 }
 
-/* -------------------------------------------------------------------------------- fields */
+/* -------------------------------------------------------------------------------- cards */
 
-.admin-root .field {
+.admin-cards {
   display: grid;
-  gap: var(--sp-2);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-5);
+  padding: var(--sp-5);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
 }
-
-.admin-root .field-label {
-  color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-}
-
-.admin-root .field-input {
-  box-sizing: border-box;
-  width: 100%;
+.admin-cards > * {
+  grid-column: span 2;
   min-width: 0;
-  height: var(--sp-10);
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r);
-  background-color: var(--s-bg);
-  box-shadow: inset 0 0 0 1px var(--s-line-strong);
-  color: var(--s-ink);
-  font-family: var(--g-sans);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  caret-color: var(--s-mark);
 }
-
-.admin-root .field-input.mono {
-  font-family: var(--g-mono);
+.admin-cards[data-across="2"] > * {
+  grid-column: span 3;
 }
-
-.admin-root .field-input:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--s-focus);
+.admin-cards[data-across="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-
-.admin-root .form-error {
-  color: var(--g-red);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
+.admin-cards[data-across="4"] > * {
+  grid-column: span 1;
 }
-
-/* ------------------------------------------------------------------------------- numbers */
-
-.admin-root .numbers {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-8);
+.admin-cards > :is(.table-wrap, .connect:only-child) {
+  grid-column: 1 / -1;
 }
-
-.admin-root .numbers-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.admin-root .numbers-span {
-  margin-right: auto;
-}
-
-.admin-root .stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--sp-3);
-}
-
-.admin-root .stats[aria-busy="true"],
-.admin-root .numbers-section[aria-busy="true"] {
+.admin-cards[aria-busy="true"] {
   opacity: 0.6;
 }
-
-.admin-root .stat {
-  padding: var(--sp-5);
+:is(
+  .stat,
+  .chart,
+  .ranking,
+  .table-wrap,
+  .connect,
+  .editor-sheet,
+  .editor-publish,
+  .editor-history
+) {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--sp-6);
+  border-radius: var(--r-card);
+  background: var(--s-raised);
 }
-
-.admin-root .stat-label {
-  color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-}
-
-.admin-root .stat-value {
-  margin-top: var(--sp-2);
+.chart-title {
   color: var(--s-ink);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
 }
-
-.admin-root .stat-note {
-  margin-top: var(--sp-2);
-  color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
+.admin-root :is(.form-error, .numbers-error, .editor-warning) {
+  overflow-wrap: anywhere;
 }
-
-.admin-root .numbers-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-4);
-  padding-top: var(--sp-8);
-  border-top: 1px solid var(--s-line);
+.admin-root .form-error {
+  color: var(--g-red);
 }
-
-.admin-root .numbers-heading {
-  color: var(--s-ink);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.admin-root .numbers-lead {
-  max-width: var(--s-text);
-}
-
-.admin-root .numbers-error {
+.admin-root :is(.numbers-error, .editor-warning) {
   color: var(--g-warning);
 }
 
-.admin-root .charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  gap: var(--sp-3);
+/* ------------------------------------------------------------------------------ numbers */
+
+.numbers-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-5);
+}
+.numbers-span {
+  margin-right: auto;
+}
+.numbers > section {
+  margin-top: var(--page-room);
+}
+.admin-root .part-top p {
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+}
+/* However many there are to show, the last row is full. */
+.stats:has(> :nth-child(4):last-child) > *,
+.stats:has(> :nth-child(5):last-child) > :nth-child(n + 4) {
+  grid-column: span 3;
+}
+.stat-value {
+  margin-top: var(--sp-4);
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-7);
+}
+.stat .note {
+  margin-top: var(--sp-1);
+  font-size: inherit;
+  line-height: inherit;
 }
 
-.admin-root .chart {
-  min-width: 0;
-  margin: 0;
-  padding: var(--sp-5);
-}
-
-.admin-root .chart-head {
+.chart-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-1) var(--sp-3);
+  gap: 0 var(--sp-3);
 }
-
-.admin-root .chart-title {
-  color: var(--s-ink);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  font-weight: 500;
-}
-
-.admin-root .chart-readout {
-  color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
+.chart-readout {
   font-variant-numeric: tabular-nums;
 }
-
-.admin-root .chart-readout strong {
+.chart-readout strong {
   color: var(--s-ink);
   font-weight: 500;
 }
-
 /* The plot leaves room at its left for the three values of its hairlines. */
-.admin-root .chart-plot {
+.chart-plot {
   position: relative;
-  height: 140px;
-  margin: var(--sp-4) 0 0 calc(var(--sp-10) + var(--sp-1));
+  height: 160px;
+  margin: var(--sp-6) 0 0 var(--sp-12);
 }
-
-.admin-root .chart-grid {
+.chart-grid {
   position: absolute;
   inset: 0;
 }
-
-.admin-root .chart-tick {
+.chart-tick {
   position: absolute;
   right: 0;
   left: 0;
   border-top: 1px solid var(--s-line);
 }
-
-.admin-root .chart-tick span {
+.chart-tick span {
   position: absolute;
   top: calc(-1 * var(--sp-2));
   right: calc(100% + var(--sp-2));
-  color: var(--s-soft);
   font-size: var(--t-1);
   line-height: var(--l-1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.admin-root .chart-columns {
+.chart-columns {
   position: absolute;
   inset: 0;
   display: flex;
@@ -342,14 +278,19 @@
   gap: calc(var(--sp-1) / 2);
   border-radius: var(--r-xs);
 }
-
-.admin-root .chart-columns:focus-visible {
+/* A quarter's days stand shoulder to shoulder: gaps would wash their blue out. */
+.chart-columns:has(> :nth-child(60)) {
+  gap: 0;
+}
+.chart-columns:has(> :nth-child(60)) .chart-bar {
+  border-radius: 0;
+}
+.chart-columns:focus-visible {
   outline: 2px solid var(--s-focus);
   outline-offset: var(--sp-1);
 }
-
 /* A column a day: the whole height is its target, the bar at most 24px wide. */
-.admin-root .chart-column {
+.chart-column {
   display: flex;
   flex: 1 1 0;
   align-items: flex-end;
@@ -357,369 +298,380 @@
   min-width: 0;
   height: 100%;
 }
-
-.admin-root .chart-bar {
+.chart-bar {
   width: 100%;
   max-width: var(--sp-6);
   border-radius: var(--r-xs) var(--r-xs) 0 0;
   background-color: var(--s-mark);
   transition: background-color var(--d-fast) var(--s-swift);
 }
-
-.admin-root .chart-column[data-active] .chart-bar {
+.chart-column[data-active] .chart-bar {
   background-color: var(--s-ink);
 }
-
-.admin-root .chart-axis {
+.chart-axis {
   display: flex;
   justify-content: space-between;
-  margin: var(--sp-2) 0 0 calc(var(--sp-10) + var(--sp-1));
-  color: var(--s-soft);
+  margin: var(--sp-2) 0 0 var(--sp-12);
   font-size: var(--t-1);
   line-height: var(--l-1);
 }
-
-.admin-root .chart-table {
-  margin-top: var(--sp-3);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
+/* Every value in words, folded under the picture of them. */
+.chart-table {
+  margin: var(--sp-5) 0 calc(-1 * var(--sp-4));
+  border-top: 1px solid var(--s-line);
 }
-
-.admin-root .chart-table summary {
-  width: fit-content;
-  color: var(--s-soft);
-  cursor: pointer;
+.chart-table summary {
+  min-height: var(--sp-12);
 }
-
-.admin-root .chart-table table {
-  display: block;
+.chart-table summary:hover {
+  color: var(--s-ink);
+}
+.chart-table .disclosure-content {
   max-height: 240px;
-  margin-top: var(--sp-2);
+  margin-bottom: var(--sp-4);
   overflow-y: auto;
+  scrollbar-width: thin;
+}
+.chart-table table {
+  width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-
-.admin-root :is(.chart-table, .numbers-table) :is(th, td) {
-  padding: var(--sp-2) var(--sp-4) var(--sp-2) 0;
+.chart-table :is(th, td):last-child {
+  padding-right: var(--sp-3);
+  text-align: right;
+}
+:is(.chart-table, .numbers-table) :is(th, td) {
+  padding: var(--sp-3) var(--sp-6) var(--sp-3) 0;
   border-top: 1px solid var(--s-line);
   color: var(--s-ink);
   font-weight: 400;
   text-align: left;
 }
-
-.admin-root :is(.chart-table, .numbers-table) thead th {
+:is(.chart-table, .numbers-table) thead th {
+  border-top: 0;
   color: var(--s-soft);
 }
 
-.admin-root .rankings {
+/* The longest name says where every bar begins. */
+.ranking-rows {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: var(--sp-3);
-}
-
-.admin-root .ranking {
-  min-width: 0;
-  padding: var(--sp-5);
-}
-
-.admin-root .ranking-rows {
-  display: grid;
-  gap: var(--sp-3);
-  margin: var(--sp-3) 0 0;
+  grid-template-columns: fit-content(46%) minmax(var(--sp-10), 1fr) auto auto;
+  gap: var(--sp-3) var(--sp-4);
+  margin: var(--sp-5) 0 0;
   padding: 0;
   list-style: none;
 }
-
-.admin-root .ranking-row {
+.ranking-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(var(--sp-12), 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--sp-3);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
 }
-
-.admin-root .ranking-name {
+.ranking-name {
   overflow: hidden;
   color: var(--s-ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* Square at its baseline, rounded at its end. */
-.admin-root .ranking-bar {
+.ranking-bar {
   display: block;
-  min-width: calc(var(--sp-1) / 2);
+  min-width: var(--sp-2);
   height: var(--sp-2);
-  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  border-radius: var(--r-pill);
   background-color: var(--s-mark);
 }
-
-.admin-root .ranking-value {
-  color: var(--s-ink);
+:is(.ranking-value, .ranking-share) {
   font-variant-numeric: tabular-nums;
   text-align: right;
-  white-space: nowrap;
 }
-
-.admin-root .ranking-share {
-  color: var(--s-soft);
-}
-
-.admin-root .ranking-empty {
-  margin-top: var(--sp-3);
-  color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-}
-
-.admin-root .numbers-facts {
-  max-width: 520px;
-}
-
-.admin-root .numbers-facts .data-row {
-  grid-template-columns: 220px minmax(0, 1fr);
-}
-
-@media (max-width: 639px) {
-  .admin-root .numbers-facts .data-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-}
-
-.admin-root .table-wrap {
-  overflow-x: auto;
-  padding: 0 var(--sp-5) var(--sp-3);
-}
-
-.admin-root .numbers-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-root .numbers-table th[scope="row"] {
-  white-space: nowrap;
-}
-
-.admin-root .numbers-table caption {
-  padding: var(--sp-4) 0 var(--sp-3);
-  color: var(--s-soft);
-  text-align: left;
-}
-
-.admin-root .connect {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-5);
-}
-
-.admin-root .connect-form {
-  display: grid;
-  gap: var(--sp-3);
-}
-
-.admin-root .connect-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--sp-2);
-}
-
-.admin-root .connect-row .field {
-  flex: 1 1 240px;
-}
-
-/* -------------------------------------------------------------------------------- editor */
-
-.admin-root .editor {
-  display: grid;
-  gap: var(--sp-4);
-}
-
-.admin-root .editor-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-3);
-}
-
-.admin-root .field-input.editor-text {
-  height: auto;
-  min-height: 520px;
-  padding: var(--sp-4);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  resize: vertical;
-}
-
-.admin-root .editor-preview {
-  max-height: 70vh;
-  padding: var(--sp-10);
-  overflow: auto;
-}
-
-.admin-root .editor-publish {
-  display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-5);
-}
-
-.admin-root .check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-
-.admin-root .check strong {
+.ranking-value {
   color: var(--s-ink);
   font-weight: 500;
 }
-
-.admin-root .check input {
-  flex: none;
-  width: var(--sp-4);
-  height: var(--sp-4);
-  margin-top: var(--sp-1);
-  accent-color: var(--s-focus);
+.ranking-empty {
+  margin-top: var(--sp-5);
 }
 
-.admin-root .editor-date {
-  max-width: 220px;
+.table-wrap {
+  overflow-x: auto;
+}
+.numbers-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.numbers-table caption {
+  padding-bottom: var(--sp-3);
+  text-align: left;
+}
+.numbers-table th[scope="row"] {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.numbers-table :is(th, td):nth-child(n + 3) {
+  padding-inline: var(--sp-4) 0;
+  text-align: right;
+}
+.numbers-table tbody tr:last-child > * {
+  padding-bottom: 0;
 }
 
-.admin-root .editor-warning {
-  color: var(--g-warning);
+.connect,
+.connect-form {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-3);
 }
-
-.admin-root .editor-actions {
+.connect .btn {
+  margin-top: var(--sp-2);
+}
+.connect-row {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--sp-2);
+  align-items: flex-end;
+  gap: var(--sp-3);
+  width: 100%;
+}
+.connect-row .field {
+  flex: 1 1 240px;
 }
 
-.admin-root .editor-history {
+/* ------------------------------------------------------------------------------- fields */
+
+.field {
   display: grid;
   gap: var(--sp-2);
+  min-width: 0;
+}
+.admin-card .field-label {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+.field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--s-target);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background-color: var(--s-bg);
+  box-shadow: inset 0 0 0 1px var(--s-line-strong);
+  color: var(--s-ink);
+  font-family: var(--g-sans);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  caret-color: var(--s-mark);
+}
+.field-input.mono {
+  font-family: var(--g-mono);
+}
+.field-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--s-focus);
 }
 
-.admin-root .history-rows {
+/* ------------------------------------------------------------------------------- editor */
+
+/* The document at the left; at the right, what is done with it. */
+.admin-cards.editor {
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: start;
+}
+.editor > * {
+  grid-column: auto;
+}
+.editor-side {
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-5));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-5);
+}
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-5);
+}
+.field-input.editor-text {
+  height: clamp(480px, 64svh, 860px);
+  padding: var(--sp-5);
+  font-size: var(--t-1);
+  line-height: var(--l-2);
+  resize: vertical;
+}
+.editor-field {
+  gap: var(--sp-4);
+}
+.editor-preview {
+  height: clamp(480px, 64svh, 860px);
+  overflow: auto;
+}
+.editor-publish {
+  display: grid;
+  gap: var(--sp-4);
+}
+.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+.check strong {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+.check input {
+  width: var(--sp-5);
+  height: var(--sp-5);
   margin: 0;
+  accent-color: var(--s-focus);
+}
+.editor-done {
+  color: var(--s-ink);
+}
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.history-rows {
+  margin: var(--sp-4) 0 calc(-1 * var(--sp-3));
   padding: 0;
   list-style: none;
 }
-
-.admin-root .history-row {
+.history-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-2) 0;
+  column-gap: var(--sp-4);
+  padding-block: var(--sp-3);
   border-top: 1px solid var(--s-line);
+}
+.history-day {
   color: var(--s-ink);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
+  font-weight: 500;
+}
+.history-row .note {
+  grid-row: 2;
+}
+.history-row .btn {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.editor-history > .note {
+  margin-top: var(--sp-3);
 }
 
-@media (max-width: 639px) {
-  .admin-root .admin-card,
-  .admin-root .editor-preview {
-    padding: var(--sp-6);
-  }
+/* ------------------------------------------------------------------------------- motion */
 
-  .admin-root .field-input,
-  .admin-root .field-input.editor-text {
-    font-size: var(--t-4);
-    line-height: var(--l-4);
-  }
-
-  .admin-root .history-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .admin-root .history-row > .note {
-    grid-row: 2;
+@media (prefers-reduced-motion: no-preference) {
+  /* It opens at once most of the time, and then has nothing to say. */
+  html.js [data-opening] .admin-note {
+    animation: admin-wait var(--d-fast) linear 600ms backwards;
   }
 }
-
+@keyframes admin-wait {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .admin-root :is(.tab, .segmented-option, .chart-bar) {
+  .admin-root :is(.tab, .segmented-option),
+  .chart-bar {
     transition: none;
   }
 }
 
-/* Keep a single sign-in card aligned with the page title. The signed-in views retain their full column. */
-.page-column:has(.admin-root > .admin-card) {
-  max-width: 520px;
-}
-.page-column:has(.admin-root > .admin-card) .page-head {
-  margin-bottom: var(--sp-10);
-}
-.admin-root > .admin-card {
-  background: var(--s-step);
-  box-shadow: none;
-  border-radius: var(--r-md);
-  border: 1px solid var(--s-line);
-  width: 100%;
-  box-sizing: border-box;
-}
-.admin-root > .admin-card:focus-within {
-  border-color: var(--s-line-strong);
-}
-.admin-root .numbers-error {
-  overflow-wrap: anywhere;
-}
-.admin-root .chart-table summary {
-  min-height: var(--s-target);
-  align-content: center;
-}
-.admin-root :is(.chart-table, .numbers-table) tbody tr:focus-within {
-  background: var(--s-step);
-}
-@media (max-width: 639px) {
-  .admin-root > .admin-card {
-    padding: var(--sp-5);
-  }
-  .admin-root .chart-readout {
-    flex-wrap: wrap;
-    gap: var(--sp-2);
-  }
-  .admin-root .chart-title,
-  .admin-root .numbers-heading {
-    overflow-wrap: anywhere;
-  }
-}
+/* --------------------------------------------------------------------------- responsive */
 
-@media (max-width: 639px) {
-  .admin-root .tabs {
+@media (max-width: 1023px) {
+  .admin-cards:not([data-across], .stats) > * {
+    grid-column: span 3;
+  }
+  .admin-cards[data-across="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-cards.editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-cards.editor > * {
+    grid-column: auto;
+  }
+  .editor-side {
+    position: static;
+  }
+}
+@media (max-width: 767px) {
+  .admin-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: var(--sp-6);
+  }
+  .admin-top .tabs {
     display: grid;
-    width: 100%;
-    grid-template-columns: auto 1fr 1fr;
-    border-radius: var(--r);
+    grid-row: 2;
+    grid-column: 1 / -1;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .admin-root .tab {
-    padding-inline: var(--sp-1);
-    min-height: var(--s-target);
-    height: auto;
-    white-space: normal;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-    border-radius: var(--r-xs);
+    padding: 0;
+  }
+  .admin-cards {
+    gap: var(--sp-3);
+    padding: var(--sp-3);
+  }
+  .admin-cards:not([data-across="4"], .stats) > * {
+    grid-column: 1 / -1;
+  }
+  .stats > *,
+  .stats:has(> :nth-child(5):last-child) > :nth-child(n + 4) {
+    grid-column: span 3;
+  }
+  .stats > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  /* Some of their names take two lines here, and the numbers stay in a row. */
+  .stat .chart-title {
+    min-height: calc(2 * var(--l-0));
+  }
+  .numbers-table {
+    font-size: var(--t-1);
+    line-height: var(--l-1);
+  }
+  .numbers-table :is(th, td):nth-child(-n + 2) {
+    padding-right: var(--sp-2);
+  }
+  .numbers-table :is(th, td):nth-child(n + 3) {
+    padding-left: var(--sp-2);
+  }
+  .editor-side {
+    gap: var(--sp-3);
+  }
+  .admin-card {
+    padding: var(--sp-6);
+  }
+  :is(
+    .stat,
+    .chart,
+    .ranking,
+    .table-wrap,
+    .connect,
+    .editor-sheet,
+    .editor-publish,
+    .editor-history
+  ) {
+    padding: var(--sp-5);
+  }
+  .field-input.editor-text {
+    font-size: var(--t-0);
+    line-height: var(--l-0);
   }
 }
 @media (pointer: coarse) {
-  .admin-root :is(.field-input, .segmented-option, .tab) {
-    min-height: var(--s-target);
-  }
-  .admin-root .field-input {
-    font-size: var(--t-4);
+  .admin-root :is(.segmented-option, .tab) {
+    height: var(--s-target);
   }
 }

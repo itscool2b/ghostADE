@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { legalDate, legalHtml } from "../legal/render";
+import { Arrow } from "../ui";
 import { type AdminError, admin, type LegalState } from "./api";
 import { Segmented } from "./controls";
 import { shortDay } from "./figures";
@@ -81,156 +82,164 @@ export function DocumentEditor({
     }
   };
   return (
-    <section className="editor" aria-labelledby={editor}>
-      <div className="editor-head">
-        <div>
-          <h2 id={editor} className="numbers-heading">
-            {NAMES[doc]}
-          </h2>
-          <p className="note">
-            {current.builtIn ? "As the site was built" : "Published from here"}, effective{" "}
-            {current.date}, version <span className="mono">{current.version}</span>.{" "}
-            <a className="text-link" href={`/${doc}`}>
-              Open the page
-            </a>
-          </p>
-        </div>
-        <Segmented label="Editor view" options={VIEWS} value={view} onChange={setView} />
+    <section aria-labelledby={editor}>
+      <div className="part-top">
+        <h2 id={editor}>{NAMES[doc]}</h2>
+        <p>
+          Version {current.version}, effective {current.date}.{" "}
+          {current.builtIn ? "The text the site was built with." : "Published from here."}{" "}
+          <a className="text-link" href={`/${doc}`}>
+            Open the page <Arrow />
+          </a>
+        </p>
       </div>
-
-      {view === "preview" ? (
-        <div
-          className="prose editor-preview"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: render.ts escapes every character it is given.
-          dangerouslySetInnerHTML={{ __html: legalHtml(draft) }}
-        />
-      ) : (
-        <label className="field editor-field">
-          <span className="field-label">
-            Markdown: <span className="mono">##</span> and <span className="mono">###</span>{" "}
-            headings, <span className="mono">-</span> lists, <span className="mono">**bold**</span>,{" "}
-            <span className="mono">[text](https://…)</span> links, two spaces at a line's end for a
-            break.
-          </span>
-          <textarea
-            className="field-input editor-text mono"
-            spellCheck
-            value={draft}
-            onChange={(event) => {
-              onDraft(event.target.value);
-              setDone(null);
-            }}
-          />
-        </label>
-      )}
-
-      <div className="editor-publish">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={material}
-            onChange={(event) => setMaterial(event.target.checked)}
-          />
-          <span>
-            <strong>A material change.</strong> Everyone using Ghost is asked to accept the
-            documents again, and this version takes effect on the day below. Leave it off for a typo
-            or an address filled in.
-          </span>
-        </label>
-        {material ? (
-          <label className="field editor-date">
-            <span className="field-label">Takes effect</span>
-            <input
-              className="field-input"
-              type="date"
-              min={state.today}
-              value={effective}
-              onChange={(event) => setEffective(event.target.value)}
+      <div className="admin-cards editor">
+        <div className="editor-sheet">
+          <div className="editor-head">
+            <h3 className="chart-title">
+              {view === "preview" ? "As the page will be" : "The text"}
+            </h3>
+            <Segmented label="Editor view" options={VIEWS} value={view} onChange={setView} />
+          </div>
+          {view === "preview" ? (
+            <div
+              className="prose editor-preview"
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: render.ts escapes every character it is given.
+              dangerouslySetInnerHTML={{ __html: legalHtml(draft) }}
             />
-          </label>
-        ) : null}
-        {mismatch ? (
-          <p className="note editor-warning" role="status">
-            The text's Effective date line says {mismatch}; this version takes effect{" "}
-            {legalDate(day)}. Make them the same before publishing.
-          </p>
-        ) : null}
-        <div className="editor-actions">
-          <button
-            type="button"
-            className="btn btn-quiet"
-            disabled={busy || !changed}
-            onClick={() => {
-              onDraft(current.body);
-              setDone(null);
-              setError(null);
-            }}
-          >
-            Discard changes
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={(!changed && !material) || mismatch !== null}
-            aria-disabled={busy || undefined}
-            onClick={() => void publish()}
-          >
-            {busy ? "Publishing…" : material ? "Publish a new version" : "Publish"}
-          </button>
+          ) : (
+            <label className="field editor-field">
+              <textarea
+                className="field-input editor-text mono"
+                spellCheck
+                value={draft}
+                onChange={(event) => {
+                  onDraft(event.target.value);
+                  setDone(null);
+                }}
+              />
+              <span className="field-label">
+                Markdown: <span className="mono">##</span> and <span className="mono">###</span>{" "}
+                headings, <span className="mono">-</span> lists,{" "}
+                <span className="mono">**bold**</span>,{" "}
+                <span className="mono">[text](https://…)</span> links, two spaces at a line's end
+                for a break.
+              </span>
+            </label>
+          )}
         </div>
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {done ? (
-          <p ref={status} className="note editor-done" role="status" tabIndex={-1}>
-            {done}
-          </p>
-        ) : null}
-      </div>
 
-      <div className="editor-history">
-        <h3 className="chart-title">Published before</h3>
-        {history.length === 0 ? (
-          <p className="ranking-empty">
-            Nothing published from here yet: the page shows the text the site was built with.
-          </p>
-        ) : (
-          <ul className="history-rows">
-            {history.map((revision) => (
-              <li key={revision.id} className="history-row">
-                <span>
-                  {new Date(revision.publishedAt * 1000).toLocaleString("en-US", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </span>
-                <span className="note">
-                  {revision.material ? "New version" : "Edit"}, effective {revision.date}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-quiet btn-sm"
-                  onClick={async () => {
-                    try {
-                      const old = await admin.revision(revision.id);
-                      onDraft(old.body);
-                      setView("text");
-                      setDone(
-                        `Loaded the text from ${shortDay(new Date(revision.publishedAt * 1000).toISOString().slice(0, 10))}. Publish it to put it back.`,
-                      );
-                    } catch (failure) {
-                      setError((failure as AdminError).message);
-                    }
-                  }}
-                >
-                  Load
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="editor-side">
+          <div className="editor-publish">
+            <h3 className="chart-title">Publish</h3>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={material}
+                onChange={(event) => setMaterial(event.target.checked)}
+              />
+              <span>
+                <strong>A material change.</strong> Everyone using Ghost is asked to accept the
+                documents again, and this version takes effect on the day below. Leave it off for a
+                typo or an address filled in.
+              </span>
+            </label>
+            {material ? (
+              <label className="field editor-date">
+                <span className="field-label">Takes effect</span>
+                <input
+                  className="field-input"
+                  type="date"
+                  min={state.today}
+                  value={effective}
+                  onChange={(event) => setEffective(event.target.value)}
+                />
+              </label>
+            ) : null}
+            {mismatch ? (
+              <p className="editor-warning" role="status">
+                The text's Effective date line says {mismatch}; this version takes effect{" "}
+                {legalDate(day)}. Make them the same before publishing.
+              </p>
+            ) : null}
+            <div className="editor-actions">
+              <button
+                type="button"
+                className="btn btn-quiet"
+                disabled={busy || !changed}
+                onClick={() => {
+                  onDraft(current.body);
+                  setDone(null);
+                  setError(null);
+                }}
+              >
+                Discard changes
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={(!changed && !material) || mismatch !== null}
+                aria-disabled={busy || undefined}
+                onClick={() => void publish()}
+              >
+                {busy ? "Publishing…" : material ? "Publish a new version" : "Publish"}
+              </button>
+            </div>
+            {error ? (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {done ? (
+              <p ref={status} className="editor-done" role="status" tabIndex={-1}>
+                {done}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="editor-history">
+            <h3 className="chart-title">Published before</h3>
+            {history.length === 0 ? (
+              <p className="note">
+                Nothing published from here yet: the page shows the text the site was built with.
+              </p>
+            ) : (
+              <ul className="history-rows">
+                {history.map((revision) => (
+                  <li key={revision.id} className="history-row">
+                    <span className="history-day">
+                      {new Date(revision.publishedAt * 1000).toLocaleString("en-US", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </span>
+                    <span className="note">
+                      {revision.material ? "New version" : "Edit"}, effective {revision.date}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-sm"
+                      onClick={async () => {
+                        try {
+                          const old = await admin.revision(revision.id);
+                          onDraft(old.body);
+                          setView("text");
+                          setDone(
+                            `Loaded the text from ${shortDay(new Date(revision.publishedAt * 1000).toISOString().slice(0, 10))}. Publish it to put it back.`,
+                          );
+                        } catch (failure) {
+                          setError((failure as AdminError).message);
+                        }
+                      }}
+                    >
+                      Load
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

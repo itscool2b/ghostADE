@@ -459,25 +459,6 @@
 .installer-more dd {
   margin-top: var(--sp-1);
 }
-.data-rows {
-  display: grid;
-  align-content: start;
-}
-.data-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: var(--sp-3);
-  padding: var(--sp-2) 0;
-  border-top: 1px solid var(--s-line);
-}
-.data-row dt {
-  color: var(--s-soft);
-}
-.data-row dd {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--s-ink);
-}
 /* The three commands, each under what it is for. */
 .page-commands {
   display: grid;

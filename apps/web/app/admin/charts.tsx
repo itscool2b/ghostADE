@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useId, useState } from "react";
+import { Disclosure } from "../ui";
 import type { Share } from "./api";
 import { axis, count, full, shortDay, sum, type Unit } from "./figures";
 
@@ -21,9 +22,9 @@ export function StatTile({
 }) {
   return (
     <div className="stat">
-      <p className="stat-label">{label}</p>
+      <p className="chart-title">{label}</p>
       <p className="stat-value">{count(value)}</p>
-      {note ? <p className="stat-note">{note}</p> : null}
+      {note ? <p className="note">{note}</p> : null}
     </div>
   );
 }
@@ -124,8 +125,7 @@ export function Columns({
         <span>{shortDay(days[0] ?? "")}</span>
         <span>{shortDay(days.at(-1) ?? "")}</span>
       </div>
-      <details className="chart-table">
-        <summary>Table</summary>
+      <Disclosure className="chart-table" summary="Every day">
         <table>
           <thead>
             <tr>
@@ -145,7 +145,7 @@ export function Columns({
               ))}
           </tbody>
         </table>
-      </details>
+      </Disclosure>
     </figure>
   );
 }
@@ -182,10 +182,8 @@ export function Ranking({
               <span className="ranking-track" aria-hidden="true">
                 <span className="ranking-bar" style={{ width: `${(share.n / largest) * 100}%` }} />
               </span>
-              <span className="ranking-value">
-                {full(share.n)}
-                <span className="ranking-share"> · {Math.round((share.n / total) * 100)}%</span>
-              </span>
+              <span className="ranking-value">{full(share.n)}</span>
+              <span className="ranking-share">{Math.round((share.n / total) * 100)}%</span>
             </li>
           ))}
         </ul>
