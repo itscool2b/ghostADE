@@ -1,5 +1,4 @@
-import { Ghost } from "@ghost/ui/graphite";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useLocation } from "react-router";
 // The repository's CHANGELOG.md, parsed when the site is built (scripts/changelog.ts).
 
@@ -9,6 +8,7 @@ import type { ChangelogDay } from "../changelog-types";
 import { pageMeta } from "../meta";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
+import { Rail } from "./rail";
 
 export const meta = () =>
   pageMeta({
@@ -42,26 +42,15 @@ function byMonth(list: readonly ChangelogDay[]) {
   return months;
 }
 
-/**
- * Every change merged into Ghost, by month and day, straight from CHANGELOG.md. Each line opens in
- * ink and explains itself in grey, and ends with a link to its pull request in the public
- * repository.
- */
 const months = byMonth(days);
-function MonthLinks() {
-  return (
-    <nav aria-label="Months">
-      {months.map((month) => (
-        <SectionLink key={month.key} href={`#month-${month.key}`}>
-          {month.label}
-        </SectionLink>
-      ))}
-    </nav>
-  );
-}
+const STOPS = months.map(({ key, label }) => ({ id: `month-${key}`, label }));
 
+/**
+ * Every change merged into Ghost, by month and day, straight from CHANGELOG.md, as Aside lists its
+ * own: the day at the left, and what changed on a line of its own in ink, with the reason under it
+ * and its pull request in the public repository at the end. The ghost is at the month that is read.
+ */
 export default function Changelog() {
-  const rail = useRef<HTMLDivElement>(null);
   const { hash } = useLocation();
   useEffect(() => {
     // A late font swap can change thousands of line breaks above an early jump. Use the
@@ -85,33 +74,10 @@ export default function Changelog() {
     });
     return cleanup;
   }, [hash]);
-  useEffect(() => {
-    const root = rail.current;
-    if (!root || !window.IntersectionObserver) return;
-    const links = Array.from(root.querySelectorAll("a"));
-    const sections = Array.from(document.querySelectorAll(".release-month"));
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const index = sections.indexOf(entry.target);
-          root.style.setProperty("--month", String(index));
-          for (const [i, a] of links.entries()) {
-            if (i === index) a.setAttribute("aria-current", "location");
-            else a.removeAttribute("aria-current");
-          }
-        }
-      },
-      { rootMargin: "-22% 0px -72% 0px" },
-    );
-    for (const section of sections) observer.observe(section);
-    return () => observer.disconnect();
-  }, []);
   const release = catalog.release;
   return (
     <Page
       wide
-      art={<Ghost look />}
       title="Changelog."
       lead={
         <>
@@ -125,14 +91,15 @@ export default function Changelog() {
       }
     >
       <div className="archive" id="months">
-        <div className="month-index" ref={rail}>
-          <span className="bookmark" aria-hidden="true">
-            <Ghost still small />
-          </span>
-          <MonthLinks />
-        </div>
+        <Rail label="Months" stops={STOPS} />
         <Disclosure className="month-menu" summary="Jump to a month">
-          <MonthLinks />
+          <nav aria-label="Months">
+            {STOPS.map(({ id, label }) => (
+              <SectionLink key={id} href={`#${id}`}>
+                {label}
+              </SectionLink>
+            ))}
+          </nav>
         </Disclosure>
         <div className="changes">
           {months.map((month) => (
@@ -162,7 +129,9 @@ export default function Changelog() {
                           {entry.rest ? (
                             <>
                               {" "}
-                              <Inline text={entry.rest} />
+                              <span>
+                                <Inline text={entry.rest} />
+                              </span>
                             </>
                           ) : null}
                         </p>

@@ -1,15 +1,17 @@
-import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
+import { Ghost, type GhostHandle, ghostFlier, poseIn } from "@ghost/ui/graphite";
 import { useEffect, useRef } from "react";
 import { useReducedMotion } from "../motion";
-import { flier, poseIn } from "./flier";
+
+/** How a flight goes: hardly bowed, as there are words over most of the places it keeps to. */
+const FLIGHT = { bow: 34, longest: 1250 };
 
 /**
  * The ghost among a few things on a page: it sits on the one it is told to (`on`, a place among the
  * perches of the element this stands in) and flies over when that is another. Until it is awake,
  * and where motion is not welcome, the ghost printed on that perch stands there instead; the page
- * leaves the others empty.
+ * leaves the others empty. Whenever `glad` goes up, something went well, and it twirls.
  */
-export function Roost({ on }: { on: number }) {
+export function Roost({ on, glad = 0 }: { on: number; glad?: number }) {
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<GhostHandle>(null);
   const place = useRef(on);
@@ -23,7 +25,7 @@ export function Roost({ on }: { on: number }) {
     if (typeof ResizeObserver === "undefined") return;
     const perches = Array.from(box.querySelectorAll<HTMLElement>("[data-perch]"));
     if (!perches.length) return;
-    const ghost = flier(
+    const ghost = ghostFlier(
       body,
       () => live.current,
       () => box.clientWidth,
@@ -41,7 +43,7 @@ export function Roost({ on }: { on: number }) {
     ghost.stand(perched());
     box.setAttribute("data-thread", "");
     resized.observe(box);
-    go.current = () => void ghost.fly(perched);
+    go.current = () => void ghost.fly(perched, FLIGHT);
     if (own) {
       place.current = own;
       go.current();
@@ -58,6 +60,9 @@ export function Roost({ on }: { on: number }) {
     place.current = on;
     go.current?.();
   }, [on]);
+  useEffect(() => {
+    if (glad) void live.current?.twirl();
+  }, [glad]);
   return (
     <div className="thread" ref={layer} aria-hidden="true">
       <span className="thread-ghost">

@@ -75,16 +75,19 @@ export function SectionLink({
 }
 
 /**
- * An inner page, in the home page's language: a title at a statement's size (its
- * second sentence, `tone`, on its own line) and a grey line, then what the page is for. A `wide`
- * one keeps to the page's column, with the ghost (`art`) on the line under its title; a document has
- * its title beside it, and the ghost over that. Nothing else stands above a title.
+ * An inner page. A `wide` one is composed as Aside's: its title in the middle of the page (a second
+ * sentence, `tone`, on its own line), one line under it, at most one thing to do (`action`), and then
+ * what the page is for, across the page's column. A document has its title beside it, which stays
+ * while it is read, with what it is made of under that (`beside`). Nothing stands above a title but,
+ * on one page, the ghost (`art`).
  */
 export function Page({
   title,
   tone,
   lead,
   art,
+  action,
+  beside,
   wide = false,
   children,
 }: {
@@ -93,32 +96,32 @@ export function Page({
   lead?: ReactNode;
   /** Decorative. */
   art?: ReactNode;
+  action?: ReactNode;
+  beside?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
-  const picture = (
-    <div className={wide ? "page-art line-ghost" : "page-art"} aria-hidden="true">
-      {art}
-    </div>
-  );
   return (
     <main id="main" className="page" data-layout={wide ? "wide" : "document"}>
       <div className="wrap page-column">
-        <header className={art && wide ? "page-head line-head" : "page-head"}>
-          {art && !wide ? picture : null}
-          <div className="page-head-text">
-            <h1 className="page-title">
-              {title}
-              {tone ? (
-                <>
-                  {" "}
-                  <span>{tone}</span>
-                </>
-              ) : null}
-            </h1>
-            {lead ? <p className="page-lead">{lead}</p> : null}
-          </div>
-          {art && wide ? picture : null}
+        <header className={wide ? "page-head center-head" : "page-head"}>
+          {art ? (
+            <div className="page-art" aria-hidden="true">
+              {art}
+            </div>
+          ) : null}
+          <h1 className="page-title">
+            {title}
+            {tone ? (
+              <>
+                {" "}
+                <span>{tone}</span>
+              </>
+            ) : null}
+          </h1>
+          {lead ? <p className="page-lead">{lead}</p> : null}
+          {action}
+          {beside}
         </header>
         {children}
       </div>
@@ -126,9 +129,14 @@ export function Page({
   );
 }
 
+const ARROWS = {
+  right: "M2 6h8M6.5 2.5 10 6l-3.5 3.5",
+  "up-right": "M4 3h5v5M9 3 3 9",
+  down: "M6 2v8M2.5 6.5 6 10l3.5-3.5",
+} as const;
+
 /** A small arrow drawn on whole pixels, for links that move you somewhere. */
-export function Arrow({ direction = "right" }: { direction?: "right" | "up-right" }) {
-  const path = direction === "up-right" ? "M4 3h5v5M9 3 3 9" : "M2 6h8M6.5 2.5 10 6l-3.5 3.5";
+export function Arrow({ direction = "right" }: { direction?: keyof typeof ARROWS }) {
   return (
     <svg
       className="arrow"
@@ -141,7 +149,7 @@ export function Arrow({ direction = "right" }: { direction?: "right" | "up-right
       aria-hidden="true"
       focusable="false"
     >
-      <path d={path} />
+      <path d={ARROWS[direction]} />
     </svg>
   );
 }
