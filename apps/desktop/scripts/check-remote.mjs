@@ -178,6 +178,8 @@ export async function checkRemote(browser, url, out, engine) {
       })
       .waitFor();
     const code = dialog.getByRole("img", { name: "Pairing code" });
+    // The dialog grows into place: the code is measured where it stands.
+    await settled(page);
     const box = await code.boundingBox();
     assert.ok(
       box && Math.abs(box.width - box.height) < 1 && box.width >= 200,

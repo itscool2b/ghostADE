@@ -477,7 +477,8 @@ try {
         await send.click();
         await page.waitForFunction(() => window.coordinatorFixture.tasks().length === 1);
         assert.deepEqual(await given(page), ["Add a dead-letter queue."]);
-        assert.equal(await taskText.inputValue(), "");
+        // The box empties once the coordinator has answered, a moment after it has the task.
+        await page.waitForFunction((box) => box.value === "", await taskText.elementHandle());
         // Enter sends too, and Shift+Enter starts a new line.
         await taskText.fill("Then retire the old queue's dashboards.");
         await taskText.press("Shift+Enter");

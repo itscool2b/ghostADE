@@ -1313,6 +1313,8 @@ function Preview() {
     mode === "new" || mode === "launch" || scenario ? null : "preview",
   );
   // `&stopped`: the settled chat after its agent stopped, its last models and levels still offered.
+  // Opening it starts the agent a second later (ChatView); here that start is refused, as when no
+  // slot is free, so the chat stays stopped for as long as it is looked at.
   const stopped = mode === "settled" && new URLSearchParams(location.search).has("stopped");
   // Earlier turns without auracode checkpoints, in a chat whose agent keeps its own (Claude).
   const nativeRewind =
@@ -1750,6 +1752,7 @@ function Preview() {
         },
         start: async () => {
           queueCalls.push("start");
+          if (stopped) throw new Error("No agent can start right now.");
           currentStatus = "starting";
           wait = { reason: "starting" };
           publish([ev.session(header())]);
@@ -1845,7 +1848,7 @@ function Preview() {
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;
-  }, [mode, shown, queued, status, chat, nativeRewind, signedOut]);
+  }, [mode, shown, queued, status, chat, nativeRewind, signedOut, stopped]);
   return (
     // Mirrors ChatsScreen's frame: the drag bands, the sidebar toggle, the panes.
     <div
