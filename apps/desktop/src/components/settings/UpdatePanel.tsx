@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { UPDATE_LABEL, type UpdatesApi, updateBusy } from "../../lib/updates";
-import { useWhole } from "./SettingsPane";
+import { useWhole } from "../whole";
 import { Notice } from "./SettingsRow";
 
 /**

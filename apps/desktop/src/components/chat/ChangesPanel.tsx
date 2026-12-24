@@ -22,6 +22,7 @@ import {
 import { hasProcess, type Transcript } from "../../lib/chat/transcript";
 import type { ComposerTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
+import { useLasting } from "../../lib/hooks";
 import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
@@ -194,17 +195,23 @@ export function ChangesPanel({
   }, [api, chatId, scope, status, revision]);
 
   const checkpoint = snapshot?.checkpoint;
+  // The file that was open stays until the next one is in, unless that takes long.
+  const opening = useLasting(path !== null && diff?.path !== path && error === null);
   useEffect(() => {
     let stale = false;
-    setDiff(null);
-    if (!checkpoint || !path) return;
+    if (!checkpoint || !path) {
+      setDiff(null);
+      return;
+    }
     void api
       .diff(chatId, checkpoint.id, path)
       .then((value) => {
         if (!stale) setDiff(value);
       })
       .catch((error) => {
-        if (!stale) setError(errorMessage(error));
+        if (stale) return;
+        setDiff(null);
+        setError(errorMessage(error));
       });
     return () => {
       stale = true;
@@ -532,8 +539,8 @@ export function ChangesPanel({
               </Select>
             </label>
             <div className="changes-panel-scroll">
-              {busy ? (
-                <p className="changes-empty" role="status">
+              {busy && !snapshot ? (
+                <p className="changes-empty g-slow" role="status">
                   Reading changes…
                 </p>
               ) : null}
@@ -561,7 +568,7 @@ export function ChangesPanel({
                     they are.
                   </p>
                   {nativeBusy ? (
-                    <p className="changes-empty" role="status">
+                    <p className="changes-empty g-slow" role="status">
                       Asking {agentName} which files it changed…
                     </p>
                   ) : null}
@@ -632,7 +639,7 @@ export function ChangesPanel({
                   </div>
                 ))}
               </div>
-              {diff ? (
+              {diff && !opening ? (
                 diff.binary ? (
                   <p className="changes-empty">
                     Binary file.{" "}
@@ -686,7 +693,7 @@ export function ChangesPanel({
                     />
                   </>
                 )
-              ) : path && !error ? (
+              ) : opening ? (
                 <p className="changes-empty" role="status">
                   Opening file diff…
                 </p>

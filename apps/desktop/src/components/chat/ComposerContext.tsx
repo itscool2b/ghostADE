@@ -21,8 +21,6 @@ import { AnnotationCard, ChatFileTile, ChatImageTile } from "./ChatImages";
 type Selection = string | File | ComposerAttachment;
 type FailedImport = { readonly source: Selection; readonly name: string; readonly reason: string };
 const LIMIT = "Send up to eight attachments and selections at a time.";
-/** A saved draft opens in a few milliseconds. Only one that takes this long is said to be opening. */
-const SLOW_DRAFT_MS = 300;
 
 export function useComposerContext(
   chatId: string | undefined,
@@ -288,8 +286,9 @@ export function ContextChips({
     if (target && files > previousFiles.current) target.scrollTop = target.scrollHeight;
     previousFiles.current = files;
   }, [files]);
+  // A saved draft opens in a few milliseconds. Only one that takes long is said to be opening.
   const opening = !context.ready && !context.saveError;
-  const slow = useLasting(opening, SLOW_DRAFT_MS);
+  const slow = useLasting(opening);
   const busy = context.busy && (!opening || slow);
   if (!count && !files && !context.mentions.length && !busy && !context.dragging) return null;
   const held = [

@@ -1509,7 +1509,7 @@ export function ChatView({
             </button>
           </div>
         ) : (
-          <p className="chat-centered">Opening the chat…</p>
+          <p className="chat-centered g-slow">Opening the chat…</p>
         )}
       </div>
     );

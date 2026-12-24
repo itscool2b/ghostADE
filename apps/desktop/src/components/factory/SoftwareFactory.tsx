@@ -14,6 +14,7 @@ import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Select } from "../Select";
 import { Empty, Notice } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
+import { Awaited } from "../whole";
 import { Agents } from "./Agents";
 import { Board } from "./Board";
 import { Context } from "./Context";
@@ -365,9 +366,11 @@ function FactoryProject({
     >
       {snapshot === null ? (
         error ? null : (
-          <p className="factory-loading" role="status" aria-busy="true">
-            Reading the project
-          </p>
+          <Awaited>
+            <p className="factory-loading g-slow" role="status" aria-busy="true">
+              Reading the project
+            </p>
+          </Awaited>
         )
       ) : tab === "board" ? (
         <Board snapshot={snapshot} coordination={coordination} />

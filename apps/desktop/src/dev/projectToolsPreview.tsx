@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ProjectToolsDialog } from "../components/chat/ProjectToolsDialog";
 import type { ProjectToolsApi } from "../lib/projectTools";
 import type { TerminalTransport } from "../lib/terminal";
+import { late } from "./late";
 import "../components/settings/settings.css";
 
 const calls: string[] = [];
@@ -67,6 +68,7 @@ const api: ProjectToolsApi = {
   terminal: () => transport,
 };
 Object.assign(window, { projectToolsFixture: { calls: () => [...calls] } });
+const answers = late(api);
 function Fixture() {
   const [open, setOpen] = useState(true);
   return (
@@ -76,7 +78,7 @@ function Fixture() {
         Open project tools
       </button>
       {open ? (
-        <ProjectToolsDialog chatId="project-chat" api={api} onClose={() => setOpen(false)} />
+        <ProjectToolsDialog chatId="project-chat" api={answers} onClose={() => setOpen(false)} />
       ) : null}
     </main>
   );

@@ -50,7 +50,7 @@ export function FolderContext({
         ) : value ? (
           <FolderContextView value={value} />
         ) : (
-          <p role="status" className="ui-muted">
+          <p role="status" className="ui-muted g-slow">
             Checking project folders…
           </p>
         )

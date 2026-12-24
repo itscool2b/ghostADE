@@ -107,7 +107,7 @@ export function Agents({
         }
       >
         {routes === null ? (
-          <p className="factory-loading" role="status" aria-busy="true">
+          <p className="factory-loading g-slow" role="status" aria-busy="true">
             Reading what each kind of work runs on
           </p>
         ) : routes.length === 0 ? (

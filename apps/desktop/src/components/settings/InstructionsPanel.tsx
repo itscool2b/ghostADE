@@ -37,8 +37,8 @@ import {
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
+import { useWhole } from "../whole";
 import { type ReviewChoice, ReviewDialog } from "./InstructionsReview";
-import { useWhole } from "./SettingsPane";
 import { Empty, Fold, Notice, Row, Section, State, Switch } from "./SettingsRow";
 import "./instructions.css";
 import { Select } from "../Select";

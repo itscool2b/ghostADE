@@ -311,9 +311,10 @@ export function VirtualRows({
   const showPrompt = prompt && promptIndex >= 0 && firstVisible && promptIndex < firstVisible.index;
   const attached = showPrompt && mayHaveAttachments(prompt.text);
   const { media, pending } = useMessageMedia(attached ? prompt.media : undefined);
+  const waiting = attached && pending;
   const summary = !showPrompt
     ? ""
-    : attached && pending
+    : waiting
       ? "Loading attachments…"
       : messageSummary(prompt.text, attached ? media : null);
   useLayoutEffect(() => {
@@ -523,7 +524,7 @@ export function VirtualRows({
               }}
             >
               <span aria-hidden="true">↑</span>
-              <span>{summary}</span>
+              <span className={waiting ? "g-slow" : undefined}>{summary}</span>
             </button>,
             promptHost,
           )

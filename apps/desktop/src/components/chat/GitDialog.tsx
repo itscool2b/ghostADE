@@ -24,6 +24,7 @@ import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
 import { type GitWorkspaceApi, sameFolder, withoutVerbatimPrefix } from "../../lib/gitWorkspace";
 import { bringIntoView } from "../../lib/hooks";
+import { Last } from "../../lib/last";
 import type { ProjectToolsApi } from "../../lib/projectTools";
 import type { WorktreeSetupApi } from "../../lib/worktreeSetup";
 import { RowMenu } from "../RowMenu";
@@ -147,6 +148,15 @@ function Repository({ workspace }: { readonly workspace: GitWorkspace }) {
   );
 }
 
+/**
+ * What was last read of a chat's repository. Git takes half a second to answer on Windows: opened
+ * again, the dialog stands there as it was, nothing in it can be pressed until the new answer is in.
+ */
+const lastRead = new Last<{
+  readonly workspace: GitWorkspace;
+  readonly worktrees: ManagedWorktree[];
+}>(8);
+
 export function GitDialog({
   chatId,
   title,
@@ -181,10 +191,11 @@ export function GitDialog({
   /** Stops the chats Rust named as in a change's way ("Stop these chats"). */
   readonly folderBusy?: Pick<FolderBusyApi, "stop">;
 }) {
-  const [workspace, setWorkspace] = useState<GitWorkspace | null>(null);
+  const [before] = useState(() => lastRead.get(api, chatId));
+  const [workspace, setWorkspace] = useState<GitWorkspace | null>(before?.workspace ?? null);
   const [initialBranch, setInitialBranch] = useState("main");
   const [initialized, setInitialized] = useState(false);
-  const [worktrees, setWorktrees] = useState<ManagedWorktree[]>([]);
+  const [worktrees, setWorktrees] = useState<ManagedWorktree[]>(before?.worktrees ?? []);
   const [error, setError] = useState<string | null>(null);
   // Other chats working in a folder this change rewrites: the review stays until they stop.
   const [inTheWay, setInTheWay] = useState<FolderBlockers | null>(null);
@@ -237,6 +248,9 @@ export function GitDialog({
       }
       if (owned.status === "fulfilled") setWorktrees(owned.value);
       else setError((current) => current ?? errorMessage(owned.reason));
+      if (inspection.status === "fulfilled" && owned.status === "fulfilled")
+        lastRead.set(api, chatId, { workspace: inspection.value, worktrees: owned.value });
+      else lastRead.forget(api, chatId);
       setLoading(false);
     });
   }, [api, chatId, revision]);
@@ -438,7 +452,8 @@ export function GitDialog({
     <Modal
       title="Git workspace"
       size="lg"
-      className="git-dialog"
+      className="git-dialog g-dialog-stepped"
+      waits={loading && !workspace && !error}
       closeDisabled={busy}
       onClose={() => {
         if (!busy) onClose();
@@ -477,7 +492,11 @@ export function GitDialog({
             }}
           />
         ) : null}
-        {loading && !workspace ? <p role="status">Reading repository state…</p> : null}
+        {loading && !workspace ? (
+          <p role="status" className="g-slow">
+            Reading repository state…
+          </p>
+        ) : null}
         {workspace ? <Repository workspace={workspace} /> : null}
         {initialized ? (
           <p role="status" className="git-note">

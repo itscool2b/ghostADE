@@ -15,6 +15,7 @@ import {
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { inTauri, settle } from "./ipc";
+import { Last } from "./last";
 
 /**
  * Software Factory (an experiment; stored as "coordinated projects"), as Rust exposes it
@@ -131,6 +132,9 @@ export interface ProjectCoordination {
   readonly clearError: () => void;
 }
 
+/** Each project as it was last read: its board and its team open on that and are read again. */
+const lastRead = new Last<CoordinatorSnapshot>(16);
+
 /**
  * A project's factory as the window follows it: read when it opens, again after every committed
  * change to this project (an agent's included), and when the window regains focus.
@@ -139,7 +143,16 @@ export function useProjectCoordination(
   api: CoordinatorApi,
   projectId: string,
 ): ProjectCoordination {
-  const [snapshot, setSnapshot] = useState<CoordinatorSnapshot | null>(null);
+  const [snapshot, show] = useState<CoordinatorSnapshot | null>(
+    () => lastRead.get(api, projectId) ?? null,
+  );
+  const setSnapshot = useCallback(
+    (next: CoordinatorSnapshot) => {
+      lastRead.set(api, projectId, next);
+      show(next);
+    },
+    [api, projectId],
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -156,11 +169,11 @@ export function useProjectCoordination(
         if (alive.current && mine === reads.current) setError(errorMessage(failure));
       },
     );
-  }, [api, projectId]);
+  }, [api, projectId, setSnapshot]);
 
   useEffect(() => {
     alive.current = true;
-    setSnapshot(null);
+    show(lastRead.get(api, projectId) ?? null);
     setError(null);
     read();
     const stop = api.subscribe((change) => {
@@ -174,21 +187,24 @@ export function useProjectCoordination(
     };
   }, [api, projectId, read]);
 
-  const run = useCallback(async (work: () => Promise<CoordinatorSnapshot>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await work();
-      reads.current++;
-      if (alive.current) setSnapshot(next);
-      return next;
-    } catch (failure) {
-      if (alive.current) setError(errorMessage(failure));
-      return null;
-    } finally {
-      if (alive.current) setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async (work: () => Promise<CoordinatorSnapshot>) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const next = await work();
+        reads.current++;
+        if (alive.current) setSnapshot(next);
+        return next;
+      } catch (failure) {
+        if (alive.current) setError(errorMessage(failure));
+        return null;
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+    [setSnapshot],
+  );
 
   const apply = useCallback(
     async (action: CoordinatorAction) => Boolean(await run(() => api.apply(projectId, action))),

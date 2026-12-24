@@ -1,5 +1,5 @@
 import { AgentMark } from "@ghost/ui/graphite";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AgentEntry,
   ContinuationAction,
@@ -13,6 +13,7 @@ import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia"
 import { hasProcess } from "../../lib/chat/transcript";
 import type { ConversationTransport } from "../../lib/conversation";
 import { errorMessage } from "../../lib/errors";
+import { useLasting } from "../../lib/hooks";
 import { MessageImages, useMessageMedia } from "./ChatImages";
 import { HandoffView } from "./HandoffView";
 import { Modal } from "./Modal";
@@ -72,7 +73,7 @@ export function ConversationDialog({
   useEffect(() => {
     const stopped = wasLive.current && !live;
     wasLive.current = live;
-    if (!stopped || !preview || intent.type === "history") return;
+    if (!stopped || !preview || completed || intent.type === "history") return;
     // Stopping can append a final event. Rebuild its content-bound preview before confirmation.
     const action: ContinuationAction = intent.type === "edit" ? { ...intent, text } : intent;
     const current = ++request.current;
@@ -90,7 +91,7 @@ export function ConversationDialog({
       .finally(() => {
         if (request.current === current) setBusy(false);
       });
-  }, [api, chatId, intent, live, preview, text]);
+  }, [api, chatId, completed, intent, live, preview, text]);
   useEffect(() => {
     void revision;
     let stale = false;
@@ -156,7 +157,7 @@ export function ConversationDialog({
     }
   };
   const apply = async () => {
-    if (!preview || applying || busy || live || queued || pending) return;
+    if (!preview || applying || completed || busy || live || queued || pending) return;
     setApplying(true);
     setError(null);
     let destination: string;
@@ -170,11 +171,11 @@ export function ConversationDialog({
     }
     // The mutation is acknowledged. A later refresh failure must never offer to send it again.
     setCompleted(true);
-    setPreview(null);
     try {
       await onApplied(destination);
       onClose();
     } catch (error) {
+      setPreview(null);
       setError(
         `Continuation saved. Close this dialog and reopen the chat to refresh. ${errorMessage(error)}`,
       );
@@ -182,6 +183,17 @@ export function ConversationDialog({
       setApplying(false);
     }
   };
+  // The list a step was chosen from stands, switched off, until that step has been read.
+  const listed =
+    turns !== null &&
+    !completed &&
+    (intent.type === "history" || (busy && !preview && !editable && !error));
+  const slow = useLasting(busy);
+  /** The prompt is what this step is for: the keyboard starts at its end. */
+  const toItsEnd = useCallback((node: HTMLTextAreaElement | null) => {
+    node?.focus();
+    node?.setSelectionRange(node.value.length, node.value.length);
+  }, []);
   const agent = agents?.find((agent) => agent.id === preview?.agent_id);
   const label =
     intent.type === "continue_here"
@@ -198,23 +210,26 @@ export function ConversationDialog({
   return (
     <Modal
       title={
-        intent.type === "history"
+        listed || intent.type === "history"
           ? "Conversation history"
           : intent.type === "edit" && !preview
             ? "Edit prompt"
             : "Review continuation"
       }
       size="lg"
-      className="conversation-dialog"
+      className="conversation-dialog g-dialog-stepped"
+      waits={pending || (busy && !turns && !editable && !preview && !error)}
       onClose={() => {
         if (!applying) onClose();
       }}
     >
-      {busy ? (
-        <p className="conversation-notice" role="status">
-          Preparing…
-        </p>
-      ) : null}
+      {/* Said to a reader wherever it lasts; seen where the dialog has nothing else to show. */}
+      <p
+        className={busy && !listed && !editable && !preview ? "conversation-notice" : "sr-only"}
+        role="status"
+      >
+        {slow ? "Preparing…" : null}
+      </p>
       {error ? (
         <div className="conversation-notice">
           <p className="ui-error" role="alert">
@@ -232,7 +247,7 @@ export function ConversationDialog({
           ) : null}
         </div>
       ) : null}
-      {intent.type === "history" && turns ? (
+      {listed ? (
         <>
           {turns.can_continue_here ? (
             <div className="conversation-notice">
@@ -248,7 +263,7 @@ export function ConversationDialog({
             </div>
           ) : null}
           <p className="conversation-notice">
-            Choose a message to retry, edit, or continue in a new chat.
+            {slow ? "Preparing…" : "Choose a message to retry, edit, or continue in a new chat."}
           </p>
           <ol className="conversation-turns">
             {turns.turns.map((turn) => (
@@ -294,6 +309,7 @@ export function ConversationDialog({
         <div className="conversation-edit">
           <label htmlFor="continuation-edit-text">Your prompt</label>
           <textarea
+            ref={toItsEnd}
             id="continuation-edit-text"
             className="g-textarea"
             value={text}
@@ -309,7 +325,7 @@ export function ConversationDialog({
             disabled={busy}
             onClick={() => void editPreview()}
           >
-            Review edited prompt
+            {slow ? "Preparing…" : "Review edited prompt"}
           </button>
         </div>
       ) : null}
@@ -345,7 +361,9 @@ export function ConversationDialog({
                 <h3>Prompt to send</h3>
                 {/* The person's words. Memory Ghost attached goes again by itself, as one line. */}
                 {pending ? (
-                  <p role="status">Loading attachments…</p>
+                  <p role="status" className="g-slow">
+                    Loading attachments…
+                  </p>
                 ) : (
                   <>
                     {media && (reviewed.cards.length || media.annotations.length) ? (
@@ -375,7 +393,7 @@ export function ConversationDialog({
             </p>
           ) : null}
           <div className="g-dialog-actions">
-            {live ? (
+            {live && !completed ? (
               <button
                 className="g-button"
                 type="button"
@@ -388,10 +406,10 @@ export function ConversationDialog({
             <button
               type="button"
               className="g-button g-button-primary"
-              disabled={live || queued > 0 || applying || busy || pending}
+              disabled={live || queued > 0 || applying || completed || busy || pending}
               onClick={() => void apply()}
             >
-              {applying ? "Applying…" : label}
+              {applying ? "Applying…" : slow ? "Preparing…" : label}
             </button>
           </div>
         </>

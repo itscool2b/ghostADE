@@ -1227,6 +1227,21 @@
   }
 }
 
+/*
+ * A line that says something is still coming. Nearly everything is there within a frame or two, and
+ * a word that stands for that long is a flash: it keeps its place and is drawn once the wait is long
+ * enough to wonder about. A wait and no motion, so it is the same with reduced motion.
+ */
+.g-slow {
+  animation: g-slow var(--g-dur-fast) var(--g-wait) backwards;
+}
+
+@keyframes g-slow {
+  from {
+    opacity: 0;
+  }
+}
+
 /* --------------------------------------------------------------- reduced motion (3.8) */
 
 @media (prefers-reduced-motion: reduce) {

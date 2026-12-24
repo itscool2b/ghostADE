@@ -19,7 +19,7 @@ import {
   folderName,
   progressLine,
 } from "../../lib/setup-actions/clone";
-import { DialogBody, DialogClose, dialogClassName, showDialog } from "../chat/Modal";
+import { DialogBody, DialogClose, dialogClassName, showDialog, usePlace } from "../chat/Modal";
 import { Notice } from "../settings/SettingsRow";
 
 /** One clone form for its lifetime: checked by Rust as it changes, stopped when it closes. */
@@ -540,18 +540,22 @@ function CloneDialog({
   readonly onFolder: (path: string, name: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const place = usePlace(dialog);
   const title = useId();
   const { controller, view } = useClone(api, remote === undefined ? undefined : { remote });
   useEffect(() => {
     const element = dialog.current;
-    if (element) showDialog(element);
+    if (element) {
+      showDialog(element);
+      place.settle();
+    }
     return () => element?.close();
-  }, []);
+  }, [place]);
   const running = view.phase === "running";
   return createPortal(
     <dialog
       ref={dialog}
-      className={dialogClassName("md", "setup-dialog setup-clone-dialog")}
+      className={dialogClassName("md", "setup-dialog setup-clone-dialog g-dialog-stepped")}
       aria-labelledby={title}
       onCancel={(event) => {
         event.preventDefault();
@@ -568,7 +572,7 @@ function CloneDialog({
         </h2>
         <DialogClose label="Close clone" onClick={onClose} />
       </header>
-      <DialogBody>
+      <DialogBody onRows={place.changed}>
         {view.phase === "form" ? (
           <p className="setup-dialog-lead">Git copies the repository into a new folder.</p>
         ) : null}

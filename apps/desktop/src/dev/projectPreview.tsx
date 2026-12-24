@@ -31,6 +31,7 @@ import type { ProjectTab } from "../lib/projectTabs";
 import { WorkspaceStore } from "../lib/workspace";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
+import { CORE_MS, LATE } from "./late";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -216,7 +217,7 @@ export function envOf(kind: string | null, projectId = "project-ghost"): Project
     /^(PATH|HOME|USERPROFILE|SYSTEMROOT|COMSPEC|NODE_OPTIONS|BASH_ENV|CLAUDE_ENV_FILE)$|^(LD_|DYLD_|GHOST_|O7_|AURACODE_)/i;
   return {
     read: async () => {
-      await new Promise((done) => setTimeout(done, 150));
+      await new Promise((done) => setTimeout(done, LATE ? CORE_MS : 150));
       return read();
     },
     set: async (_project, entries) => {
@@ -247,7 +248,7 @@ function overviewApiOf(kind: string | null, overview: ProjectOverview): ProjectO
   return {
     read: async () => {
       if (kind === "loading") return new Promise(() => {});
-      await new Promise((done) => setTimeout(done, 250));
+      await new Promise((done) => setTimeout(done, LATE ? CORE_MS : 250));
       if (kind === "error") throw new Error("Ghost's database is not available: the disk is full.");
       return overview;
     },

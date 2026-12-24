@@ -150,7 +150,14 @@ export function ReviewDialog({
   const title = review?.title ?? choose?.title ?? "Review changes";
   const writes = review?.files.filter((file) => file.action !== "keep").length ?? 0;
   return (
-    <Modal title={title} size="lg" onClose={close} closeDisabled={applying}>
+    <Modal
+      title={title}
+      size="lg"
+      className="g-dialog-stepped"
+      waits={current !== null && review === null && error === null}
+      onClose={close}
+      closeDisabled={applying}
+    >
       <div className="instructions-review" data-testid="instructions-review">
         {choose ? (
           <fieldset className="instructions-choices">
@@ -248,7 +255,7 @@ export function ReviewDialog({
             ))}
           </>
         ) : busy ? (
-          <p className="instructions-review-note" role="status">
+          <p className="instructions-review-note g-slow" role="status">
             Preparing the review…
           </p>
         ) : null}

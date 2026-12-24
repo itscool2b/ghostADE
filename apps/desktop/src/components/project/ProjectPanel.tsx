@@ -48,6 +48,7 @@ import { useClock } from "../chat/BackgroundTasks";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
+import { Awaited } from "../whole";
 import { ProjectSettingsTab } from "./ProjectSettingsTab";
 import { VariablesTab } from "./VariablesTab";
 import "../settings/settings.css";
@@ -398,10 +399,12 @@ function OverviewTab({
     );
   if (overview === null)
     return (
-      <div className="project-panel-state" role="status" aria-busy="true">
-        <PixelLoader />
-        <p>Reading this project's chats</p>
-      </div>
+      <Awaited>
+        <div className="project-panel-state g-slow" role="status" aria-busy="true">
+          <PixelLoader />
+          <p>Reading this project's chats</p>
+        </div>
+      </Awaited>
     );
   if (overview.chats === 0)
     return (

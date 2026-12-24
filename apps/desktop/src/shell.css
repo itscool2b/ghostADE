@@ -2616,6 +2616,11 @@ details.setup-install-review[open] > summary::before {
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
+/* On its way to another height, where all of it fits (dialogPlace.ts): no bar comes and goes. */
+.g-dialog[data-gliding="whole"] > .g-dialog-body {
+  overflow-y: hidden;
+}
+
 /*
  * A dialog in steps holds its top: the title and the close button stay where they are while the
  * steps under them change height, and only the foot moves. An eighth of the window above it,
@@ -2869,7 +2874,8 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* The dialog's own first line stands under its title, as every dialog's does. */
-.conversation-dialog > .g-dialog-body > .conversation-notice:first-child {
+.conversation-dialog > .g-dialog-body > .conversation-notice:first-child,
+.conversation-dialog > .g-dialog-body > .sr-only:first-child + .conversation-notice {
   margin-top: 0;
 }
 

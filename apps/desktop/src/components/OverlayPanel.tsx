@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { DialogClose, showDialog } from "./chat/Modal";
 import { Notice } from "./settings/SettingsRow";
+import { Hold, useHeld } from "./whole";
 import "./overlay-panel.css";
 
 /** What a surface over the window can be told from inside it. */
@@ -29,11 +30,12 @@ export interface OverlayHandle {
  * chats stay where they were behind it. The Dashboard, a project's page and Software Factory are
  * each one of these (docs/design/visual-language.md, Desktop composition).
  *
- * It unrolls from its head as it opens and rolls back up as it goes; under reduced motion it is
- * simply there and simply gone. Escape, its close button or a click beside the panel close it, and
- * the native dialog hands focus back to what opened it. An Escape or a cancel that belongs to a
- * dialog opened inside it (a task's, a routine's) is that dialog's alone. While `guard` names
- * something unsaved (a half-written task, an edited file), closing asks first.
+ * It unrolls from its head as it opens, once its parts have their first answers (whole.tsx), and
+ * rolls back up as it goes; under reduced motion it is simply there and simply gone. Escape, its
+ * close button or a click beside the panel close it, and the native dialog hands focus back to what
+ * opened it. An Escape or a cancel that belongs to a dialog opened inside it (a task's, a
+ * routine's) is that dialog's alone. While `guard` names something unsaved (a half-written task,
+ * an edited file), closing asks first.
  */
 export function OverlayPanel({
   title,
@@ -80,6 +82,7 @@ export function OverlayPanel({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const { waits, hold } = useHeld();
   const [closing, setClosing] = useState(false);
   // A close the guard held back: what would be lost, asked about under the head.
   const [held, setHeld] = useState<string | null>(null);
@@ -127,6 +130,7 @@ export function OverlayPanel({
       data-testid={testId}
       data-size={size}
       data-closing={closing ? "" : undefined}
+      data-waits={waits ? "" : undefined}
       aria-labelledby={heading}
       onCancel={(event) => {
         // React carries a dialog's cancel up to the dialogs it was opened from: one opened inside
@@ -211,7 +215,7 @@ export function OverlayPanel({
           {...page}
           className={page?.className ? `overlay-page ${page.className}` : "overlay-page"}
         >
-          {children}
+          <Hold.Provider value={hold}>{children}</Hold.Provider>
         </div>
       </div>
     </dialog>,

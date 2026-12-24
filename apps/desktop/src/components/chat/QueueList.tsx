@@ -27,11 +27,9 @@ function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
   });
   const attached = presentMessage(row.preview, media, true).cards;
   const cards = [...marked, ...attached];
+  const waiting = automated === null && pending && mayHaveAttachments(row.preview);
   const words =
-    automated ??
-    (pending && mayHaveAttachments(row.preview)
-      ? "Loading attachments…"
-      : messageWords(row.preview, media, true));
+    automated ?? (waiting ? "Loading attachments…" : messageWords(row.preview, media, true));
   const names = [
     ...(media?.annotations ?? []).map(({ label }) => label),
     ...attached.map((card) => (card.type === "file" ? card.name : card.image.name)),
@@ -51,6 +49,7 @@ function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
       })}
       {cards.length > 3 ? <span className="ui-muted">+{cards.length - 3}</span> : null}
       <span
+        className={waiting ? "g-slow" : undefined}
         title={[words, ...names].filter(Boolean).join("\n")}
         data-testid="queued-preview"
         data-ghost={automated === null ? undefined : ""}

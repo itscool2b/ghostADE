@@ -13,10 +13,10 @@ import {
 import type { SpeechApi } from "../../lib/speech";
 import { RecordingTime, Wave } from "../chat/Dictation";
 import "../chat/dictation.css";
+import { useWhole } from "../whole";
 import { LargerModel } from "./LargerModel";
 import type { Preferences } from "./preferences";
 import { ReadAloudSettings } from "./ReadAloudSettings";
-import { useWhole } from "./SettingsPane";
 import { Card, Fold, Row, Section } from "./SettingsRow";
 
 /** What dictation's bundled models say about this device. */

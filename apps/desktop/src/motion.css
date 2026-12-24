@@ -80,6 +80,12 @@
   animation: ui-fade-in var(--g-dur-base) var(--g-ease-out) both;
 }
 
+/* What it opens with is still being read (whole.tsx): it lifts out of the haze when it is there. */
+.g-dialog[open][data-waits] {
+  opacity: 0;
+  animation: none;
+}
+
 @keyframes ui-dialog-in {
   from {
     transform: translateY(var(--g-space-16)) scale(0.96);

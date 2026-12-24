@@ -8,7 +8,7 @@ import type {
 import type { AgentTerminalApi } from "./agentTerminal";
 import type { ProjectToolsApi } from "./projectTools";
 import type { TerminalState, TerminalTransport } from "./terminal";
-import type { RememberedPanel, TerminalMemory } from "./terminalMemory";
+import type { OfferedShell, RememberedPanel, TerminalMemory } from "./terminalMemory";
 import {
   AGENT_QUIET_MS,
   type AgentRuntimeFactory,
@@ -44,6 +44,7 @@ interface FakeRuntime extends TerminalRuntime {
 function memory(initial: Record<string, RememberedPanel> = {}) {
   const kept = new Map(Object.entries(initial));
   const writes: string[] = [];
+  const shells = { now: [] as readonly OfferedShell[], writes: 0 };
   const store: TerminalMemory = {
     read: (chatId) => kept.get(chatId) ?? null,
     write: (chatId, panel) => {
@@ -51,8 +52,13 @@ function memory(initial: Record<string, RememberedPanel> = {}) {
       if (panel) kept.set(chatId, panel);
       else kept.delete(chatId);
     },
+    shells: () => shells.now,
+    keepShells: (found) => {
+      shells.now = found;
+      shells.writes++;
+    },
   };
-  return { store, kept, writes };
+  return { store, kept, writes, shells };
 }
 
 function rig(
@@ -160,6 +166,22 @@ describe("the docked terminal panels", () => {
     await panels.closeTab(id);
     expect(runtimes[0]?.disposed).toBe(true);
   });
+  it("has the computer's shells for its menu before the first terminal, and learns of new ones", async () => {
+    const { store, shells } = memory();
+    shells.now = [{ id: "power_shell", label: "PowerShell" }];
+    const now = SHELLS.map(({ id, label }) => ({ id, label }));
+    const { panels } = rig({ memory: store });
+    // The strip is drawn once: its menu does not come a moment after New terminal and push it.
+    expect(panels.panel("chat").shells).toEqual([{ id: "power_shell", label: "PowerShell" }]);
+    await panels.newTab("chat");
+    expect(panels.panel("chat").shells).toEqual(now);
+    expect(panels.panel("never opened").shells).toEqual(now);
+    expect(shells.now).toEqual(now);
+    await panels.newTab("other");
+    expect(shells.writes).toBe(1);
+    // The next time Ghost starts.
+    expect(rig({ memory: store }).panels.panel("chat").shells).toEqual(now);
+  });
   it("remembers a chat's open terminals from the person's actions, never from a shell's exit", async () => {
     const { store, kept } = memory();
     const { panels, runtimes } = rig({ memory: store });
@@ -259,7 +281,7 @@ describe("the docked terminal panels", () => {
       status: { state: "starting" },
     });
     expect(runtimes[0]?.label).toBe("PowerShell terminal");
-    expect(panels.panel("chat").shells).toEqual(SHELLS);
+    expect(panels.panel("chat").shells).toEqual(SHELLS.map(({ id, label }) => ({ id, label })));
   });
 
   it("hides without stopping the shell and shows the same tab again", async () => {

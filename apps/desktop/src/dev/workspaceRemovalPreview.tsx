@@ -7,6 +7,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceRemovalDialog } from "../components/chat/WorkspaceRemovalDialog";
 import type { WorkspaceRemovalApi } from "../lib/workspaceRemoval";
+import { late } from "./late";
 
 const calls: string[] = [];
 const scenario = new URLSearchParams(location.search).get("case");
@@ -56,6 +57,7 @@ const api: WorkspaceRemovalApi = {
   },
 };
 Object.assign(window, { workspaceRemovalFixture: { calls: () => [...calls] } });
+const answers = late(api);
 function Fixture() {
   const [open, setOpen] = useState(true);
   return (
@@ -68,7 +70,7 @@ function Fixture() {
               ? null
               : { kind: "project", id: "project" }
           }
-          api={api}
+          api={answers}
           onClose={() => setOpen(false)}
           onChanged={async () => {
             calls.push("refresh");

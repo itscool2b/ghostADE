@@ -13,7 +13,6 @@ import {
 import { laidOut } from "../../lib/laidOut";
 import { rememberedNames } from "../../lib/terminalMemory";
 import {
-  CLOSED_PANEL,
   clampHeight,
   holdsShell,
   PANEL_HEIGHT_MAX,
@@ -87,7 +86,7 @@ export function TerminalPanel({
   readonly review?: ReactNode;
 }) {
   const snapshot = useSyncExternalStore(panels.subscribe, panels.getSnapshot, panels.getSnapshot);
-  const panel = snapshot.chats.get(chatId) ?? CLOSED_PANEL;
+  const panel = panels.panel(chatId);
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);

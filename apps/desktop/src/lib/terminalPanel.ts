@@ -8,7 +8,12 @@ import { type AgentTerminalApi, commandLine } from "./agentTerminal";
 import { errorMessage } from "./errors";
 import type { ProjectToolsApi } from "./projectTools";
 import type { TerminalState, TerminalTransport } from "./terminal";
-import { localTerminalMemory, type RememberedTab, type TerminalMemory } from "./terminalMemory";
+import {
+  localTerminalMemory,
+  type OfferedShell,
+  type RememberedTab,
+  type TerminalMemory,
+} from "./terminalMemory";
 
 /** Rust allows eight project shells in the app (ghost-core terminal.rs); the panel says so first. */
 export const PANEL_TERMINAL_LIMIT = 8;
@@ -65,8 +70,8 @@ export interface ChatPanel {
   readonly height: number;
   readonly tabs: readonly string[];
   readonly active: string | null;
-  /** The shells the latest review offered, for the New terminal menu. */
-  readonly shells: readonly ProjectShellChoice[];
+  /** The shells the latest review offered, for the New terminal menu. Before the first, last time's. */
+  readonly shells: readonly OfferedShell[];
   /** A refusal that belongs to the panel, not to one tab (the app-wide limit). */
   readonly notice: string | null;
   /** Counts the person's requests to use the terminal (show, a new tab, a tab chosen). */
@@ -112,7 +117,7 @@ export type AgentRuntimeFactory = (options: {
   readonly onStatus: (status: TerminalState) => void;
 }) => TerminalRuntime;
 
-export const CLOSED_PANEL: ChatPanel = {
+const CLOSED_PANEL: ChatPanel = {
   open: false,
   height: PANEL_HEIGHT_DEFAULT,
   tabs: [],
@@ -209,6 +214,8 @@ export class TerminalPanels {
   #agentActivity = new Map<string, number>();
   /** Chats whose panel the person hid during the agent's current stretch of commands. */
   #agentHeld = new Set<string>();
+  /** The panel of a chat nothing was opened in yet. The computer's shells are the same for each. */
+  #closed: ChatPanel;
 
   constructor(
     private readonly api: ProjectToolsApi,
@@ -216,7 +223,9 @@ export class TerminalPanels {
     private readonly limit = PANEL_TERMINAL_LIMIT,
     private readonly memory: TerminalMemory = localTerminalMemory,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.#closed = { ...CLOSED_PANEL, shells: memory.shells() };
+  }
 
   /**
    * Shows the commands agents run (docs/agent-terminal.md) as tabs: each new one as it starts,
@@ -355,7 +364,7 @@ export class TerminalPanels {
   getSnapshot = (): PanelSnapshot => this.#snapshot;
 
   panel(chatId: string): ChatPanel {
-    return this.#chats.get(chatId) ?? CLOSED_PANEL;
+    return this.#chats.get(chatId) ?? this.#closed;
   }
 
   runtime(tabId: string): TerminalRuntime | undefined {
@@ -587,7 +596,7 @@ export class TerminalPanels {
       const tab = this.#tabs.get(id);
       if (!tab) return null;
       const choice = review.shells.find((item) => item.id === shell) ?? review.shells[0];
-      this.#setPanel(chatId, { ...this.panel(chatId), shells: review.shells });
+      this.#offer(chatId, review.shells);
       if (!choice) {
         this.#setTab(id, {
           folder: review.folder,
@@ -743,6 +752,16 @@ export class TerminalPanels {
     if (!tab) return;
     this.#tabs.set(tabId, { ...tab, ...change });
     this.#publish();
+  }
+
+  /** The shells this computer has now: for the chat that asked, and for every panel opened later. */
+  #offer(chatId: string, found: readonly ProjectShellChoice[]): void {
+    const shells = found.map(({ id, label }) => ({ id, label }));
+    if (JSON.stringify(shells) !== JSON.stringify(this.#closed.shells)) {
+      this.#closed = { ...this.#closed, shells };
+      this.memory.keepShells(shells);
+    }
+    this.#setPanel(chatId, { ...this.panel(chatId), shells });
   }
 
   #setPanel(chatId: string, panel: ChatPanel): void {

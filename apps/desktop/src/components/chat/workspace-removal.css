@@ -81,7 +81,8 @@
   color: var(--g-fg-2);
 }
 
-.workspace-removal-status {
+.workspace-removal-content .workspace-removal-status {
+  margin-right: auto;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);

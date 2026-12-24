@@ -16,10 +16,10 @@ import {
 } from "../../lib/factory";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { AgentsDrawing } from "../art/Drawings";
+import { useWhole } from "../whole";
 import { PreferencesError } from "./GeneralPanel";
 import type { Preferences } from "./preferences";
 import { RouteDialog } from "./RouteDialog";
-import { useWhole } from "./SettingsPane";
 import { Card, Empty, Fold, Notice, Row, Section, Switch } from "./SettingsRow";
 
 /**

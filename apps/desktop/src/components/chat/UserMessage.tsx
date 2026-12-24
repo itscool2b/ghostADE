@@ -101,7 +101,7 @@ export function UserMessage({
       {item.text || !item.memory ? (
         <div className="chat-user-row">
           {awaitingCards ? (
-            <span className="ui-muted" role="status">
+            <span className="ui-muted g-slow" role="status">
               Loading attachments…
             </span>
           ) : null}

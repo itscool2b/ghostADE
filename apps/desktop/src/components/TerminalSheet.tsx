@@ -404,7 +404,7 @@ export function TerminalSheet({
   const content = (
     <dialog
       ref={dialog}
-      className={dialogClassName("lg", "terminal-sheet")}
+      className={dialogClassName("lg", "terminal-sheet g-dialog-stepped")}
       data-purpose={purpose}
       data-state={state.state}
       data-outcome={outcome}

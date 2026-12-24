@@ -8,6 +8,7 @@ import type {
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
+import { useLasting } from "../../lib/hooks";
 import { type WorkspaceRemovalApi, workspaceRemovalApi } from "../../lib/workspaceRemoval";
 import { FolderDrawing } from "../art/Drawings";
 import { FolderBusy } from "./FolderBusy";
@@ -51,6 +52,7 @@ export function WorkspaceRemovalDialog({
   // Chats still working in the folders: the review stays, and stopping them applies it again.
   const [blocked, setBlocked] = useState<FolderBlockers | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const slow = useLasting(busy);
   const generation = useRef(0);
   useEffect(() => {
     const current = ++generation.current;
@@ -91,29 +93,34 @@ export function WorkspaceRemovalDialog({
   };
   const apply = async () => {
     if (!review || busy) return;
-    const chosen = review;
-    setReview(null);
     setBusy(true);
-    setDoing(chosen.action === "remove" ? "remove" : "restore");
+    setDoing(review.action === "remove" ? "remove" : "restore");
     setError(null);
     setBlocked(null);
     try {
-      await api.apply(chosen.token);
+      await api.apply(review.token);
       await onChanged();
       onClose();
     } catch (reason) {
       const blockers = busyFolder(reason);
-      if (blockers) {
-        setReview(chosen);
-        setBlocked(blockers);
-      } else setError(errorMessage(reason));
+      if (blockers) setBlocked(blockers);
+      else {
+        setReview(null);
+        setError(errorMessage(reason));
+      }
     } finally {
       setBusy(false);
     }
   };
   const removing = review?.action === "remove";
   return (
-    <Modal title={removalTitle(target, review)} size="md" onClose={onClose}>
+    <Modal
+      title={removalTitle(target, review)}
+      size="md"
+      className="g-dialog-stepped"
+      waits={!loaded}
+      onClose={onClose}
+    >
       <div className="workspace-removal-content">
         {review ? (
           <>
@@ -202,11 +209,6 @@ export function WorkspaceRemovalDialog({
             </>
           )
         ) : null}
-        {busy ? (
-          <p role="status" className="workspace-removal-status">
-            {doing === "remove" ? "Removing…" : doing === "restore" ? "Restoring…" : "Loading…"}
-          </p>
-        ) : null}
         {error ? (
           <div className="workspace-removal-error">
             <p role="alert" className="ui-error">
@@ -216,9 +218,24 @@ export function WorkspaceRemovalDialog({
           </div>
         ) : null}
         <footer>
+          {/* What takes long is said beside the buttons, where it moves nothing. */}
+          <p role="status" className="workspace-removal-status">
+            {!slow
+              ? null
+              : doing === "remove"
+                ? "Removing…"
+                : doing === "restore"
+                  ? "Restoring…"
+                  : "Loading…"}
+          </p>
           {review ? (
             <>
-              <button className="g-button g-button-ghost" type="button" onClick={onClose}>
+              <button
+                className="g-button g-button-ghost"
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+              >
                 Cancel
               </button>
               <button

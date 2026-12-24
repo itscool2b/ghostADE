@@ -108,7 +108,7 @@ export function PermissionCard({
   if (plan === null && planBlob !== null && !stored?.eof && !stored?.error)
     return (
       <div
-        className="chat-plan chat-plan-loading"
+        className="chat-plan chat-plan-loading g-slow"
         data-kind="permission"
         data-testid="item"
         data-test-kind="permission"

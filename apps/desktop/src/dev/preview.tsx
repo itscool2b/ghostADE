@@ -43,6 +43,7 @@ import { speechPlayer } from "../lib/speech";
 import { TerminalPanels } from "../lib/terminalPanel";
 import { createAccountsFixture } from "./accountsFixture";
 import { busySidebar } from "./busySidebarFixture";
+import { late } from "./late";
 import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
@@ -1827,7 +1828,7 @@ function Preview() {
     const conversation = context.conversation;
     let asked: string | null = null;
     Object.assign(context, {
-      conversation: {
+      conversation: late({
         ...conversation,
         preview: async (...args: Parameters<typeof conversation.preview>) => {
           const preview = await conversation.preview(...args);
@@ -1864,7 +1865,7 @@ function Preview() {
           }
           return result;
         },
-      },
+      }),
     });
     // `agent=…`: Ghost can open the agent's own sign-in here.
     if (PILL_CASE !== null)

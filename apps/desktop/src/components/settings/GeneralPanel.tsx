@@ -17,9 +17,9 @@ import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
+import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
 import type { Preferences } from "./preferences";
-import { useWhole } from "./SettingsPane";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 import { ThemeGallery } from "./ThemeGallery";
 

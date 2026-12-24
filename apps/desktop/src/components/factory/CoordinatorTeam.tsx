@@ -89,7 +89,7 @@ export function CoordinatorTeam({
           {needs || running ? (
             <StateMark tone={needs ? "you" : "work"} label={needs ? "Needs you" : "Working"} />
           ) : null}
-          <span className="team-trim">
+          <span className={snapshot || error ? "team-trim" : "team-trim g-slow"}>
             {summary ||
               (snapshot
                 ? workers.length

@@ -7,6 +7,7 @@ import type { FolderBusyApi } from "../lib/folderBusy";
 import type { GitWorkspaceApi } from "../lib/gitWorkspace";
 import { CommandError } from "../lib/ipc";
 import type { ProjectToolsApi } from "../lib/projectTools";
+import { late } from "./late";
 
 const params = new URLSearchParams(location.search);
 const calls: string[] = [];
@@ -401,6 +402,7 @@ const folderBusy: Pick<FolderBusyApi, "stop"> = {
   },
 };
 Object.assign(window, { gitFixture: { calls: () => [...calls], sent: () => sent } });
+const answers = { api: late(api), projectTools: late(projectTools) };
 function Preview() {
   const [live, setLive] = useState(params.has("live"));
   const [open, setOpen] = useState(true);
@@ -419,11 +421,11 @@ function Preview() {
         <GitDialog
           chatId="chat"
           title="Release readiness"
-          api={api}
+          api={answers.api}
           live={live}
           agentName="Claude Code"
           onAskAgent={ask}
-          projectTools={projectTools}
+          projectTools={answers.projectTools}
           folderBusy={folderBusy}
           allowIsolation
           onStop={async () => {

@@ -49,6 +49,12 @@
   animation: overlay-in var(--g-dur-glide) var(--g-ease-glide) both;
 }
 
+/* Its parts have no answers yet (whole.tsx): it unrolls when it has what it shows. */
+.overlay[data-waits] .overlay-panel {
+  opacity: 0;
+  animation: none;
+}
+
 /* A page of sections reads in a column, as Settings' pages do. */
 .overlay[data-size="page"] .overlay-panel {
   width: min(880px, 100%);

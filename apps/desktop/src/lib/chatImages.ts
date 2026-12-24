@@ -24,26 +24,48 @@ export function imageSource(path: string): ChatImageSource {
 }
 
 type Preview = { readonly url: string; readonly width: number; readonly height: number };
-type Entry = { users: number; value?: Preview; promise: Promise<Preview> };
+type Entry = {
+  readonly chatId: string;
+  /** A file in the project, which can change behind its name. The others never do. */
+  readonly file: boolean;
+  users: number;
+  value?: Preview;
+  promise: Promise<Preview>;
+};
 
-/** Shared within one mounted chat. Idle thumbnails have a bounded LRU; dialogs are never cached. */
+const named = (chatId: string, source: ChatImageSource, full: boolean) =>
+  JSON.stringify([chatId, source, full]);
+
+/**
+ * The pictures of every chat. The thumbnails nobody shows are kept up to a bound and the ones shown
+ * longest ago go first, so a chat that is opened again has its pictures in its first frame. A
+ * dialog's picture goes with its dialog.
+ */
 export class ImagePreviews {
   private readonly entries = new Map<string, Entry>();
-  constructor(
-    private readonly api: ChatImagesApi,
-    private readonly chatId: string,
-  ) {}
+  constructor(private readonly api: ChatImagesApi) {}
+
+  /** The picture where it is here already, for the frame it is asked for in. */
+  ready(chatId: string, source: ChatImageSource, full = false): Preview | undefined {
+    return this.entries.get(named(chatId, source, full))?.value;
+  }
 
   acquire(
+    chatId: string,
     source: ChatImageSource,
     full = false,
   ): { promise: Promise<Preview>; release: () => void } {
-    const key = JSON.stringify([source, full]);
+    const key = named(chatId, source, full);
     let entry = this.entries.get(key);
     if (!entry) {
-      const created: Entry = { users: 0, promise: Promise.resolve(null as unknown as Preview) };
+      const created: Entry = {
+        chatId,
+        file: source.type === "project",
+        users: 0,
+        promise: Promise.resolve(null as unknown as Preview),
+      };
       created.promise = this.api
-        .preview(this.chatId, source, full)
+        .preview(chatId, source, full)
         .then((response) => {
           if (this.entries.get(key) !== created) throw new Error("The image preview was closed.");
           if (response.png_base64.length > (full ? 6 : 1) * 1024 * 1024)
@@ -94,8 +116,10 @@ export class ImagePreviews {
     }
   }
 
-  clear(): void {
-    for (const [key, entry] of this.entries) this.remove(key, entry);
+  /** The chat is left: what it showed of the project's files is read anew when it is opened again. */
+  leave(chatId: string): void {
+    for (const [key, entry] of this.entries)
+      if (entry.file && entry.chatId === chatId) this.remove(key, entry);
   }
 }
 

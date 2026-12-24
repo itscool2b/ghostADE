@@ -37,7 +37,6 @@ export function ProjectToolsDialog({
   useEffect(() => {
     void revision;
     let current = true;
-    setReview(null);
     setBusy(true);
     void api
       .review(chatId)
@@ -46,7 +45,9 @@ export function ProjectToolsDialog({
           if (current) setReview(value);
         },
         (failure) => {
-          if (current) setError(errorMessage(failure));
+          if (!current) return;
+          setReview(null);
+          setError(errorMessage(failure));
         },
       )
       .finally(() => {
@@ -63,19 +64,19 @@ export function ProjectToolsDialog({
     setBusy(true);
     setError(null);
     setNotice(null);
-    const token = review.token;
-    setReview(null);
     try {
-      await api.openEditor(chatId, token, editor);
-      if (alive.current) {
-        setNotice(`Opened the folder in ${editorName[editor]}.`);
-        setRevision((value) => value + 1);
-      }
+      await api.openEditor(chatId, review.token, editor);
+      if (!alive.current) return;
+      setNotice(`Opened the folder in ${editorName[editor]}.`);
+      // A review opens one thing. The rows stand as they are, switched off, until the next is in.
+      setRevision((value) => value + 1);
     } catch (failure) {
-      if (alive.current) setError(errorMessage(failure));
+      if (!alive.current) return;
+      setReview(null);
+      setError(errorMessage(failure));
+      setBusy(false);
     } finally {
       acting.current = false;
-      if (alive.current) setBusy(false);
     }
   };
   if (terminal)
@@ -105,7 +106,8 @@ export function ProjectToolsDialog({
       title="Project tools"
       size="md"
       onClose={onClose}
-      className="project-tools-dialog"
+      className="project-tools-dialog g-dialog-stepped"
+      waits={review === null && error === null}
       closeDisabled={busy && acting.current}
     >
       <div className="project-tools-body">
@@ -114,8 +116,11 @@ export function ProjectToolsDialog({
             {error}
           </p>
         ) : null}
-        {notice ? <p role="status">{notice}</p> : null}
-        {busy && !review ? <p role="status">Looking at the folder…</p> : null}
+        {busy && !review ? (
+          <p role="status" className="g-slow">
+            Looking at the folder…
+          </p>
+        ) : null}
         {review ? (
           <>
             <p className="project-tools-path">{review.folder}</p>
@@ -186,6 +191,8 @@ export function ProjectToolsDialog({
             </section>
           </>
         ) : null}
+        {/* Under the rows, so the one just pressed stays where it is. */}
+        {notice ? <p role="status">{notice}</p> : null}
         {!busy && !review ? (
           <button
             type="button"

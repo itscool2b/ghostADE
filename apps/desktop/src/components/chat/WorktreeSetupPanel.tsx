@@ -128,7 +128,7 @@ export function WorktreeSetupPanel({
         </p>
       ) : null}
       {!saved && !error ? (
-        <p className="git-note" role="status">
+        <p className="git-note g-slow" role="status">
           Loading setup…
         </p>
       ) : null}

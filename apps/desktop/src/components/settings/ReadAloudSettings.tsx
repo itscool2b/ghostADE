@@ -11,8 +11,8 @@ import {
   voiceGroups,
 } from "../../lib/speech";
 import { Select } from "../Select";
+import { useWhole } from "../whole";
 import type { Preferences } from "./preferences";
-import { useWhole } from "./SettingsPane";
 import { Card, Notice, Row } from "./SettingsRow";
 
 /** The key the Voice page's sample plays under, so no answer's button shows as speaking. */

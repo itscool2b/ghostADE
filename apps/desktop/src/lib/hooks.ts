@@ -30,8 +30,14 @@ export function usePageVisible(): boolean {
   return useSyncExternalStore(followVisibility, pageShown, () => true);
 }
 
-/** Whether `on` has held for `ms`. What is over sooner is not worth a word, nor the room for one. */
-export function useLasting(on: boolean, ms: number): boolean {
+/** How long something may take before it is said to be coming: `--g-wait`, where the page's code counts. */
+const SLOW_MS = 300;
+
+/**
+ * Whether `on` has held for `ms`. What is over sooner is not worth a word, nor the room for one.
+ * Where the words have their room in any case, `.g-slow` is enough.
+ */
+export function useLasting(on: boolean, ms = SLOW_MS): boolean {
   const [lasted, setLasted] = useState(false);
   useEffect(() => {
     if (!on) return;

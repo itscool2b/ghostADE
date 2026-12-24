@@ -3,7 +3,10 @@
  * panel can offer them back. Only the shell, the tab's name and whether Run was going are kept:
  * never a command, never output (the panel says output is not saved, and it is not).
  */
-import type { ProjectShell } from "../bindings";
+import type { ProjectShell, ProjectShellChoice } from "../bindings";
+
+/** A shell as the New terminal menu names it. What it runs is for Rust to say, every time. */
+export type OfferedShell = Pick<ProjectShellChoice, "id" | "label">;
 
 export type RememberedTab =
   | {
@@ -26,9 +29,16 @@ export interface TerminalMemory {
   read(chatId: string): RememberedPanel | null;
   /** `null` forgets the chat's panel. */
   write(chatId: string, panel: RememberedPanel | null): void;
+  /**
+   * The shells this computer had when a terminal was last opened. A panel shows its menu from the
+   * start with them, and has them from Rust again with its first terminal.
+   */
+  shells(): readonly OfferedShell[];
+  keepShells(shells: readonly OfferedShell[]): void;
 }
 
 const PREFIX = "auracode.terminals.";
+const SHELLS_KEY = "ghost.terminal-shells";
 /** An offer older than this is no longer what anyone expects back. */
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SHELLS: ReadonlySet<string> = new Set([
@@ -80,6 +90,32 @@ export function parseRemembered(text: string | null, now: number): RememberedPan
   return kept.length > 0 ? { tabs: kept, open: open === true, savedAt } : null;
 }
 
+/** The stored shells, checked field by field like the panels: what this build does not know is left out. */
+export function parseShells(text: string | null): readonly OfferedShell[] {
+  if (!text) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  const kept = new Map<string, OfferedShell>();
+  for (const entry of value.slice(0, SHELLS.size)) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { id, label } = entry as Record<string, unknown>;
+    if (
+      typeof id === "string" &&
+      SHELLS.has(id) &&
+      typeof label === "string" &&
+      label.length > 0 &&
+      label.length <= MAX_TITLE
+    )
+      kept.set(id, { id: id as ProjectShell, label });
+  }
+  return [...kept.values()];
+}
+
 /** The window's own storage; a page without one (tests, a locked-down webview) remembers nothing. */
 export const localTerminalMemory: TerminalMemory = {
   read: (chatId) => {
@@ -96,6 +132,23 @@ export const localTerminalMemory: TerminalMemory = {
       else window.localStorage.setItem(PREFIX + chatId, JSON.stringify(panel));
     } catch {
       // Storage full or unavailable: the next run simply has nothing to offer.
+    }
+  },
+  shells: () => {
+    try {
+      return parseShells(window.localStorage.getItem(SHELLS_KEY));
+    } catch {
+      return [];
+    }
+  },
+  keepShells: (shells) => {
+    try {
+      window.localStorage.setItem(
+        SHELLS_KEY,
+        JSON.stringify(shells.map(({ id, label }) => ({ id, label }))),
+      );
+    } catch {
+      // The menu comes with the first terminal then, as it does on a new computer.
     }
   },
 };

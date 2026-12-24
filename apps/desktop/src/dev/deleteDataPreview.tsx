@@ -25,6 +25,7 @@ import {
 import type { DataCleanupApi } from "../lib/dataCleanup";
 import { DEFAULT_GENERAL, type GeneralApi, type SetupApi } from "../lib/setup";
 import type { UpdatesApi } from "../lib/updates";
+import { late } from "./late";
 import { oneProfile } from "./profilesFixture";
 
 type Mode = "delete-data" | "delete-data-worktrees" | "delete-data-macos";
@@ -182,7 +183,7 @@ const updates: UpdatesApi = {
 
 Object.assign(window, { deleteDataFixture: { calls: () => [...calls] } });
 
-function Preview({ mode }: { readonly mode: Mode }) {
+function Preview({ mode, cleanup }: { readonly mode: Mode; readonly cleanup: DataCleanupApi }) {
   const [back, setBack] = useState(false);
   if (back)
     return (
@@ -199,7 +200,7 @@ function Preview({ mode }: { readonly mode: Mode }) {
       general={general}
       updates={updates}
       reveal={async () => {}}
-      dataCleanup={api(mode)}
+      dataCleanup={cleanup}
       deleteDataOpenOnLoad
       onBack={() => setBack(true)}
       onSetup={() => {}}
@@ -211,9 +212,10 @@ function Preview({ mode }: { readonly mode: Mode }) {
 export function mountDeleteDataPreview(container: HTMLElement, mode: string): void {
   const known: Mode =
     mode === "delete-data-worktrees" || mode === "delete-data-macos" ? mode : "delete-data";
+  const cleanup = late(api(known));
   createRoot(container).render(
     <StrictMode>
-      <Preview mode={known} />
+      <Preview mode={known} cleanup={cleanup} />
     </StrictMode>,
   );
 }

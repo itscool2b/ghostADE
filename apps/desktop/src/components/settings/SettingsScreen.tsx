@@ -64,6 +64,7 @@ import { PluginLibraryScreen } from "../library/PluginLibraryScreen";
 import { UniversalPlugins } from "../library/UniversalPlugins";
 import { MobileSettings } from "../mobile/MobileSettings";
 import { AgentsScreen } from "../setup/AgentsScreen";
+import { Awaited } from "../whole";
 import { DeleteDataDialog } from "./DeleteDataDialog";
 import { ExperimentsPage } from "./ExperimentsPage";
 import { FactoryPage } from "./FactoryPage";
@@ -74,7 +75,7 @@ import { ProfilePicker } from "./ProfilePicker";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { usePreferences } from "./preferences";
 import { RemotePanel } from "./RemotePanel";
-import { Awaited, SettingsPane } from "./SettingsPane";
+import { SettingsPane } from "./SettingsPane";
 import { Card, Row, Section, Switch } from "./SettingsRow";
 import {
   PAGE_GROUPS,
@@ -693,7 +694,9 @@ export function SettingsScreen({
               />
             ) : (
               <Awaited>
-                <p role="status">Loading instruction scope…</p>
+                <p role="status" className="g-slow">
+                  Loading instruction scope…
+                </p>
               </Awaited>
             ),
           )}

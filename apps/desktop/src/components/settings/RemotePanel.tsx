@@ -40,13 +40,13 @@ import {
   remoteApi,
 } from "../../lib/remote";
 import { AutomationsDrawing, BotsDrawing, DevicesDrawing, RemoteDrawing } from "../art/Drawings";
+import { useWhole } from "../whole";
 import { RemoteAccount } from "./RemoteAccount";
 import { AutomationDialog, ReaddressedDialog } from "./RemoteAutomation";
 import { type BotChoice, BotDialog, LinkMark, RenewedDialog } from "./RemoteBotDialog";
 import { CallbackDialog } from "./RemoteCallback";
 import { PairingDialog } from "./RemotePairing";
 import { message } from "./RemoteParts";
-import { useWhole } from "./SettingsPane";
 import { Empty, Notice, Row, State, Switch } from "./SettingsRow";
 import "./remote.css";
 

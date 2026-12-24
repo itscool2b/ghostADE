@@ -6,8 +6,8 @@ import { pluginsApi as nativePluginsApi, type PluginsApi } from "../../lib/plugi
 import { PluginLibraryLoader } from "../../lib/plugins/loading";
 import { customizeTransport, type TerminalTransport } from "../../lib/terminal";
 import { SearchDrawing } from "../art/Drawings";
-import { useWhole } from "../settings/SettingsPane";
 import { Empty, Notice, Section } from "../settings/SettingsRow";
+import { useWhole } from "../whole";
 import { AgentRows, type OpenAgent } from "./AgentCustomize";
 import "./library.css";
 import "./plugin-library.css";
@@ -147,7 +147,9 @@ export function PluginLibraryScreen({
               onAgents={onAgents}
             />
           ) : loading ? (
-            <Notice role="status">Looking for your agents…</Notice>
+            <Notice role="status" className="g-slow">
+              Looking for your agents…
+            </Notice>
           ) : (
             <Empty title="Nothing to show" art={<SearchDrawing />}>
               Refresh looks for your agents again.

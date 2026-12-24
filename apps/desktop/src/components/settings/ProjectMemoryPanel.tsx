@@ -13,8 +13,8 @@ import {
 } from "../../lib/projectMemory";
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
+import { useWhole } from "../whole";
 import { MemoryNotes } from "./MemoryNotes";
-import { useWhole } from "./SettingsPane";
 import { Empty, Notice, Row, Switch } from "./SettingsRow";
 import "./settings.css";
 import "./project-memory.css";
