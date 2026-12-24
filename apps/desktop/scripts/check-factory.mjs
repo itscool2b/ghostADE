@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { goesAlong } from "./along.mjs";
 import { choose, chosen } from "./choose.mjs";
 
 const { values } = parseArgs({
@@ -428,6 +429,24 @@ try {
         await choose(routine.getByLabel("How often"), { label: "Every day" });
         await settled(page);
         await axe(page, `${engine} ${scheme}: the routine dialog`);
+        // More under its fields than there is room for: the dialog goes up, and an open list with it.
+        await routine.getByLabel("How often").click();
+        await goesAlong(page, {
+          button: "[role=combobox]",
+          popup: "[role=listbox]",
+          start: () =>
+            page.evaluate(() => {
+              const more = document.createElement("div");
+              more.style.height = "480px";
+              document.querySelector(".g-dialog[open] > .g-dialog-body").append(more);
+              window.more = more;
+            }),
+          what: `${engine} ${scheme}: a list open as its dialog glides`,
+        });
+        await page.evaluate(() => window.more.remove());
+        await page.keyboard.press("Escape");
+        await page.getByRole("listbox").waitFor({ state: "detached" });
+        await settled(page);
         await page.getByTestId("project-routine-save").click();
         await routine.waitFor({ state: "detached" });
         assert.equal(await routines.count(), 2);

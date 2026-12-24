@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { goesAlong } from "./along.mjs";
 import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -76,9 +77,15 @@ export async function checkGitReview(page, url, out, engine) {
   await settled(page);
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
   await page.screenshot({ path: resolve(out, `${engine}-isolation-review.png`) });
-  await page.getByRole("button", { name: "Create isolated workspace" }).click();
+  // The new row's menu, asked for while the dialog still makes room for the row.
+  await goesAlong(page, {
+    button: ".git-worktrees .row-menu-trigger",
+    popup: "[role=menu]",
+    start: () => page.getByRole("button", { name: "Create isolated workspace" }).click(),
+    what: `${engine}: a menu opened as its dialog glides`,
+  });
   await page.getByRole("heading", { name: "Owned worktrees" }).waitFor();
-  await fromRowMenu(page, "Review moving this chat");
+  await page.getByRole("menuitem", { name: "Review moving this chat", exact: true }).click();
   await page.getByRole("heading", { name: "Context for your next prompt" }).waitFor();
   assert.equal(
     await page.evaluate(() => window.gitFixture.calls().includes("apply-relocation")),

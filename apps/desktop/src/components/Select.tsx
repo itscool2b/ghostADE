@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { along } from "../lib/along";
 import { OVER_BROWSER } from "../lib/browserOcclusion";
 import "./select.css";
 
@@ -256,7 +257,9 @@ export function Select({
     window.addEventListener("blur", away);
     window.addEventListener("resize", follow);
     window.addEventListener("scroll", follow, true);
+    const stay = field.current && along(field.current, place);
     return () => {
+      stay?.();
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", follow);
