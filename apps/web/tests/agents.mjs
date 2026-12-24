@@ -160,19 +160,20 @@ export async function agentsTurn(page) {
     await page.mouse.move(page.viewportSize().width / 2 + step, over.y + 40 + step);
   }
   assert.equal(await chosen(page), looked, "a window that is looked at stays");
-  await nameOf(page, "pi").click();
+  await nameOf(page, "hermes").click();
   await page.mouse.move(0, 0);
   await page.waitForTimeout(4000);
-  await roster(page, "pi");
+  await roster(page, "hermes");
 
-  // A window at the side comes to the middle when it is pressed, as its name would bring it.
+  // A window at the side comes to the middle when it is pressed, as its name would bring it. The row
+  // goes round: after the last window stands the first.
   await bring(page, ".reel");
   const { width } = page.viewportSize();
   const { y, height } = await page.locator(".reel").boundingBox();
   const place = () => page.evaluate(() => Math.round(window.scrollY));
   const before = await place();
   await page.mouse.click(width - 12, y + height / 2);
-  await roster(page, "oh-my-pi");
+  await roster(page, "claude-code");
   assert.equal(await place(), before, "the page stays where it is");
   assert.equal(
     await page.evaluate(() => document.activeElement?.closest(".name, .reel") === null),
@@ -185,12 +186,12 @@ export async function agentsTurn(page) {
   await page.mouse.move(width / 2 + 60, y + height / 2, { steps: 4 });
   await page.mouse.move(width / 2 + 520, y + height / 2, { steps: 8 });
   await page.mouse.up();
-  await roster(page, "pi");
+  await roster(page, "hermes");
   // However long a swipe on a trackpad goes on, it brings one window and moves the page nowhere.
   for (const by of [18, 34, 60, 52, 40, 26, 14, 6]) await page.mouse.wheel(by, 0);
-  await roster(page, "oh-my-pi");
+  await roster(page, "claude-code");
   await page.waitForTimeout(600);
-  await roster(page, "oh-my-pi");
+  await roster(page, "claude-code");
   assert.equal(await place(), before, "nor does a swipe move it");
   await page.mouse.move(0, 0);
   await settled(page);
@@ -217,17 +218,18 @@ export async function agentsTapped(page) {
 export async function agentsChosen(page) {
   await bring(page, "#agents");
   await roster(page, "claude-code");
-  await nameOf(page, "hermes").hover();
+  await nameOf(page, "codex").hover();
   await until(
     page,
-    () => document.querySelector(".name input:checked").value === "hermes",
+    () => document.querySelector(".name input:checked").value === "codex",
     null,
     "a hand on a name takes the turn",
   );
-  await roster(page, "hermes");
-  await radio(page, "hermes").press("ArrowRight");
-  await roster(page, "claude-code");
-  await nameOf(page, "codex").click();
   await roster(page, "codex");
+  // Back to one that has been in turn before.
+  await radio(page, "codex").press("ArrowLeft");
+  await roster(page, "claude-code");
+  await nameOf(page, "hermes").click();
+  await roster(page, "hermes");
   await page.mouse.move(0, 0);
 }
