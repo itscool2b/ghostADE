@@ -18,7 +18,6 @@ const PATHS = {
   stop: "M5.2 5.2h5.6v5.6H5.2Z",
   pause: "M5.8 4v8M10.2 4v8",
   play: "M5.2 3.8v8.4L12 8Z",
-  tune: "M3 4.8h5M11 4.8h2M9.5 3.3v3M3 11.2h2M8 11.2h5M6.5 9.7v3",
   check: "m3.4 8.4 3 3 6.2-6.8",
   close: "m4 4 8 8M12 4l-8 8",
   left: "M12.5 8h-9M7 4.2 3.2 8 7 11.8",
