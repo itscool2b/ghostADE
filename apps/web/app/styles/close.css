@@ -14,8 +14,12 @@
   position: relative;
   margin-top: var(--s-section);
   padding-top: var(--g);
+  /* One that leaps is not under the bar. */
+  scroll-margin-top: calc(var(--g) * 0.5);
 }
 .close-field {
+  /* The page's blue ring does not show on this one. */
+  --s-focus: var(--s-ink);
   position: relative;
   padding-block: clamp(var(--sp-10), min(6.2vw, 5.2vh), var(--sp-24)) var(--sp-4);
   background: var(--s-block);
@@ -111,6 +115,7 @@
   width: fit-content;
   min-height: var(--s-target);
   margin-inline: auto;
+  border-radius: var(--r-xs);
   color: var(--s-ink);
   font-size: var(--t-2);
   line-height: var(--l-2);
@@ -201,7 +206,7 @@
     display: none;
   }
   .close {
-    --g: 17vw;
+    --g: 15vw;
     --t-9: min((100vw - 2 * var(--s-gutter)) / 5.3, 96px);
   }
   .close-copy > .lead {

@@ -240,18 +240,26 @@ function direct(
         await pause(AWAY, over);
         arrive();
       }),
-    /** A hand on one of them: it ducks until the hand has gone. */
+    /** A hand on one of them: it ducks, and only its eyes come back until the hand has gone. */
     shy: (i: number) => {
+      const spot = spots[i];
       const [taken, over] = [busy, show.signal];
-      if (!shows || taken.has(i) || gone.has(i)) return;
+      if (!spot || !shows || taken.has(i) || gone.has(i)) return;
+      const left = new Promise((leave) =>
+        spot.addEventListener("pointerleave", leave, { once: true }),
+      );
+      const hides = async () => {
+        pose(i, "down");
+        await pause(700, over);
+        pose(i, "peek");
+        await left;
+        await pause(300, over);
+        await up(i, over);
+      };
       taken.add(i);
-      pose(i, "down");
-      const back = () =>
-        pause(600, over)
-          .then(() => up(i, over))
-          .catch(() => {})
-          .finally(() => taken.delete(i));
-      spots[i]?.addEventListener("pointerleave", back, { once: true });
+      hides()
+        .catch(() => {})
+        .finally(() => taken.delete(i));
     },
     stop: () => show.abort(),
   };

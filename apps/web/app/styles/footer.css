@@ -14,6 +14,7 @@
 /* The close has said it all, and its field has no seam. */
 .home + .site-footer {
   --rule: rgb(var(--s-k) / 0.18);
+  --s-focus: var(--s-ink);
   margin-top: -1px;
   padding-block: clamp(var(--sp-6), 3.2vh, var(--sp-10)) var(--sp-6);
   background: var(--s-block);
@@ -27,6 +28,10 @@
   padding-bottom: var(--sp-10);
   border-bottom: 1px solid var(--rule);
 }
+/* One filled button in a view: a page that has its own needs none here, and a tool wants none. */
+main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
+  display: none;
+}
 .footer-main {
   display: flex;
   align-items: flex-start;
@@ -39,6 +44,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
+  border-radius: var(--r-card);
   color: var(--s-ink);
   text-decoration: none;
 }
@@ -81,10 +87,11 @@
   align-items: center;
   min-height: var(--sp-8);
   gap: var(--sp-1);
+  border-radius: var(--r-xs);
   background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
   transition: background-size var(--d-swap) var(--s-out);
 }
-.footer-links a:is(:hover, :focus-visible) {
+.footer-links a:hover {
   background-size: 100% 1px;
 }
 .footer-base {
@@ -144,6 +151,11 @@
   }
 }
 @media (max-width: 639px) {
+  .footer-call {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-5);
+  }
   .footer-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

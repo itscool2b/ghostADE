@@ -1,5 +1,4 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
-import { useLocation } from "react-router";
 import { usePlatform } from "./platform";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
@@ -42,28 +41,23 @@ const COLUMNS: readonly { heading: string; links: readonly { href: string; text:
   },
 ];
 
-/** The pages that end with a download of their own. */
-const CLOSED = /^\/(download)?$/;
-
 /**
  * The page's foot, laid out as Jack & Jill's: one panel to the end of the page, the lockup beside
  * the links, a line, and who makes it. Under the home page it goes on from the close, on the same
- * field; under any other page it has the neutral ground, and starts with the way to the app.
+ * field; under any other page it has the neutral ground, and starts with the way to the app, unless
+ * the page has a filled button of its own (footer.css).
  */
 export function SiteFooter() {
-  const path = useLocation().pathname.replace(/(?!^)\/+$/, "");
   const platform = usePlatform();
   return (
     <footer className="site-footer">
       <div className="wrap">
-        {CLOSED.test(path) ? null : (
-          <div className="footer-call">
-            <p className="heading">Bring your agents together.</p>
-            <a className="btn btn-primary" href="/download">
-              {platform ? `Download for ${platform}` : "Download Ghost"}
-            </a>
-          </div>
-        )}
+        <div className="footer-call">
+          <p className="heading">Bring your agents together.</p>
+          <a className="btn btn-primary" href="/download">
+            {platform ? `Download for ${platform}` : "Download Ghost"}
+          </a>
+        </div>
         <div className="footer-main">
           <a className="footer-home" href="/" aria-label="Ghost home">
             <span className="footer-tile">
