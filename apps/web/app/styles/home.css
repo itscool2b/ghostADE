@@ -5,7 +5,49 @@
  * under reduced motion a part simply stands finished.
  */
 .home {
+  position: relative;
   overflow-wrap: anywhere;
+}
+
+/*
+ * The ghost is the page's thread (home/Thread.tsx). Each part keeps a place for it, with a ghost
+ * standing there in the printed page; once one is awake it lives in a layer over the whole page and
+ * flies between the places, and theirs step back.
+ */
+.perch {
+  display: block;
+  pointer-events: none;
+}
+.perch > .g-ghost,
+.thread-ghost > .g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.home[data-thread] .perch > .g-ghost {
+  visibility: hidden;
+}
+.thread {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: clip;
+  pointer-events: none;
+}
+.thread-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 50% 50%;
+  visibility: hidden;
+}
+.home[data-thread] .thread-ghost {
+  visibility: visible;
+}
+.thread-ghost[data-flying] {
+  will-change: transform;
 }
 
 /* ------------------------------------------------------------------------------ the opening */
@@ -72,9 +114,6 @@
   width: 0.94em;
   margin: 0 0.06em 0 0.24em;
   vertical-align: -0.19em;
-}
-.hero-ghost > span {
-  display: block;
 }
 .hero-left,
 .hero-right {
@@ -179,7 +218,7 @@
     animation: word-in 1200ms var(--s-out) calc(var(--w) * 90ms + 60ms) backwards;
   }
   /* The ghost comes down out of the cloud and settles between the words it parts. */
-  .hero-ghost > span {
+  .hero-ghost > .g-ghost {
     animation: hero-ghost 1500ms var(--s-expo) 380ms backwards;
   }
   .hero-left {

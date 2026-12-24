@@ -1,101 +1,185 @@
 import type { AgentBrandId } from "@ghost/ui";
-import { Disclosure, SectionLink } from "../ui";
-import { Handoff } from "./Handoff";
-import { LimitSketch, PlanSketch } from "./Sketch";
-import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { useInView, usePageVisible, useReducedMotion } from "../motion";
+import pictures from "../product-images.json";
+import { AGENT_OPTIONS, AgentTile } from "./Sprite";
+import { PLANS } from "./Subscriptions";
+import { Perch, watch } from "./Thread";
 
-/** Illustrative prompts, separate from the photograph and authored in the visitor's voice. */
-const prompts: Record<AgentBrandId, string> = {
-  codex: "Check the layout, then run the tests.",
-  "claude-code": "Keep the active chat in view.",
-  pi: "Try the sidebar on a smaller screen.",
-  antigravity: "Show me where new messages land.",
-  cursor: "Keep the keyboard focus on this chat.",
-  grok: "Check how long project names wrap.",
-  opencode: "Make the headings easier to scan.",
-  "oh-my-pi": "Review the changes to the sidebar.",
-  hermes: "Open a pull request with the fix.",
-  generic: "Test the project list with the keyboard.",
-};
+/** As people would say them, the ones most of them have first. */
+const ORDER: readonly AgentBrandId[] = [
+  "claude-code",
+  "codex",
+  "cursor",
+  "grok",
+  "opencode",
+  "antigravity",
+  "pi",
+  "oh-my-pi",
+  "hermes",
+  "generic",
+];
+const NAMES = ORDER.flatMap((id) => AGENT_OPTIONS.filter((option) => option.id === id));
 
-/** Radios work before hydration and keep the selection stable while the visitor reads. */
+/** Three photographs of the app in each agent's theme (scripts/product-images.mjs), back to front. */
+const VIEWS = ["changes", "terminal", "chat"] as const;
+const pictureOf = (agent: AgentBrandId, view: string) => `/product/agents/${agent}-${view}.webp`;
+
+/** What is true of each: how it signs in, and that the app wears its colours. */
+function note(agent: AgentBrandId, name: string): string {
+  if (agent === "generic")
+    return "Whatever speaks the Agent Client Protocol runs beside the others, through its own harness.";
+  const plan = PLANS.find((each) => each.agent === agent)?.name;
+  return `${name} signs in ${plan ? `with your ${plan} plan` : "its own way"} and runs through its own harness. Ghost can wear its colors, too.`;
+}
+
+/** How long a name stands before the next one takes its turn. */
+const STAND_MS = 2800;
+
+/**
+ * Every agent, set as one sentence in the page's largest letters. The one whose turn it is stands in
+ * ink with its mark, and three views of the app in its theme fan out at the foot. The turn goes
+ * round by itself while the part is being read; pointing at a name takes it, and a press keeps it.
+ * They are radios, so all of it works by keyboard and without scripts.
+ */
 export function Agents() {
+  const part = useRef<HTMLElement>(null);
+  const names = useRef<HTMLDivElement>(null);
+  const [kept, setKept] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [turn, setTurn] = useState(0);
+  const reduced = useReducedMotion();
+  const visible = usePageVisible();
+  const near = useInView(part, { threshold: 0.3 });
+
+  /** Gives a name its turn: its radio, the names pushed along to let its mark in, and the last one out. */
+  const choose = useCallback((index: number) => {
+    const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name") ?? []);
+    const before = all.findIndex((name) => name.hasAttribute("data-on"));
+    const radio = all[index]?.querySelector("input");
+    const tag = radio?.closest<HTMLElement>(".name-tag");
+    if (!radio || !tag) return;
+    radio.checked = true;
+    for (const [i, name] of all.entries()) {
+      name.toggleAttribute("data-on", i === index);
+      name.toggleAttribute("data-past", i === before && before !== index);
+      const other = name.querySelector<HTMLElement>(".name-tag");
+      name.toggleAttribute("data-pushed", i > index && other?.offsetTop === tag.offsetTop);
+    }
+    watch(tag, STAND_MS / 1000);
+    setTurn(index);
+  }, []);
+
+  useEffect(() => {
+    const all = names.current?.querySelectorAll("input");
+    choose(Math.max(0, Array.from(all ?? []).findIndex((radio) => radio.checked)));
+  }, [choose]);
+
+  const turning = near && visible && !reduced && !kept && !held;
+  useEffect(() => {
+    if (!turning) return;
+    const timer = setTimeout(() => choose((turn + 1) % NAMES.length), STAND_MS);
+    return () => clearTimeout(timer);
+  }, [turning, turn, choose]);
+
+  // The other agents' pictures come one after another once the part is being read, so a name that is
+  // pointed at has its own at once. Not on a connection that asks to be spared.
+  useEffect(() => {
+    if (!near) return;
+    const device = navigator as Navigator & { connection?: { saveData?: boolean } };
+    if (device.connection?.saveData) return;
+    let gone = false;
+    (async () => {
+      for (const { id } of NAMES)
+        for (const view of VIEWS) {
+          if (gone) return;
+          const image = new Image();
+          image.src = pictureOf(id, view);
+          await image.decode().catch(() => undefined);
+        }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [near]);
+
   return (
-    <section className="story agents" id="agents" aria-labelledby="agents-title">
-      <div className="wrap">
-        <h2 id="agents-title" className="title">
-          Switch agents without starting over.
-        </h2>
-        <div className="story-grid">
-          <Handoff />
-          <div className="story-copy">
-            <p>
-              <strong>Choose who takes the next turn.</strong> Your messages, commands and edits go
-              with you.
-            </p>
-            <ul>
-              <li>
-                <SectionLink href="#switching">Chat handoff</SectionLink>
-              </li>
-              <li>
-                <SectionLink href="#memory">Shared project memory</SectionLink>
-              </li>
-              <li>
-                <SectionLink href="#switching">Account switching</SectionLink>
-              </li>
-              <li>
-                <SectionLink href="#all-agents">Agent Client Protocol</SectionLink>
-              </li>
-            </ul>
-          </div>
-        </div>
-        <Disclosure className="expand" summary="Explore all agents">
-          <div id="all-agents" className="roster" role="radiogroup" aria-label="Agents Ghost runs">
-            {AGENT_OPTIONS.map((entry, i) => (
-              <div key={entry.id} className="candidate" data-stage={entry.id}>
-                <label className="choice">
-                  <input type="radio" name="agent" value={entry.id} defaultChecked={i === 0} />
-                  <span className="die">
-                    <AgentGlyph agent={entry.id} />
+    <section className="agents" id="agents" ref={part} aria-labelledby="agents-title" data-zone="">
+      <div className="wrap agents-in">
+        <div className="roll" data-reveal="rise">
+          <h2 id="agents-title">Ghost runs the agents you already use:</h2>{" "}
+          <div
+            ref={names}
+            className="roll-names"
+            id="all-agents"
+            role="radiogroup"
+            aria-label="Agents Ghost runs"
+            data-held={held ? "" : undefined}
+            onPointerLeave={() => setHeld(false)}
+          >
+            {NAMES.map(({ id, label }, index) => (
+              <div className="name" key={id} data-stage={id}>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: Pointing previews what the radio inside it chooses. */}
+                <label
+                  className="name-tag"
+                  onPointerEnter={(event) => {
+                    if (event.pointerType !== "mouse") return;
+                    setHeld(true);
+                    choose(index);
+                  }}
+                >
+                  <input
+                    className="sr-only"
+                    type="radio"
+                    name="agent"
+                    value={id}
+                    defaultChecked={index === 0}
+                    aria-describedby={`agent-${id}`}
+                    onChange={() => {
+                      setKept(true);
+                      choose(index);
+                    }}
+                  />
+                  <span className="name-mark">
+                    <AgentTile agent={id} />
                   </span>
-                  <span>{entry.label}</span>
-                  <svg
-                    className="stroke"
-                    viewBox="0 0 180 11"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 8Q74 0 177 5 M152 7Q82 5 48 9" pathLength={1} />
-                  </svg>
-                </label>
-                <div className="sample">
-                  <blockquote>
-                    <p>“{prompts[entry.id]}”</p>
-                    <footer className="turn-summary">
-                      Your next message to {entry.id === "generic" ? "your agent" : entry.label}
-                    </footer>
-                  </blockquote>
+                  <span className="name-word">
+                    {id === "generic" ? "any agent that speaks ACP" : label}
+                    <span aria-hidden="true">{index < NAMES.length - 1 ? "," : "."}</span>
+                  </span>
+                </label>{" "}
+                <div className="name-more">
+                  <p id={`agent-${id}`}>{note(id, label)}</p>
+                  <div className="fan">
+                    {VIEWS.map((view, place) => (
+                      <figure
+                        className="shot"
+                        key={view}
+                        style={{ "--i": place } as CSSProperties}
+                      >
+                        <img
+                          src={pictureOf(id, view)}
+                          width={pictures.agents.width}
+                          height={pictures.agents.height}
+                          alt={
+                            view === "chat"
+                              ? id === "generic"
+                                ? "Settings lists the agents on this computer, those installed first."
+                                : `A chat with ${label} in Ghost, in ${label}’s own theme.`
+                              : ""
+                          }
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </figure>
+                    ))}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
-          <div className="transfer" id="switching">
-            <article>
-              <PlanSketch />
-              <div>
-                <h3>Plan with Codex. Build with Claude.</h3>
-                <p>Preview the handoff before it goes with your next message.</p>
-              </div>
-            </article>
-            <article>
-              <LimitSketch />
-              <div>
-                <h3>Reached a usage limit?</h3>
-                <p>Switch accounts and pick up where Claude Code stopped.</p>
-              </div>
-            </article>
-          </div>
-        </Disclosure>
+        </div>
+        <Perch className="agents-perch" />
       </div>
     </section>
   );

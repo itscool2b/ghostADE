@@ -1,11 +1,11 @@
-import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
-import { type CSSProperties, useCallback, useRef } from "react";
+import type { CSSProperties } from "react";
 import { type Platform, usePlatform } from "../platform";
 import { SectionLink } from "../ui";
 import { AppWindow } from "./AppWindow";
 import { announcement } from "./Shipped";
 import { Sky } from "./Sky";
 import { Subscriptions } from "./Subscriptions";
+import { Perch, watch } from "./Thread";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -54,6 +54,7 @@ export function DownloadAction() {
 /** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
 const GLANCE = 1.4;
 
+const glance = (line: Element) => watch(line, GLANCE);
 const at = (place: number) => ({ "--w": place }) as CSSProperties;
 
 /**
@@ -61,8 +62,6 @@ const at = (place: number) => ({ "--w": place }) as CSSProperties;
  * the app at work in front of it all, standing in a bank of cloud that goes down into the page.
  */
 export function Hero() {
-  const ghost = useRef<GhostHandle>(null);
-  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
     <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
       <Sky name="sky" />
@@ -80,11 +79,7 @@ export function Hero() {
               One
             </span>
           </span>
-          <span className="hero-ghost">
-            <span>
-              <Ghost ref={ghost} look />
-            </span>
-          </span>{" "}
+          <Perch className="hero-ghost" />{" "}
           <span className="hero-right">
             <span className="word-in" style={at(4)}>
               window.

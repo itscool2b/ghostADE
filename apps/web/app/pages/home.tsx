@@ -8,6 +8,7 @@ import { GetIt } from "../home/GetIt";
 import { Hero } from "../home/Hero";
 import { Shipped } from "../home/Shipped";
 import { AgentSprite } from "../home/Sprite";
+import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
@@ -68,6 +69,7 @@ export default function Home() {
       <Explore />
       <Faq />
       <GetIt />
+      <Thread />
     </main>
   );
 }
