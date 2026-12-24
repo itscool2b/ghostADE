@@ -108,7 +108,7 @@ export function billingLine(status: AccountStatus): string | null {
   if (billing.grace_ends != null)
     return `A payment failed. Ghost Plus stays until ${accountDay(billing.grace_ends)} while your card is tried again.`;
   if (status.plan !== "plus") return null;
-  if (billing.cancel_at != null) return `Cancelled. It ends on ${accountDay(billing.cancel_at)}.`;
+  if (billing.cancel_at != null) return `Canceled. It ends on ${accountDay(billing.cancel_at)}.`;
   if (billing.period_end != null) {
     const every = billing.interval === "year" ? "yearly" : "monthly";
     return `Billed ${every}. Renews on ${accountDay(billing.period_end)}.`;

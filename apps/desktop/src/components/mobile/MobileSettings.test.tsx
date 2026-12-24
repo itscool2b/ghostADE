@@ -51,7 +51,7 @@ describe("Settings > Mobile", () => {
     expect(html.match(/<li /g)).toHaveLength(16);
     // What an agent may not do is said outright.
     expect(html).toContain("Your own phone only once you");
-    expect(html).toContain("accept Google&#x27;s licence for you");
+    expect(html).toContain("accept Google&#x27;s license for you");
     expect(html).not.toMatch(/<button[^>]*>(Add|Remove|Install|Uninstall)/);
   });
 

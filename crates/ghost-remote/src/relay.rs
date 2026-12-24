@@ -66,7 +66,7 @@ fn reason(error: &tokio_tungstenite::tungstenite::Error) -> String {
     use tokio_tungstenite::tungstenite::Error;
     match error {
         Error::Http(response) if response.status() == 401 => {
-            "The relay did not recognise this computer.".into()
+            "The relay did not recognize this computer.".into()
         }
         Error::Http(response) if response.status() == 426 => ACCOUNT_REQUIRED.into(),
         Error::Http(response) => format!("The relay answered {}.", response.status().as_u16()),

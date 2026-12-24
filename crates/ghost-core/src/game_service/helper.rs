@@ -135,7 +135,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "game_set",
-            "description": "Change one property of a node in the running game, to try a value (a speed, a colour, a position) before you write it down. It lasts for this run only: to keep it, change the scene or script file.",
+            "description": "Change one property of a node in the running game, to try a value (a speed, a color, a position) before you write it down. It lasts for this run only: to keep it, change the scene or script file.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

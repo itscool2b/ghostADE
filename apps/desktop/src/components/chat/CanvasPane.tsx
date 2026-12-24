@@ -1005,7 +1005,7 @@ export function CanvasPane({
               </button>
             ))}
           </fieldset>
-          <fieldset className="canvas-group canvas-inks" aria-label="Colour">
+          <fieldset className="canvas-group canvas-inks" aria-label="Color">
             {INKS.map((name) => (
               <button
                 key={name}

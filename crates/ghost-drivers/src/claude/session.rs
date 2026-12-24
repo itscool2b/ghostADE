@@ -1348,7 +1348,7 @@ impl Session {
                 }
                 if !reason.is_empty() {
                     self.notice(format!(
-                        "{reason} It was cancelled; finish it in Claude Code's own terminal if you need it."
+                        "{reason} It was canceled; finish it in Claude Code's own terminal if you need it."
                     ));
                 }
             }

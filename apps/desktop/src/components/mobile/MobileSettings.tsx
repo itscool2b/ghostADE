@@ -71,7 +71,7 @@ export function MobileSettings({
       tools={{
         setting: "Device tools for agents",
         label: "Device tools agents get",
-        note: "Every agent you chat with, on its own chat's device. Your own phone only once you allow it in the Device pane; no agent can accept Google's licence for you.",
+        note: "Every agent you chat with, on its own chat's device. Your own phone only once you allow it in the Device pane; no agent can accept Google's license for you.",
         list: AGENT_TOOLS,
       }}
     >

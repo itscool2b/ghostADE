@@ -55,7 +55,7 @@ export function Sidebar({
         />
         <div className="agent-chip-text">
           <label htmlFor={selectId} className="sr-only">
-            Demo agent colour
+            Demo agent color
           </label>
           <Select
             id={selectId}

@@ -29,7 +29,7 @@ const screen = [
   `     ${esc}32m+ gap: var(--g-space-8);${esc}0m`,
   `     ${esc}32m+ align-items: center;${esc}0m`,
   "",
-  `${esc}38;2;217;119;87m●${esc}0m The header's controls now share an 8px gap and sit centred.`,
+  `${esc}38;2;217;119;87m●${esc}0m The header's controls now share an 8px gap and sit centered.`,
   "",
   `${esc}2m╭──────────────────────────────────────────────────────────╮${esc}0m`,
   `${esc}2m│${esc}0m > ${esc}2mTry "write a test for the header"${esc}0m                       ${esc}2m│${esc}0m`,

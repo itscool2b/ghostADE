@@ -50,7 +50,7 @@ const projects: Scene = {
         <ChatRow title="Fix the checkout total" time="4m" on={since("open")} hand="chat" />
       </In>
       <In on={since("chats")} from="above" late={1}>
-        <ChatRow title="Add search to the catalogue" time="2h" />
+        <ChatRow title="Add search to the catalog" time="2h" />
       </In>
     </Sheet>
   ),
@@ -203,7 +203,7 @@ const search: Scene = {
         </span>
         <span className="scene-results">
           <In on={!since("found")} from="above" at={[8, 0, 280]}>
-            <MenuRow mark={<MessageSquare size={14} />}>Add search to the catalogue</MenuRow>
+            <MenuRow mark={<MessageSquare size={14} />}>Add search to the catalog</MenuRow>
           </In>
           <Carried at={[8, 30, 280]} by={[0, since("found") ? -30 : 0]}>
             <span className="scene-result" data-on={since("found") ? "" : undefined}>

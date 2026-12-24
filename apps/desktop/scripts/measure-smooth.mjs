@@ -56,7 +56,7 @@ const SCENES = [
     name: "chats",
     query: "preview=tour",
     act: async (page) => {
-      for (const title of ["Add search to the catalogue", "Rewrite the onboarding guide"]) {
+      for (const title of ["Add search to the catalog", "Rewrite the onboarding guide"]) {
         await page.getByText(title, { exact: true }).first().click();
         await pause(page, 420);
       }

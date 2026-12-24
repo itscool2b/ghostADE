@@ -51,7 +51,7 @@ describe("the account's lines", () => {
 
   it("says when a cancelled subscription ends instead of when it renews", () => {
     const cancelled = { ...plus, billing: { ...plus.billing, cancel_at: 1_800_000_000 } };
-    expect(billingLine(cancelled)).toBe(`Cancelled. It ends on ${accountDay(1_800_000_000)}.`);
+    expect(billingLine(cancelled)).toBe(`Canceled. It ends on ${accountDay(1_800_000_000)}.`);
   });
 
   it("puts a failed payment before everything else", () => {

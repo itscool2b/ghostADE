@@ -821,13 +821,13 @@ export function FetchView({
         </ul>
         <p>
           {megabytes(fetch.total_mb)} in all, from dl.google.com, each file checked against Google's
-          own checksum. They are under Google's Android SDK licence:
+          own checksum. They are under Google's Android SDK license:
         </p>
         <section
           className="device-license"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a long text that scrolls, so the keyboard must reach it
           tabIndex={0}
-          aria-label="Android SDK licence"
+          aria-label="Android SDK license"
           data-testid="device-license"
         >
           {fetch.license}

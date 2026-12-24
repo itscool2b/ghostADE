@@ -102,7 +102,7 @@ const chats = params.has("nochats")
         agent_name: "Claude Code",
       }),
       chatSummary("tour-search", {
-        title: "Add search to the catalogue",
+        title: "Add search to the catalog",
         updated_at: Date.now() - 2 * 3_600_000,
         folder: "C:/Projects/storefront",
         status: "stopped",

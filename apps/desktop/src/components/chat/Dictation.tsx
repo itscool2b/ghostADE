@@ -351,7 +351,7 @@ export function DictationBar({ dictation }: { readonly dictation: DictationView 
             ? "Listening"
             : state.state === "finishing"
               ? "Finishing"
-              : "Cancelling dictation"}
+              : "Canceling dictation"}
       </span>
       <button
         type="button"

@@ -47,7 +47,7 @@ const REDRAW: Duration = Duration::from_millis(1500);
 
 /// What an agent is told when it asks for a device and Android is not there: the pane has opened
 /// beside the chat with the setup, which only the person may accept.
-const SET_UP_IN_THE_PANE: &str = "Android is not set up on this computer yet. Ghost opened the Device pane beside the chat with Android's setup: ask the person to press Accept and download there (Google's Android SDK licence; about 2.5 GB to download, 8 GB on disk), then call mobile_start again.";
+const SET_UP_IN_THE_PANE: &str = "Android is not set up on this computer yet. Ghost opened the Device pane beside the chat with Android's setup: ask the person to press Accept and download there (Google's Android SDK license; about 2.5 GB to download, 8 GB on disk), then call mobile_start again.";
 
 fn refused(text: impl Into<String>) -> Error {
     Error::Refused(text.into())

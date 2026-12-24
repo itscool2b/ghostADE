@@ -205,7 +205,7 @@ async function inspect(engine, launcher) {
       await page.locator('[data-testid="read-aloud"][data-state="speaking"]').waitFor();
       const ended = (await fixture(page)).stopped.length;
       const reading = (await fixture(page)).said.at(-1).id;
-      await page.getByTestId("chat-row").filter({ hasText: "Add search to the catalogue" }).click();
+      await page.getByTestId("chat-row").filter({ hasText: "Add search to the catalog" }).click();
       await page.waitForFunction((n) => window.speechFixture.stopped.length > n, ended);
       assert.equal(
         (await fixture(page)).stopped.at(-1),

@@ -18,7 +18,7 @@ This is the Android Software Development Kit License Agreement
 
 2.1 In order to use the SDK, you must first agree to the License Agreement. You may not use the SDK if you do not accept the License Agreement.
 
-${"3. More terms follow in the real licence, which is several pages long.\n\n".repeat(12)}`;
+${"3. More terms follow in the real license, which is several pages long.\n\n".repeat(12)}`;
 
 /** iPhone simulators as Windows and Linux see them: not possible here. */
 export const NO_IPHONE: MobileStatus["setup"]["ios"] = {

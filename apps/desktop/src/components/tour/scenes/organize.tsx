@@ -475,7 +475,7 @@ const chatCleanup: Scene = {
           </span>
         </SettingRow>
         <span className="scene-kept">
-          <Kept title="Add search to the catalogue" days="2 days ago" kept />
+          <Kept title="Add search to the catalog" days="2 days ago" kept />
           <Kept title="Compare two payment pages" days="12 days ago" kept={since("chosen")} />
           <Kept title="Try another font" days="31 days ago" kept={false} />
         </span>
