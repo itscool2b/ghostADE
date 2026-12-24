@@ -150,6 +150,29 @@ describe("how the ghost behaves", () => {
     expect(back.stance.wide).toBeCloseTo(1, 1);
   });
 
+  it("is through with a trick at once when nobody can see the end of it", () => {
+    const leaving = ghostLife(6);
+    live(leaving, 1);
+    leaving.vanish();
+    live(leaving, 0.3);
+    expect(leaving.step(0).gone).toBe(false);
+    expect(leaving.settle()).toBe(true);
+    // Looked at again it is gone, with no star left of it, and not half way round.
+    expect(leaving.step(0)).toMatchObject({ gone: true, magic: null });
+    expect(live(leaving, 2).every(({ gone }) => gone)).toBe(true);
+    const turning = ghostLife(6);
+    live(turning, 1);
+    turning.twirl();
+    expect(last(live(turning, 0.7)).pose.turn).not.toBeCloseTo(0, 1);
+    expect(turning.settle()).toBe(true);
+    const after = turning.step(0);
+    expect(after).toMatchObject({ gone: false, magic: null });
+    expect(after.pose.turn).toBeCloseTo(0, 1);
+    expect(after.pose.flare).toBe(0);
+    // With no trick under way there is nothing to end.
+    expect(turning.settle()).toBe(false);
+  });
+
   it("sleeps with its eyes shut, and wakes", () => {
     const life = ghostLife(7);
     life.mood("asleep");

@@ -4,6 +4,7 @@ import { usePrefersReducedMotion } from "../motion";
 import {
   GHOST_TRICKS,
   type GhostLife,
+  type GhostMoment,
   type GhostMood,
   type GhostStance,
   type GhostTrick,
@@ -235,13 +236,7 @@ function haunt(
     return null;
   };
 
-  const frame = (time: number) => {
-    const passed = (time - last) / 1000;
-    if (!quick && passed < EASY) return;
-    last = time;
-    life.look(interest(performance.now()));
-    const moment = life.step(passed);
-    quick = moment.quick;
+  const draw = (moment: GhostMoment) => {
     const d = ghostPath(moment.pose, small);
     if (d !== drawn) {
       path.setAttribute("d", d);
@@ -254,6 +249,15 @@ function haunt(
     }
     path.toggleAttribute("hidden", moment.gone);
     magic(moment.magic);
+  };
+  const frame = (time: number) => {
+    const passed = (time - last) / 1000;
+    if (!quick && passed < EASY) return;
+    last = time;
+    life.look(interest(performance.now()));
+    const moment = life.step(passed);
+    quick = moment.quick;
+    draw(moment);
     // Nothing will change for a while: it leaves the clock until then, unless it is spoken to.
     if (moment.rest > 0.1) {
       unsubscribe?.();
@@ -272,6 +276,9 @@ function haunt(
     } else {
       unsubscribe?.();
       unsubscribe = undefined;
+      // A trick nobody sees the end of is over. Its clock stands still here, and one that had twirled
+      // half way out of the air would be found like that when it is looked at again.
+      if (life.settle()) draw(life.step(0));
     }
   };
   const observer = new IntersectionObserver((entries) => {

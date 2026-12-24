@@ -105,6 +105,8 @@ export interface GhostLife {
   vanish(now?: boolean): void;
   /** Pops out of nothing in a burst of stars, still turning, and settles. */
   appear(now?: boolean): void;
+  /** Whatever trick it is in the middle of is over at once, as if seen to its end: did it have one? */
+  settle(): boolean;
   mood(mood: GhostMood): void;
   /** Whether it floats and ripples at all, or only looks and blinks. */
   calm(calm: boolean): void;
@@ -259,6 +261,15 @@ export function ghostLife(seed = 1): GhostLife {
         pale: false,
       });
       burst([560, 480], 12, 2000, 0.17, 330);
+    },
+    settle: () => {
+      if (!trick) return false;
+      if (trick.name === "vanish") gone = true;
+      trick = null;
+      round = 0;
+      flare = 0;
+      sparks = [];
+      return true;
     },
     mood: (next) => {
       mood = next;
