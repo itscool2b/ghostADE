@@ -97,6 +97,8 @@
 
 /* One cell for all nine lines, as tall as the longest of them. */
 .about {
+  /* It arrives after the names. */
+  --i: 2;
   display: grid;
   margin-top: var(--sp-6);
 }

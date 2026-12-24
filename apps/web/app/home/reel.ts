@@ -26,8 +26,12 @@ const RECENT_MS = 100;
 /** How far a trackpad is swiped before the next window comes, in px, and how long that swipe lasts. */
 const SWEPT = 40;
 const SWIPE_MS = 420;
-/** A wheel that has been still for this long, in ms, begins anew. */
+/**
+ * A wheel that has been still for this long, in ms, begins anew. One that then goes on weaker than it
+ * was has only been held up by a busy page, unless it has been still for the longer time.
+ */
 const STILL_MS = 120;
+const LONG_STILL_MS = 360;
 
 export interface Reel {
   /** Brings a window to the middle, as soon as what is moving has come to rest. */
@@ -198,7 +202,8 @@ export function reel(
     if (strength <= Math.abs(event.deltaY)) return;
     // Nor is it a way back to the page before this one.
     event.preventDefault();
-    const still = time - swipe.last > STILL_MS;
+    const since = time - swipe.last;
+    const still = since > (strength < swipe.weakest ? LONG_STILL_MS : STILL_MS);
     swipe.last = time;
     if (swipe.spent) {
       const more = strength > swipe.weakest * 2 + 8;

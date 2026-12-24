@@ -252,9 +252,12 @@ export function Agents() {
                     defaultChecked={index === 0}
                     aria-labelledby={`name-${id}`}
                     aria-describedby={`agent-${id}`}
-                    // A hand on a name has picked it already, so a press on it changes nothing.
-                    onClick={() => setKept(true)}
-                    onChange={() => choose(index)}
+                    // A press and the arrow keys are both a click here. A change is not always one
+                    // to React: it does not hear of those that `choose` has made.
+                    onClick={() => {
+                      setKept(true);
+                      choose(index);
+                    }}
                   />
                   <span id={`name-${id}`}>
                     <span className="name-mark">
@@ -268,7 +271,7 @@ export function Agents() {
             ))}
           </div>
         </div>
-        <div className="about">
+        <div className="about" data-reveal="rise">
           {AGENTS.map((each) => (
             <p id={`agent-${each.id}`} key={each.id}>
               {note(each)}
