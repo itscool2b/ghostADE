@@ -124,10 +124,13 @@ function recorded() {
   window.__ways = [];
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
-    if (this.localName === "dialog") window.__ways.push(frames.map(({ height }) => height));
+    if (this.matches("dialog, .overlay-panel"))
+      window.__ways.push(frames.map(({ height }) => height));
     return animate.call(this, frames, options);
   };
-  const opened = () => document.querySelector("dialog[open], .overlay-panel");
+  // A page's own dialog fills the window, and the panel in it is what is seen.
+  const opened = () =>
+    document.querySelector(".overlay-panel") ?? document.querySelector("dialog[open]");
   let now = 0;
   // Counted from when it was put in: a busy machine draws its first frame of it a good deal later.
   let first = 0;
@@ -156,7 +159,8 @@ function recorded() {
       gap: foot && node.localName === "dialog" ? Math.abs(Math.round(edge(node) - edge(foot))) : 0,
       holds: node.querySelectorAll("*").length,
       says: [...node.querySelectorAll(".g-slow")]
-        .filter((line) => getComputedStyle(line).opacity !== "0")
+        // A tab that is not shown says nothing, whatever its style is.
+        .filter((line) => line.getClientRects().length && getComputedStyle(line).opacity !== "0")
         .map((line) => line.textContent.trim())
         .join(" "),
     });
@@ -232,7 +236,7 @@ async function dialogsHoldTheirPlace(browser, what) {
     }),
   );
   await Promise.all(
-    ["Git workspace", "Delete all Ghost data", "Fork"].map(async (name) => {
+    ["Git workspace", "Delete all Ghost data", "Fork", "a project's page"].map(async (name) => {
       const { context, drawn, ways, page } = await opened(cases[name], "=900", 1700);
       const [first, last] = [drawn[0], drawn.at(-1)];
       assert.ok(first.height < last.height, what(`${name} is drawn before a slow answer`));
@@ -258,7 +262,7 @@ async function dialogsHoldTheirPlace(browser, what) {
       assert.equal(last.gap, 0, what(`${name} has its answers on its edge in the end`));
       assert.deepEqual(
         await page
-          .locator("dialog[open]")
+          .locator(".g-dialog[open], .overlay-panel")
           .evaluate((node) => [node.style.height, node.style.willChange, node.dataset.gliding]),
         ["", "", undefined],
         what(`${name} leaves nothing of the way behind`),
