@@ -126,7 +126,7 @@ export interface ThemeDefinition {
   readonly name: string;
   /** A colorway of Ghost's own theme, a classic editor palette, or an agent's theme. */
   readonly family: "ghost" | "classic" | "agent";
-  /** One sentence Settings shows under the theme's name. */
+  /** One sentence Settings shows under the theme's name. It holds for both appearances. */
   readonly blurb: string;
   /** An agent theme's agent, whose mark Settings shows beside it (`AgentMark`'s id). */
   readonly agent?: string;
@@ -179,7 +179,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "bone",
     name: "Bone",
     family: "ghost",
-    blurb: "Cream ink on espresso, with ochre for what marks the place.",
+    blurb: "Cream and espresso, with ochre for what marks the place.",
     // Cream ink on espresso, cream paper in light, and ochre for what marks the place.
     dark: {
       bg: "#16130f",
@@ -467,7 +467,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "codex",
     name: "Codex",
     family: "agent",
-    blurb: "Cool slate with an ice-blue mark.",
+    blurb: "Cool slate and a clean white, with a clear blue mark.",
     agent: "codex",
     // Cool slate with an ice-blue mark.
     dark: {
@@ -537,7 +537,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "pi",
     name: "Pi",
     family: "agent",
-    blurb: "Charcoal and amber.",
+    blurb: "Charcoal and a warm white, with amber.",
     agent: "pi",
     // Charcoal and amber.
     dark: {
@@ -571,7 +571,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "antigravity",
     name: "Antigravity",
     family: "agent",
-    blurb: "Indigo night with a violet mark.",
+    blurb: "Indigo and a cool white, with a violet mark.",
     agent: "antigravity",
     // Indigo night with a violet mark.
     dark: {
@@ -605,7 +605,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "cursor",
     name: "Cursor",
     family: "agent",
-    blurb: "Ink with a periwinkle mark.",
+    blurb: "Ink and white, with a periwinkle mark.",
     agent: "cursor",
     // Ink with a periwinkle mark.
     dark: {
@@ -639,7 +639,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "opencode",
     name: "OpenCode",
     family: "agent",
-    blurb: "A terminal at night: green-black and phosphor green.",
+    blurb: "A terminal's green, on green-black at night and on white by day.",
     agent: "opencode",
     // A terminal at night: deep green-black, phosphor green.
     dark: {
@@ -673,7 +673,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "oh_my_pi",
     name: "oh-my-pi",
     family: "agent",
-    blurb: "Plum dark and a magenta mark.",
+    blurb: "Plum-black and a rose white, with a magenta mark.",
     agent: "oh-my-pi",
     // Plum dark and a magenta mark.
     dark: {
@@ -707,7 +707,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "hermes",
     name: "Hermes",
     family: "agent",
-    blurb: "Warm black and gold.",
+    blurb: "Warm black and a warm white, with gold.",
     agent: "hermes",
     // Warm black and gold.
     dark: {
