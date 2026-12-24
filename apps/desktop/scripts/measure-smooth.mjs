@@ -4,9 +4,9 @@
  * is built on), and the time between frames while it happens. Browser fixture evidence, no native
  * window.
  *
- *   node apps/desktop/scripts/check-smooth.mjs --label before
- *   node apps/desktop/scripts/check-smooth.mjs --label after --against before
- *   node apps/desktop/scripts/check-smooth.mjs --only tour,palette
+ *   node apps/desktop/scripts/measure-smooth.mjs --label before
+ *   node apps/desktop/scripts/measure-smooth.mjs --label after --against before
+ *   node apps/desktop/scripts/measure-smooth.mjs --only tour,palette
  *
  * Each run writes target/smooth/<label>.json. With `--against` it prints the two side by side and
  * fails when something got slower than it was by more than the noise between two runs. Three
