@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -54,7 +55,7 @@ try {
       );
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.publicationFixture.calls());
       // Every step ends in one row: the way out at its start, the step's own action at its end.
       const row = () =>

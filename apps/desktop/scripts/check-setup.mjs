@@ -23,6 +23,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const PARTS = ["walk", "look", "fullest", "clone", "motion", "window", "projects"];
 const { values } = parseArgs({
@@ -93,7 +94,7 @@ class Setup {
   async page(context) {
     const page = await context.newPage();
     patience(page);
-    page.on("pageerror", (error) => this.errors.push(error.message));
+    uncaught(page, this.errors);
     return page;
   }
 

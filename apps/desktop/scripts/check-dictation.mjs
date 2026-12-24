@@ -9,6 +9,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { uncaught } from "./uncaught.mjs";
 
 /** Pixels that differ between two PNG screenshots, counted by the page's own canvas. */
 async function differingPixels(page, a, b) {
@@ -49,7 +50,7 @@ export async function checkDictation(browser, url, out, engine) {
     try {
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const input = page.getByTestId("composer-input");
       const mic = page.getByRole("button", { name: "Dictate a message", exact: true });
       const bar = page.getByTestId("dictation-bar");
@@ -231,7 +232,7 @@ export async function checkDictation(browser, url, out, engine) {
   try {
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const input = page.getByTestId("composer-input");
     const mic = page.getByRole("button", { name: "Dictate a message", exact: true });
     const ghost = page.locator(".dictation-ghost");

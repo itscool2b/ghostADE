@@ -21,6 +21,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -431,7 +432,7 @@ async function inspect(engine, launcher) {
         new MutationObserver(note).observe(document, { subtree: true, childList: true });
       });
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const skeleton = page.getByTestId("chats-skeleton");
       const note = page.getByTestId("chats-opening");
       const fault = page.getByTestId("chats-error");

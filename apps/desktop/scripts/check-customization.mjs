@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose, chosen } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const url = process.argv[2] ?? "http://127.0.0.1:1474";
 const out = resolve("target/customization-browser");
@@ -22,7 +23,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       const page = await context.newPage();
       patience(page, 15000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const capture = async (name) => {
         await page.evaluate(() => document.fonts.ready);
         const violations = (

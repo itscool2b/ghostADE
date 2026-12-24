@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 import { whatsNewData } from "./whats-new.mjs";
 
 const { values } = parseArgs({
@@ -106,7 +107,7 @@ try {
         });
         const page = await context.newPage();
         const errors = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        uncaught(page, errors);
         await page.route("**/*", (route) =>
           new URL(route.request().url()).hostname === "127.0.0.1"
             ? route.continue()

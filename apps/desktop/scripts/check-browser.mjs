@@ -12,6 +12,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label, scope = "aside[aria-label=Browser]") {
   const result = await new AxeBuilder({ page }).include(scope).analyze();
@@ -510,7 +511,7 @@ export async function checkBrowser(browser, url, out, engine) {
     try {
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       await page.goto(`${url}/?preview=browser&theme=${theme}`);
       const panel = page.getByTestId("browser-panel");
       await panel.waitFor();
@@ -899,7 +900,7 @@ export async function checkBrowserMedia(browser, url, out, engine) {
   try {
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     await page.goto(`${url}/?preview=browser&media=off`);
     const notice = page.getByTestId("browser-media-notice");
     await notice.waitFor();

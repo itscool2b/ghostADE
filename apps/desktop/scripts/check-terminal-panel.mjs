@@ -26,6 +26,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -108,7 +109,7 @@ async function inspect(engine, launcher) {
     const page = await context.newPage();
     patience(page, 12000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
 
     // Nothing is reviewed or reserved until the person asks for a terminal.
     await page.goto(`${url}/?preview=settled`);
@@ -290,7 +291,7 @@ async function inspect(engine, launcher) {
     for (const delay of [500, 1800]) {
       const late = await context.newPage();
       patience(late, 12000);
-      late.on("pageerror", (error) => errors.push(error.message));
+      uncaught(late, errors);
       let held = 0;
       await late.route(/geist-mono/, async (route) => {
         held++;

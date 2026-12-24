@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { choose } from "./choose.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -61,7 +62,7 @@ export async function checkRemote(browser, url, out, engine) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const calls = () => page.evaluate(() => window.remoteFixture.calls());
     const lists = listsOf(page);
     const open = (name) => openRow(page, name);

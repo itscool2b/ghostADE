@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /**
  * Project memory is a short brief, a list of notes and one switch, with no history, proposals or
@@ -23,7 +24,7 @@ export async function checkProjectMemory(browser, url, out, engine) {
     const page = await context.newPage();
     patience(page, 12000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const editor = page.getByRole("textbox", { name: "Markdown", exact: true });
     const save = page.getByRole("button", { name: "Save", exact: true });
     const discard = page.getByRole("button", { name: "Discard", exact: true });

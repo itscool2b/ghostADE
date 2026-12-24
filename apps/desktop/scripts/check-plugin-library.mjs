@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/plugin-library-browser");
@@ -189,7 +190,7 @@ try {
       const page = await context.newPage();
       patience(page, 10000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       await checkLibrary(page, engine);
       assert.deepEqual(errors, []);
       console.log(

@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -64,7 +65,7 @@ async function inspect(engine, launcher) {
       colorScheme: "light",
     });
     patience(page, 12000);
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     await page.goto(`${url}/?${query}`);
     return page;
   };

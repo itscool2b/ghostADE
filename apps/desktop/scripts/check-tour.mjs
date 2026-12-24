@@ -35,6 +35,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -207,7 +208,7 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
   await page.addInitScript(counting);
   const errors = [];
   let bare = false;
-  page.on("pageerror", (error) => errors.push(error.message));
+  uncaught(page, errors);
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const words = message.text();

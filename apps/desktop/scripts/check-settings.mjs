@@ -25,6 +25,7 @@ import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -92,7 +93,7 @@ async function checkPages(browser, engine) {
   const page = await context.newPage();
   patience(page);
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  uncaught(page, errors);
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto(`${url}/?preview=settings&theme=system&page=chats`);

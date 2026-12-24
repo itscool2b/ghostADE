@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { measureScreen, median } from "./device-stream.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label, scope = "aside[aria-label=Device]") {
   const result = await new AxeBuilder({ page }).include(scope).analyze();
@@ -155,7 +156,7 @@ export async function checkDevice(browser, url, out, engine) {
     try {
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const open = async (state) => {
         await page.goto(`${url}/?preview=device&theme=${theme}&state=${state}`);
         await page.getByTestId("device-panel").waitFor();

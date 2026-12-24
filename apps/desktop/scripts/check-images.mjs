@@ -7,6 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const out = fileURLToPath(new URL("../../../target/images-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
@@ -80,16 +81,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       patience(page, 12000);
       const errors = [];
       const remote = [];
-      // WebKit defers the virtualizer's follow-up measurement by a frame (see check-chat).
-      // Verify that the tiles actually settle after a resize, and keep every other error.
-      page.on("pageerror", (error) => {
-        if (
-          engine === "webkit" &&
-          error.message === "ResizeObserver loop completed with undelivered notifications."
-        )
-          return;
-        errors.push(error.message);
-      });
+      uncaught(page, errors);
       page.on("request", (request) => {
         if (request.url().includes("example.invalid")) remote.push(request.url());
       });

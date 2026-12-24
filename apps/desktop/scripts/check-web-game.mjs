@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: { engines: { type: "string", default: "chromium,webkit" } },
@@ -69,7 +70,7 @@ async function check(engine, launcher) {
     );
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const clock = (call) => page.evaluate(`window.__ghostGame.${call}`);
     const job = async (start) => {
       const started = await clock(start);

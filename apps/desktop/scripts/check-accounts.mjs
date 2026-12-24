@@ -18,6 +18,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -94,7 +95,7 @@ try {
             : route.abort(),
         );
         const errors = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        uncaught(page, errors);
         const calls = () => page.evaluate(() => window.accountsFixture.calls());
         const shot = (name) =>
           page.screenshot({ path: resolve(images, `${engine}-${theme}-${name}.png`) });

@@ -8,6 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label) {
   const result = await new AxeBuilder({ page }).include("section[aria-label=Canvas]").analyze();
@@ -31,7 +32,7 @@ export async function checkCanvas(browser, url, out, engine) {
     try {
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       await page.goto(`${url}/?preview=canvas&theme=${theme}`);
       // Canvas is in the composer's "+" menu, beside Files and images.
       const plus = page.locator('summary[aria-label="Add to message"]');

@@ -18,6 +18,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -96,7 +97,7 @@ try {
       );
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.instructionsFixture.calls());
       const audit = async (state) => {
         await settled(page);

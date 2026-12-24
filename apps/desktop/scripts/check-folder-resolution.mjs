@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -55,7 +56,7 @@ try {
       );
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.folderFixture.calls());
       // The smallest window: the review opens at the dialog's foot and is brought into view.
       await page.setViewportSize({ width: 960, height: 640 });

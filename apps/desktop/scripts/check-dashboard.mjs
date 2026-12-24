@@ -8,6 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { uncaught } from "./uncaught.mjs";
 
 export async function checkDashboard(browser, url, out, engine) {
   for (const theme of ["light", "dark"]) {
@@ -23,7 +24,7 @@ export async function checkDashboard(browser, url, out, engine) {
       try {
         const page = await context.newPage();
         const errors = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        uncaught(page, errors);
         const audit = async (name) => {
           assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
           const overflow = await page.evaluate(
@@ -304,7 +305,7 @@ async function checkMoves(browser, url, engine) {
   try {
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     await page.goto(`${url}/?preview=dashboard&case=live`);
     await page.getByRole("heading", { name: "Dashboard", level: 2 }).waitFor();
     const samples = () =>

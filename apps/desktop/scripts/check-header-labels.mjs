@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -82,7 +83,7 @@ async function inspect(engine, launcher) {
       route.request().url().startsWith(url) ? route.continue() : route.abort(),
     );
     const page = await context.newPage();
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme });
       for (const size of sizes) {

@@ -3,12 +3,13 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 export async function checkSetupRecovery(browser, url) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  uncaught(page, errors);
   patience(page, 15000);
   try {
     await page.goto(`${url}/?preview=setup-recovery`);

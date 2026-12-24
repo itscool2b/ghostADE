@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
@@ -127,7 +128,7 @@ async function inspect(engine, launcher) {
       const page = await context.newPage();
       patience(page, 12000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const what = (text) => `${engine} ${theme}: ${text}`;
       const waiting = page.locator('[data-kind="plan-approval"][data-resolved="false"]').first();
       const answered = page.locator('[data-kind="plan-approval"][data-resolved="true"]').first();

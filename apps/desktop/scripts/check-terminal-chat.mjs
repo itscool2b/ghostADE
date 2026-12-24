@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { uncaught } from "./uncaught.mjs";
 
 /**
  * Keys in a running terminal are its program's: what it sends never also acts in the app or the
@@ -93,7 +94,7 @@ export async function checkTerminalChat(browser, url, out, engine) {
     try {
       const page = await context.newPage();
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const view = page.getByTestId("terminal-chat");
       const open = async (kind = "") => {
         await page.goto(

@@ -10,6 +10,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
 import { painted, paints } from "./painted.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /**
  * Finished turns fold their work under "Worked for" (owner, 4 November 2026). Checks that reach
@@ -1548,12 +1549,7 @@ async function inspect(engine, launcher) {
     const page = await context.newPage();
     if (engine === "chromium") await withoutCache(page);
     retryStrandedNavigation(page);
-    // WebKit reports a ResizeObserver callback that changes layout again within its frame as an
-    // error event, and delivers the remaining notifications next frame. That is the spec's notice,
-    // not a fault (it failed main about half its runs on 2026-11-05); every other error counts.
-    page.on("pageerror", (error) => {
-      if (!error.message.startsWith("ResizeObserver loop")) errors.push(error.message);
-    });
+    uncaught(page, errors);
     await longChatOpens(context, engine);
     await findWithoutHighlights(context, engine);
     await rowsMakeRoom(page);
@@ -1946,10 +1942,11 @@ async function inspect(engine, launcher) {
     });
     assert.deepEqual(late, complete, `${engine}: the smoke reader read past rows drawn late`);
     // A chat held at its end goes on there: twelve turns came while it was behind Settings, and the
-    // first frame shows the last of them, whole and in their places.
+    // first frame shows the last of them, whole and in their places. (The view's upper edge can lie
+    // in the room between two rows: the first of them it shows then begins as far under it.)
     const { first: grown, later: held } = await behindSettings(page, "auracode-preview-more");
     assert.ok(
-      grown.below === 0 && grown.last && grown.rows[0][1] <= 0,
+      grown.below === 0 && grown.last && grown.rows[0][1] <= 8,
       `${engine}: what came behind Settings is not all there: ${JSON.stringify(grown)}`,
     );
     assert.deepEqual([...new Set(grown.room)], [8], `${engine}: rows over one another`);
