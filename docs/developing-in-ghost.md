@@ -836,7 +836,18 @@ page, New chat was blank, and a chat stood at the window's left edge.
 - **`text-wrap: balance`** gives a text a line too many in 18 when boxes stand among its words: an
   icon, a word that comes in by itself, a link with an arrow. The website's longest sentence was 155px
   higher than its lines on a phone. Such a text is balanced inside `@supports (field-sizing: content)`,
-  which is 26 and later. A picture lays the page out again and hides it: read the height instead.
+  which is 26 and later. A picture lays the page out again and hides it: read the height instead. In
+  the app New chat opened with its title in two lines and jumped. That title, What's new's and a
+  paragraph of Settings with a button in it are not balanced at all, and `check-layout.mjs` asks.
+- **A box that hides what is over its edge** has room, up to 18, for its own padding beside a part that
+  reaches over it, and whatever takes the focus in there slides the whole box: a new step of Link a bot
+  stood 24px to the left of its dialog. With `overflow: clip` there is nothing to slide.
+  `check-layout.mjs` asks for this too.
+- **The corners of a box in a drawing** (`rx`, `ry`) come from its own attributes alone in 16, never
+  from a stylesheet. Diagrams get them there (`RichBlocks.tsx`).
+- **`URL.canParse`** came with 17 and **`CSS.highlights`** with 17.2. Mermaid asks the first of every
+  link in a diagram. Find in a chat marks its words with the second, and where there is none with two
+  sheets that are cut to them (`lib/chat/findMarks.ts`).
 - **`field-sizing`** came with 26. A message box measures itself without it (`lib/fitTextarea.ts`).
 - **`document.fonts.check`** says yes in every WebKit to a face that is still loading, if something
   on the page asked for it first. What measures letters waits for `document.fonts.load`.
@@ -849,7 +860,11 @@ development server sends is too new for them. Closing the browser may never retu
 picture of a whole page can leave out parts that are moved (17.4, 18.2), so picture one part. If the
 same parts are missing every time, it is the page: take rules away until they are back. Their builds
 for Windows set Timeless Sans a little low (1px at 16px), by the font's Windows metrics, which neither
-a Mac nor an iPhone reads. What they do not have is a Mac's window and its typefaces.
+a Mac nor an iPhone reads, round the width of every letter, so a text is about a twentieth narrower,
+and 16.4 and 17.4 draw code in Consolas. To compare a screen with the newest engine, compare where its
+boxes lie and how they are painted, not its pixels. 1.33 is a little ahead of Safari 16.4 (it has
+`URL.canParse`): take such a thing away before the page's own scripts run. What they do not have is a
+Mac's window and its typefaces.
 
 ## Verification
 
