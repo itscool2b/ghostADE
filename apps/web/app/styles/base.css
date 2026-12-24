@@ -8,7 +8,42 @@
  * rests blurred.
  */
 
+/*
+ * What stands in until the page's own letters arrive, cut to their width and height, so a line
+ * breaks where it will and nothing moves when they do.
+ */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 102.2%;
+  ascent-override: 98.3%;
+  descent-override: 28.9%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Source Serif Fallback";
+  src: local("Georgia");
+  size-adjust: 91.1%;
+  ascent-override: 113.7%;
+  descent-override: 36.8%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Source Serif Fallback 2";
+  src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Liberation Serif");
+  size-adjust: 99.7%;
+  ascent-override: 103.9%;
+  descent-override: 33.6%;
+  line-gap-override: 0%;
+}
+
 :root {
+  --g-sans:
+    "Geist Variable", "Geist Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --g-display:
+    "Source Serif 4 Variable", "Source Serif 4", "Source Serif Fallback", "Source Serif Fallback 2",
+    Georgia, "Times New Roman", serif;
   /* The page, a card a step off it, a panel inside a card, and what is raised over the page. */
   --s-bg: #ffffff;
   --s-card: #f7fafe;

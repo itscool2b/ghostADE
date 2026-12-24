@@ -6,7 +6,8 @@
  *
  * - sky: the opening. A bright cloud behind the headline, clear blue behind the window, and banks
  *   at both sides that go down into the white page.
- * - close: the end of the page, from under the page's white into the blue, and down onto a cloud.
+ * - close: the end of the page, from under the page's white into the blue, and down onto a cloud,
+ *   with one white cloud in the middle of it for the ghost, whose blue is the sky's own.
  * - cloud: the bank in front of the window's foot, on nothing, so the window stands in it.
  *
  * Home's Sky.tsx shows the pictures and drifts them. The same seed paints the same sky.
@@ -146,6 +147,22 @@ const PICTURES = {
         ],
       },
       { x: 0.5, y: 1.06, wide: 1.5, tall: 0.2, puffs: 320, even: true, towers: 10, shade: 0.3 },
+      {
+        x: 0.5,
+        y: 0.455,
+        wide: 0.4,
+        tall: 0.24,
+        puffs: 340,
+        floor: 0.34,
+        flat: 0.1,
+        shade: 0.22,
+        folds: 16,
+        shape: [
+          { at: 0.04, up: 1, wide: 0.42 },
+          { at: -0.52, up: 0.5, wide: 0.26 },
+          { at: 0.58, up: 0.42, wide: 0.22 },
+        ],
+      },
     ],
   },
   cloud: {

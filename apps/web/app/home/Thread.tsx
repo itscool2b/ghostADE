@@ -17,6 +17,7 @@ interface Traveller {
   cheer(): void;
   errand(from: Element, to: Element): Promise<boolean>;
   ride(seconds: number): void;
+  hop(perch: Element): void;
 }
 let traveller: Traveller | null = null;
 
@@ -26,6 +27,8 @@ export const watch = (target: Element, seconds: number) => traveller?.look(targe
 export const cheer = () => traveller?.cheer();
 /** The perch it is on moves for this long, and it goes along: it is the player of the game there. */
 export const ride = (seconds: number) => traveller?.ride(seconds);
+/** This perch stands somewhere else now, or is on its way there: the ghost on it flies after. */
+export const hop = (perch: Element) => traveller?.hop(perch);
 /**
  * Sends the ghost from one thing to another, small, with something to deliver. Answers whether it
  * went, once it is there: it does not where there is no ghost awake, and nobody should wait.
@@ -55,6 +58,8 @@ const READING = 0.56;
 /** The longest flight between two parts, in ms, and how far its arc bows, in px. */
 const LONGEST = 1250;
 const BOW = 260;
+/** The same for a hop beside something that is being read. */
+const HOP = 34;
 /** How wide it is with something to deliver, in px. */
 const SMALL = 46;
 
@@ -116,7 +121,7 @@ export function Thread() {
       });
     };
     /** Flies there along an arc, leaning into it, and is set down. */
-    const fly = (to: () => FlightPose, wide?: number) =>
+    const fly = (to: () => FlightPose, { wide, bow = BOW }: { wide?: number; bow?: number } = {}) =>
       new Promise<void>((there) => {
         stop?.();
         const from = now;
@@ -130,7 +135,7 @@ export function Thread() {
         body.toggleAttribute("data-flying", true);
         const leave = frameClock().subscribe((at) => {
           const k = Math.min(1, (at - start) / time);
-          const pose = flightPose(from, to(), sail(k), across, { bow: BOW });
+          const pose = flightPose(from, to(), sail(k), across, { bow });
           stand(pose, drawn);
           const passed = Math.max(1, at - last.at) / 1000;
           live.current?.carry((pose.x - last.x) / passed, (pose.y - last.y) / passed);
@@ -227,12 +232,15 @@ export function Thread() {
             live.current?.carry(0, 0);
           };
         },
+        hop: (perch) => {
+          if (!away && perches[on] === perch) void fly(perched, { bow: HOP });
+        },
         errand: async (from, to) => {
           if (away || document.hidden) return false;
           away = true;
           const small = (node: Element) => () => ({ ...placeOf(node), size: SMALL });
           await fly(small(from));
-          if (!gone) await fly(small(to), SMALL);
+          if (!gone) await fly(small(to), { wide: SMALL });
           if (!gone)
             setTimeout(() => {
               if (gone) return;

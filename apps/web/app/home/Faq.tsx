@@ -1,9 +1,11 @@
+import { type SyntheticEvent, useRef } from "react";
 import { AGENT_NAMES } from "../agents";
 import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Disclosure } from "../ui";
 import { keepSummary } from "./disclosures";
 import { AGENTS, SpriteMark } from "./Sprite";
 import { PLANS } from "./Subscriptions";
+import { hop, Perch, watch } from "./Thread";
 
 const list = (names: readonly string[], last: "and" | "or") =>
   `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1) ?? ""}`;
@@ -82,7 +84,29 @@ const groups: readonly { title: string; questions: Question[] }[] = [
   },
 ];
 
+/** How long the questions are still moving once one has opened and another closed, in ms. */
+const SETTLES = 500;
+/** How long the ghost reads the answer, in seconds. */
+const READS = 1.8;
+
 export function Faq() {
+  const list = useRef<HTMLDivElement>(null);
+  /** The ghost goes to the question that was opened, wherever that comes to stand, and reads. */
+  const read = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const item = event.currentTarget;
+    const box = list.current;
+    const perch = box?.querySelector("[data-perch]");
+    if (!item.open || !box || !perch) return;
+    const until = performance.now() + SETTLES;
+    const beside = () => {
+      if (!item.open) return;
+      box.style.setProperty("--at", `${item.offsetTop}px`);
+      if (performance.now() < until) requestAnimationFrame(beside);
+    };
+    beside();
+    hop(perch);
+    watch(item, READS);
+  };
   return (
     <section className="wrap faq" id="faq" aria-labelledby="faq-title">
       <div className="faq-heading">
@@ -93,10 +117,11 @@ export function Faq() {
           Read the privacy notice <Arrow />
         </a>
       </div>
-      <div className="faq-list">
+      <div className="faq-list" ref={list}>
+        <Perch className="faq-ghost" />
         {groups.map(({ title, questions }, groupIndex) => (
           <div className="faq-group" key={title}>
-            <h3>{title}</h3>
+            <h3 className="heading">{title}</h3>
             {questions.map((item, index) => (
               <Disclosure
                 className="faq-item"
@@ -105,6 +130,7 @@ export function Faq() {
                 open={groupIndex === 0 && index === 0}
                 summary={<span className="faq-question">{item.question}</span>}
                 onActivate={keepSummary}
+                onToggle={read}
               >
                 <div className="faq-answer">
                   <p>{item.answer}</p>

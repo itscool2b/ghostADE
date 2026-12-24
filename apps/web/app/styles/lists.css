@@ -1,0 +1,218 @@
+/*
+ * The two quiet parts: what shipped (home/Shipped.tsx), a list with dates, and the questions
+ * (home/Faq.tsx). In the first the ghost stands on the list's own line; in the second it stands
+ * beside the question that is open, and goes along when another is.
+ */
+.shipped {
+  margin-top: var(--s-section);
+}
+.shipped-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-10);
+}
+/* Its hem is on the line under it. */
+.shipped-ghost {
+  flex: none;
+  width: clamp(72px, 8vw, 112px);
+  margin: 0 var(--sp-6) calc(-1 * var(--sp-8)) 0;
+}
+.shipped-list {
+  padding: 0;
+  list-style: none;
+}
+.release {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 2fr);
+  align-items: baseline;
+  gap: 0 var(--sp-6);
+  padding-block: var(--sp-8);
+  border-top: 1px solid var(--s-line);
+}
+.release:last-child {
+  border-bottom: 1px solid var(--s-line);
+}
+.release a {
+  position: static;
+  display: inline-block;
+  text-decoration: none;
+}
+/* The whole row is the link. */
+.release a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r);
+}
+.release a:focus-visible {
+  outline: none;
+}
+.release a:focus-visible::after {
+  outline: 2px solid var(--s-focus);
+  outline-offset: -2px;
+}
+.release .arrow {
+  position: absolute;
+  top: calc(var(--sp-8) + 0.72 * var(--t-6));
+  left: 0;
+  width: var(--sp-5);
+  height: var(--sp-5);
+  color: var(--s-mark);
+  opacity: 0;
+  translate: calc(-1 * var(--sp-3)) -50%;
+}
+.release p {
+  max-width: 46ch;
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+.release time {
+  justify-self: end;
+  color: var(--s-faint);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-variant-numeric: tabular-nums;
+}
+/* What the hand is on stands out, and the rest step back. */
+.release:is(:hover, :has(:focus-visible)) a {
+  translate: var(--sp-8) 0;
+}
+.release:is(:hover, :has(:focus-visible)) .arrow {
+  opacity: 1;
+  translate: 0 -50%;
+}
+.shipped-list:has(.release:hover) .release:not(:hover) > :not(.arrow) {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .release > * {
+    transition: opacity var(--d-press) var(--s-swift);
+  }
+  .release a,
+  .release .arrow {
+    transition:
+      opacity var(--d-press) var(--s-swift),
+      translate var(--d-soft) var(--s-expo);
+  }
+}
+.shipped-all {
+  margin-top: var(--sp-8);
+}
+
+.faq {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--sp-5);
+  align-items: start;
+  margin-top: var(--s-section);
+}
+.faq-heading {
+  grid-column: 1 / span 5;
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-10));
+}
+.faq-heading .title {
+  max-width: 10ch;
+  margin-bottom: var(--sp-6);
+}
+.faq-list {
+  /* The ghost's lane beside the questions, and how far down it is: the first question. */
+  --lane: 132px;
+  --at: calc(var(--l-6) * var(--t-6) + var(--sp-5) + 1px);
+  position: relative;
+  grid-column: 6 / -1;
+  display: grid;
+  gap: var(--sp-16);
+  padding-left: var(--lane);
+}
+.faq-ghost {
+  position: absolute;
+  top: calc(-1 * var(--sp-2));
+  left: 0;
+  width: 88px;
+  translate: 0 var(--at);
+}
+.faq-group h3 {
+  padding-bottom: var(--sp-5);
+  border-bottom: 1px solid var(--s-line);
+}
+.faq-item {
+  border-bottom: 1px solid var(--s-line);
+}
+.faq-item > summary {
+  gap: var(--sp-4);
+  padding: var(--sp-5) 0;
+  color: var(--s-soft);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  letter-spacing: var(--s-tracking);
+}
+.faq-item > summary:hover,
+.faq-item[open] > summary {
+  color: var(--s-ink);
+}
+.faq-answer > p {
+  max-width: var(--s-text);
+  padding-bottom: var(--sp-6);
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+.faq-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-6);
+}
+
+@media (max-width: 1023px) {
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--sp-12);
+  }
+  .faq-heading {
+    grid-column: 1;
+    position: static;
+  }
+  .faq-heading .title {
+    max-width: none;
+  }
+  .faq-list {
+    --lane: 0px;
+    grid-column: 1;
+    gap: var(--sp-12);
+  }
+  /* No room beside the questions: it stands at their head, at the end of the line. */
+  .faq-ghost {
+    top: auto;
+    right: var(--sp-5);
+    bottom: 100%;
+    left: auto;
+    width: 76px;
+    margin-bottom: var(--sp-3);
+    translate: none;
+  }
+}
+@media (max-width: 767px) {
+  .release {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-2) var(--sp-4);
+    padding-block: var(--sp-6);
+  }
+  .release p {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .release .arrow {
+    display: none;
+  }
+  .release:is(:hover, :has(:focus-visible)) a {
+    translate: none;
+  }
+}

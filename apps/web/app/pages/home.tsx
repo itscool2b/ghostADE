@@ -1,9 +1,9 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
+import { Close } from "../home/Close";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
 import { Games } from "../home/Games";
-import { GetIt } from "../home/GetIt";
 import { Hero } from "../home/Hero";
 import { Night } from "../home/Night";
 import { Shipped } from "../home/Shipped";
@@ -75,7 +75,7 @@ export default function Home() {
       <Games />
       <Shipped />
       <Faq />
-      <GetIt />
+      <Close />
       <Thread />
     </main>
   );

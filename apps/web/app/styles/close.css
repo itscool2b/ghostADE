@@ -1,0 +1,287 @@
+/*
+ * The close (home/Close.tsx): the painted sky once more, and the agents gathering out of it into a
+ * ring round the statement, where they go round like the hands of a clock. Along the foot a row of
+ * ghosts looks out of the clouds. Every place in the ring is a turn of one point (--i), so it can be
+ * drawn in to an oval on a narrow window without bending a mark.
+ */
+.close {
+  --tall: clamp(600px, min(51vw, 84svh), 900px);
+  /* The ring's width for its height. */
+  --oval: 1;
+  --disc: 64px;
+  --sky: max(calc(var(--tall) + 2 * var(--sp-52)), 62vw);
+  position: relative;
+  margin-top: calc(var(--s-section) - var(--sp-16));
+  /* A link to it lands with the ring in the middle of the window, under the bar. */
+  scroll-margin-top: calc(50svh - var(--sky) / 2 - var(--s-nav-h) - var(--sp-6));
+}
+.close-sky {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: var(--sky);
+  overflow: clip;
+  text-align: center;
+}
+.close-sky > .sky {
+  z-index: -1;
+}
+/* It comes out of the page's white as it goes back into it. */
+.close-sky > .sky::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 16%;
+  background: linear-gradient(var(--s-bg) 6%, rgb(var(--s-page-k) / 0));
+}
+
+.close-ring {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: calc(var(--tall) * var(--oval));
+  height: var(--tall);
+  isolation: isolate;
+  view-timeline: --close block;
+}
+.close-ghost {
+  width: clamp(72px, 8.4vw, 116px);
+  margin-bottom: var(--sp-5);
+}
+.close-ring .title {
+  max-width: 8em;
+}
+.close-ring .lead {
+  margin-top: var(--sp-4);
+  color: var(--s-ink);
+}
+.close-actions {
+  margin-top: var(--sp-7);
+}
+
+.ring,
+.ring-dial,
+.ring-wheel,
+.ring-arm,
+.ring-reach {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ring {
+  z-index: -1;
+  inset-inline: calc((var(--tall) * var(--oval) - var(--tall)) / 2);
+  scale: var(--oval) 1;
+}
+/* The face of the clock: a minute at every tick. */
+.ring-dial {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: rgb(var(--s-page-k) / 0.85);
+}
+.ring-arm {
+  rotate: calc(var(--i) * 36deg);
+}
+.ring-reach {
+  translate: 0 calc(var(--tall) / -2);
+  rotate: calc(var(--i) * -36deg);
+}
+.ring-mark {
+  position: absolute;
+  top: calc(50% - var(--disc) / 2);
+  left: calc(50% - var(--disc) / 2);
+  width: var(--disc);
+  scale: calc(1 / var(--oval)) 1;
+}
+
+.crowd {
+  --g: clamp(68px, 6.2vw, 150px);
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--g) * 0.34);
+  pointer-events: none;
+}
+/* They stand in the white at the sky's foot. */
+.crowd::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--g) * 0.62);
+  background: linear-gradient(rgb(var(--s-page-k) / 0), var(--s-bg) 88%);
+}
+.crowd-ghost {
+  flex: none;
+  width: var(--g);
+  translate: 0 calc(var(--h) * 1%);
+}
+.crowd-ghost svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  fill: var(--s-ghost);
+}
+/* They look at the middle, where the button is. */
+.crowd-ghost[data-left] svg {
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring-wheel {
+    animation: ring-turn 140s linear infinite;
+  }
+  .ring-mark {
+    animation: ring-level 140s linear infinite;
+  }
+  .crowd-ghost svg {
+    animation: crowd 4.2s ease-in-out calc(var(--i) * -0.36s) infinite;
+  }
+  .crowd-ghost {
+    transition: translate var(--d-rail) var(--s-spring) calc(var(--from) * 34ms);
+  }
+  /* A hand on the button, and they all come up to see, from the middle out. */
+  .close-sky:has(.btn-primary:is(:hover, :focus-visible)) .crowd-ghost {
+    translate: 0 calc(var(--h) * 1% - 34%);
+  }
+  .close:is([data-off]) :is(.ring-wheel, .ring-mark, .crowd-ghost svg),
+  html[data-hidden] .close :is(.ring-wheel, .ring-mark, .crowd-ghost svg) {
+    animation-play-state: paused;
+  }
+  /* The agents come in from outside the window as the ring comes up it. */
+  @supports (animation-timeline: view()) {
+    .ring {
+      animation: ring-gather linear both;
+      animation-timeline: --close;
+      animation-range: entry 0% cover 46%;
+    }
+    .ring-reach {
+      animation: ring-reach var(--s-draw) both;
+      animation-timeline: --close;
+      animation-range: entry 0% cover 46%;
+    }
+  }
+}
+@keyframes ring-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes ring-level {
+  to {
+    rotate: -1turn;
+  }
+}
+@keyframes ring-gather {
+  from {
+    rotate: -70deg;
+  }
+}
+@keyframes ring-reach {
+  from {
+    translate: 0 calc(var(--tall) * -1.5);
+  }
+}
+@keyframes crowd {
+  50% {
+    translate: 0 -9%;
+  }
+}
+
+/* Every installer, under the sky. */
+.close .expand {
+  margin-top: var(--sp-10);
+}
+.close .expand > summary {
+  width: fit-content;
+  min-height: var(--s-target);
+  margin-inline: auto;
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+}
+.close .expand > summary:hover,
+.close .expand[open] > summary {
+  color: var(--s-ink);
+}
+.systems {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+  padding: var(--sp-6) 0 0;
+  list-style: none;
+}
+.system {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--sp-6);
+  border-radius: var(--r-card);
+  background: var(--s-card);
+}
+.system .os-glyph {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  margin-bottom: var(--sp-10);
+}
+.system p {
+  margin-top: var(--sp-2);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+.system-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: auto;
+  padding-top: var(--sp-6);
+}
+.systems-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-6);
+  margin-top: var(--sp-8);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+
+@media (max-width: 1023px) {
+  .systems {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .system .os-glyph {
+    margin-bottom: var(--sp-5);
+  }
+}
+@media (max-width: 767px) {
+  .close {
+    --tall: min(640px, 156vw);
+    --oval: 0.56;
+    --disc: 44px;
+  }
+  .close-ring .title {
+    max-width: 5em;
+  }
+  .close-ring .lead {
+    max-width: 24ch;
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+}
+@media (max-width: 359px) {
+  .close {
+    --disc: 36px;
+  }
+}
