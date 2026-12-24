@@ -90,8 +90,11 @@ export interface GhostLife {
   look(at: Pair | null): void;
   /** Carried at this speed, in its own widths a second, across and down. */
   carry(across: number, down: number): void;
-  /** Faces right (1), as the logo does, or left (-1). It turns round like a sheet of paper. */
-  face(way: 1 | -1): void;
+  /**
+   * Faces right (1), as the logo does, or left (-1). It turns round like a sheet of paper; with
+   * `now` it already stands so, for a place where nobody saw it come.
+   */
+  face(way: 1 | -1, now?: boolean): void;
   /** Set down: it gives, and springs back. */
   land(): void;
   /** Glad for a moment: a hop, a turn, and its eyes curve up. */
@@ -206,8 +209,12 @@ export function ghostLife(seed = 1): GhostLife {
     carry: (across, down) => {
       speed = [across, down];
     },
-    face: (next) => {
+    face: (next, now = false) => {
       way = next;
+      if (now) {
+        turn.at = next;
+        turn.speed = 0;
+      }
     },
     land: () => {
       give.speed += 3.4;

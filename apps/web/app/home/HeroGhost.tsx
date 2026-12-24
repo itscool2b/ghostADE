@@ -1,6 +1,6 @@
 import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { type RefObject, useEffect, useRef } from "react";
-import { usePageVisible, useReducedMotion } from "../motion";
+import { useInView, usePageVisible, useReducedMotion } from "../motion";
 import { settle } from "./Thread";
 
 /** How it stands at a place: gone below it, only its eyes over the edge, half out, or in the air. */
@@ -24,6 +24,8 @@ const VISITS: readonly { readonly at: string; readonly how: "leap" | "pop" | "le
 /** How long it stands about between two tricks, and is away between two places, in ms. */
 const STAY = 2700;
 const AWAY = 620;
+/** How long the last of its stars is in the air after it has vanished. They go where it goes. */
+const STARS = 1000;
 
 const wait = (ms: number, over: AbortSignal) =>
   new Promise<void>((next, stop) => {
@@ -51,6 +53,8 @@ async function show(
   /** Takes its place without being seen on the way there. */
   const stand = async (at: string, next: Pose) => {
     await ghost.appear(true);
+    // It looks into the page.
+    ghost.face(at === "starboard" ? -1 : 1, true);
     box.setAttribute("data-jump", "");
     box.dataset.at = at;
     box.dataset.pose = next;
@@ -76,6 +80,7 @@ async function show(
     const { at, how } = VISITS[visit.current % VISITS.length] as (typeof VISITS)[number];
     if (how === "pop") {
       await ghost.vanish(true);
+      ghost.face(1, true);
       await wait(20, over);
       box.setAttribute("data-jump", "");
       box.dataset.at = at;
@@ -110,7 +115,7 @@ async function show(
       }
     }
     visit.current += 1;
-    await wait(AWAY, over);
+    await wait(how === "leap" || how === "pop" ? STARS : AWAY, over);
   }
 }
 
@@ -118,15 +123,22 @@ async function show(
  * The ghost of the opening. In print, and where motion is not welcome, it stands half out of the
  * blue at one end. Awake, it twirls, pops out of the page and turns up somewhere else.
  */
-export function HeroGhost({ ghost }: { ghost: RefObject<GhostHandle | null> }) {
+export function HeroGhost({
+  ghost,
+  stage,
+}: {
+  ghost: RefObject<GhostHandle | null>;
+  stage: RefObject<Element | null>;
+}) {
   const box = useRef<HTMLSpanElement>(null);
   /** Which visit it is on, to go on from when the reader comes back. */
   const visit = useRef(0);
   const reduced = useReducedMotion();
   const visible = usePageVisible();
+  const inView = useInView(stage);
   useEffect(() => {
     const node = box.current;
-    if (!node || reduced || !visible) return;
+    if (!node || reduced || !visible || !inView) return;
     let over: AbortController | undefined;
     const stop = settle(node, {
       ghost: () => ghost.current,
@@ -144,7 +156,7 @@ export function HeroGhost({ ghost }: { ghost: RefObject<GhostHandle | null> }) {
       over?.abort();
       stop();
     };
-  }, [ghost, reduced, visible]);
+  }, [ghost, reduced, visible, inView]);
   return (
     <span
       className="perch hero-ghost"

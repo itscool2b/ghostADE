@@ -24,8 +24,8 @@ export interface GhostHandle {
   watch(target: Element | { readonly x: number; readonly y: number }, seconds: number): void;
   /** Carried through the window at this speed, in pixels a second. Zero once it is there. */
   carry(across: number, down: number): void;
-  /** Faces right (1), as the logo does, or left (-1). */
-  face(way: 1 | -1): void;
+  /** Faces right (1), as the logo does, or left (-1). It turns round, or already has with `now`. */
+  face(way: 1 | -1, now?: boolean): void;
   /** Set down where it was going. */
   land(): void;
   /** Glad for a moment. */
@@ -49,7 +49,7 @@ export interface GhostProps {
   readonly look?: boolean | "near";
   /** It only looks and blinks, and costs nothing in between: for one that is always on screen. */
   readonly calm?: boolean;
-  /** The small logo's wider eyes, for a ghost that stands where the small logo was. */
+  /** The small logo's eyes, further apart, for a ghost that stands where the small logo was. */
   readonly small?: boolean;
   /** The logo standing still, for a place that has no room for a loop. */
   readonly still?: boolean;
@@ -100,7 +100,7 @@ export function Ghost({
   useImperativeHandle(ref, () => ({
     watch: (target, seconds) => live.current?.watch(target, seconds),
     carry: (across, down) => live.current?.carry(across, down),
-    face: (way) => live.current?.tell((life) => life.face(way)),
+    face: (way, now) => live.current?.tell((life) => life.face(way, now)),
     land: () => live.current?.tell((life) => life.land()),
     cheer: () => live.current?.tell((life) => life.cheer()),
     twirl: async () => live.current?.trick("twirl"),
@@ -179,6 +179,21 @@ function halo(body: SVGPathElement) {
   };
 }
 
+const boxes = new WeakMap<Element, { readonly box: DOMRect; readonly until: number }>();
+
+/**
+ * Where something is in the window, as of a few frames ago. To ask makes the browser lay the page
+ * out there and then, and in a crowd every ghost would ask twice a frame. Their eyes do not mind.
+ */
+function boxOf(element: Element) {
+  const now = performance.now();
+  const known = boxes.get(element);
+  if (known && now < known.until) return known.box;
+  const box = element.getBoundingClientRect();
+  boxes.set(element, { box, until: now + 80 });
+  return box;
+}
+
 /** Moves in: draws the ghost in `node` from the frame clock until it leaves. */
 function haunt(
   node: SVGSVGElement,
@@ -201,7 +216,7 @@ function haunt(
 
   /** Where a point in the window is from its face, from -1 to 1 each way. */
   const from = (x: number, y: number): Pair => {
-    const box = node.getBoundingClientRect();
+    const box = boxOf(node);
     // A full look at about a third of the window away; further than that looks the same.
     const reach = Math.max(240, window.innerWidth / 3);
     return [
@@ -213,7 +228,7 @@ function haunt(
     if (watched && now < watched.until) {
       const { target } = watched;
       if (!(target instanceof Element)) return from(target.x, target.y);
-      const box = target.getBoundingClientRect();
+      const box = boxOf(target);
       return from(box.left + box.width / 2, box.top + box.height / 2);
     }
     if (pointer && now < pointer.until) return from(pointer.x, pointer.y);

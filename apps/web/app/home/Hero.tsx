@@ -55,10 +55,11 @@ const GLANCE = 1.4;
 
 /**
  * The opening, laid out as Aside's: the statement in two lines, one line under it, one button, and
- * the app at work on a field of the ghost's own blue. The ghost comes and goes out of that.
+ * the app at work, rising out of a band of the ghost's own blue. The ghost comes and goes out of that.
  */
 export function Hero() {
   const ghost = useRef<GhostHandle>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
     <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
@@ -76,8 +77,8 @@ export function Hero() {
           <DownloadAction />
         </div>
       </div>
-      <div className="hero-stage">
-        <HeroGhost ghost={ghost} />
+      <div className="hero-stage" ref={stage}>
+        <HeroGhost ghost={ghost} stage={stage} />
         <div className="wrap hero-window">
           <AppWindow />
         </div>

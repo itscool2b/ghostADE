@@ -182,6 +182,17 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   justify-self: end;
   gap: var(--sp-2);
 }
+/* Solid, with no line round them: the one filled button of the view is the one that stands out. */
+.site-nav .btn-quiet {
+  background-color: var(--s-stage);
+  box-shadow: none;
+}
+.site-nav .btn-quiet:hover {
+  background-color: var(--s-step);
+}
+.site-nav .btn svg {
+  flex: none;
+}
 .nav-menu {
   display: none;
 }
@@ -215,6 +226,14 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
 
 /* Between a phone and a desk the bar has room for the word, not for the system's name. */
 @media (max-width: 1023px) {
+  .nav-bar {
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+    column-gap: var(--sp-2);
+  }
+  .nav-bar > .nav-links :is(summary, a:not(.nav-panel a)) {
+    padding-inline: var(--sp-3);
+  }
   .nav-cta-for {
     display: none;
   }
@@ -222,6 +241,7 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
 @media (max-width: 880px) {
   .nav-bar {
     grid-template-columns: 1fr auto;
+    justify-content: normal;
   }
   .nav-bar > .nav-links,
   .nav-end > .btn {
@@ -280,15 +300,19 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
     color: var(--s-soft);
     font-size: var(--t-4);
   }
-  .nav-sheet .btn {
+  .nav-sheet .btn,
+  .nav-sheet .nav-links > .btn {
+    justify-content: center;
     width: 100%;
     margin-top: var(--sp-3);
     min-height: var(--sp-12);
     font-family: var(--g-sans);
+    font-size: var(--t-0);
+    line-height: var(--l-0);
     font-variation-settings: normal;
     letter-spacing: normal;
   }
-  .nav-sheet .nav-links .btn {
+  .nav-sheet .nav-links > .btn {
     margin-top: var(--sp-6);
   }
 }

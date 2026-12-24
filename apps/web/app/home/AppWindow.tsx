@@ -1,10 +1,11 @@
 import { Ghost, PixelLoader } from "@ghost/ui/graphite";
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { useBeats } from "../motion";
 import { Glyph, type GlyphName } from "./Glyph";
 import { Shop } from "./Shop";
 import { SpriteMark } from "./Sprite";
 import { part, Replay, Typed } from "./scene";
+import { cheer } from "./Thread";
 
 const ASKED = "The total is a cent off. Find out why and fix it.";
 const ANSWER =
@@ -159,6 +160,10 @@ export function AppWindow() {
   const box = useRef<HTMLDivElement>(null);
   const { beat, started, done, replay } = useBeats(box, TIMES, { share: 0.3 });
   const working = beat >= SENT && beat < DONE;
+  // The ghost over the window is glad of it, if it is there to see.
+  useEffect(() => {
+    if (started && beat === PASSED) cheer();
+  }, [started, beat]);
   return (
     <div className="app-stage">
       <div

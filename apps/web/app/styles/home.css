@@ -135,14 +135,14 @@
  * down or out it is at a place; at the sides of the screen it leans in instead.
  */
 .hero-ghost {
-  --size: clamp(104px, 15.5vw, 236px);
+  --size: clamp(92px, 15.5vw, 236px);
   --down: 0 112%;
   --peek: 0 61%;
   --up: 0 33%;
   --out: 0 -16%;
   --lean: 0deg;
   position: absolute;
-  left: 80%;
+  left: 82%;
   bottom: 100%;
   width: var(--size);
   margin-left: calc(var(--size) / -2);
@@ -161,10 +161,11 @@
   translate: var(--out);
 }
 .hero-ghost[data-at="west"] {
-  left: 19%;
+  left: 18%;
 }
+/* As far over as leaves its ribbon room. */
 .hero-ghost[data-at="far"] {
-  left: 91%;
+  left: min(91%, 100% - 0.7 * var(--size));
 }
 .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
   --down: -112% 0;
@@ -182,7 +183,7 @@
 /* Behind the end of the first line, its face past the letters. */
 .hero-ghost[data-at="letters"] {
   --up: 0 0;
-  left: calc(50% + 2.98 * var(--t-9));
+  left: calc(50% + 3.22 * var(--t-9));
   bottom: calc(100% + var(--fall) + 1.47 * var(--t-9) + 126px - 0.46 * var(--size));
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -279,9 +280,24 @@
 @media (max-width: 767px) {
   .hero {
     --t-9: min((100vw - 2 * var(--s-gutter)) / 5.9, 104px);
+    --fall: var(--sp-16);
+  }
+  /*
+   * There is nothing beside the words: it looks over the first line, and leans in beside the
+   * button. The places over the horizon are as far out as its ribbon allows.
+   */
+  .hero-ghost {
+    left: 83%;
+  }
+  .hero-ghost[data-at="west"] {
+    left: 17%;
   }
   .hero-ghost[data-at="letters"] {
-    left: 82%;
+    left: 76%;
+    bottom: calc(100% + var(--fall) + 1.83 * var(--t-9) + 126px - 0.46 * var(--size));
+  }
+  .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
+    bottom: calc(100% + var(--fall) + 22px - 0.46 * var(--size));
   }
 }
 /* The longest plan's name and the sentence round it keep to the column. */
