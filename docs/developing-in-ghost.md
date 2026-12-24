@@ -320,10 +320,11 @@ Before a change that people can see is merged:
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
-   a workspace. `check-settings-navigation.mjs` and `check-opening.mjs` ask before every frame
-   whether anything is laid out elsewhere than it was. The engine's own `layout-shift` entries, which
-   the development build's window gives over DevTools, are a first look and no verdict: they also
-   name what was laid out but not drawn yet.
+   a workspace. `check-settings-navigation.mjs` and `check-opening.mjs` ask in every frame whether
+   anything is laid out elsewhere than it was, the second with `--only dialogs` of the dialogs and
+   the pages over the window alone. The engine's own `layout-shift` entries, which the development
+   build's window gives over DevTools, are a first look and no verdict: they also name what was laid
+   out but not drawn yet.
 8. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
    are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
