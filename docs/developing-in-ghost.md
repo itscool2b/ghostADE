@@ -331,8 +331,8 @@ have to change with every pull request; the question is asked with every one.
 What on the site follows the app:
 
 - **The film** (`apps/web/app/home/Film.tsx`): one working day in the app, in eight chapters, from
-  the window with its chats to Settings. It is cut from the app itself. When a surface it passes
-  through looks or works differently, take it again:
+  the window with its chats to a theme tried on in Settings. It is cut from the app itself. When a
+  surface it passes through looks or works differently, take it again:
   `node apps/web/scripts/product-images.mjs --only film`. The script works `?preview=film` through
   its own controls, photographs what each step changes, then lays the parts over one another as
   the page does and compares the result with the whole window, dot for dot. What is said of each

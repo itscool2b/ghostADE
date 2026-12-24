@@ -360,7 +360,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
 | Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
-| The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels, in chapters that can be chosen | |
+| The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels on one card, with its eight chapters and their words under it, or beside it where the window is low | |
 | The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a short sentence, each with its own link; all twelve fit one window with their heading | Aside |
 | Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
 | Questions (`#faq`) | plain rows with hairlines, what they are about at their left, one open at a time; the ghost goes from the title to the answer that was asked for | Aside |
