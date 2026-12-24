@@ -73,16 +73,22 @@ async function inspect(engine, launcher) {
           const { left, top } = part.getBoundingClientRect();
           return { left, top };
         });
-    const act = async (selector, parts) => {
+    const act = async (selector, parts, { still = false } = {}) => {
       const stood = {};
       for (const part of parts) stood[part] = await place(`.${part}`);
+      const { left: dock } = await place(".chat-dock");
       await page.evaluate(() => {
         window.__sent = [];
         window.__page = [];
       });
       await page.locator(selector).first().click();
-      // On a slow machine it has not begun yet.
-      if (parts.length > 0) await page.waitForFunction(() => window.__sent.length > 0);
+      // On a slow machine it has not begun yet. Where nothing moves, the chat has made room at once.
+      if (still)
+        await page.waitForFunction((stood) => {
+          const now = document.querySelector(".chat-dock").getBoundingClientRect().left;
+          return Math.abs(now - stood) > 1;
+        }, dock);
+      else await page.waitForFunction(() => window.__sent.length > 0);
       await page.waitForFunction(() => {
         const moving = document.getAnimations().some((animation) => animation.id === "room");
         return !moving && !document.querySelector("[data-gliding]");
@@ -196,7 +202,7 @@ async function inspect(engine, launcher) {
           document.documentElement.dataset[name] = value;
         }, set);
       for (const press of [changes, fold]) {
-        const { sent } = await still.act(press, []);
+        const { sent } = await still.act(press, [], { still: true });
         assert.equal(sent("chat-dock"), undefined, `${engine}: the message box moved under ${how}`);
       }
       assert.deepEqual(await still.page.evaluate(() => window.__sent), [], `${engine}: ${how}`);
