@@ -17,6 +17,7 @@ import {
 } from "../../lib/chat/activity";
 import type { ChatState } from "../../lib/chat/chatStore";
 import { findMatches, highlightRanges } from "../../lib/chat/find";
+import { findMarks } from "../../lib/chat/findMarks";
 import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { type RenderedItem, renderCache } from "../../lib/chat/transcript";
 import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
@@ -551,14 +552,10 @@ export function Transcript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce asks for the match again.
   useLayoutEffect(() => {
     const element = scroller.current;
-    const registry = typeof CSS === "undefined" ? undefined : CSS.highlights;
-    if (!registry || typeof Highlight === "undefined") return;
-    const clear = () => {
-      registry.delete("chat-find");
-      registry.delete("chat-find-current");
-    };
-    if (!element || !query.trim() || matches.length === 0) {
-      clear();
+    if (!element) return;
+    const marks = findMarks(element);
+    if (!query.trim() || matches.length === 0) {
+      marks.clear();
       return;
     }
     const rowsWith = new Set(matches.map((match) => match.rowKey));
@@ -575,9 +572,7 @@ export function Transcript({
         if (current?.rowKey === key)
           shownRange = ranges[Math.min(current.occurrence, ranges.length - 1)] ?? null;
       }
-      registry.set("chat-find", new Highlight(...all));
-      if (shownRange) registry.set("chat-find-current", new Highlight(shownRange));
-      else registry.delete("chat-find-current");
+      marks.paint(all, shownRange);
       return shownRange;
     };
     const shownRange = paint();
@@ -591,16 +586,19 @@ export function Transcript({
         element.scrollTop += box.top - view.top - view.height / 2 + box.height / 2;
     });
     let pending = 0;
-    const observer = new MutationObserver(() => {
+    const again = () => {
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => void paint());
-    });
+    };
+    const observer = new MutationObserver(again);
     observer.observe(element, { childList: true, subtree: true, characterData: true });
+    const leave = marks.follow(again);
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(pending);
       observer.disconnect();
-      clear();
+      leave();
+      marks.clear();
     };
   }, [query, matches, current, findNonce]);
   const closeFind = () => {

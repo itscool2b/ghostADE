@@ -877,6 +877,77 @@ async function findInChat(page, theme) {
 }
 
 /**
+ * WebKit before 17.2 (macOS 13, and 14 until December) draws no highlights: two sheets over the rows
+ * are cut to the words' boxes there, and go where the words go.
+ */
+async function findWithoutHighlights(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.addInitScript(() => {
+    delete window.Highlight;
+    Object.defineProperty(CSS, "highlights", { value: undefined, configurable: true });
+  });
+  await page.goto(`${url}/?preview=settled`);
+  await page.getByTestId("prompt-text").first().waitFor();
+  const find = async (words, count) => {
+    await page.keyboard.press("Control+f");
+    await page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" }).fill(words);
+    await page.getByTestId("find-count").getByText(count, { exact: true }).waitFor();
+  };
+  await find("chat", "1 of 5");
+  /** Where the shown match's sheet lies, where its word does, and how many boxes the others have. */
+  const marks = () =>
+    page.evaluate(() => {
+      const [every, shown] = document.querySelectorAll(".chat-find-sheet");
+      const words = document.querySelector("[data-testid=prompt-text]");
+      const walker = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.data.toLowerCase().indexOf("chat");
+        if (at < 0) continue;
+        range.setStart(node, at);
+        range.setEnd(node, at + 4);
+        break;
+      }
+      const box = (one) => {
+        const { left, top, width, height } = one.getBoundingClientRect();
+        return [left, top, width, height].map(Math.round);
+      };
+      return {
+        shown: shown && box(shown),
+        word: box(range),
+        others: every?.style.clipPath.match(/M/g)?.length ?? 0,
+      };
+    });
+  const lies = async (what) => {
+    // The frame that draws them again comes after the one that moved the words.
+    await page.waitForFunction(
+      () =>
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))),
+    );
+    const { shown, word, others } = await marks();
+    assert.deepEqual(shown, word, `${engine}: find's mark lies on its word ${what}`);
+    assert.equal(others, 4, `${engine}: the other matches are marked ${what}`);
+  };
+  await lies("once it is found");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await lies("in a narrower window");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("find-bar").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".chat-find-sheet").count(), 0);
+  // A match far up in a long chat is brought into view, words and mark.
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-turn-id="history-499"]').first().waitFor();
+  await find("review 260:", "1 of 1");
+  await page.waitForFunction(() => {
+    const box = document.querySelector(".chat-find-sheet[data-shown]")?.getBoundingClientRect();
+    const view = document.querySelector("[data-testid=transcript]")?.getBoundingClientRect();
+    return box && view && box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
+  });
+  await page.close();
+}
+
+/**
  * File names an agent wrote open in the person's editor, at their line (missing features D):
  * inline code, prose and Markdown links in the answer, the changed-files card, a tool's location
  * and a diff's Open. The fixture records each open in `window.fileOpens` instead of starting one.
@@ -1441,6 +1512,7 @@ async function inspect(engine, launcher) {
       if (!error.message.startsWith("ResizeObserver loop")) errors.push(error.message);
     });
     await longChatOpens(context, engine);
+    await findWithoutHighlights(context, engine);
     for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
     for (const theme of ["light", "dark"]) await toolDetails(page, theme);
     for (const theme of ["light", "dark"]) await richAnswer(page, theme);

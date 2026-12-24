@@ -5792,3 +5792,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   background-color: var(--g-accent-line);
   color: var(--g-bg);
 }
+
+/* WebKit before 17.2 draws no highlights: a sheet over the words is cut to them (findMarks.ts). */
+.chat-find-sheet {
+  position: absolute;
+  background-color: color-mix(in srgb, var(--g-accent-line) 24%, transparent);
+  pointer-events: none;
+}
+
+.chat-find-sheet[data-shown] {
+  background-color: color-mix(in srgb, var(--g-accent-line) 48%, transparent);
+}
