@@ -282,7 +282,7 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
 }
 /* The lockup at the size of the page, in the owner's sheet's proportions. */
 .footer-signature {
-  --name: min(15.6vw, 214px);
+  --name: min(12.3vw, 185px);
   display: flex;
   align-items: center;
   gap: calc(var(--name) * 0.375);

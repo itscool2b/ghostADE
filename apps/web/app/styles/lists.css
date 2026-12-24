@@ -6,19 +6,6 @@
 .shipped {
   margin-top: var(--s-section);
 }
-.shipped-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  margin-bottom: var(--sp-10);
-}
-/* Its hem is on the line under it. */
-.shipped-ghost {
-  flex: none;
-  width: clamp(72px, 8vw, 112px);
-  margin: 0 var(--sp-6) calc(-1 * var(--sp-8)) 0;
-}
 .shipped-list {
   padding: 0;
   list-style: none;

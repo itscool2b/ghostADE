@@ -1,183 +1,135 @@
 /*
- * Inner pages, in the home page's language: a title in one ink (its second sentence on its own line)
- * that stands on its own, a grey line under it, and flat panels a step off the black page edged
- * with one hairline. Nothing sits above a title.
+ * The inner pages, in the home page's language: a serif title that stands on its own, a line under
+ * it, and then what the page is for. A wide page keeps to the page's column, its sections a heading
+ * with what it says beside it. A document has its title beside it, which stays while it is read.
  */
 .page {
   position: relative;
-  padding-top: var(--sp-24);
+  padding-top: clamp(var(--sp-12), 7vw, var(--sp-24));
 }
-
-/* A page's drawing beside its title (pages/sketches.tsx), and where the wing flies in it. */
-.install-art {
-  --wide: 74%;
-  --left: 13%;
-  --top: -1%;
-  width: 220px;
+.page-head {
+  margin-bottom: var(--sp-10);
 }
-.changelog-art {
-  --wide: 52%;
-  --left: 17%;
-  --top: -1%;
-  width: 208px;
-}
-.connect-art {
-  --wide: 42%;
-  --left: 29%;
-  --top: -1%;
-  width: 300px;
-}
-.page-column {
-  max-width: var(--s-text);
-}
-
-/* Wide pages take the page's column, so their titles start where the bar's wordmark does. */
-.page-column-wide {
-  max-width: 1120px;
-}
-
-.page-head,
 .page-head-text {
   display: grid;
   gap: var(--sp-5);
 }
-
-.page-head {
-  margin-bottom: var(--sp-20);
-}
-
-/* Keep the drawing beside the title even when the lead continues beneath both. */
-.page-head-art {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-10);
-}
-
-.receipt-wing {
-  position: relative;
-  padding-block: var(--sp-4);
-  width: 160px;
-  max-width: 100%;
-}
-/* The room under the wing is for its air, and it throws none here. */
-.receipt-wing .wing {
-  margin-bottom: -24%;
-}
-.page-title,
-.error-page .title,
-.release-month > h2 {
-  font-family: var(--g-sans);
-  font-weight: 400;
-  letter-spacing: var(--s-display-tracking);
-  overflow-wrap: anywhere;
-}
-.page-column-wide .page-head-art .page-title {
+.page-title {
   font-size: var(--t-8);
   line-height: var(--l-8);
+  overflow-wrap: anywhere;
 }
-.page-head-art .page-title > span {
-  color: inherit;
+/* One word beside the ghost runs into the room between them before it breaks. */
+.line-head .page-title {
+  overflow-wrap: normal;
 }
 .page-lead {
   max-width: 52ch;
-  text-wrap: pretty;
 }
-
 .page-lead .text-link {
   margin-left: var(--sp-1);
 }
-
-/* Text set as prose: the legal pages and the notices. */
-.prose {
-  color: var(--s-ink);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
+/* What a page has to say before anything else. */
+.page-head + .note {
+  margin-bottom: var(--sp-6);
 }
 
-/* The document and admin surfaces retain their own reading panels. */
-:where(.admin-root)
-  :is(
-    .admin-card,
-    .stat,
-    .chart,
-    .ranking,
-    .table-wrap,
-    .connect,
-    .editor-preview,
-    .editor-publish
-  ),
-.page-column > .prose {
-  box-sizing: border-box;
-  border-radius: var(--r);
-  background-color: var(--s-panel);
-  box-shadow: inset 0 0 0 1px var(--s-line);
+.page[data-layout="document"] .page-art {
+  width: 120px;
+  margin-bottom: var(--sp-8);
+}
+@media (min-width: 1024px) {
+  .page[data-layout="document"] .page-column {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--sp-5);
+    align-items: start;
+  }
+  .page[data-layout="document"] .page-head {
+    position: sticky;
+    top: calc(var(--s-nav-h) + var(--sp-10));
+    padding-right: var(--sp-8);
+  }
+  .page[data-layout="document"] .page-column > :not(.page-head) {
+    grid-column: 2;
+  }
 }
 
 /* -------------------------------------------------------------------------------- prose */
 
+/* Text that is read through: the legal pages, the notices, and what a section says. */
+.prose {
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+}
+.page[data-layout="document"] .page-column > .prose {
+  max-width: var(--s-text);
+}
 .prose > * + *,
 .legal-body > * + * {
   margin-top: var(--sp-4);
 }
-
 .prose h2 {
-  margin-top: var(--sp-10);
+  margin-top: var(--sp-12);
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  font-weight: 400;
+  letter-spacing: var(--s-serif-tight);
+  text-wrap: balance;
+}
+.prose h2:first-child {
+  margin-top: 0;
+}
+.prose h3 {
+  margin-top: var(--sp-8);
   color: var(--s-ink);
   font-size: var(--t-4);
   line-height: var(--l-4);
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--s-tracking);
 }
-
-.prose h2:first-child {
-  margin-top: 0;
-}
-
-.prose h3 {
-  margin-top: var(--sp-8);
-  color: var(--s-ink);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
-  font-weight: 500;
-}
-
 .prose ul,
 .prose ol {
   padding-left: var(--sp-5);
 }
-
 .prose li + li {
   margin-top: var(--sp-2);
 }
-
+.prose li::marker {
+  color: var(--s-mark);
+}
 .prose a:not(.text-link) {
-  color: var(--s-ink);
-  text-decoration-color: var(--s-faint);
+  color: var(--s-blue);
+  text-decoration-color: var(--s-ghost);
   text-underline-offset: 3px;
 }
-
+.prose a:not(.text-link):hover {
+  text-decoration-color: currentColor;
+}
 .prose strong {
   color: var(--s-ink);
   font-weight: 500;
 }
-
-/* A command or a file name breaks where it must: on a phone it is wider than its panel. */
-.prose code {
+/* A command or a file name breaks where it must: on a phone it is wider than its column. */
+.prose code,
+.change code {
   overflow-wrap: anywhere;
   padding: 0 var(--sp-1);
   border-radius: var(--r-xs);
-  background-color: var(--s-card);
+  background-color: var(--s-panel);
+  color: var(--s-ink);
   font-family: var(--g-mono);
   font-size: 0.88em;
 }
-
 .prose .note {
   color: var(--s-soft);
 }
-
 /*
  * The notices: the catalogue's text as written, in the mono face, keeping its own line breaks. At
- * 12px a license's 80-column lines fit the document column whole; the next size's line spaces them.
+ * this size a license's 80-column lines fit the document's column whole.
  */
 .notices {
   margin: 0;
@@ -189,414 +141,323 @@
   overflow-wrap: anywhere;
 }
 
-.page-column > .prose {
-  padding: var(--sp-10);
-}
-
+/* A wide page's sections: a heading, and beside it what it says. */
 .prose-sections {
   display: grid;
-  margin-top: var(--sp-12);
+  margin-top: var(--sp-20);
 }
-
-/* Notes below installers and plans share their alignment with the rows above. */
 .prose-section {
+  padding-block: var(--sp-12);
   border-top: 1px solid var(--s-line);
-  padding-block: var(--sp-10);
-  color: var(--s-soft);
   text-wrap: pretty;
-}
-.prose-section > h2 {
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  letter-spacing: var(--s-tracking);
 }
 .prose-section .text-link {
   min-height: var(--s-target);
 }
-@media (min-width: 768px) {
-  .page-column-wide .prose-section {
+.prose-section > :where(p, ul, ol) {
+  max-width: var(--s-text);
+}
+@media (min-width: 1024px) {
+  .page[data-layout="wide"] .prose-section {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    column-gap: var(--sp-8);
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--sp-5);
     align-items: start;
     justify-items: start;
   }
-  .page-column-wide .prose-section > :not(h2) {
+  .page[data-layout="wide"] .prose-section > :not(h2) {
     grid-column: 2;
   }
-  .page-column-wide .prose-section h2 + * {
+  .page[data-layout="wide"] .prose-section h2 + * {
     margin-top: 0;
   }
 }
-.prose-section > :where(p, ul, ol) {
-  max-width: var(--s-text);
+/* A page that is one column of its own has no line over its first section. */
+.page[data-layout="document"] .prose-sections {
+  margin-top: 0;
+}
+.page[data-layout="document"] .prose-section:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 /* ----------------------------------------------------------------------------- download */
 
+/* A card for each system. The ghost sits on the visitor's own, and on the one pointed at. */
+.installers {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin-top: var(--sp-32);
+}
+.installer-group {
+  position: relative;
+  padding: var(--sp-7);
+  border-radius: var(--r-stage);
+  background: var(--s-card);
+  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-32));
+  transition: background-color var(--d-base) var(--s-swift);
+}
+.installer-group[data-on] {
+  background: var(--s-chosen);
+}
+/* Its hem is on the card's edge. */
+.installer-ghost {
+  position: absolute;
+  right: var(--sp-8);
+  bottom: calc(100% - var(--sp-2));
+  width: 104px;
+}
+/* It stands over the cards, outside their box. */
+.installers > .thread {
+  overflow: visible;
+}
 .installer-group .os-glyph {
+  display: block;
   width: var(--sp-6);
   height: var(--sp-6);
-  margin-right: var(--sp-3);
-  vertical-align: middle;
+  margin-bottom: var(--sp-10);
 }
-.download-name {
-  color: var(--s-ink);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-}
-
 .download-sub {
   margin-top: var(--sp-1);
   color: var(--s-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
 }
-
-.data-rows {
-  display: grid;
-  align-content: start;
-}
-
-.data-row {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: var(--sp-4);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--s-line);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-
-.data-row dt {
-  color: var(--s-soft);
-}
-
-.data-row dd {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--s-ink);
-}
-
-.download-status {
-  margin-bottom: var(--sp-4);
-}
-
-.release-notes {
-  white-space: pre-line;
-}
-
-/* --------------------------------------------------------------------------------- plus */
-
-.changes {
-  display: grid;
-  gap: var(--sp-6);
-}
-
-.release-month {
-  padding-block: var(--sp-8);
-}
-@media (min-width: 1024px) {
-  .changes .release-month {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
-    align-items: start;
-    gap: 0 var(--sp-10);
-    border-top: 1px solid var(--s-line);
-  }
-  .changes .release-month > h2:first-child {
-    position: sticky;
-    top: calc(var(--s-nav-h) + var(--sp-10));
-    border: 0;
-  }
-  .release-entry {
-    grid-column: 2;
-  }
-  .changes .release-month .release-entry:first-of-type {
-    padding-top: 0;
-  }
-  .release-entry .release-meta {
-    position: sticky;
-    top: calc(var(--s-nav-h) + var(--sp-10));
-    align-self: start;
-  }
-}
-
-.changes .release-month > h2 {
-  padding-bottom: var(--sp-6);
-  border-bottom: 1px solid var(--s-line);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-  font-weight: 400;
-}
-
-.release-entry {
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: var(--sp-10);
-  padding: var(--sp-6) 0;
-}
-
-.release-entry:last-child {
-  padding-bottom: 0;
-}
-
-.release-entry + .release-entry {
-  border-top: 1px solid var(--s-line);
-}
-
-.release-meta {
-  display: grid;
-  align-content: start;
-  gap: var(--sp-1);
-  font-variant-numeric: tabular-nums;
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-
-.release-meta h3 {
-  color: var(--s-ink);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
-  font-weight: 500;
-}
-
-.change-list {
-  display: grid;
-  gap: var(--sp-6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* A change: what it is in ink, why in grey, and its pull request at the row's end. */
-.change {
-  display: grid;
-  grid-template-columns: minmax(0, var(--s-text)) max-content;
-  align-items: baseline;
-  gap: var(--sp-6);
-}
-
-.change p {
-  overflow-wrap: anywhere;
-  color: var(--s-soft);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
-  text-wrap: pretty;
-}
-
-.change strong {
-  color: var(--s-ink);
-  font-weight: 500;
-}
-
-.change code {
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-xs);
-  background-color: var(--s-card);
-  font-family: var(--g-mono);
-  font-size: 0.88em;
-}
-
-.change-pull {
-  color: var(--s-soft);
-  font-family: var(--g-mono);
-  font-size: var(--t-2);
-  line-height: var(--l-3);
-  text-decoration: underline;
-  text-decoration-color: var(--s-faint);
-  text-underline-offset: 3px;
-  transition: color var(--d-fast) var(--s-swift);
-}
-
-.change-pull:hover {
-  color: var(--s-ink);
-  text-decoration-color: currentColor;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .change-pull {
-    transition: none;
-  }
-}
-
-/* -------------------------------------------------------------------------------- error */
-
-/*
- * A page that is not there, or failed (error-page.tsx): the wing, what happened and the way on,
- * alone in the middle of the screen under the bar; the foot waits below.
- */
-.page.error-page {
-  display: grid;
-  align-content: center;
-  box-sizing: border-box;
-  min-height: calc(100svh - var(--s-nav-h));
-  padding-block: var(--sp-16);
-}
-
-.error-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-3);
-  margin-top: var(--sp-3);
-}
-
-/* ---------------------------------------------------------------------------- responsive */
-
-@media (max-width: 1023px) {
-  .page {
-    padding-top: var(--sp-16);
-  }
-
-  .page-head-art {
-    grid-template-columns: minmax(0, 1fr) min(29%, 220px);
-    gap: var(--sp-6);
-  }
-
-  .page-art {
-    justify-self: end;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .release-entry {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-  }
-
-  .release-meta {
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-}
-
-@media (max-width: 639px) {
-  .page {
-    padding-top: var(--sp-12);
-  }
-
-  .page-head {
-    margin-bottom: var(--sp-10);
-  }
-
-  .page-column > .prose {
-    padding: var(--sp-6);
-  }
-
-  .change {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-1);
-  }
-
-  .change-pull {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    min-width: var(--s-target);
-    min-height: var(--s-target);
-  }
-
-  .installer .data-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-}
-
-.installer-group {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--sp-8);
-  border-top: 1px solid var(--s-line);
-  padding-block: var(--sp-8);
-}
-.installer .btn-quiet {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--s-line-strong);
-}
-.installer .btn-quiet:where(:not(:disabled)):hover {
-  background: var(--s-quiet);
-}
-.installer-group .download-name {
-  font-family: var(--g-sans);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-  font-weight: 400;
+.installer-files {
+  margin-top: var(--sp-8);
 }
 .installer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 var(--sp-4);
+  padding-block: var(--sp-4) var(--sp-1);
+  border-top: 1px solid var(--s-rim);
 }
-.installer + .installer {
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--s-line);
-}
-.installer-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-  margin-right: var(--sp-5);
-}
-.installer-heading h3 {
+.installer h3 {
+  color: var(--s-ink);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   font-weight: 500;
-  font-size: var(--t-4);
-  line-height: var(--l-4);
 }
-.installer .btn,
-.installer summary,
-.month-menu summary,
-.archive nav a,
-.month-return {
-  min-height: var(--s-target);
-}
-.installer-heading span,
+.installer-facts,
 .installer details,
-.plans p,
-.plans th:first-child {
+.installer > p {
   color: var(--s-soft);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+  font-variant-numeric: tabular-nums;
 }
-.installer-heading span,
-.installer details {
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-.installer .mono {
-  overflow-wrap: anywhere;
-}
-.installer details {
+.installer details,
+.installer > p {
   grid-column: 1 / -1;
 }
-.installer summary {
-  width: fit-content;
+.installer > p {
+  padding-bottom: var(--sp-3);
 }
-.installer summary:hover,
-.archive nav a:is(:hover, [aria-current]) {
+.installer summary {
+  justify-content: flex-start;
+  width: fit-content;
+  min-height: var(--s-target);
+}
+.installer summary:hover {
   color: var(--s-ink);
 }
 .installer .data-rows {
-  margin-block: var(--sp-4);
+  margin-block: var(--sp-3);
 }
-.page-column-wide:has(.plans) {
-  max-width: var(--s-narrow);
+.installer .text-link {
+  margin-bottom: var(--sp-3);
 }
-.plans h2,
+.data-rows {
+  display: grid;
+  align-content: start;
+}
+.data-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--s-rim);
+}
+.data-row dt {
+  color: var(--s-soft);
+}
+.data-row dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--s-ink);
+}
+.release-notes {
+  white-space: pre-line;
+}
+
+/* ---------------------------------------------------------------------------- changelog */
+
+/* Jump straight to a month. The distance can be dozens of screens. */
+html:has(.archive) {
+  scroll-behavior: auto;
+}
+.archive {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 10fr);
+  column-gap: var(--sp-5);
+  align-items: start;
+  border-top: 1px solid var(--s-line);
+  scroll-margin-top: var(--sp-40);
+}
+.month-index {
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-8));
+  max-height: 70svh;
+  margin-top: var(--sp-10);
+  padding-left: var(--sp-10);
+  overflow-y: auto;
+}
+.archive nav {
+  display: grid;
+  align-content: start;
+}
+.archive nav a {
+  display: flex;
+  align-items: center;
+  min-height: var(--s-target);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-decoration: none;
+  transition: color var(--d-fast) var(--s-swift);
+}
+.archive nav a:is(:hover, [aria-current]) {
+  color: var(--s-ink);
+}
+/* The ghost marks the month that is being read. */
+.bookmark {
+  position: absolute;
+  top: var(--sp-3);
+  left: 0;
+  width: 24px;
+  transform: translateY(calc(var(--month, 0) * var(--s-target)));
+}
+.bookmark .g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.month-menu,
+.month-return {
+  display: none;
+}
 .month-menu summary {
-  font-size: var(--t-5);
-  line-height: var(--l-5);
+  min-height: var(--s-target);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+}
+.release-month {
+  padding-top: var(--sp-10);
+}
+.release-month + .release-month {
+  margin-top: var(--sp-16);
+  border-top: 1px solid var(--s-line);
+}
+.release-month > h2 {
+  margin-bottom: var(--sp-6);
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  font-weight: 400;
+  letter-spacing: var(--s-display-tracking);
+  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
+}
+.release-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 8fr);
+  gap: var(--sp-3) var(--sp-5);
+  padding-block: var(--sp-8);
+  border-top: 1px solid var(--s-line);
+}
+.release-meta {
+  align-self: start;
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-8));
+  color: var(--s-faint);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-variant-numeric: tabular-nums;
+}
+.release-meta h3 {
+  color: var(--s-ink);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   font-weight: 500;
 }
-.plans p {
-  margin-block: var(--sp-3) var(--sp-8);
-  max-width: var(--s-text);
+.change-list {
+  display: grid;
+  gap: var(--sp-6);
+  padding: 0;
+  list-style: none;
+}
+/* A change: what it is in ink, why in grey, and its pull request at the row's end. */
+.change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: var(--sp-6);
+  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-16));
+}
+.change p {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+.change strong {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+.change-pull {
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-3);
+  font-variant-numeric: tabular-nums;
+  text-decoration-color: var(--s-ghost);
+  text-underline-offset: 3px;
+  transition: color var(--d-fast) var(--s-swift);
+}
+.change-pull:hover {
+  color: var(--s-ink);
+  text-decoration-color: currentColor;
+}
+/* The one a link leads to. */
+.change:target {
+  border-radius: var(--r-xs);
+  background: var(--s-chosen);
+  outline: var(--sp-3) solid var(--s-chosen);
+}
+
+/* --------------------------------------------------------------------------------- plus */
+
+/* A ghost for every connection there may be at once: two for nothing, twenty-five with Plus. */
+.page-head:has(.places) {
+  align-items: center;
+}
+.page-art:has(.places) {
+  width: clamp(168px, 20vw, 272px);
+  margin: 0;
+}
+.places {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(var(--sp-2), 1vw, var(--sp-4));
+}
+.place {
+  fill: var(--s-ghost);
+  overflow: visible;
 }
 .plans table {
   border-collapse: collapse;
@@ -605,17 +466,32 @@
   text-align: left;
 }
 .plans :is(th, td) {
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
+  padding: var(--sp-5) var(--sp-3) var(--sp-5) 0;
   border-bottom: 1px solid var(--s-line);
-  padding: var(--sp-5) var(--sp-3);
+  color: var(--s-ink);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.plans thead th,
-.plans tbody tr:first-child td {
-  font-family: var(--g-sans);
+.plans tbody th {
+  color: var(--s-soft);
+}
+.plans thead :is(th, td) {
+  padding-top: 0;
+}
+.plans thead th {
+  font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
+  letter-spacing: var(--s-serif-tight);
+}
+.plans tbody tr:first-child td {
+  font-family: var(--s-display);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-display-tracking);
 }
 .plans tbody tr:last-child > * {
   border-bottom: 0;
@@ -624,112 +500,82 @@
   display: block;
   color: var(--s-soft);
 }
-.routes {
-  stroke-width: 0.7;
-  opacity: 0.75;
+.plans > p {
+  margin-bottom: var(--sp-6);
 }
-/* Jump straight to a month. The distance can be dozens of screens. */
-html:has(.archive) {
-  scroll-behavior: auto;
-}
-.archive {
+
+/* -------------------------------------------------------------------------------- error */
+
+/* A page that is not there, or failed (error-page.tsx): alone in the middle of the window. */
+.page.error-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
-  gap: var(--sp-12);
-  align-items: start;
+  align-content: center;
+  box-sizing: border-box;
+  min-height: calc(100svh - var(--s-nav-h));
+  padding-block: var(--sp-16);
 }
-.archive nav {
-  display: grid;
-  align-content: start;
-}
-.archive nav a {
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  color: var(--s-soft);
-}
-.month-index {
-  position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-8));
-  padding-left: var(--sp-8);
-  max-height: 70svh;
-  overflow-y: auto;
-}
-.bookmark {
-  position: absolute;
-  top: var(--sp-1);
-  left: 0;
-  width: var(--sp-4);
-  fill: none;
-  stroke: var(--s-ink);
-  stroke-width: 3;
-  transform: translateY(calc(var(--month, 0) * var(--s-target)));
-}
-.month-menu,
-.month-return {
-  display: none;
-}
-.archive .changes .release-month {
-  display: block;
-}
-.archive .changes .release-month > h2:first-child {
-  position: static;
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
-}
-.archive .release-entry {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
-  padding-block: var(--sp-8);
-}
-.error-illustration {
-  position: relative;
-  width: 85%;
-}
-.error-illustration > .wing {
-  position: absolute;
-  top: 12%;
-  left: 18%;
-  width: 64%;
-}
-.error-page .wrap {
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  text-align: left;
-  justify-items: start;
-}
-.error-illustration {
-  grid-row: 1 / 3;
+.error-ghost {
+  width: clamp(160px, 20vw, 260px);
 }
 .error-actions {
-  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
 }
-.error-page .title {
-  align-self: end;
-}
-.error-page .error-actions {
-  align-self: start;
-}
-.receipt-wing:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-block: 1px dashed var(--s-line-strong);
-  transform: rotate(-6deg);
-}
+
+/* ------------------------------------------------------------------------------- motion */
+
 @media (prefers-reduced-motion: no-preference) {
   .bookmark {
     transition: transform var(--d-rail) var(--s-glide);
   }
-  html.js .changelog-sketch[data-revealed] .leaf {
-    transform-origin: 104px 104px;
-    animation: page-turn var(--d-arrive) var(--s-out) both;
+  .place {
+    transition:
+      opacity var(--d-base) var(--s-swift) calc(var(--i) * 12ms),
+      scale var(--d-soft) var(--s-spring) calc(var(--i) * 12ms);
+    animation: place-in var(--d-slow) var(--s-spring) calc(400ms + var(--i) * 46ms) backwards;
+  }
+  /* The hand on a plan: as many ghosts as it has places for. */
+  .page:has(.plans [data-plan="free"]:hover) .place:nth-child(n + 3) {
+    opacity: 0.2;
+    scale: 0.86;
   }
 }
-@keyframes page-turn {
+@keyframes place-in {
   from {
-    transform: skewY(-8deg) scaleX(-1);
+    opacity: 0.2;
+    scale: 0.6;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .installer-group,
+  .archive nav a,
+  .change-pull {
+    transition: none;
+  }
+}
+
+/* --------------------------------------------------------------------------- responsive */
+
 @media (max-width: 1023px) {
+  .installers {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: var(--sp-8);
+  }
+  .installer-group {
+    scroll-margin-top: calc(var(--s-nav-h) + var(--sp-6));
+  }
+  /* The cards stand one under another, so it is in its card, at the end of the name's line. */
+  .installer-ghost {
+    top: var(--sp-7);
+    bottom: auto;
+    width: 88px;
+  }
+  .installer-group .os-glyph {
+    margin-bottom: var(--sp-5);
+  }
   .archive {
     display: block;
   }
@@ -738,58 +584,48 @@ html:has(.archive) {
   }
   .month-menu {
     display: block;
-    border-block: 1px solid var(--s-line);
-    padding: var(--sp-3) 0;
+    padding: var(--sp-2) 0;
+    border-bottom: 1px solid var(--s-line);
   }
   .month-return {
     display: inline-flex;
-    align-items: center;
-  }
-  .archive .release-entry {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-3);
+    min-height: var(--s-target);
   }
 }
 @media (max-width: 767px) {
-  .page-head-art .page-title {
-    font-size: var(--t-8);
-    line-height: var(--l-8);
+  .release-entry {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .page-head-art {
-    grid-template-columns: minmax(0, 1fr) min(29%, 120px);
-    gap: var(--sp-4);
+  .release-meta {
+    position: static;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
   }
-  .page-head-art .page-head-text {
-    display: contents;
+  .change {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
   }
-  .page-head-art .page-lead {
-    grid-column: 1 / -1;
-  }
-  .page-head-art .page-art {
-    grid-area: 1 / 2;
+  .change-pull {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    min-width: var(--s-target);
+    min-height: var(--s-target);
   }
   .installer-group {
+    padding: var(--sp-5);
+  }
+  .installer .data-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-    padding-block: var(--sp-5);
+    gap: 0;
   }
-  .installer-heading {
+  .page-head:has(.places) {
     display: grid;
-    margin-right: 0;
   }
-  .installer-heading h3 {
-    font-size: var(--t-3);
-    line-height: var(--l-3);
-  }
-  .installer-heading .mono {
-    font-size: var(--t-1);
-    line-height: var(--l-1);
-  }
-  .installer .btn {
-    padding-inline: var(--sp-3);
-  }
-  .plans :is(th, td) {
-    padding: var(--sp-3) var(--sp-1);
+  .page-art:has(.places) {
+    justify-self: start;
+    width: 176px;
   }
   .plans tbody tr,
   .plans thead tr {
@@ -804,26 +640,4 @@ html:has(.archive) {
     border-bottom: none;
     padding-bottom: 0;
   }
-  .plans thead th,
-  .plans tbody tr:first-child td {
-    font-size: var(--t-5);
-    line-height: var(--l-5);
-  }
-  .error-page .wrap {
-    grid-template-columns: minmax(0, 1fr);
-    text-align: center;
-    justify-items: center;
-  }
-  .error-page .error-actions,
-  .error-illustration {
-    grid-area: auto;
-  }
-  .error-illustration {
-    max-width: 320px;
-  }
-}
-
-.change:target {
-  background: var(--s-panel);
-  outline: var(--sp-2) solid var(--s-panel);
 }

@@ -225,6 +225,7 @@
 
 .card-stage > .scene {
   display: grid;
+  grid-template-columns: minmax(0, max-content);
   place-content: center;
   gap: 14px;
   padding: 24px;
@@ -474,6 +475,7 @@
   margin-bottom: 10px;
 }
 .report-line i {
+  flex: none;
   display: grid;
   place-items: center;
   width: 16px;
@@ -1163,6 +1165,44 @@ button.ui-pill,
   .report-card,
   .limit-accounts {
     width: 310px;
+  }
+  /* The rows end over the button that plays them again, and leave out why. */
+  .card-stage > .routing {
+    align-content: start;
+    padding-top: 16px;
+  }
+  .routing > p:not(.sr-only) {
+    height: 54px;
+  }
+  .routing-why {
+    display: none;
+  }
+}
+/* The smallest phones: the same card, with less room round it and in it. */
+@media (max-width: 374px) {
+  .card-stage > .scene {
+    gap: 10px;
+    padding: 12px;
+  }
+  .plan-sheet,
+  .report-card {
+    padding: 14px;
+  }
+  .plan-sheet ol,
+  .report-line {
+    font-size: 12.5px;
+    line-height: 24px;
+  }
+  .plan-sheet .ui-pill,
+  .report-actions .ui-pill {
+    font-size: 12px;
+  }
+  .plan-sheet .ui-pill,
+  .report-actions .ui-pill {
+    padding: 0 4px;
+  }
+  .report-actions {
+    gap: 6px;
   }
 }
 /* From the phone on the left to the computer on the right. */

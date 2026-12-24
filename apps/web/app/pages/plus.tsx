@@ -1,7 +1,8 @@
+import { LOGO_SMALL_PATH, LOGO_VIEWBOX } from "@ghost/ui/graphite";
+import type { CSSProperties } from "react";
 import { pageMeta } from "../meta";
 import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Page } from "../ui";
-import { ConnectionsSketch } from "./sketches";
 
 export const meta = () =>
   pageMeta({
@@ -10,12 +11,41 @@ export const meta = () =>
     path: "/plus",
   });
 
+/** As many connections as there may be at once with Ghost Plus, and now, while it is free. */
+const PLACES = 25;
+
+/** A ghost for each of them. The hand on a plan shows how many that one has (pages.css). */
+function Places() {
+  return (
+    <div className="places">
+      {Array.from({ length: PLACES }, (_, i) => (
+        <svg
+          // biome-ignore lint/suspicious/noArrayIndexKey: a ghost's place in a fixed grid is its identity
+          key={i}
+          className="place"
+          viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}
+          style={{ "--i": i } as CSSProperties}
+          aria-hidden="true"
+          focusable="false"
+        >
+          {i === 0 ? (
+            <defs>
+              <path id="place" fillRule="evenodd" d={LOGO_SMALL_PATH} />
+            </defs>
+          ) : null}
+          <use href="#place" />
+        </svg>
+      ))}
+    </div>
+  );
+}
+
 /** The public plan page also handles a cancelled checkout. No billing actions on the web. */
 export default function Plus() {
   return (
-    <Page wide art={<ConnectionsSketch />} title="Ghost Plus." lead={FREE_FOR_NOW}>
-      <section className="plans">
-        <h2>When the plans start</h2>
+    <Page wide art={<Places />} title="Ghost Plus." lead={FREE_FOR_NOW}>
+      <section className="prose prose-section plans" aria-labelledby="plus-plans">
+        <h2 id="plus-plans">When the plans start</h2>
         <p>
           Right now, a free Ghost account gives you 25 connections at once. You make the account in
           the app. Ghost on your computer is free and needs no account.
@@ -25,29 +55,31 @@ export default function Plus() {
           <thead>
             <tr>
               <td />
-              <th scope="col">Free</th>
+              <th scope="col" data-plan="free">
+                Free
+              </th>
               <th scope="col">Ghost Plus</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row">Connections at once</th>
-              <td>2</td>
-              <td>25</td>
+              <td data-plan="free">2</td>
+              <td>{PLACES}</td>
             </tr>
             <tr>
               <th scope="row">Computers</th>
-              <td>Up to 5</td>
+              <td data-plan="free">Up to 5</td>
               <td>Up to 5</td>
             </tr>
             <tr>
               <th scope="row">Ghost desktop app</th>
-              <td>All of it</td>
+              <td data-plan="free">All of it</td>
               <td>All of it</td>
             </tr>
             <tr>
               <th scope="row">Price</th>
-              <td>$0</td>
+              <td data-plan="free">$0</td>
               <td>
                 $5 a month <span>or $48 a year</span>
               </td>

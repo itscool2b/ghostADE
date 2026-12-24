@@ -1,3 +1,4 @@
+import { Ghost } from "@ghost/ui/graphite";
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 // The repository's CHANGELOG.md, parsed when the site is built (scripts/changelog.ts).
@@ -8,7 +9,6 @@ import type { ChangelogDay } from "../changelog-types";
 import { pageMeta } from "../meta";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
-import { ChangelogSketch } from "./sketches";
 
 export const meta = () =>
   pageMeta({
@@ -111,7 +111,7 @@ export default function Changelog() {
   return (
     <Page
       wide
-      art={<ChangelogSketch />}
+      art={<Ghost look />}
       title="Changelog."
       lead={
         <>
@@ -126,9 +126,9 @@ export default function Changelog() {
     >
       <div className="archive" id="months">
         <div className="month-index" ref={rail}>
-          <svg className="bookmark" viewBox="0 0 40 96" aria-hidden="true">
-            <path d="M4 5L35 4L36 84L19 66L4 87ZM9 14l14-2m-14 9 21-3m-21 9 17-3" />
-          </svg>
+          <span className="bookmark" aria-hidden="true">
+            <Ghost still small />
+          </span>
           <MonthLinks />
         </div>
         <Disclosure className="month-menu" summary="Jump to a month">

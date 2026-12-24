@@ -57,11 +57,11 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", t
 export function Shipped() {
   return (
     <section className="wrap shipped" id="shipped" aria-labelledby="shipped-title">
-      <div className="shipped-head">
+      <div className="line-head">
         <h2 id="shipped-title" className="title">
           Recently shipped
         </h2>
-        <Perch className="shipped-ghost" />
+        <Perch className="line-ghost" />
       </div>
       <ol className="shipped-list">
         {featured.map(({ title, text, pull, date }, i) => (

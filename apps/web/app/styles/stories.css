@@ -105,12 +105,14 @@
 }
 .story-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
   scroll-margin-top: var(--sp-16);
 }
 .card-stage {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   height: 340px;
   overflow: clip;
   border-radius: var(--r-stage);

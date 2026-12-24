@@ -76,10 +76,10 @@ export function SectionLink({
 }
 
 /**
- * An inner page, in the home page's language: a title in one ink at the statement's size (its
- * second sentence, `tone`, on its own line) and a grey line, then flat cards. Wide pages
- * take the page's column; documents keep a narrower one. No eyebrow above the title; an optional
- * picture stands beside it.
+ * An inner page, in the home page's language: a title in the serif at the statement's size (its
+ * second sentence, `tone`, on its own line) and a grey line, then what the page is for. A `wide`
+ * one keeps to the page's column, with the ghost (`art`) on the line under its title; a document has
+ * its title beside it, and the ghost over that. Nothing else stands above a title.
  */
 export function Page({
   title,
@@ -92,15 +92,21 @@ export function Page({
   title: string;
   tone?: string;
   lead?: ReactNode;
-  /** Decorative, beside the title on wide screens. */
+  /** Decorative. */
   art?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
+  const picture = (
+    <div className={wide ? "page-art line-ghost" : "page-art"} aria-hidden="true">
+      {art}
+    </div>
+  );
   return (
-    <main id="main" className="page">
-      <div className={wide ? "wrap page-column page-column-wide" : "wrap page-column"}>
-        <header className={art ? "page-head page-head-art" : "page-head"}>
+    <main id="main" className="page" data-layout={wide ? "wide" : "document"}>
+      <div className="wrap page-column">
+        <header className={art && wide ? "page-head line-head" : "page-head"}>
+          {art && !wide ? picture : null}
           <div className="page-head-text">
             <h1 className="page-title">
               {title}
@@ -113,11 +119,7 @@ export function Page({
             </h1>
             {lead ? <p className="page-lead">{lead}</p> : null}
           </div>
-          {art ? (
-            <div className="page-art" aria-hidden="true">
-              {art}
-            </div>
-          ) : null}
+          {art && wide ? picture : null}
         </header>
         {children}
       </div>

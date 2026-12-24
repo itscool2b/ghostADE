@@ -1,11 +1,27 @@
 /*
- * The owner's admin page (pages/admin.tsx, admin/*): the site's own frame and palette, always
- * dark. Panels a step off the black page, ink for what is said and grey for what explains
- * it, hairlines between parts, the site's pills. Charts are the one ink at set strengths, never a
- * colour: thin columns rounded at the top and square on the baseline, ranked bars rounded at their
- * end, hairline grids. Red says something failed and amber asks for a look; nothing else is
- * coloured, and nothing glows.
+ * The owner's admin page (pages/admin.tsx, admin/*): the site's own frame and palette. White panels
+ * in one hairline, ink for what is said and grey for what explains it, the site's pills. Charts are
+ * the ghost's blue: thin columns rounded at the top and square on the baseline, ranked bars rounded
+ * at their end, hairline grids. Red says something failed and amber asks for a look; nothing else
+ * is coloured, and nothing glows.
  */
+
+.admin-root
+  :is(
+    .admin-card,
+    .stat,
+    .chart,
+    .ranking,
+    .table-wrap,
+    .connect,
+    .editor-preview,
+    .editor-publish
+  ) {
+  box-sizing: border-box;
+  border-radius: var(--r-md);
+  background-color: var(--s-bg);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
 
 .admin-root {
   display: grid;
@@ -54,14 +70,14 @@
 
 /* -------------------------------------------------------------------------- tabs and choices */
 
-/* A row of quiet pills in one hairline; the open one is the ink. */
+/* A row of quiet pills in one hairline; the open one wears the blue wash of what is chosen. */
 .admin-root :is(.tabs, .segmented) {
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--sp-1);
   padding: var(--sp-1);
-  border-radius: var(--r-md);
-  box-shadow: inset 0 0 0 1px var(--s-line-strong);
+  border-radius: var(--r-stage);
+  box-shadow: inset 0 0 0 1px var(--s-rim);
 }
 
 .admin-root :is(.tab, .segmented-option) {
@@ -92,12 +108,12 @@
 }
 
 .admin-root :is(.tab[aria-selected="true"], .segmented-option[aria-checked="true"]) {
-  background-color: var(--s-ink);
-  color: var(--s-on-primary);
+  background-color: var(--s-chosen);
+  color: var(--s-ink);
 }
 
 .admin-root :is(.tab, .segmented-option, .btn, .text-link, summary):focus-visible {
-  outline: 2px solid var(--s-ink);
+  outline: 2px solid var(--s-focus);
   outline-offset: 2px;
 }
 
@@ -151,7 +167,7 @@
   font-family: var(--g-sans);
   font-size: var(--t-2);
   line-height: var(--l-2);
-  color-scheme: dark;
+  caret-color: var(--s-mark);
 }
 
 .admin-root .field-input.mono {
@@ -160,7 +176,7 @@
 
 .admin-root .field-input:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--s-ink);
+  box-shadow: inset 0 0 0 2px var(--s-focus);
 }
 
 .admin-root .form-error {
@@ -328,7 +344,7 @@
 }
 
 .admin-root .chart-columns:focus-visible {
-  outline: 2px solid var(--s-ink);
+  outline: 2px solid var(--s-focus);
   outline-offset: var(--sp-1);
 }
 
@@ -346,7 +362,7 @@
   width: 100%;
   max-width: var(--sp-6);
   border-radius: var(--r-xs) var(--r-xs) 0 0;
-  background-color: rgb(var(--s-k) / 0.7);
+  background-color: var(--s-mark);
   transition: background-color var(--d-fast) var(--s-swift);
 }
 
@@ -437,7 +453,7 @@
   min-width: calc(var(--sp-1) / 2);
   height: var(--sp-2);
   border-radius: 0 var(--r-xs) var(--r-xs) 0;
-  background-color: rgb(var(--s-k) / 0.7);
+  background-color: var(--s-mark);
 }
 
 .admin-root .ranking-value {
@@ -572,7 +588,7 @@
   width: var(--sp-4);
   height: var(--sp-4);
   margin-top: var(--sp-1);
-  accent-color: var(--s-ink);
+  accent-color: var(--s-focus);
 }
 
 .admin-root .editor-date {

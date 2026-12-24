@@ -1,4 +1,5 @@
-import { Wing } from "../home/Wing";
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
+import { useEffect, useRef } from "react";
 import { Arrow, Page } from "../ui";
 
 export const meta = () => [
@@ -12,13 +13,14 @@ export const meta = () => [
  * are on (`apps/web-worker/src/lib.rs`).
  */
 export default function PlusDone() {
+  const ghost = useRef<GhostHandle>(null);
+  useEffect(() => {
+    const glad = setTimeout(() => ghost.current?.cheer(), 700);
+    return () => clearTimeout(glad);
+  }, []);
   return (
     <Page
-      art={
-        <div className="receipt-wing">
-          <Wing heft={1.6} sheds={false} />
-        </div>
-      }
+      art={<Ghost ref={ghost} look />}
       title="Thank you."
       tone="Now go back to Ghost."
       lead="You can close this tab. Check Settings under Remote access in Ghost for your current plan."

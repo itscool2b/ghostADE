@@ -1,15 +1,7 @@
-import {
-  type FlightPose,
-  flightPose,
-  flightTime,
-  frameClock,
-  GHOST_RATIO,
-  Ghost,
-  type GhostHandle,
-  sail,
-} from "@ghost/ui/graphite";
+import { type FlightPose, GHOST_RATIO, Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { useEffect, useRef } from "react";
 import { useReducedMotion } from "../motion";
+import { flier, poseIn } from "./flier";
 
 /** The page's one ghost, while it is awake. */
 interface Traveller {
@@ -38,11 +30,17 @@ export const errand = (from: Element, to: Element): Promise<boolean> =>
 
 /**
  * A place for the ghost in a part of the page. The printed page has a ghost standing at each; once
- * the page is awake there is one, and it flies from place to place with the reader (Thread).
+ * the page is awake there is one, and it flies from place to place with the reader (Thread). An
+ * `empty` one is a place it may go to, with nobody standing there in print.
  */
-export function Perch({ className = "" }: { className?: string }) {
+export function Perch({ className = "", empty = false }: { className?: string; empty?: boolean }) {
   return (
-    <span className={`perch ${className}`.trim()} data-perch="" aria-hidden="true">
+    <span
+      className={`perch ${className}`.trim()}
+      data-perch=""
+      data-empty={empty ? "" : undefined}
+      aria-hidden="true"
+    >
       <Ghost still />
     </span>
   );
@@ -55,10 +53,7 @@ interface Place extends FlightPose {
 
 /** How far down the window the reader is taken to be reading. */
 const READING = 0.56;
-/** The longest flight between two parts, in ms, and how far its arc bows, in px. */
-const LONGEST = 1250;
-const BOW = 260;
-/** The same for a hop beside something that is being read. */
+/** How far a hop beside something that is being read bows, in px. */
 const HOP = 34;
 /** How wide it is with something to deliver, in px. */
 const SMALL = 46;
@@ -88,29 +83,15 @@ export function Thread() {
     let places: (Place | null)[] = [];
     /** The perch it is on, or on its way to. */
     let on = -1;
-    let now: FlightPose = { x: 0, y: 0, size: 100 };
-    let width = 0;
-    let stop: (() => void) | undefined;
+    const ghost = flier(
+      body,
+      () => live.current,
+      () => page.clientWidth,
+    );
     /** Out delivering something. The page's own flights wait for it. */
     let away = false;
 
-    const stand = ({ x, y, size }: FlightPose, wide = size) => {
-      if (wide !== width) {
-        width = wide;
-        body.style.width = `${wide.toFixed(2)}px`;
-      }
-      body.style.transform = `translate(${(x - wide / 2).toFixed(2)}px, ${(y - (wide * GHOST_RATIO) / 2).toFixed(2)}px) scale(${(size / wide).toFixed(4)})`;
-      now = { x, y, size };
-    };
-    const placeOf = (node: Element): FlightPose => {
-      const origin = page.getBoundingClientRect();
-      const box = node.getBoundingClientRect();
-      return {
-        x: box.left - origin.left + box.width / 2,
-        y: box.top - origin.top + box.height / 2,
-        size: box.width,
-      };
-    };
+    const placeOf = (node: Element) => poseIn(page, node);
     const measure = () => {
       const origin = page.getBoundingClientRect().top;
       places = perches.map((perch) => {
@@ -120,40 +101,6 @@ export function Thread() {
         return { ...placeOf(perch), top: part.getBoundingClientRect().top - origin };
       });
     };
-    /** Flies there along an arc, leaning into it, and is set down. */
-    const fly = (to: () => FlightPose, { wide, bow = BOW }: { wide?: number; bow?: number } = {}) =>
-      new Promise<void>((there) => {
-        stop?.();
-        const from = now;
-        const target = to();
-        const across = page.clientWidth;
-        const time = flightTime(from, target, { longest: LONGEST });
-        const start = performance.now();
-        let last = { x: from.x, y: from.y, at: start };
-        const drawn = wide ?? Math.max(from.size, target.size);
-        live.current?.face(target.x >= from.x ? 1 : -1);
-        body.toggleAttribute("data-flying", true);
-        const leave = frameClock().subscribe((at) => {
-          const k = Math.min(1, (at - start) / time);
-          const pose = flightPose(from, to(), sail(k), across, { bow });
-          stand(pose, drawn);
-          const passed = Math.max(1, at - last.at) / 1000;
-          live.current?.carry((pose.x - last.x) / passed, (pose.y - last.y) / passed);
-          last = { x: pose.x, y: pose.y, at };
-          if (k < 1) return;
-          stop?.();
-          stand(to());
-          live.current?.land();
-          there();
-        });
-        stop = () => {
-          leave();
-          stop = undefined;
-          body.toggleAttribute("data-flying", false);
-          live.current?.carry(0, 0);
-          live.current?.face(1);
-        };
-      });
     /** The perch of the part being read. */
     const reading = () => {
       const line = -page.getBoundingClientRect().top + window.innerHeight * READING;
@@ -164,14 +111,15 @@ export function Thread() {
     /** From where it is, or from just outside the window when that is far away. */
     const enter = () => {
       const top = -page.getBoundingClientRect().top;
+      const { now } = ghost;
       const tall = now.size * GHOST_RATIO;
       const y = Math.max(top - tall, Math.min(top + window.innerHeight + tall, now.y));
-      if (y !== now.y) stand({ ...now, y });
+      if (y !== now.y) ghost.stand({ ...now, y });
     };
     /** Where the perch it is for is now: one of them moves. */
     const perched = (): FlightPose => {
       const perch = perches[on];
-      return perch?.offsetWidth ? placeOf(perch) : now;
+      return perch?.offsetWidth ? placeOf(perch) : ghost.now;
     };
     const follow = () => {
       if (gone || away || on < 0) return;
@@ -179,7 +127,7 @@ export function Thread() {
       if (next === on || !places[next]) return;
       on = next;
       enter();
-      void fly(perched);
+      void ghost.fly(perched);
     };
 
     let frame = 0;
@@ -195,7 +143,7 @@ export function Thread() {
       measure();
       const place = places[on];
       if (!place) follow();
-      else if (!stop && !away) stand(place);
+      else if (!ghost.flying && !away) ghost.stand(place);
     });
 
     // It takes the headline's place once that ghost has come down between the words.
@@ -206,7 +154,7 @@ export function Thread() {
       on = reading();
       const place = places[on];
       if (!place) return;
-      stand(place);
+      ghost.stand(place);
       page.setAttribute("data-thread", "");
       resized.observe(page);
       window.addEventListener("scroll", onScroll, { passive: true });
@@ -215,38 +163,23 @@ export function Thread() {
         cheer: () => live.current?.cheer(),
         ride: (seconds) => {
           // In the air it is on its way there already, wherever that has got to.
-          if (away || stop) return;
-          const until = performance.now() + seconds * 1000;
-          let last = { ...now, at: performance.now() };
-          const leave = frameClock().subscribe((at) => {
-            const pose = perched();
-            const passed = Math.max(1, at - last.at) / 1000;
-            stand(pose);
-            live.current?.carry((pose.x - last.x) / passed, (pose.y - last.y) / passed);
-            last = { ...pose, at };
-            if (at >= until) stop?.();
-          });
-          stop = () => {
-            leave();
-            stop = undefined;
-            live.current?.carry(0, 0);
-          };
+          if (!away && !ghost.flying) ghost.ride(perched, seconds);
         },
         hop: (perch) => {
-          if (!away && perches[on] === perch) void fly(perched, { bow: HOP });
+          if (!away && perches[on] === perch) void ghost.fly(perched, { bow: HOP });
         },
         errand: async (from, to) => {
           if (away || document.hidden) return false;
           away = true;
           const small = (node: Element) => () => ({ ...placeOf(node), size: SMALL });
-          await fly(small(from));
-          if (!gone) await fly(small(to), { wide: SMALL });
+          await ghost.fly(small(from));
+          if (!gone) await ghost.fly(small(to), { wide: SMALL });
           if (!gone)
             setTimeout(() => {
               if (gone) return;
               away = false;
               on = reading();
-              if (places[on]) void fly(perched);
+              if (places[on]) void ghost.fly(perched);
             }, 900);
           return !gone;
         },
@@ -254,7 +187,7 @@ export function Thread() {
     });
     return () => {
       gone = true;
-      stop?.();
+      ghost.halt();
       traveller = null;
       cancelAnimationFrame(frame);
       resized.disconnect();

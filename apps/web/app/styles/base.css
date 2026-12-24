@@ -729,6 +729,62 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
 /* -------------------------------------------------------------------------- shared parts */
 
+/*
+ * A place for the ghost (home/Thread.tsx, home/Roost.tsx), with a ghost standing there in the
+ * printed page. Once one is awake it lives in a layer over them all and flies from place to place,
+ * and theirs step back.
+ */
+.perch {
+  display: block;
+  pointer-events: none;
+}
+.perch > .g-ghost,
+.thread-ghost > .g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.perch[data-empty] > .g-ghost,
+[data-thread] .perch > .g-ghost {
+  visibility: hidden;
+}
+.thread {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: clip;
+  pointer-events: none;
+}
+.thread-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 50% 50%;
+  visibility: hidden;
+}
+[data-thread] .thread-ghost {
+  visibility: visible;
+}
+.thread-ghost[data-flying] {
+  will-change: transform;
+}
+
+/* A heading with the ghost at the other end of it, its hem on the line under them both. */
+.line-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-10);
+}
+.line-ghost {
+  flex: none;
+  width: clamp(72px, 8vw, 112px);
+  margin: 0 var(--sp-6) calc(-1 * var(--sp-8)) 0;
+}
+
 /* A heading and its line, centred over what they introduce. */
 .center-head {
   display: grid;

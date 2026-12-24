@@ -9,16 +9,7 @@
   overflow-wrap: anywhere;
 }
 
-/*
- * The ghost is the page's thread (home/Thread.tsx). Each part keeps a place for it, with a ghost
- * standing there in the printed page; once one is awake it lives in a layer over the whole page and
- * flies between the places, and theirs step back.
- */
-.perch {
-  display: block;
-  pointer-events: none;
-}
-/* Over the words of a part. */
+/* The ghost is the page's thread (home/Thread.tsx, base.css). Over the words of a part: */
 .head-perch {
   width: 100px;
   margin-bottom: var(--sp-8);
@@ -28,38 +19,6 @@
     width: 76px;
   }
 }
-.perch > .g-ghost,
-.thread-ghost > .g-ghost {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.home[data-thread] .perch > .g-ghost {
-  visibility: hidden;
-}
-.thread {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  overflow: clip;
-  pointer-events: none;
-}
-.thread-ghost {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  transform-origin: 50% 50%;
-  visibility: hidden;
-}
-.home[data-thread] .thread-ghost {
-  visibility: visible;
-}
-.thread-ghost[data-flying] {
-  will-change: transform;
-}
-
 /* ------------------------------------------------------------------------------ the opening */
 
 /* The painting covers its box and is held by the middle of its top edge (sky-drift.ts). */

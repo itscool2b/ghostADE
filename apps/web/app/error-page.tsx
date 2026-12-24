@@ -1,5 +1,4 @@
-import { Break } from "./home/Paper";
-import { Wing } from "./home/Wing";
+import { Ghost } from "@ghost/ui/graphite";
 
 /** A page that is not there, in the tab and to search engines. */
 export const MISSING_META = [
@@ -14,18 +13,17 @@ export const FAILED_META = [
 ];
 
 /**
- * What a page that is not there shows, and a page that failed: the wing flying out through the
- * paper it tore, what happened in two tones, and the way on. The Worker answers every page it does not have with the
- * prerendered /404 (pages/not-found.tsx) and status 404; the root's error boundary shows the same
- * page, so the one served for /anything hydrates as what the router finds there.
+ * What a page that is not there shows, and a page that failed: the ghost, looking for it, what
+ * happened, and the way on. The Worker answers every page it does not have with the prerendered /404
+ * (pages/not-found.tsx) and status 404; the root's error boundary shows the same page, so the one
+ * served for /anything hydrates as what the router finds there.
  */
 export function ErrorPage({ missing }: { missing: boolean }) {
   return (
     <main id="main" className="page error-page">
       <div className="wrap center-head">
-        <div className="error-illustration">
-          <Break />
-          <Wing bank={-6} />
+        <div className="error-ghost">
+          <Ghost look mood="wait" />
         </div>
         <h1 className="title">
           {missing ? "This page does not exist." : "This page could not load."}{" "}

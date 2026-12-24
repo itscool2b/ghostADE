@@ -1,11 +1,14 @@
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import catalog from "#release-catalog";
 import { counted } from "../counted";
 import { SystemGlyph } from "../home/Hero";
+import { Roost } from "../home/Roost";
+import { Perch } from "../home/Thread";
 import { pageMeta } from "../meta";
 import { usePlatform } from "../platform";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
-import { DownloadSketch } from "./sketches";
 
 export const meta = () =>
   pageMeta({
@@ -87,10 +90,26 @@ function InstallSteps({
   );
 }
 
+/**
+ * The system the ghost sits on: the visitor's own, or the one the hand, the keyboard or the address
+ * (/download#linux) is on. It goes home once the hand has left.
+ */
+function useChosen(platform: string | null) {
+  const { hash } = useLocation();
+  const [pointed, setPointed] = useState<number | null>(null);
+  useEffect(() => {
+    const linked = PLATFORMS.findIndex(({ name }) => `#${name.toLowerCase()}` === hash);
+    if (linked >= 0) setPointed(linked);
+  }, [hash]);
+  const own = PLATFORMS.findIndex(({ name }) => name === platform);
+  return [pointed ?? Math.max(own, 0), setPointed] as const;
+}
+
 export default function Download() {
   const release = catalog.release;
   // Only the universal installer covers every architecture on its system.
   const platform = usePlatform();
+  const [on, setOn] = useChosen(platform);
   // Older catalogs lack one or both platform checks.
   const updates = release?.signed === true;
   const windowsSigned = release?.windows_signed === true;
@@ -105,7 +124,6 @@ export default function Download() {
   return (
     <Page
       wide
-      art={<DownloadSketch />}
       title="Download Ghost ADE."
       lead={
         release
@@ -125,31 +143,36 @@ export default function Download() {
             : `${windowsStatus} ${macStatus} Once installed, Ghost updates itself.`}
         </p>
       ) : null}
-      <div className="installers">
-        {PLATFORMS.map((os) => {
+      <div className="installers" onPointerLeave={() => setOn(null)}>
+        {PLATFORMS.map((os, index) => {
           const files =
             release?.downloads.filter((file) => file.kind.startsWith(os.name.toLowerCase())) ?? [];
           return (
-            <section key={os.name} id={os.name.toLowerCase()} className="installer-group">
-              <div>
-                <h2 className="download-name">
-                  <SystemGlyph platform={os.name} />
-                  {os.name}
-                </h2>
-                <p className="download-sub">{os.architectures}</p>
-              </div>
-              <div>
+            // biome-ignore lint/a11y/noStaticElementInteractions: The ghost goes along with the hand; nothing depends on it.
+            <section
+              key={os.name}
+              id={os.name.toLowerCase()}
+              className="installer-group"
+              data-on={index === on ? "" : undefined}
+              onPointerEnter={({ pointerType }) => {
+                if (pointerType === "mouse") setOn(index);
+              }}
+              onFocus={() => setOn(index)}
+            >
+              <Perch className="installer-ghost" empty={index !== on} />
+              <SystemGlyph platform={os.name} />
+              <h2 className="heading">{os.name}</h2>
+              <p className="download-sub">{os.architectures}</p>
+              <div className="installer-files">
                 {files.length ? (
                   files.map((download) => (
                     <article className="installer" key={download.kind}>
-                      <div className="installer-heading">
-                        <h3>
-                          {download.label.split(" · ").slice(1).join(" · ") || os.format}{" "}
-                          <span>{download.file.split(".").pop()?.toUpperCase()}</span>
-                        </h3>
-                        <span className="mono">
+                      <div>
+                        <h3>{download.label.split(" · ").slice(1).join(" · ") || os.format}</h3>
+                        <p className="installer-facts">
+                          {download.file.split(".").pop()?.toUpperCase()},{" "}
                           {(download.bytes / 1024 / 1024).toFixed(1)} MiB
-                        </span>
+                        </p>
                       </div>
                       <a
                         className={
@@ -202,6 +225,7 @@ export default function Download() {
             </section>
           );
         })}
+        <Roost on={on} />
       </div>
       <div className="prose-sections">
         {release ? (

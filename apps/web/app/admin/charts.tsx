@@ -3,7 +3,7 @@ import type { Share } from "./api";
 import { axis, count, full, shortDay, sum, type Unit } from "./figures";
 
 /**
- * The admin page's figures, in the site's one ink: a stat tile per headline number, one column
+ * The admin page's figures, in the site's one blue: a stat tile per headline number, one column
  * chart per measure (never two scales on one chart), and ranked bars for a split. Each chart
  * reads out the day under the pointer or the keyboard in its own head, and carries its numbers as
  * a table under a disclosure, so no value hides behind a hover.
