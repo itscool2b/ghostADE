@@ -34,7 +34,7 @@ const ENTRIES: readonly { id: Drawing; title: string; copy: string }[] = [
   {
     id: "tasks",
     title: "Background tasks",
-    copy: "Check running commands and subagents above the message box.",
+    copy: "Check commands and subagents above the message box.",
   },
   {
     id: "phone",

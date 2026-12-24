@@ -22,6 +22,12 @@
   display: block;
   text-wrap: balance;
 }
+/* Everywhere else it has the one, in any letters: the page must not change its length with a font. */
+@media (min-width: 768px) {
+  .clause {
+    white-space: nowrap;
+  }
+}
 .ink-end {
   display: inline-block;
   white-space: nowrap;
@@ -216,6 +222,10 @@
 }
 .library li {
   scroll-margin-top: var(--sp-8);
+}
+/* A link into the first row brings the heading along, and the ghost whole. */
+.library li:nth-child(-n + 4) {
+  scroll-margin-top: var(--sp-32);
 }
 .library h4 {
   margin: var(--sp-4) 0 var(--sp-1);
@@ -629,6 +639,9 @@
   .library ul {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .library li:nth-child(4) {
+    scroll-margin-top: var(--sp-8);
+  }
 }
 @media (max-width: 767px) {
   .library-head {
@@ -646,6 +659,9 @@
   .library ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--sp-7) var(--sp-4);
+  }
+  .library li:nth-child(3) {
+    scroll-margin-top: var(--sp-8);
   }
   .art {
     height: 100px;
