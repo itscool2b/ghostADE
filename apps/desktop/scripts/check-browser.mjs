@@ -136,6 +136,15 @@ async function checkPickerKeys(browser) {
       "keydown Escape",
       "keyup Escape",
     ]);
+    // A page that ends above the middle of the view: the keys start with all of it, and go in.
+    await page.evaluate(() => {
+      document.body.innerHTML = "<h1>Short</h1>";
+      scrollTo(0, 0);
+    });
+    await annotate(true);
+    assert.equal(await picked("ArrowDown"), "body", "nothing in the middle: the page itself");
+    assert.equal(await picked("ArrowDown", "ArrowDown"), "h1", "Down goes into it");
+    await annotate(false);
   } finally {
     await page.close();
   }
@@ -361,8 +370,33 @@ async function checkAnnotateKeys(browser, url, engine) {
       await page.evaluate(() => document.activeElement?.matches(".browser-address-input")),
       `${engine}: the address bar has the focus`,
     );
-    await page.keyboard.press("Escape");
+    // The bar rests once it is left, by Escape or with an address, and the page has the keyboard.
+    const bar = page.getByRole("combobox", { name: "Address and search" });
+    const rests = async (key, label) => {
+      const before = await given();
+      await page.keyboard.press(key);
+      await until(async () => (await given()) === before + 1, `${engine}: the page's ${label}`);
+      await page.waitForTimeout(100);
+      assert.equal(
+        await page.locator(".browser-address[data-editing]").count(),
+        0,
+        `${engine}: the address bar rests ${label}`,
+      );
+    };
+    await rests("Escape", "after Escape in the address bar");
     assert.deepEqual(await stops(), [], `${engine}: none of this reached the agent`);
+    await bar.fill("localhost:3104/pricing");
+    await rests("Enter", "after an address");
+    // The window comes back from the page to the field it had last, by a press in the chat: what is
+    // written then is the agent's, and the bar must not take it.
+    await page.evaluate(() => {
+      document.querySelector(".browser-address-input").focus();
+      document.querySelector('[data-testid="composer-input"]').focus();
+    });
+    await page.waitForTimeout(100);
+    await page.keyboard.type("For the agent");
+    assert.equal(await message.inputValue(), "For the agent", `${engine}: the chat has the words`);
+    await message.fill("");
 
     // A dialog over the chat closes on Escape, whether or not it has the focus. The press straight
     // after it is one more for the dialog, though the message box has the keyboard again by then.

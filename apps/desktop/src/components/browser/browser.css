@@ -435,6 +435,11 @@
   container: browser / inline-size;
 }
 
+/* It holds the focus while its page has the keyboard: nothing to show. */
+.ui-pane.browser-panel:focus {
+  outline: none;
+}
+
 /* The menu opens down from its round trigger, as the chat's menu does. */
 .chat-popover.browser-menu > summary {
   justify-content: center;

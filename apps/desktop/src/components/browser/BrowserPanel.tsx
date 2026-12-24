@@ -387,6 +387,13 @@ export function BrowserPanel({
     [tab, chatId, store, fail],
   );
 
+  // The address bar is done with. Ghost's own focus rests on the pane, for from nothing it would
+  // return to the bar (focusReturn.ts), and the page takes the keyboard where there is one.
+  const leaveBar = () => {
+    panel.current?.focus({ preventScroll: true });
+    if (tab?.url) void store.api.focus(tab.id).catch(() => {});
+  };
+
   const newTab = useCallback(() => {
     setView("page");
     store.api.open(chatId, null, true).then(() => {
@@ -681,6 +688,7 @@ export function BrowserPanel({
     <aside
       ref={panel}
       className="ui-pane browser-panel"
+      tabIndex={-1}
       aria-label="Browser"
       data-testid="browser-panel"
       data-full={full ? "" : undefined}
@@ -814,10 +822,11 @@ export function BrowserPanel({
           url={tab?.url ?? null}
           loading={tab?.loading ?? false}
           store={store}
-          onOpen={openInput}
-          onLeave={() => {
-            if (tab?.url) void store.api.focus(tab.id).catch(() => {});
+          onOpen={(input) => {
+            openInput(input);
+            leaveBar();
           }}
+          onLeave={leaveBar}
           autoFocus={tab !== null && tab.url === null}
         />
         {target ? (

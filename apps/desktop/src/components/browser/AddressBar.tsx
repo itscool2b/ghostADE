@@ -32,8 +32,8 @@ export interface AddressBarHandle {
 
 /**
  * The address bar: the page's address while browsing, what is typed while editing, with pages
- * from history to choose from. Enter opens what is chosen; Esc puts the address back and returns
- * to the page.
+ * from history to choose from. Enter opens what is chosen; Esc puts the address back. After either
+ * the bar rests and the page has the keyboard.
  */
 export const AddressBar = forwardRef<
   AddressBarHandle,
@@ -170,7 +170,11 @@ export const AddressBar = forwardRef<
           setChosen(-1);
           setOpen(false);
           const field = event.currentTarget;
-          requestAnimationFrame(() => field.select());
+          requestAnimationFrame(() => {
+            // Selecting takes the keyboard along. The window may just have come back from the page to
+            // this field by a press in the chat, and what is written then is for the agent.
+            if (field === document.activeElement) field.select();
+          });
         }}
         onBlur={() => {
           setEditing(false);

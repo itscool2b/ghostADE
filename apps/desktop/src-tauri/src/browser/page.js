@@ -995,9 +995,12 @@
         (node) => node !== host && !host.contains(node) && node !== document.documentElement,
       ) || null;
     // Where the keys start when nothing is under the pointer: what was outlined last, else the
-    // middle of the view. So Annotate works from the keyboard alone, and after a note.
+    // middle of the view, or the whole of a page that ends above it. So Annotate works from the
+    // keyboard alone, and after a note.
     const start = () =>
-      state.last?.isConnected ? state.last : under(innerWidth / 2, innerHeight / 2);
+      state.last?.isConnected
+        ? state.last
+        : under(innerWidth / 2, innerHeight / 2) || document.body;
     // The keys can take the outline where the view is not: the view goes along.
     const reach = (element) => {
       show(element);
