@@ -259,7 +259,7 @@ impl Accounts<'_> {
     fn paywall_from(&self) -> Option<i64> {
         let text = self.env.var("PAYWALL_FROM").ok()?.to_string();
         let millis = js_sys::Date::parse(text.trim());
-        millis.is_finite().then(|| (millis / 1000.0) as i64)
+        millis.is_finite().then_some((millis / 1000.0) as i64)
     }
 
     fn secret(&self, name: &str) -> Option<String> {
