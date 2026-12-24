@@ -135,7 +135,7 @@
     column-gap: var(--sp-20);
   }
   .part-top {
-    align-items: end;
+    align-items: first baseline;
   }
 }
 
