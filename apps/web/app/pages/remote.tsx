@@ -902,49 +902,55 @@ function NewChat({
       {(titleId, leave) => (
         <form onSubmit={(event) => void submit(event)}>
           <h2 id={titleId}>New chat</h2>
-          <label htmlFor={`${ids}-folder`}>Folder</label>
-          <select
-            id={`${ids}-folder`}
-            className="g-select"
-            value={folder}
-            disabled={busy}
-            onChange={(event) => draft.edit({ folder: event.currentTarget.value, agent: "" })}
-          >
-            {!project && (
-              <option value={folder} disabled>
-                Choose another folder
-              </option>
-            )}
-            {folders.map(({ project: owner, folder: entry }) => (
-              <option key={entry.id} value={entry.id}>
-                {owner.name === entry.display_name
-                  ? entry.display_name
-                  : `${owner.name} · ${entry.display_name}`}
-              </option>
-            ))}
-          </select>
-          <label htmlFor={`${ids}-agent`}>Agent</label>
-          <select
-            id={`${ids}-agent`}
-            className="g-select"
-            value={agent}
-            disabled={busy}
-            onChange={(event) => draft.edit({ agent: event.currentTarget.value })}
-          >
-            {agent && !agents.some((entry) => entry.id === agent) && (
-              <option value={agent} disabled>
-                Choose another agent
-              </option>
-            )}
-            <option value="">{usualName ? `${usualName} (usual)` : "The usual one"}</option>
-            {agents
-              .filter((entry) => entry.id !== usual)
-              .map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-          </select>
+          <div className="remote-fields">
+            <div className="remote-field">
+              <label htmlFor={`${ids}-folder`}>Folder</label>
+              <select
+                id={`${ids}-folder`}
+                className="g-select"
+                value={folder}
+                disabled={busy}
+                onChange={(event) => draft.edit({ folder: event.currentTarget.value, agent: "" })}
+              >
+                {!project && (
+                  <option value={folder} disabled>
+                    Choose another folder
+                  </option>
+                )}
+                {folders.map(({ project: owner, folder: entry }) => (
+                  <option key={entry.id} value={entry.id}>
+                    {owner.name === entry.display_name
+                      ? entry.display_name
+                      : `${owner.name} · ${entry.display_name}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="remote-field">
+              <label htmlFor={`${ids}-agent`}>Agent</label>
+              <select
+                id={`${ids}-agent`}
+                className="g-select"
+                value={agent}
+                disabled={busy}
+                onChange={(event) => draft.edit({ agent: event.currentTarget.value })}
+              >
+                {agent && !agents.some((entry) => entry.id === agent) && (
+                  <option value={agent} disabled>
+                    Choose another agent
+                  </option>
+                )}
+                <option value="">{usualName ? `${usualName} (usual)` : "The usual one"}</option>
+                {agents
+                  .filter((entry) => entry.id !== usual)
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
           <label htmlFor={`${ids}-text`}>Message</label>
           <textarea
             id={`${ids}-text`}

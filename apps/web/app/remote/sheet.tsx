@@ -46,6 +46,18 @@ export function Sheet({
       node?.close();
     };
   }, [leave]);
+  useEffect(() => {
+    // A keyboard that comes up makes the sheet shorter (remote.css): the field it types into stays
+    // in sight. Zoomed in with two fingers, the reader chose what they see.
+    const area = window.visualViewport;
+    const reveal = () => {
+      const field = document.activeElement;
+      if (area && area.scale <= 1.01 && field !== dialog.current && dialog.current?.contains(field))
+        field?.scrollIntoView({ block: "nearest" });
+    };
+    area?.addEventListener("resize", reveal);
+    return () => area?.removeEventListener("resize", reveal);
+  }, []);
   return (
     <dialog
       ref={dialog}

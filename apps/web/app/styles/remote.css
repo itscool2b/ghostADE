@@ -19,20 +19,35 @@
  * comes back from the left; a sheet rises from the foot and goes back down. Only position and
  * opacity move, and nothing does under reduced motion.
  *
- * Sizes are a phone's: rows and buttons at least 44px, and the words people type at 16px so the
- * phone does not zoom into the field. On a wide screen the column stays at a reading width.
+ * Sizes are the desktop's (a statement, a title, a heading from its tokens) and what is pressed is a
+ * finger's: 44px at least, drawn that high or not, and the words people type at 16px, so the phone
+ * does not zoom into the field. On a wide screen the column stays at a reading width, and on a phone
+ * held on its side it keeps clear of the notch.
  */
 
+/*
+ * What lies round the page and behind it is the theme's as well: the browser's own lists and
+ * scrollbars, a pull past the end, the seam over a keyboard. (The site pins its own on the root.)
+ */
+html:has(.remote) {
+  color-scheme: var(--g-color-scheme);
+}
+
+:is(html, body):has(.remote) {
+  background-color: var(--g-window);
+}
+
 .remote {
-  --remote-column: 720px;
+  --remote-safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
+  --remote-column: min(720px, 100vw - 2 * var(--remote-safe));
   --remote-pad: 16px;
   /* The sent message is the desktop's (--ui-paper): a wash of the theme's mark over the pane. */
   --remote-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
   --remote-paper-ink: var(--g-fg-1);
   --remote-text: 15px;
   --remote-leading: 24px;
-  /* The site's headings: the screen's one statement is as heavy as theirs. */
-  --g-weight-statement: var(--s-heavy);
+  /* How high what is pressed is drawn. It answers 44px of a finger wherever this is less. */
+  --remote-press: 44px;
   /*
    * The page is the size and place of what the phone shows (useVisibleArea in remote.tsx): with
    * a keyboard up that is the part above it, so the message box sits on the keyboard and the
@@ -52,13 +67,21 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Under a mouse the controls are the desktop's size. */
+@media (hover: hover) and (pointer: fine) {
+  .remote {
+    --remote-press: 36px;
+  }
+}
+
 /* In light the same wash, a little fainter on white, as on the desktop. */
 :root[data-theme="light"] .remote {
   --remote-paper: color-mix(in srgb, var(--g-accent-line) 11%, var(--g-glass-layer));
 }
 
-/* The page's own buttons (rows and icons) start from nothing: no bevel, the page's face. */
-.remote :is(.remote-icon, .remote-chat-row, .remote-latest) {
+/* The page's own buttons (rows and icons) start from nothing: no bevel, the page's face. Weak
+   (:where), so what each of them says of itself below stands. */
+.remote :where(.remote-icon, .remote-chat-row, .remote-latest) {
   appearance: none;
   margin: 0;
   border: 0;
@@ -74,10 +97,41 @@
 }
 
 /* A touch-sized pill, from the shared button. */
+.remote :is(.remote-button, .g-button-44) {
+  --g-button-h: var(--remote-press);
+}
+
 .remote .remote-button {
-  --g-button-h: 44px;
   padding: 0 20px;
-  font-size: 15px;
+  font-size: var(--g-text-prose);
+}
+
+/* What is drawn smaller than a finger still answers one: its target goes past its edges. */
+.remote
+  :is(
+    .remote-button,
+    .g-button-44,
+    .remote-send,
+    .remote-stop,
+    .remote-mark,
+    .remote-steps summary
+  ) {
+  position: relative;
+}
+
+.remote
+  :is(
+    .remote-button,
+    .g-button-44,
+    .remote-send,
+    .remote-stop,
+    .remote-mark,
+    .remote-latest,
+    .remote-steps summary
+  )::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, (100% - 44px) / 2);
 }
 
 .remote .remote-quiet {
@@ -97,7 +151,8 @@
   align-items: center;
   box-sizing: border-box;
   min-height: 100%;
-  padding: calc(8px + env(safe-area-inset-top)) 24px calc(48px + env(safe-area-inset-bottom));
+  padding: calc(8px + env(safe-area-inset-top)) max(24px, var(--remote-safe))
+    calc(48px + env(safe-area-inset-bottom));
   text-align: center;
 }
 
@@ -114,19 +169,19 @@
 .remote-said {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 12px;
   justify-items: center;
   width: 100%;
-  max-width: 600px;
+  max-width: 400px;
   margin: auto;
-  padding-top: 24px;
+  padding-top: 16px;
 }
 
-/* The drawing of what the screen is about, in the desktop's hand, or the ghost by itself. */
+/* The drawing of what the screen is about, in the desktop's hand and at its size, or the ghost alone. */
 .remote-art {
-  width: clamp(320px, 34vw, 420px);
+  width: 280px;
   max-width: 100%;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .remote-art > .drawing {
@@ -135,24 +190,20 @@
 
 .remote-art-ghost {
   display: block;
-  width: 132px;
+  width: 72px;
   margin: 0 auto;
 }
 
 .remote-said .g-statement {
   max-width: 100%;
-  font-size: clamp(var(--g-text-statement), 9.2vw, 52px);
-  line-height: 1.06;
-  letter-spacing: var(--g-tracking-statement-lg);
 }
 
 .remote-said p {
-  max-width: 440px;
   margin: 0;
   color: var(--g-fg-2);
   font-size: var(--remote-text);
-  line-height: var(--remote-leading);
-  text-wrap: pretty;
+  line-height: var(--g-leading-heading);
+  text-wrap: balance;
 }
 
 .remote-said :is(.remote-card-actions, p:has(> .g-button)) {
@@ -223,10 +274,11 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   box-sizing: border-box;
   min-height: calc(60px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) calc(8px + var(--bar-side)) 0 calc(12px + var(--bar-side));
+  /* The signs at its ends stand over the edges of the words below. */
+  padding: env(safe-area-inset-top) calc(4px + var(--bar-side)) 0;
   background-color: inherit;
   box-shadow: inset 0 -1px 0 var(--g-line-faint);
 }
@@ -239,23 +291,31 @@
 .remote-bar-title {
   flex: 1;
   min-width: 0;
+  margin-inline-start: 6px;
 }
 
 .remote-bar h1 {
   margin: 0;
   overflow: hidden;
-  font-size: 16px;
-  line-height: 22px;
-  font-weight: var(--g-weight-semibold);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
+  font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .remote-list-screen .remote-bar h1 {
-  font-size: 20px;
+  font-size: var(--g-text-title);
   line-height: 24px;
   letter-spacing: var(--g-tracking-title);
+}
+
+/* On the narrowest phones the title has the mark's place: the line under it says whose chat it is. */
+@media (max-width: 359px) {
+  .remote-bar > .g-agent-mark {
+    display: none;
+  }
 }
 
 /* The connection, or the chat's agent and state, in a quiet line under the title. */
@@ -463,10 +523,15 @@
   pointer-events: auto;
 }
 
+/* It stands over the list, so it is solid while it cannot act as well. */
+.remote .remote-new:disabled {
+  background-color: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-window));
+}
+
 .remote .remote-filter {
   box-sizing: border-box;
   width: calc(100% - 16px);
-  height: 44px;
+  height: var(--remote-press);
   margin: 4px 8px 12px;
   padding: 0 16px;
   border-radius: var(--g-radius-pill);
@@ -497,7 +562,7 @@
   justify-content: flex-start;
   width: 100%;
   height: auto;
-  min-height: 44px;
+  min-height: var(--remote-press);
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
@@ -641,7 +706,6 @@
 
 .remote .remote-earlier {
   justify-self: center;
-  --g-button-h: 44px;
   font-size: 13px;
 }
 
@@ -874,8 +938,8 @@
 
 .remote-card-title {
   margin: 0;
-  font-size: 16px;
-  line-height: var(--remote-leading);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-semibold);
   overflow-wrap: anywhere;
 }
@@ -890,8 +954,8 @@
 /* An agent words its own answers: a long one breaks over its lines and never leaves the card. */
 .remote-card-actions .remote-button {
   height: auto;
-  min-height: 44px;
-  padding-block: 11px;
+  min-height: var(--remote-press);
+  padding-block: calc((var(--remote-press) - 22px) / 2);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -931,7 +995,7 @@
 
 /* 16px, as the message box: a phone zooms into a field set any smaller. */
 .remote-card-form .g-input {
-  height: 44px;
+  height: var(--remote-press);
   border-radius: var(--g-radius-14);
   font-size: 16px;
 }
@@ -996,14 +1060,15 @@
     var(--g-shadow-inline);
   color: var(--g-fg-1);
   font-size: 13px;
-  transform: translateX(-50%);
+  /* Apart from the transform, which its way in moves. */
+  translate: -50%;
   animation: remote-rise var(--g-dur-panel) var(--g-ease) both;
 }
 
 /* ------------------------------------------------------------------------------- composer */
 
 /* A keyboard covers the phone's own foot: the space kept clear of it is not needed. */
-:root[data-remote-keyboard] .remote-composer {
+:root[data-remote-keyboard] :is(.remote-composer, .remote-dock) {
   padding-bottom: 8px;
 }
 
@@ -1038,9 +1103,11 @@
 .remote-composer .g-textarea {
   box-sizing: border-box;
   width: 100%;
-  min-height: 36px;
-  max-height: 33vh;
-  padding: 7px 10px;
+  /* As high to a finger as a button, into the box's own edge and the gap under it. */
+  min-height: var(--remote-press);
+  max-height: calc(var(--remote-height, 100dvh) / 3);
+  margin: calc((36px - var(--remote-press)) / 2) 0;
+  padding: calc((var(--remote-press) - 22px) / 2) 10px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -1096,6 +1163,13 @@
   right: -4px;
   background-color: var(--g-glass-pop);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+}
+
+/* It takes a photo off from anywhere in the photo's corner. */
+.remote-photos .g-button::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -18px -18px;
 }
 
 .remote-inline-images {
@@ -1178,17 +1252,13 @@
 .remote-image-sheet {
   display: grid;
   gap: 12px;
-  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  padding: 20px 20px var(--sheet-foot);
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.remote-dialog:has(.remote-image-sheet) {
-  max-width: 1080px;
-}
-
 .remote-image-sheet img {
-  max-height: 60dvh;
+  max-height: min(60dvh, 100dvh - 220px);
 }
 
 .remote-image-sheet .g-button {
@@ -1201,7 +1271,7 @@
  * waits on an answer, which is the filled one then (pages/remote.tsx).
  */
 .remote .remote-send {
-  --g-button-h: 44px;
+  --g-button-h: var(--remote-press);
 }
 
 .remote .remote-send:disabled {
@@ -1220,19 +1290,29 @@
 }
 
 .remote .remote-stop {
-  --g-button-h: 44px;
+  --g-button-h: var(--remote-press);
   padding: 0 14px;
   font-size: 14px;
 }
 
 /* ------------------------------------------------------------------------------- sheets */
 
-/* New chat and the pickers: a sheet that rises from the foot of the screen. */
+/*
+ * New chat and the pickers: a sheet that rises from the foot of what the phone shows, which is the
+ * keyboard's upper edge while there is one (useVisibleArea in remote.tsx).
+ */
 .remote-dialog {
+  /* What is kept clear under the last thing in it: the phone's own bar, where the sheet meets it. */
+  --sheet-foot: calc(20px + env(safe-area-inset-bottom));
+  inset-block: var(--remote-top, 0px)
+    calc(100% - var(--remote-top, 0px) - var(--remote-height, 100%));
   box-sizing: border-box;
   width: 100%;
   max-width: 560px;
-  max-height: min(88dvh, 100%);
+  max-height: min(88dvh, var(--remote-height, 100dvh) - 12px);
+  /* A field that is brought into sight clears the buttons at the foot. */
+  scroll-padding-block: 20px 84px;
+  overscroll-behavior: contain;
   margin: auto auto 0;
   padding: 0;
   border: 0;
@@ -1284,22 +1364,49 @@
   .remote-dialog {
     --sheet-from: translateY(16px) scale(0.98);
     --sheet-faint: 0;
+    --sheet-foot: 20px;
     margin: auto;
     border-radius: var(--g-radius-22);
   }
+
+  /* As wide as its picture, up to the window's edges. */
+  .remote-dialog:has(.remote-image-sheet) {
+    width: fit-content;
+    min-width: 560px;
+    max-width: min(1080px, 100% - 48px);
+  }
+}
+
+:root[data-remote-keyboard] .remote-dialog {
+  --sheet-foot: 12px;
 }
 
 .remote-dialog form {
   display: grid;
   gap: 8px;
-  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  padding: 20px 20px 0;
+}
+
+/* Two short questions stand side by side where there is room. */
+.remote-fields,
+.remote-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .remote-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
 }
 
 .remote-dialog h2 {
   margin: 0 0 8px;
   font-size: var(--g-text-title);
   line-height: var(--g-leading-title);
-  font-weight: var(--g-weight-semibold);
+  font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-title);
 }
 
@@ -1317,7 +1424,7 @@
 
 .remote-dialog .g-select,
 .remote-dialog .g-input {
-  height: 44px;
+  height: var(--remote-press);
   border-radius: var(--g-radius-14);
 }
 
@@ -1351,17 +1458,22 @@
 .remote-dialog-actions .g-button {
   max-width: 100%;
   height: auto;
-  min-height: 44px;
+  min-height: var(--remote-press);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+/* The answers to a sheet stay at its foot, and what is longer than the screen scrolls under them. */
 .remote-dialog-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 12px;
+  padding: 12px 0 var(--sheet-foot);
+  background: linear-gradient(to bottom, transparent, var(--g-glass-pop) 12px);
 }
 
 .remote-dialog .remote-hint {
@@ -1398,13 +1510,9 @@
 
 .remote-markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: 20px 0 8px;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-semibold);
-}
-
-.remote-markdown h1 {
-  font-size: 18px;
 }
 
 .remote-markdown :is(ul, ol) {
@@ -1457,6 +1565,76 @@
   margin: 16px 0;
   border: 0;
   border-top: 1px solid var(--g-line);
+}
+
+/* ------------------------------------------------------------------------------- on its side */
+
+/*
+ * A phone held on its side has a third of the height: the head is one line, the message box one row,
+ * and a screen with one thing to say closes up, so what is read keeps the room.
+ */
+@media (max-height: 500px) {
+  .remote-bar {
+    min-height: calc(48px + env(safe-area-inset-top));
+  }
+
+  .remote-composer-box {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .remote-composer-box > .remote-photos {
+    grid-column: 1 / -1;
+  }
+
+  .remote-composer .g-textarea {
+    margin: 0;
+  }
+
+  .remote-centered {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .remote-said {
+    gap: 8px;
+    max-width: 560px;
+    padding-top: 0;
+  }
+
+  .remote-art {
+    width: 200px;
+    margin-bottom: 4px;
+  }
+
+  .remote-art-ghost {
+    width: 56px;
+  }
+
+  .remote-stack {
+    grid-auto-flow: column;
+  }
+
+  .remote-dialog .g-textarea {
+    height: 76px;
+  }
+
+  /* With the keyboard up there is no room for a foot that stays. */
+  :root[data-remote-keyboard] .remote-dialog-actions {
+    position: static;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 560px) {
+  .remote-bar-title {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .remote-bar-title > .remote-link {
+    flex: 1 0 auto;
+    margin: 0;
+  }
 }
 
 /* ------------------------------------------------------------------------------- motion */
