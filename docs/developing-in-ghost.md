@@ -293,10 +293,11 @@ Before a change that people can see is merged:
    beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
    which works wherever the keyboard is, and what may stop the turn is decided in one place
-   (`lib/chat/turnEscape.ts`). The keyboard goes to a web page only through what the person does
-   in Ghost's own window, never because the page asks, and never while they type in the chat. A page
-   of the browser is a window of its own and keeps the keyboard when it is hidden, so what opens in
-   front of one takes the focus: `BrowserPanel` then asks the keyboard back for it.
+   (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
+   it. The keyboard goes to a web page only through what the person does in Ghost's own window,
+   never because the page asks, and never while they type in the chat. A page of the browser is a
+   window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
+   the focus: `BrowserPanel` then asks the keyboard back for it.
 8. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
    nothing dense fades over something dense. A list whose rows come and go stands beside a
    `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
