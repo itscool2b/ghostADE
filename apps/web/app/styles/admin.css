@@ -6,7 +6,7 @@
  */
 .page[data-layout="tool"] {
   min-height: 72svh;
-  padding-top: clamp(var(--sp-8), 4vw, var(--sp-12));
+  padding-top: clamp(var(--sp-6), 2.6vw, var(--sp-8));
 }
 .admin-root {
   color: var(--s-soft);
@@ -23,36 +23,31 @@ html.js [data-opening] .page-title {
 .admin-door {
   display: grid;
   justify-items: center;
-  gap: var(--sp-20);
-  padding-top: var(--sp-10);
-}
-.admin-door .page-title {
-  font-size: var(--t-8);
-  line-height: var(--l-8);
-  letter-spacing: var(--s-tracking-8);
+  gap: var(--sp-16);
+  padding-top: var(--sp-8);
 }
 .admin-card {
   position: relative;
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
   box-sizing: border-box;
-  width: min(100%, 440px);
-  padding: var(--sp-8);
+  width: min(100%, 360px);
+  padding: var(--sp-6);
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
 /* It sits on the card, as it does on the windows of the download page. */
 .admin-ghost {
   position: absolute;
-  right: var(--sp-8);
+  right: var(--sp-6);
   bottom: calc(100% - var(--sp-1));
-  width: 88px;
+  width: 60px;
 }
 .numbers-heading {
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-6);
@@ -65,7 +60,7 @@ html.js [data-opening] .page-title {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--sp-5);
-  margin-bottom: var(--sp-10);
+  margin-bottom: var(--sp-6);
 }
 .admin-top .btn {
   justify-self: end;
@@ -80,8 +75,8 @@ html.js [data-opening] .page-title {
   background: var(--s-stage);
 }
 .admin-root :is(.tab, .segmented-option) {
-  height: 36px;
-  padding: 0 var(--sp-5);
+  height: 30px;
+  padding: 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-pill);
   background: none;
@@ -95,7 +90,7 @@ html.js [data-opening] .page-title {
   transition: color var(--d-fast) var(--s-swift);
 }
 .admin-root .segmented-option {
-  height: var(--sp-7);
+  height: 26px;
   padding: 0 var(--sp-3);
 }
 .admin-root :is(.tab, .segmented-option):hover {
@@ -134,8 +129,8 @@ html.js [data-opening] .page-title {
 .admin-cards {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--sp-5);
-  padding: var(--sp-5);
+  gap: var(--sp-3);
+  padding: var(--sp-3);
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
@@ -170,14 +165,14 @@ html.js [data-opening] .page-title {
 ) {
   box-sizing: border-box;
   margin: 0;
-  padding: var(--sp-6);
+  padding: var(--sp-5);
   border-radius: var(--r-card);
   background: var(--s-raised);
 }
 .chart-title {
   color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
@@ -198,17 +193,19 @@ html.js [data-opening] .page-title {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3) var(--sp-4);
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-4);
 }
 .numbers-span {
   margin-right: auto;
 }
 .numbers > section {
-  margin-top: var(--page-room);
+  margin-top: var(--sp-12);
 }
-.admin-root .part-top p {
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+.numbers-error + .admin-cards {
+  margin-top: var(--sp-3);
+}
+.admin-root .part-top {
+  margin-bottom: var(--sp-5);
 }
 /* However many there are to show, the last row is full. */
 .stats:has(> :nth-child(4):last-child) > .stat,
@@ -216,14 +213,14 @@ html.js [data-opening] .page-title {
   grid-column: span 3;
 }
 .stat-value {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-2);
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-7);
-  line-height: var(--l-7);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-7);
+  letter-spacing: var(--s-tracking-6);
 }
 .stat .note {
   margin-top: var(--sp-1);
@@ -248,8 +245,8 @@ html.js [data-opening] .page-title {
 /* The plot leaves room at its left for the three values of its hairlines. */
 .chart-plot {
   position: relative;
-  height: 160px;
-  margin: var(--sp-6) 0 0 var(--sp-12);
+  height: 128px;
+  margin: var(--sp-5) 0 0 var(--sp-10);
 }
 .chart-grid {
   position: absolute;
@@ -311,24 +308,24 @@ html.js [data-opening] .page-title {
 .chart-axis {
   display: flex;
   justify-content: space-between;
-  margin: var(--sp-2) 0 0 var(--sp-12);
+  margin: var(--sp-2) 0 0 var(--sp-10);
   font-size: var(--t-1);
   line-height: var(--l-1);
 }
 /* Every value in words, folded under the picture of them. */
 .chart-table {
-  margin: var(--sp-5) 0 calc(-1 * var(--sp-4));
+  margin: var(--sp-4) 0 calc(-1 * var(--sp-3));
   border-top: 1px solid var(--s-line);
 }
 .chart-table summary {
-  min-height: var(--sp-12);
+  min-height: var(--sp-10);
 }
 .chart-table summary:hover {
   color: var(--s-ink);
 }
 .chart-table .disclosure-content {
-  max-height: 240px;
-  margin-bottom: var(--sp-4);
+  max-height: 220px;
+  margin-bottom: var(--sp-3);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -342,7 +339,7 @@ html.js [data-opening] .page-title {
   text-align: right;
 }
 :is(.chart-table, .numbers-table) :is(th, td) {
-  padding: var(--sp-3) var(--sp-6) var(--sp-3) 0;
+  padding: var(--sp-2) var(--sp-5) var(--sp-2) 0;
   border-top: 1px solid var(--s-line);
   color: var(--s-ink);
   font-weight: 400;
@@ -357,8 +354,8 @@ html.js [data-opening] .page-title {
 .ranking-rows {
   display: grid;
   grid-template-columns: fit-content(46%) minmax(var(--sp-10), 1fr) auto auto;
-  gap: var(--sp-3) var(--sp-4);
-  margin: var(--sp-5) 0 0;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-4) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -376,8 +373,8 @@ html.js [data-opening] .page-title {
 }
 .ranking-bar {
   display: block;
-  min-width: var(--sp-2);
-  height: var(--sp-2);
+  min-width: 6px;
+  height: 6px;
   border-radius: var(--r-pill);
   background-color: var(--s-mark);
 }
@@ -390,7 +387,7 @@ html.js [data-opening] .page-title {
   font-weight: 500;
 }
 .ranking-empty {
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-4);
 }
 
 .table-wrap {
@@ -453,16 +450,16 @@ html.js [data-opening] .page-title {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: var(--s-target);
-  padding: 0 var(--sp-4);
+  height: 36px;
+  padding: 0 var(--sp-3);
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: var(--r);
   background-color: var(--s-bg);
   box-shadow: inset 0 0 0 1px var(--s-line-strong);
   color: var(--s-ink);
   font-family: var(--g-sans);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   caret-color: var(--s-mark);
 }
 .field-input.mono {
@@ -477,7 +474,7 @@ html.js [data-opening] .page-title {
 
 /* The document at the left; at the right, what is done with it. */
 .admin-cards.editor {
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   align-items: start;
 }
 .editor > * {
@@ -488,32 +485,32 @@ html.js [data-opening] .page-title {
   top: calc(var(--s-nav-h) + var(--sp-5));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-5);
+  gap: var(--sp-3);
 }
 .editor-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-4);
 }
 .field-input.editor-text {
-  height: clamp(480px, 64svh, 860px);
-  padding: var(--sp-5);
+  height: clamp(400px, 60svh, 760px);
+  padding: var(--sp-4);
   font-size: var(--t-1);
   line-height: var(--l-2);
   resize: vertical;
 }
 .editor-field {
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 .editor-preview {
-  height: clamp(480px, 64svh, 860px);
+  height: clamp(400px, 60svh, 760px);
   overflow: auto;
 }
 .editor-publish {
   display: grid;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 .check {
   display: grid;
@@ -525,9 +522,9 @@ html.js [data-opening] .page-title {
   font-weight: 500;
 }
 .check input {
-  width: var(--sp-5);
-  height: var(--sp-5);
-  margin: 0;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  margin: calc(var(--sp-1) / 2) 0 0;
   accent-color: var(--s-focus);
 }
 .editor-done {
@@ -540,7 +537,7 @@ html.js [data-opening] .page-title {
   margin-top: var(--sp-1);
 }
 .history-rows {
-  margin: var(--sp-4) 0 calc(-1 * var(--sp-3));
+  margin: var(--sp-3) 0 calc(-1 * var(--sp-3));
   padding: 0;
   list-style: none;
 }
@@ -619,6 +616,9 @@ html.js [data-opening] .page-title {
   .admin-root .tab {
     padding: 0;
   }
+  .numbers-bar {
+    column-gap: var(--sp-2);
+  }
   .admin-cards {
     gap: var(--sp-3);
     padding: var(--sp-3);
@@ -635,7 +635,7 @@ html.js [data-opening] .page-title {
   }
   /* Some of their names take two lines here, and the numbers stay in a row. */
   .stat .chart-title {
-    min-height: calc(2 * var(--l-0));
+    min-height: calc(2 * var(--l-2));
   }
   .numbers-table {
     font-size: var(--t-1);
@@ -651,7 +651,7 @@ html.js [data-opening] .page-title {
     gap: var(--sp-3);
   }
   .admin-card {
-    padding: var(--sp-6);
+    padding: var(--sp-5);
   }
   :is(
     .stat,
@@ -663,7 +663,7 @@ html.js [data-opening] .page-title {
     .editor-publish,
     .editor-history
   ) {
-    padding: var(--sp-5);
+    padding: var(--sp-4);
   }
   .field-input.editor-text {
     font-size: var(--t-0);
@@ -671,7 +671,8 @@ html.js [data-opening] .page-title {
   }
 }
 @media (pointer: coarse) {
-  .admin-root :is(.segmented-option, .tab) {
+  .admin-root :is(.segmented-option, .tab),
+  .field-input {
     height: var(--s-target);
   }
 }

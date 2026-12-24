@@ -55,7 +55,7 @@ export function InstallArt({
         {platform === "Windows" ? (
           <div className="how-setup">
             <span className="how-tile">
-              <Logo size={30} />
+              <Logo size={22} />
             </span>
             <span className="how-step">
               Installing Ghost
@@ -68,9 +68,9 @@ export function InstallArt({
           <div className="how-image">
             <span className="how-item">
               <span className="how-tile">
-                <Logo size={30} />
+                <Logo size={22} />
                 <span className="how-dragged">
-                  <Logo size={30} />
+                  <Logo size={22} />
                 </span>
               </span>
               Ghost

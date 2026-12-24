@@ -597,7 +597,7 @@ svg {
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--sp-5);
+  width: var(--sp-3);
   height: var(--sp-5);
   color: var(--s-soft);
   transition:
@@ -606,7 +606,7 @@ svg {
 }
 .disclosure-icon > span {
   grid-area: 1 / 1;
-  width: var(--sp-4);
+  width: 100%;
   height: 1px;
   background: currentColor;
   transition: transform var(--d-base) var(--s-expo);

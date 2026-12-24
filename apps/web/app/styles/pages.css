@@ -5,22 +5,25 @@
  * read. None of them has a field of blue: what is blue is the ghost, a mark, or what is chosen.
  */
 .page {
-  --page-room: clamp(var(--sp-20), 9vw, var(--sp-32));
+  --page-room: clamp(var(--sp-14), 6vw, var(--sp-20));
   position: relative;
-  padding-top: clamp(var(--sp-12), 7vw, var(--sp-24));
+  padding-top: clamp(var(--sp-10), 4.6vw, var(--sp-16));
+}
+/* A page that is shorter than the window: the foot still goes to the window's end. */
+body:has(> .page) {
+  display: flex;
+  flex-direction: column;
+}
+body > .page {
+  flex: 1 0 auto;
 }
 .page-head {
   display: grid;
-  gap: var(--sp-5);
-  margin-bottom: clamp(var(--sp-12), 6vw, var(--sp-20));
+  gap: var(--sp-4);
+  margin-bottom: clamp(var(--sp-10), 4.2vw, var(--sp-14));
 }
 .page-title {
   overflow-wrap: anywhere;
-}
-.page[data-layout="wide"] .page-title {
-  font-size: var(--t-8);
-  line-height: var(--l-8);
-  letter-spacing: var(--s-tracking-8);
 }
 .page[data-layout="wide"] .page-lead {
   text-wrap: balance;
@@ -35,7 +38,7 @@
   display: grid;
   justify-items: center;
   gap: var(--sp-3);
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-1);
 }
 /* What a page has to say before anything else. */
 .page-status {
@@ -43,7 +46,7 @@
   text-align: center;
 }
 .page-more {
-  margin-top: var(--sp-10);
+  margin-top: var(--sp-8);
   text-align: center;
 }
 /* A name with a hyphen in it that is one word. */
@@ -73,41 +76,41 @@
 /* A part of a page (parts.tsx): its heading at the left, and beside it its rows. */
 .page-part {
   display: grid;
-  gap: var(--sp-10);
+  gap: var(--sp-6);
   margin-top: var(--page-room);
 }
 .part-head {
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   text-wrap: pretty;
 }
 .page :is(.part-head, .part-top) h2 {
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-7);
-  line-height: var(--l-7);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-7);
+  letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
 }
 .part-head h2 + * {
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-1);
 }
 .part-body {
   min-width: 0;
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   text-wrap: pretty;
 }
 .part-body > * + * {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
 }
 :is(.part-head, .page-rows, .part-body) a:not(.text-link) {
   color: var(--s-blue);
@@ -119,20 +122,20 @@
 }
 .part-top {
   display: grid;
-  gap: var(--sp-5);
-  margin-bottom: var(--sp-10);
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-6);
 }
 .part-top p {
   color: var(--s-soft);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   text-wrap: pretty;
 }
 @media (min-width: 1024px) {
   .page-part,
   .part-top {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    column-gap: var(--sp-20);
+    column-gap: var(--sp-16);
   }
   .part-top {
     align-items: first baseline;
@@ -147,9 +150,9 @@
 }
 .page-row {
   display: grid;
-  grid-template-columns: var(--sp-6) minmax(0, 1fr);
-  gap: var(--sp-1) var(--sp-5);
-  padding-block: var(--sp-7);
+  grid-template-columns: var(--sp-5) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-4);
+  padding-block: var(--sp-5);
   border-top: 1px solid var(--s-line);
 }
 .page-row:first-child {
@@ -162,17 +165,17 @@
 .row-mark {
   display: grid;
   place-items: center;
-  height: var(--l-4);
+  height: var(--l-0);
   color: var(--s-ink);
 }
 .row-mark svg {
-  width: var(--sp-6);
-  height: var(--sp-6);
+  width: var(--sp-5);
+  height: var(--sp-5);
 }
 .page-row strong {
   color: var(--s-ink);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
@@ -183,22 +186,24 @@
 
 .ticks {
   display: grid;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   margin: 0;
   padding: 0;
   color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   list-style: none;
 }
 .ticks li {
   display: grid;
-  grid-template-columns: var(--sp-6) minmax(0, 1fr);
+  grid-template-columns: var(--sp-5) minmax(0, 1fr);
   gap: var(--sp-3);
 }
+/* In the middle of its line, its disc on the text's edge. */
 .tick-mark {
-  width: var(--sp-6);
-  height: var(--sp-6);
+  width: var(--sp-5);
+  height: var(--l-3);
+  margin-left: calc(var(--sp-1) / -2);
   fill: var(--s-ghost);
 }
 .tick-mark path {
@@ -225,11 +230,11 @@
   margin-top: var(--sp-4);
 }
 .prose h2 {
-  margin-top: var(--sp-14);
+  margin-top: var(--sp-10);
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-6);
@@ -243,10 +248,10 @@
   outline: none;
 }
 .prose h3 {
-  margin-top: var(--sp-8);
+  margin-top: var(--sp-6);
   color: var(--s-ink);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
@@ -297,6 +302,7 @@
   font-family: var(--g-mono);
   font-size: var(--t-1);
   line-height: var(--l-2);
+  letter-spacing: -0.02em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -317,10 +323,12 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: var(--sp-10);
-  padding-left: var(--sp-12);
+  min-height: var(--sp-8);
+  padding-block: var(--sp-1);
+  padding-left: var(--sp-10);
+  box-sizing: border-box;
   color: var(--s-soft);
-  font-size: var(--t-3);
+  font-size: var(--t-2);
   line-height: var(--l-2);
   text-decoration: none;
   transition: color var(--d-fast) var(--s-swift);
@@ -333,9 +341,9 @@
 }
 .rail-ghost {
   position: absolute;
-  top: calc(50% - 15px);
+  top: calc(50% - 13px);
   left: var(--sp-1);
-  width: 32px;
+  width: 26px;
 }
 @media (min-width: 1024px) {
   .rail {
@@ -345,12 +353,11 @@
     scrollbar-width: none;
   }
   .page-head .rail {
-    max-height: calc(100svh - var(--s-nav-h) - 15rem);
-    margin-top: var(--sp-5);
+    max-height: calc(100svh - var(--s-nav-h) - 13rem);
+    margin-top: var(--sp-3);
   }
   .page-head .rail a {
-    min-height: var(--sp-8);
-    font-size: var(--t-2);
+    min-height: var(--sp-7);
   }
 }
 
@@ -364,7 +371,7 @@
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-12) var(--sp-5);
+  gap: var(--sp-10) var(--sp-5);
   scroll-margin-top: var(--sp-2);
 }
 .installer-group {
@@ -378,40 +385,42 @@
 .installer-stage {
   display: grid;
   place-items: end center;
-  height: clamp(240px, 22vw, 288px);
+  height: clamp(168px, 14vw, 192px);
   overflow: hidden;
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
 .installer-ghost {
   position: absolute;
-  right: var(--sp-6);
+  right: var(--sp-5);
   bottom: calc(100% - var(--sp-1));
-  width: 80px;
+  width: 56px;
 }
 .installer-group h2 {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  margin-top: var(--sp-6);
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
 }
 .installer-group h2 .os-glyph {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
 }
 .installer-sub {
-  margin: var(--sp-1) 0 var(--sp-5);
+  margin-bottom: var(--sp-4);
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
 }
 .installer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--sp-4);
-  padding-block: var(--sp-5);
+  padding-block: var(--sp-3);
   border-top: 1px solid var(--s-line);
 }
 .installer > .btn {
@@ -419,8 +428,8 @@
 }
 .installer h3 {
   color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
@@ -438,15 +447,15 @@
   border-top: 1px solid var(--s-line);
 }
 .installer-more summary {
-  min-height: var(--sp-14);
+  min-height: var(--sp-12);
 }
 .installer-more summary:hover {
   color: var(--s-ink);
 }
 .installer-more dl {
   display: grid;
-  gap: var(--sp-4);
-  padding-block: var(--sp-4) var(--sp-6);
+  gap: var(--sp-3);
+  padding-block: var(--sp-3) var(--sp-5);
 }
 .installer-more dt {
   color: var(--s-ink);
@@ -462,21 +471,21 @@
 /* The three commands, each under what it is for. */
 .page-commands {
   display: grid;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 .page-commands dd {
   margin-top: var(--sp-1);
 }
 .page-commands code {
   display: block;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
 }
 .release-notes {
   color: var(--s-ink);
   white-space: pre-line;
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
 }
 
 /*
@@ -487,10 +496,10 @@
   position: relative;
   container-type: inline-size;
   box-sizing: border-box;
-  width: min(280px, 100% - 2 * var(--sp-5));
-  height: 152px;
-  padding: 0 var(--sp-5);
-  border-radius: var(--r-card) var(--r-card) 0 0;
+  width: min(232px, 100% - 2 * var(--sp-5));
+  height: 112px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-md) var(--r-md) 0 0;
   background: var(--s-raised);
   box-shadow: var(--m-float);
   color: var(--s-ink);
@@ -502,9 +511,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: var(--sp-10);
+  height: 34px;
 }
 .how-bar svg {
+  scale: 0.84;
+  transform-origin: 100% 50%;
   fill: none;
   stroke: var(--s-line-strong);
   stroke-width: 1.4;
@@ -518,32 +529,33 @@
   text-align: center;
 }
 [data-system="macos"] .how-bar svg {
+  transform-origin: 0 50%;
   fill: var(--s-pale);
   stroke: none;
 }
 .how-setup {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  height: 88px;
+  gap: var(--sp-3);
+  height: 62px;
 }
 .how-tile {
   position: relative;
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--sp-14);
-  height: var(--sp-14);
-  border-radius: var(--r-md);
+  width: var(--sp-10);
+  height: var(--sp-10);
+  border-radius: var(--r);
   background: var(--s-stage);
 }
 .how-step {
   display: grid;
   flex: 1;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
 .how-progress {
-  height: var(--sp-2);
+  height: 6px;
   overflow: hidden;
   border-radius: var(--r-pill);
   background: var(--s-stage);
@@ -559,13 +571,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-6);
-  height: 96px;
+  gap: var(--sp-5);
+  height: 66px;
 }
 .how-image > .glyph {
-  width: var(--sp-6);
-  height: var(--sp-6);
-  margin-bottom: var(--sp-6);
+  width: var(--sp-5);
+  height: var(--sp-5);
+  margin-bottom: var(--sp-5);
   color: var(--s-mark);
 }
 .how-item {
@@ -575,9 +587,9 @@
   gap: var(--sp-1);
 }
 .how-folder {
-  width: var(--sp-14);
-  height: var(--sp-14);
-  padding: var(--sp-1) 0;
+  width: var(--sp-10);
+  height: var(--sp-10);
+  padding: calc(var(--sp-1) / 2) 0;
   box-sizing: border-box;
 }
 .how-folder path {
@@ -597,7 +609,7 @@
   display: grid;
   gap: var(--sp-1);
   justify-items: start;
-  padding-top: var(--sp-2);
+  padding-top: var(--sp-1);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -609,7 +621,6 @@
   color: var(--s-mark);
 }
 .how-answer {
-  margin-top: var(--sp-1);
   color: var(--s-green);
 }
 
@@ -629,8 +640,8 @@ html:has(.archive) {
 }
 .archive .rail {
   position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-8));
-  margin-top: var(--sp-10);
+  top: calc(var(--s-nav-h) + var(--sp-6));
+  margin-top: var(--sp-6);
 }
 .month-menu,
 .month-return {
@@ -638,8 +649,8 @@ html:has(.archive) {
 }
 .month-menu summary {
   min-height: var(--s-target);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   font-weight: 500;
 }
 .month-menu nav {
@@ -656,21 +667,21 @@ html:has(.archive) {
   text-decoration: none;
 }
 .release-month {
-  padding-top: var(--sp-10);
+  padding-top: var(--sp-7);
 }
 .release-month + .release-month {
-  margin-top: var(--sp-16);
+  margin-top: var(--sp-10);
   border-top: 1px solid var(--s-line);
 }
 .release-month > h2 {
-  margin-bottom: var(--sp-8);
+  margin-bottom: var(--sp-5);
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-7);
-  line-height: var(--l-7);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-7);
+  letter-spacing: var(--s-tracking-6);
   scroll-margin-top: var(--sp-2);
 }
 .release-month > h2:focus {
@@ -680,13 +691,13 @@ html:has(.archive) {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 7fr);
   gap: var(--sp-3) var(--sp-5);
-  padding-block: var(--sp-8);
+  padding-block: var(--sp-6);
   border-top: 1px solid var(--s-line);
 }
 .release-meta {
   align-self: start;
   position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-8));
+  top: calc(var(--s-nav-h) + var(--sp-6));
   color: var(--s-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
@@ -694,14 +705,14 @@ html:has(.archive) {
 }
 .release-meta h3 {
   color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
 .change-list {
   display: grid;
-  gap: var(--sp-7);
+  gap: var(--sp-5);
   padding: 0;
   list-style: none;
 }
@@ -726,17 +737,15 @@ html:has(.archive) {
 }
 .change strong {
   color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
   font-weight: 500;
 }
 .change p > span {
-  margin-top: var(--sp-1);
+  margin-top: calc(var(--sp-1) / 2);
 }
 .change-pull {
   color: var(--s-soft);
   font-size: var(--t-2);
-  line-height: var(--l-0);
+  line-height: var(--l-3);
   font-variant-numeric: tabular-nums;
   text-decoration-color: var(--s-ghost);
   text-underline-offset: 3px;
@@ -756,14 +765,14 @@ html:has(.archive) {
 /* --------------------------------------------------------------------------------- plus */
 
 /*
- * The two plans as Jack & Jill's: two white cards on the neutral ground, each with its price as
- * large as a title and a place for every connection there may be, with a ghost in those it has.
+ * The two plans as Jack & Jill's: two white cards on the neutral ground, each with its price, the
+ * largest thing in it, and a place for every connection there may be, with a ghost in those it has.
  */
 .tiers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-5);
-  padding: var(--sp-5);
+  gap: var(--sp-4);
+  padding: var(--sp-4);
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
@@ -771,33 +780,31 @@ html:has(.archive) {
   display: grid;
   grid-template: auto 1fr auto / minmax(0, 1fr) auto;
   gap: 0 var(--sp-6);
-  padding: var(--sp-8);
+  padding: var(--sp-6);
   border-radius: var(--r-card);
   background: var(--s-raised);
 }
 .tier h3 {
   color: var(--s-ink);
-  font-family: var(--s-display);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
   font-weight: var(--s-heavy);
-  font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-6);
+  letter-spacing: var(--s-tracking);
 }
 .tier-price {
-  margin-top: var(--sp-8);
+  margin-top: var(--sp-3);
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
 }
 .tier-price strong {
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-8);
-  line-height: var(--l-8);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-8);
+  letter-spacing: var(--s-tracking-7);
 }
 .tier-price span {
   display: block;
@@ -806,8 +813,8 @@ html:has(.archive) {
   display: grid;
   grid-area: 1 / 2 / 3 / 3;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--sp-2);
-  width: clamp(140px, 19vw, 248px);
+  gap: calc(var(--sp-1) * 1.5);
+  width: clamp(120px, 12vw, 160px);
 }
 .place {
   fill: var(--s-ghost);
@@ -819,23 +826,23 @@ html:has(.archive) {
 }
 .tier .ticks {
   grid-column: 1 / -1;
-  margin-top: var(--sp-8);
-  padding-top: var(--sp-6);
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-5);
   border-top: 1px solid var(--s-line);
 }
 
 /* ---------------------------------------------------------------------------- thank you */
 
 .page-art {
-  width: clamp(128px, 15vw, 200px);
-  margin-bottom: var(--sp-3);
+  width: clamp(80px, 8vw, 112px);
+  margin-bottom: var(--sp-1);
 }
 .done-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-5);
+  gap: var(--sp-4);
   margin: 0;
-  padding: var(--sp-5);
+  padding: var(--sp-4);
   border-radius: var(--r-stage);
   background: var(--s-stage);
   list-style: none;
@@ -844,26 +851,26 @@ html:has(.archive) {
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: var(--sp-2);
-  padding: var(--sp-7);
+  gap: var(--sp-1);
+  padding: var(--sp-5);
   border-radius: var(--r-card);
   background: var(--s-raised);
   color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   text-wrap: pretty;
 }
 .done-cards .row-mark {
-  width: var(--sp-12);
-  height: var(--sp-12);
-  margin-bottom: var(--sp-6);
+  width: var(--sp-10);
+  height: var(--sp-10);
+  margin-bottom: var(--sp-3);
   border-radius: 50%;
   background: var(--s-stage);
 }
 .done-cards h3 {
   color: var(--s-ink);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
@@ -871,18 +878,18 @@ html:has(.archive) {
 /* -------------------------------------------------------------------------------- error */
 
 /*
- * A page that is not there, or failed (error-page.tsx): alone in the middle of the window, under a
- * number as large as it goes, with the ghost for its zero.
+ * A page that is not there, or failed (error-page.tsx): alone in the middle of the window, under
+ * its number, with the ghost for the zero.
  */
 .page.error-page {
   display: grid;
   align-content: center;
   box-sizing: border-box;
   min-height: calc(100svh - var(--s-nav-h));
-  padding-block: var(--sp-16);
+  padding-block: var(--sp-12);
 }
 .error-code {
-  --t-9: min(40vw, 46svh, 380px);
+  --t-9: min(34vw, 26svh, 184px);
   display: flex;
   justify-content: center;
   color: var(--s-ink);
@@ -937,7 +944,7 @@ html:has(.archive) {
   width: 0.3em;
 }
 /* A window the number fills leaves no room beside it: there it is small in its own place. */
-@media (max-width: 1099px) {
+@media (max-width: 519px) {
   .error-slot[data-at="beside"] .error-ghost {
     top: 0.5em;
     left: 0.24em;
@@ -1005,12 +1012,12 @@ html:has(.archive) {
   }
   80% {
     opacity: 1;
-    translate: calc(50cqw + 36px) -4px;
+    translate: calc(50cqw + 30px) -3px;
     scale: 0.9;
   }
   to {
     opacity: 0;
-    translate: calc(50cqw + 36px) 8px;
+    translate: calc(50cqw + 30px) 6px;
     scale: 0.3;
   }
 }
@@ -1042,25 +1049,22 @@ html:has(.archive) {
   /* A plan has its name to itself, and the price beside the places. */
   .tier {
     grid-template-rows: auto auto auto;
-    padding: var(--sp-6);
+    padding: var(--sp-5);
   }
   .tier h3 {
     grid-column: 1 / -1;
   }
-  .tier-price {
-    margin-top: var(--sp-4);
-  }
   .places {
     grid-area: 2 / 2 / 3 / 3;
-    width: 132px;
-    margin-top: var(--sp-5);
+    width: 112px;
+    margin-top: var(--sp-3);
   }
   .done-cards {
     grid-template-columns: minmax(0, 1fr);
   }
   .done-cards li {
     grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--sp-5);
+    column-gap: var(--sp-4);
   }
   .done-cards .row-mark {
     grid-row: 1 / span 2;
@@ -1073,7 +1077,7 @@ html:has(.archive) {
   .installer-group {
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-    column-gap: var(--sp-8);
+    column-gap: var(--sp-6);
     align-content: start;
   }
   .installer-group > :not(.installer-stage) {
@@ -1103,11 +1107,8 @@ html:has(.archive) {
   .installer-group {
     display: block;
   }
-  .installer-stage {
-    height: 232px;
-  }
   .installer-group h2 {
-    margin-top: var(--sp-6);
+    margin-top: var(--sp-5);
   }
   .release-entry {
     grid-template-columns: minmax(0, 1fr);
@@ -1138,7 +1139,7 @@ html:has(.archive) {
   .done-cards li {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    padding: var(--sp-6);
+    padding: var(--sp-5);
   }
   .done-cards .row-mark {
     grid-row: auto;

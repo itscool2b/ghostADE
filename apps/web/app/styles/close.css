@@ -125,9 +125,6 @@
 .close .expand .disclosure-icon {
   color: var(--s-ink);
 }
-.close .expand .disclosure-icon > span {
-  width: var(--sp-3);
-}
 .systems {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

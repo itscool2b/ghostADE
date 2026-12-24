@@ -68,9 +68,6 @@
 .faq-item .disclosure-icon {
   color: var(--s-ink);
 }
-.faq-item .disclosure-icon > span {
-  width: var(--sp-3);
-}
 .faq-answer {
   max-width: 540px;
   padding-bottom: var(--sp-5);
