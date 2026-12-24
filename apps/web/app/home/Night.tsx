@@ -81,8 +81,8 @@ function KeysScene(turn: Turn) {
             <SpriteMark agent={agent} size={32} />
             <span className="night-name">{name}</span>
             <span className="keys-dots">
-              {Array.from({ length: 7 }, (_, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: seven dots are seven dots
+              {Array.from({ length: 6 }, (_, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: six dots are six dots
                 <i key={at} style={{ "--i": at } as CSSProperties} />
               ))}
             </span>
@@ -220,13 +220,13 @@ const CARDS: readonly {
   {
     id: "approval",
     title: "You choose what to allow",
-    text: "Unless you grant full access, Ghost asks before it runs a command, on your computer or a paired phone.",
+    text: "Ghost asks before a command runs, here or on your phone, unless you grant full access.",
     scene: (turn) => <GateScene {...turn} />,
   },
   {
     id: "relay",
     title: "Encrypted from your phone",
-    text: "The relay between your phone and your computer carries the session but can’t read it.",
+    text: "The relay carries the session to your computer but can’t read it.",
     scene: (turn) => <RelayScene {...turn} />,
   },
 ];

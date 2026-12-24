@@ -3,9 +3,12 @@
  * sheets of three rows. A row begins with a tile and what it is; its secret is at its other end.
  */
 .night-sheet {
+  /* What a row keeps to at both of its ends. */
+  --side: 18px;
   position: relative;
   display: grid;
   grid-template-rows: repeat(3, var(--row));
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   overflow: clip;
   border-radius: 16px;
@@ -18,7 +21,7 @@
   gap: 12px;
   box-sizing: border-box;
   height: var(--row);
-  padding: 0 20px 0 18px;
+  padding: 0 var(--side);
 }
 .night-sheet > * + * {
   border-top: 1px solid var(--m-line);
@@ -51,6 +54,9 @@
   line-height: 22px;
   white-space: nowrap;
 }
+.ui .night-lines .mono {
+  font-size: 14px;
+}
 .night-lines .night-name {
   font-size: 15px;
   line-height: 22px;
@@ -72,17 +78,22 @@
   height: var(--line);
 }
 
-/* Three keys, each its agent's own, and a ghost on top of them that does not look. */
+/*
+ * Three keys, each its agent's own, and a ghost on top of them that does not look. Its place is as
+ * tall as the picture under it, so whoever looks at the picture has it there (Sitter.tsx).
+ */
 .keys-ghost {
   position: absolute;
   z-index: 1;
   bottom: calc(100% - var(--edge) - 11px);
   left: calc(var(--edge) + 14px);
   width: 76px;
+  margin-bottom: calc(-1 * var(--stage));
+  padding-bottom: var(--stage);
 }
 .keys-dots {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   margin-left: auto;
 }
 .keys-dots i {
@@ -104,19 +115,22 @@
   position: relative;
   height: 22px;
   overflow: clip;
+  /* It rolls into its line and out of it without a letter cut in two. */
+  mask-image: linear-gradient(transparent, black 4px, black 18px, transparent);
 }
 .gate-answers {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
-  padding: 0 18px 12px;
+  padding: 0 var(--side) 12px;
 }
 .night-sheet > .gate-answers {
   border-top: 0;
 }
 .gate-answers .ui-pill {
   height: 40px;
+  padding: 0;
   border-radius: 20px;
   font-size: 15px;
 }
@@ -146,12 +160,12 @@
  * The same belt twice, at the same place: in plain letters down the whole sheet, and over it, where
  * the relay is, sealed. Set in the mono so that every letter lies over its own.
  */
-.relay-lane {
+.ui .relay-lane {
   --line: var(--row);
   position: absolute;
-  right: 20px;
+  right: var(--side);
   bottom: 0;
-  width: 132px;
+  width: 11ch;
   height: 100%;
   font-size: 15px;
   font-weight: 500;
@@ -177,6 +191,24 @@
 .relay-between .relay-lane {
   bottom: calc(-1 * var(--row));
   color: var(--m-blue);
+}
+
+/* Where a sheet is narrow, a key is shorter. */
+@media (min-width: 1024px) and (max-width: 1119px) {
+  .keys-dots i:nth-child(n + 6) {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .night-sheet {
+    --side: 16px;
+  }
+  .keys-dots i:nth-child(n + 5) {
+    display: none;
+  }
+  .ui .relay-lane {
+    font-size: 14px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

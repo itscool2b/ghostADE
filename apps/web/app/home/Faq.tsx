@@ -96,12 +96,14 @@ const groups: readonly Group[] = [
 
 /** How wide a window has room for the ghost beside an answer (faq.css). */
 const BESIDE = "(min-width: 900px)";
-/** How long after a question has opened the ghost comes to it, in ms, and how long it reads, in seconds. */
-const COMES = 180;
+/** How long the ghost is on its way to an answer, in ms: from the title, and from another answer. */
+const FROM_TITLE = 620;
+const FROM_ANSWER = 180;
+/** How long it reads, in seconds. */
 const READS = 1.8;
 
 /** The ghost beside the answer that was asked for. It pops up on the line under it, and reads. */
-function Reader({ open }: { open: boolean }) {
+function Reader({ open, after }: { open: boolean; after: number }) {
   const box = useRef<HTMLSpanElement>(null);
   const ghost = useRef<GhostHandle>(null);
   useEffect(() => {
@@ -111,9 +113,9 @@ function Reader({ open }: { open: boolean }) {
       const answer = box.current?.closest("details")?.querySelector(".faq-answer > p");
       void ghost.current?.appear();
       if (answer) ghost.current?.watch(answer, READS);
-    }, COMES);
+    }, after);
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [open, after]);
   return (
     <span className="faq-reader" ref={box} aria-hidden="true">
       <Ghost ref={ghost} look />
@@ -123,20 +125,20 @@ function Reader({ open }: { open: boolean }) {
 
 export function Faq() {
   const reduced = useReducedMotion();
-  /** The question somebody pressed, the one the ghost is at, and all it has been to. */
+  /** The question somebody pressed, the one the ghost is at or on its way to, and all it has been to. */
   const pressed = useRef<string>(undefined);
-  const [at, setAt] = useState<string>();
+  const [at, setAt] = useState<{ readonly question: string; readonly after: number }>();
   const [seen, setSeen] = useState<readonly string[]>([]);
   const turned = (question: string, open: boolean) => {
     if (!open) {
       // Another one that opened has the ghost by then, so it does not go back to the title first.
-      setTimeout(() => setAt((was) => (was === question ? undefined : was)), 60);
+      setTimeout(() => setAt((was) => (was?.question === question ? undefined : was)), 60);
       return;
     }
     if (pressed.current !== question || reduced || !window.matchMedia(BESIDE).matches) return;
     pressed.current = undefined;
     setSeen((was) => (was.includes(question) ? was : [...was, question]));
-    setAt(question);
+    setAt((was) => ({ question, after: was ? FROM_ANSWER : FROM_TITLE }));
   };
   return (
     <section className="wrap faq" id="faq" aria-labelledby="faq-title">
@@ -160,7 +162,9 @@ export function Faq() {
                   summary={
                     <>
                       <span className="faq-question">{item.question}</span>
-                      {seen.includes(item.question) ? <Reader open={at === item.question} /> : null}
+                      {seen.includes(item.question) ? (
+                        <Reader open={at?.question === item.question} after={at?.after ?? 0} />
+                      ) : null}
                     </>
                   }
                   onActivate={(summary) => {

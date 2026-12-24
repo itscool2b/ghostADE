@@ -7,12 +7,18 @@
   --rule: 1px solid var(--s-line);
   margin-top: var(--s-section);
 }
+/* Its hem is on the line, and its place reaches on down the first answers (Sitter.tsx). */
+.faq-ghost {
+  --reach: calc(2 * var(--sp-40));
+  margin-bottom: calc(-1 * (var(--sp-10) + var(--reach)));
+  padding-bottom: var(--reach);
+}
 .faq-list {
   border-bottom: var(--rule);
 }
 .faq-group {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr);
   grid-template-rows: auto 1fr;
   column-gap: var(--sp-5);
   border-top: var(--rule);
@@ -104,15 +110,41 @@
     display: none;
   }
 }
-/* What a few of them are about stands over them. */
+/* What a few of them are about is a heading over them, and the ghost is on the first one's line. */
 @media (max-width: 767px) {
+  .faq-head {
+    position: relative;
+    display: block;
+    margin-bottom: var(--sp-8);
+  }
+  .faq-ghost {
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * (var(--sp-8) + var(--l-5) + var(--sp-3) + var(--reach)));
+    margin: 0;
+  }
+  .faq-list {
+    border-bottom: 0;
+  }
   .faq-group {
     display: block;
+    border-top: 0;
   }
   .faq-group + .faq-group {
     margin-top: var(--sp-12);
   }
   .faq-group > h3 {
-    border-bottom: var(--rule);
+    padding: 0 0 var(--sp-3);
+    color: var(--s-ink);
+    font-size: var(--t-5);
+    line-height: var(--l-5);
+    font-weight: var(--s-heavy);
+    letter-spacing: var(--s-tracking);
+  }
+  .faq-items {
+    border-block: var(--rule);
+  }
+  .faq-group > .text-link {
+    margin-top: var(--sp-4);
   }
 }

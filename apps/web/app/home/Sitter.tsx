@@ -7,7 +7,8 @@ import { settle } from "./Thread";
  * A ghost with a place of its own in a part of the page. In print, and where motion is not welcome,
  * it stands there. Awake, it pops up when the reader comes to the part and twirls away when they go
  * on, or while it is wanted elsewhere (`away`). Unlike the page's own ghost, which only passes
- * through (Thread), it can be told what it is up to there.
+ * through (Thread), it can be told what it is up to there. Its box may reach further down than it
+ * does: the middle of that is where the reader has to be for it.
  */
 export function Sitter({
   className,
@@ -39,6 +40,8 @@ export function Sitter({
       leave: async () => {
         here.current = false;
         if (!out.current) await ghost.current?.vanish();
+        // Half way through it may have been scrolled out of sight, where its time stands still.
+        if (!here.current) void ghost.current?.vanish(true);
       },
     });
     return () => {
