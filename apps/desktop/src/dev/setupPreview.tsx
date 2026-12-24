@@ -1,5 +1,5 @@
 /** Synthetic UI harness. This module is loaded only by the development preview entry point. */
-import { StrictMode, useRef, useState } from "react";
+import { type ReactNode, StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentEntry, ProjectSummary, SetupSnapshot } from "../bindings";
 import { ProjectDialog } from "../components/chat/ProjectDialog";
@@ -369,7 +369,8 @@ const projectModels = (agentId: string) =>
       ])
     : Promise.reject(new Error("not listed"));
 
-function Preview() {
+/** Setup, and what it opens when it is done: a word that it is, or the window (firstRunPreview.tsx). */
+export function SetupWindow({ next }: { readonly next?: ReactNode }) {
   const demo = useRef(false);
   const [view, setView] = useState(
     mode === "agents" || mode === "agents-installing"
@@ -408,12 +409,14 @@ function Preview() {
     );
   if (view === "done")
     return (
-      <main className="setup-shell">
-        <h1>Workspace ready</h1>
-        <button type="button" onClick={() => setView("agents")}>
-          Agents
-        </button>
-      </main>
+      next ?? (
+        <main className="setup-shell">
+          <h1>Workspace ready</h1>
+          <button type="button" onClick={() => setView("agents")}>
+            Agents
+          </button>
+        </main>
+      )
     );
   if (view === "demo")
     return (
@@ -472,7 +475,7 @@ export function mountSetupPreview(container: HTMLElement): void {
   createRoot(container).render(
     <StrictMode>
       <InstallApiContext.Provider value={install}>
-        <Preview />
+        <SetupWindow />
       </InstallApiContext.Provider>
     </StrictMode>,
   );

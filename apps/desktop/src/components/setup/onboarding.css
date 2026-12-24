@@ -601,6 +601,31 @@
   transition: background-color var(--g-dur-row) var(--g-ease) var(--g-dur-fast);
 }
 
+/* The ghost alone, as setup's page goes and the window comes (lib/tour/handover.ts). */
+.ghost-left {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+/* There is one ghost on its way: the logo at the sidebar's foot waits for it. */
+body:has(> .ghost-left) .chat-sidebar-footer-logo {
+  visibility: hidden;
+}
+
+/* The window comes in round it. */
+:root[data-arriving] :is(.chat-sidebar, .chat-main) {
+  animation: setup-window-in var(--g-dur-row) var(--g-ease-out) backwards;
+}
+
+@keyframes setup-window-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ------------------------------------------------------------------ smaller windows */
 
 @media (max-width: 1100px), (max-height: 700px) {

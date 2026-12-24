@@ -16,6 +16,11 @@
   overflow: hidden;
 }
 
+/* One ghost at a time: the one that setup left flies home first (lib/tour/handover.ts). */
+.launch-art[data-after] {
+  --drawn-after: var(--g-dur-flight);
+}
+
 /* A quarter of the pane's width, never past a third of its height. */
 .launch-art-ghost {
   width: min(26cqw, 240px, 38cqh);

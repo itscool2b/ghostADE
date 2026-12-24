@@ -2,7 +2,7 @@
  * The ghost as it comes into being (DrawnGhost.tsx): its outline draws itself, the blue rises in it
  * from the hem, and it is set down; what it does after that is its own (ghostLife.ts). Durations are
  * the ghost's own tokens, so reduced motion and the app's motion setting set them to nothing and it
- * simply stands there. --drawn-in is how long the line takes.
+ * simply stands there. --drawn-in is how long the line takes, and --drawn-after how long it waits.
  */
 .drawn-ghost {
   --drawn-in: var(--g-dur-arrive);
@@ -28,18 +28,18 @@
   stroke-width: 7;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: drawn-ghost-draw var(--drawn-in) var(--g-ease-glide) both;
+  animation: drawn-ghost-draw var(--drawn-in) var(--g-ease-glide) var(--drawn-after, 0s) both;
 }
 
 .drawn-ghost-line path + path {
   animation-duration: calc(var(--drawn-in) * 0.33);
-  animation-delay: calc(var(--drawn-in) * 0.55);
+  animation-delay: calc(var(--drawn-after, 0s) + var(--drawn-in) * 0.55);
 }
 
 /* The blue rises from the hem, a little past the top so the ripple there is never cut. */
 .drawn-ghost[data-drawing] > .drawn-ghost-solid {
   animation: drawn-ghost-fill calc(var(--drawn-in) * 0.6) var(--g-ease-glide)
-    calc(var(--drawn-in) * 0.75) both;
+    calc(var(--drawn-after, 0s) + var(--drawn-in) * 0.75) both;
 }
 
 /* A hidden window holds everything where it is. */

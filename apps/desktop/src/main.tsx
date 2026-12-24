@@ -79,7 +79,7 @@ void appearanceReady.then((setUp) => {
       // Policy; `&legal=new` shows the notice a copy that never did sees (lib/legal.ts).
       if (new URLSearchParams(location.search).get("legal") === "new")
         localStorage.removeItem("o7.legal.accepted");
-      else if (mode !== "setup") acceptLegal();
+      else if (mode !== "setup" && mode !== "first-run") acceptLegal();
       if (new URLSearchParams(location.search).has("glass"))
         void import("./dev/glassPreview").then(({ emulateGlass }) => emulateGlass());
       if (new URLSearchParams(location.search).has("quit"))
@@ -121,6 +121,10 @@ void appearanceReady.then((setUp) => {
       else if (mode === "tour")
         void import("./dev/tourPreview").then(({ mountTourPreview }) =>
           mountTourPreview(container),
+        );
+      else if (mode === "first-run")
+        void import("./dev/firstRunPreview").then(({ mountFirstRunPreview }) =>
+          mountFirstRunPreview(container),
         );
       else if (mode === "film")
         void import("./dev/filmPreview").then(({ mountFilmPreview }) =>

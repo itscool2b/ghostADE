@@ -16,8 +16,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { GhostPlace } from "../../lib/tour/handover";
+import { leaveGhost } from "../../lib/tour/handover";
 import { DrawnGhost } from "../DrawnGhost";
+import { homePose } from "../tour/sight";
 
 /**
  * What the ghost is doing: `waiting` for the profile to say whether this is the first launch,
@@ -26,8 +27,8 @@ import { DrawnGhost } from "../DrawnGhost";
 export type GhostStage = "waiting" | "drawing" | "there";
 
 export interface SetupGhostHandle {
-  /** Where it is this moment, in window pixels. */
-  place(): GhostPlace | null;
+  /** Setup is closing: the ghost stays in the window where it stands, for whoever comes on next. */
+  leave(): void;
 }
 
 /** The furthest the way to the heading and the way to the picture bow. */
@@ -154,13 +155,16 @@ export function SetupGhost({
   }, [stage, shown, reduced, ghost]);
 
   useImperativeHandle(ref, () => ({
-    place: () => {
+    leave: () => {
       const room = roomOf(body.current);
       const it = flier.current;
-      if (!room || !it || stoodAt.current === null) return null;
+      if (!body.current || !room || !it || stoodAt.current === null) return;
       const box = room.getBoundingClientRect();
       const { x, y, size } = it.now;
-      return { x: box.left - room.scrollLeft + x, y: box.top - room.scrollTop + y, size };
+      leaveGhost(
+        { x: box.left - room.scrollLeft + x, y: box.top - room.scrollTop + y, size },
+        { body: body.current, home: homePose },
+      );
     },
   }));
 

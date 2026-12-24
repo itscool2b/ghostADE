@@ -51,7 +51,6 @@ import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { type SetupApi, setMotionPreference, setupApi } from "../../lib/setup";
 import { type CloneApi, cloneApi } from "../../lib/setup-actions/api";
 import type { CloneDraft } from "../../lib/setup-actions/clone";
-import { leaveGhost } from "../../lib/tour/handover";
 import type { WorkspaceStore } from "../../lib/workspace";
 import { projectName } from "../chat/ChatList";
 import { phoneReady, SetupPhone } from "../mobile/SetupPhone";
@@ -282,8 +281,7 @@ export function Onboarding({
       // A window that is hidden meanwhile draws nothing, and nobody waits for it.
       pause(FOLD_MS * 2),
     ]).then(() => {
-      const place = flown.current?.place();
-      if (place) leaveGhost(place);
+      flown.current?.leave();
       onDone();
     });
   }, [completed, cinematic, reduced, onDone]);
