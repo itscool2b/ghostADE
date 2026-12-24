@@ -182,12 +182,20 @@ async function inspect(engine, launcher) {
     assert.equal(opened.sent("changes-panel").fill, "none", `${engine}: and no way stays behind`);
 
     // The sidebar folds beside it: the chat's half goes, and the pane keeps its place.
+    const sidebar = async () => (await beside.page.locator(".chat-sidebar").boundingBox()).width;
+    const unfoldedWidth = await sidebar();
     const folded = await beside.act(fold, [...column, "chat-header-who", "chat-sidebar-toggle"]);
-    assert.ok(folded.sent("chat-header-who").x > 180, `${engine}: the title goes the whole way`);
+    // As far as the sidebar gives way: a folded one is wider on a Mac, and WebKit here counts as one.
+    const way = unfoldedWidth - (await sidebar());
+    assert.ok(way > 150, `${engine}: the sidebar folds by ${way}`);
+    assert.ok(
+      near(folded.sent("chat-header-who").x, way),
+      `${engine}: the title goes ${folded.sent("chat-header-who").x} of ${way}`,
+    );
     assert.equal(folded.sent("changes-panel"), undefined, `${engine}: the pane stays`);
     assert.equal(folded.sent("chat-rail")?.seen, false, `${engine}: the rail fades in`);
     const unfolded = await beside.act(fold, [...column, "chat-header-who", "chat-sidebar-toggle"]);
-    assert.ok(unfolded.sent("chat-header-who").x < -180, `${engine}: and back`);
+    assert.ok(near(unfolded.sent("chat-header-who").x, -way), `${engine}: and back`);
     assert.equal(unfolded.sent("chat-project-scroll")?.seen, false, `${engine}: the list fades in`);
     // Closing, the pane is gone at once and the column takes its room back.
     const closed = await beside.act(changes, column);
