@@ -324,7 +324,7 @@ const SURFACES = [
     steps: async (page) => {
       await page.getByTestId("tour-topic-tools").click();
       await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
-      await page.locator('[data-testid="tour-wing"][data-settled]').waitFor();
+      await page.locator('[data-testid="tour-ghost"]:not([data-flying])').waitFor();
     },
   },
   ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),
