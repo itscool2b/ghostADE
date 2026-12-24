@@ -13,7 +13,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 2. White is white and dark is near black. Nothing is grey to look soft.
 3. Ink speaks and ink acts: words, and the button that acts, are ink. The ghost's blue marks what is chosen, what is on, what is going on, and Send.
 4. One typeface, Timeless Sans. Code and machine text are Geist Mono.
-5. Everything is flat. No glow, no halo, no blur, no texture, and no gradient but an edge that fades out what scrolls under it. Depth is a hairline, a step of tone and, in light, a small shadow under what floats.
+5. Everything is flat. No glow and no halo, ever, and no blur, texture or gradient on a surface: only an edge may fade what scrolls under it, and only the words of work that goes on have a light run over them. The one glass is the dark window's own material, behind the sidebar. Depth is a hairline, a step of tone and, in light, a small shadow under what floats.
 6. A heading stands alone. Nothing is ever written above it.
 7. What moves changes its place, its size or its opacity, takes the shared times and easings, and stands still where motion is not wanted.
 8. Every surface is made of the shared tokens and the shared parts, and is organised as [the Ghost standard](#the-ghost-standard) says.
@@ -69,7 +69,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
-| 24 December | Nothing on it is black, and every picture of the app is light. |
+| 24 December | No picture on it is dark, and nothing stands on black. |
 | 24 December | Big fields of blue are few: the opening, the phone and the close. |
 | 24 December | No part is taller than one window. Cards in a row are one set. |
 | 24 December | Nothing dense fades over something dense. |
@@ -342,7 +342,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 ### The rules of the page
 
 - **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 24px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
-- **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. Nothing is black, and no picture is dark. The one thing drawn with a sheen is the metal edge of the phone.
+- **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
 - **Heavy headings.** Statements are solid ink at 650 (`--s-heavy`), tight, sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
 - **One window a part.** Every part fits a window of 1142 by 1272, and very nearly one of 1440 by 900.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
@@ -412,7 +412,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 
 ## Motion and accessibility
 
-- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves. Three things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, and in the website's film the uncovering of letters, lines and a panel that unrolls.
+- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.

@@ -1,6 +1,6 @@
 # Reference audit
 
-What was read in other products, and what was taken from each. What Ghost looks like is in [visual-language.md](visual-language.md), which is the authority; this file says where it came from. References that no longer set anything are in [reference-history.md](reference-history.md).
+What was read in other products, and what was taken from each. What Ghost looks like is in [visual-language.md](visual-language.md), which is the authority; this file says where it came from, and the [record of 24 December 2026](checkpoint-2026-12-24-rebrand.md) what was built. References that no longer set anything are in [reference-history.md](reference-history.md).
 
 | For | Its references |
 | --- | --- |
