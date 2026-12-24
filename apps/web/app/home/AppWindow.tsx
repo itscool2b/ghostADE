@@ -88,6 +88,9 @@ function Sidebar({ working }: { working: boolean }) {
         <span className="app-new">
           <Glyph name="compose" />
           New chat
+          <span className="app-keys">
+            <Glyph name="command" />N
+          </span>
         </span>
         <span className="app-find">
           <Glyph name="search" />
@@ -121,8 +124,9 @@ function Sidebar({ working }: { working: boolean }) {
       {PROJECTS.map(({ name, chats }) => (
         <div className="app-project" key={name}>
           <p className="app-nav app-folder">
-            <Glyph name="folder" />
+            <Glyph name="open" />
             {name}
+            <Glyph name="chevron" />
           </p>
           {chats.map(({ title, agent, state }) => (
             <p className="app-chat" key={title} data-open={state === "open" ? "" : undefined}>

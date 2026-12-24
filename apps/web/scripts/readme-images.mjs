@@ -3,7 +3,8 @@
  * product-images.mjs does for the website (studio.mjs), in Ghost's own theme, light and dark. GitHub
  * shows the one that matches the reader's appearance (<picture> in README.md).
  *
- * - hero: the window at work: its chats, one of them, and the page that chat is about.
+ * - hero: the home page's opening in miniature (opening.mjs): the window at work, with its chats, one
+ *   of them, and the page that chat is about, rising from the ghost's blue, the ghost half out of it.
  * - menu: the model menu with Plan and build open.
  * - plan: a plan waiting for review, offering Accept and build with.
  * - ghost.svg: the logo, in its own blue on either page.
@@ -23,6 +24,7 @@ import {
   LOGO_VIEWBOX,
   logoSvg,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
+import { appWindow, opening } from "./opening.mjs";
 import { keep, launch, open, preview, rename, rest, root, sitting } from "./studio.mjs";
 
 const { values } = parseArgs({ options: { server: { type: "string" }, out: { type: "string" } } });
@@ -51,26 +53,14 @@ async function write(name, photograph, options) {
   console.log(`${name}: ${await keep(resolve(out, name), photograph, options)} bytes`);
 }
 
-/**
- * The film's day (film.mjs), its page open beside the chat. GitHub shows it some 840 px wide, so
- * the window is as narrow as it can be with every name whole: for that the chat takes a little
- * of the page's room.
- */
+/** GitHub shows it some 840 points wide, whatever color its page has. */
 async function hero(appearance) {
-  const page = await sitting(browser, { width: 1280, height: 800 }, appearance);
-  await open(page, `${url}/?preview=film&theme=${appearance}&palette=aura`);
-  await page.getByTestId("chat-browser").click();
-  await page.locator("iframe[data-fixture-page]").waitFor();
-  const divider = await page.locator("hr.browser-resizer").boundingBox();
-  const [x, y] = [divider.x + divider.width / 2, 400];
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 70, y, { steps: 4 });
-  await page.mouse.up();
-  await page.waitForTimeout(800);
-  await rest(page);
-  await write(`hero-${appearance}.webp`, await page.screenshot(), { radius: 14, appearance });
-  await page.context().close();
+  const wide = 1200;
+  const app = await appWindow(browser, url, { appearance, wide });
+  await write(
+    `hero-${appearance}.webp`,
+    await opening(browser, { app, appearance, wide, width: 1280 }),
+  );
 }
 
 async function menu(appearance) {

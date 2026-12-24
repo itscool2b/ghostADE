@@ -186,10 +186,7 @@
   fill: currentColor;
 }
 .app-send[data-idle] {
-  background: var(--m-rim-strong);
-}
-.ui .app-send[data-idle] .glyph {
-  color: var(--m-fg-3);
+  background: var(--m-selected);
 }
 
 /* -------------------------------------------------------- the whole window: three panes on one */
@@ -252,6 +249,14 @@
   box-shadow: inset 0 0 0 1px var(--m-rim);
   font-weight: 500;
 }
+.app-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: var(--m-fg-3);
+  font-size: 12px;
+}
 .app-find {
   display: grid;
   place-items: center;
@@ -261,7 +266,7 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--m-rim-strong);
 }
-.ui :is(.app-new, .app-find) .glyph {
+.ui :is(.app-new, .app-find) > .glyph {
   color: var(--m-ink);
 }
 .app-nav,
@@ -302,7 +307,9 @@
   color: var(--m-blue);
   font-weight: inherit;
 }
-.app-label .glyph {
+.app-keys .glyph,
+.app-label .glyph,
+.app-folder .glyph:last-child {
   width: 12px;
   height: 12px;
   stroke-width: 1.6;
@@ -335,6 +342,9 @@
 }
 .app-folder {
   font-weight: 500;
+}
+.app-folder .glyph:last-child {
+  margin-left: -4px;
 }
 .app-chat {
   position: relative;
@@ -505,7 +515,7 @@
   margin-top: 12px;
   padding: 0 14px 0 12px;
   border-radius: 14px;
-  background: var(--m-code);
+  box-shadow: inset 0 0 0 1px var(--m-line);
   white-space: nowrap;
 }
 .app-changed b,
@@ -847,6 +857,7 @@
     --edge: 6px;
     display: block;
     border-radius: 20px;
+    box-shadow: var(--m-pop);
   }
   .app-side,
   .app .app-where {

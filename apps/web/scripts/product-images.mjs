@@ -6,30 +6,23 @@
  *   (home/Agents.tsx), public/product/agents. All are chats of one workspace
  *   (apps/desktop/src/dev/agentWindowsPreview.tsx) and each shows something else: a finished answer,
  *   a plan, an edit, a permission, the terminal, a diagram, waiting messages, a question, a table.
- *   For any agent that speaks ACP it is Ghost's own theme and the menu that hands a chat from one
- *   agent to another. Each is taken at the two widths the page picks from.
+ *   Each is taken at the two widths the page picks from.
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
  *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
- *   page's opening in miniature: the lockup, the statement with its ghost, and under them the
- *   window, cut off by the card's foot.
+ *   page's opening in miniature (opening.mjs): the statement, the ghost half out of its blue, and
+ *   the app's window rising from it, cut off by the card's foot.
  *
  * Usage: node apps/web/scripts/product-images.mjs [--server http://127.0.0.1:1427]
  *   [--only film|agents|og] [--out folder]
  * Without --server it starts the desktop's Vite on 127.0.0.1:1427 (strictPort) and stops it after.
  * --out writes everything into another folder instead, to look at.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
-import {
-  LOGO_COLOR,
-  LOGO_PATH,
-  LOGO_VIEWBOX,
-  WORDMARK_PATH,
-  WORDMARK_WIDTH,
-} from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { film } from "./film.mjs";
+import { appWindow, opening } from "./opening.mjs";
 import {
   DENSITY,
   keep,
@@ -73,7 +66,6 @@ const AGENTS = [
   ["pi", "pi", "pi"],
   ["oh-my-pi", "oh_my_pi", "omp"],
   ["hermes", "hermes", "hermes"],
-  ["generic", "aura", "any", offered],
 ];
 
 const { url, stop } =
@@ -107,9 +99,8 @@ async function agents() {
       );
       await stage?.(page);
       await rest(page);
-      // Ghost's own theme is the base palette, which the root leaves unnamed.
-      const worn = palette === "aura" ? ":not([data-palette])" : `[data-palette="${palette}"]`;
-      await page.locator(`html${worn}[data-theme="light"]`).waitFor({ state: "attached" });
+      const worn = `html[data-palette="${palette}"][data-theme="light"]`;
+      await page.locator(worn).waitFor({ state: "attached" });
       const at = await photographer(page);
       for (const density of SHARP) {
         const name = `${agent}-${WINDOW.width * density}.webp`;
@@ -135,55 +126,10 @@ async function serving(page) {
   for (let step = 0; step < 3; step++) await edge.press("ArrowDown");
   await page.waitForTimeout(700);
 }
-/** The menu of the agents this chat can go on with. */
-async function offered(page) {
-  await page.getByTestId("agent-pill").click();
-  await page.getByTestId("agent-pill-choice").first().waitFor();
-  await page.waitForTimeout(700);
-}
-
-/**
- * The cards a link is shown with: the home page's opening in miniature, white, with the app's own
- * window under the statement: the film's day, its page open beside the chat, in light. The colors
- * are the site's own tokens, the letters its own face.
- */
+/** The cards a link is shown with. */
 async function cards() {
-  const window = await sitting(browser, { width: 1440, height: 900 }, "light");
-  await open(window, `${url}/?preview=film&theme=light&palette=aura`);
-  await window.getByTestId("chat-browser").click();
-  await window.locator("iframe[data-fixture-page]").waitFor();
-  await window.waitForTimeout(800);
-  await rest(window);
-  const app = (await window.screenshot()).toString("base64");
-  await window.context().close();
-
-  const font = await readFile(
-    resolve(root, "packages/ui/src/fonts/timeless-sans/timeless-sans-latin.woff2"),
-  );
-  const [tokens] = (await readFile(resolve(web, "app/styles/base.css"), "utf8")).match(
-    /:root \{[^}]*\}/,
-  );
-  const [vw, vh] = LOGO_VIEWBOX;
-  const ghost = (className) =>
-    `<svg class="${className}" viewBox="0 0 ${vw} ${vh}"><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    ${tokens}
-    @font-face { font-family: "Timeless Sans"; font-weight: 100 900; src: url(data:font/woff2;base64,${font.toString("base64")}) format("woff2"); font-feature-settings: "ss01", "ss05", "ss06", "ss07"; }
-    html, body { margin: 0; }
-    body { box-sizing: border-box; width: 100vw; height: 100vh; overflow: hidden; background: var(--s-bg); color: var(--s-ink); font-family: "Timeless Sans", sans-serif; text-align: center; }
-    svg { display: inline-block; }
-    header { display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 44px; }
-    .mark { width: 50px; height: ${((50 * vh) / vw).toFixed(2)}px; }
-    .word { height: 27px; }
-    h1 { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 34px 0 0; font-weight: 500; font-size: 76px; line-height: 84px; font-variation-settings: "STYL" 100; letter-spacing: -0.034em; white-space: nowrap; }
-    .set { flex: none; width: 104px; height: ${((104 * vh) / vw).toFixed(2)}px; }
-    figure { width: 1040px; margin: 46px auto 0; }
-    figure img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: var(--m-float); }
-  </style></head><body>
-    <header>${ghost("mark")}<svg class="word" viewBox="0 -855 ${WORDMARK_WIDTH} 1000"><path fill="currentColor" d="${WORDMARK_PATH}"/></svg></header>
-    <h1>Many agents.${ghost("set")}One window.</h1>
-    <figure><img src="data:image/png;base64,${app}" alt=""></figure>
-  </body></html>`;
+  const [width, wide] = [1200, 1120];
+  const app = await appWindow(browser, url, { appearance: "light", wide });
   for (const [path, height] of [
     [values.out ? resolve(product, "og.jpg") : resolve(web, "public/og.jpg"), 630],
     [
@@ -193,19 +139,20 @@ async function cards() {
       600,
     ],
   ]) {
-    const page = await sitting(browser, { width: 1200, height }, "light");
-    await page.setContent(html);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all([...document.images].map((image) => image.decode()));
+    const picture = await opening(browser, {
+      app,
+      appearance: "light",
+      wide,
+      width,
+      height,
+      statement: ["Many agents.", "One window."],
     });
     // What reads these takes JPEG. Its color is kept at every dot, so small letters stay clean.
-    const card = await sharp(await page.screenshot())
+    const card = await sharp(picture)
       .jpeg({ quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true })
       .toBuffer();
     await mkdir(resolve(path, ".."), { recursive: true });
     await writeFile(path, card);
-    console.log(`${basename(path)}: ${1200 * DENSITY}x${height * DENSITY}, ${card.length} bytes`);
-    await page.context().close();
+    console.log(`${basename(path)}: ${width * DENSITY}x${height * DENSITY}, ${card.length} bytes`);
   }
 }

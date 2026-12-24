@@ -138,6 +138,7 @@ export async function rename(page) {
 /**
  * Writes a photograph as WebP, dot for dot. With a `radius` (in points) its corners are cut out,
  * so whatever page it lies on shows round them, and its edge has the hairline of its appearance.
+ * Where a picture has no ground of its own, it keeps none.
  */
 export async function keep(file, photograph, { radius, appearance } = {}) {
   await mkdir(dirname(file), { recursive: true });
@@ -161,7 +162,7 @@ export async function keep(file, photograph, { radius, appearance } = {}) {
         .png()
         .toBuffer(),
     );
-  } else picture = picture.removeAlpha();
+  } else if ((await picture.stats()).isOpaque) picture = picture.removeAlpha();
   const bytes = await picture.webp({ lossless: true, effort: 6 }).toBuffer();
   await writeFile(file, bytes);
   return bytes.length;

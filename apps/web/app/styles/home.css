@@ -142,7 +142,7 @@
   --out: 0 -16%;
   --lean: 0deg;
   position: absolute;
-  left: 82%;
+  left: min(82%, 50% + 600px);
   bottom: 100%;
   width: var(--size);
   margin-left: calc(var(--size) / -2);
@@ -161,11 +161,11 @@
   translate: var(--out);
 }
 .hero-ghost[data-at="west"] {
-  left: 18%;
+  left: max(18%, 50% - 600px);
 }
 /* As far over as leaves its ribbon room. */
 .hero-ghost[data-at="far"] {
-  left: min(91%, 100% - 0.7 * var(--size));
+  left: min(91%, 50% + 760px, 100% - 0.7 * var(--size));
 }
 .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
   --down: -112% 0;
