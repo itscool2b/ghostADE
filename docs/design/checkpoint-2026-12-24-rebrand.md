@@ -14,14 +14,18 @@ How Ghost was rebuilt round its light blue ghost: what was asked for, what chang
 
 ## What changed
 
-- **One mark, one source.** The logo sheet was traced into `logoPaths.ts`. The app's icons, the tray, the favicons, the link cards, the README and the wordmark are all drawn from it. The wing is gone from every one of them.
+- **One mark, one source.** The logo sheet was traced into `logoPaths.ts`. The app's icons, the tray, the installer, the favicons, the link cards, the README and the wordmark are all drawn from it, each for the size it is seen at. The wing is gone from every one of them.
 - **The ghost is alive.** One component, on the site and in the app: it floats, blinks, looks at the pointer, leans as it flies, cheers when work is finished, twirls in a ribbon, and pops out of the air and back in. It has its place on the start screen, in New chat, at the foot of the sidebar, in setup and the tour, on the error page and in every drawing of an empty page.
 - **Light is white.** Window, panes and menus are white and opaque up to the title bar. Blue is where it says something: what is chosen, what is on, what is going on, Send. Every other theme's light look was cut again on the same plan.
 - **Dark is near black and neutral**, with its glass.
 - **One typeface.** Timeless Sans took the place of Geist and of the serif.
 - **Things move as one set.** What is chosen slides to the next choice, menus grow out of their button, and a change of appearance opens over the window as a circle from the hand. The window waits for its page, so neither a white nor a black frame comes first.
+- **Setup** is four steps on the window's own ground. The ghost draws itself, flies into the greeting, and from then on stands in a picture that grows with the answers: the agents found fly in round it, and a line runs in for each thing that is joined.
+- **The tour** was built again. The ghost flies from one control to the next behind a light, each card plays a small scene of the app at work, and eight stops are tried on the real control without sending or starting anything. Chapters go on where they were left. What a profile had seen before still counts.
+- **What's new** opens on a picture of the new look, offers it in one click to a profile on another theme, and gives the earlier theme back as easily.
 - **Defaults.** A new profile opens in the Ghost theme and follows the system. One that still wore Gruvbox Dark, the default since 16 December, moves to Ghost once and stays dark. A theme somebody chose stays theirs.
 - **Annotate** has keys of its own. Escape closes the note, then Annotate, and never reaches the agent. A page gets the keyboard only when the person began in it.
+- **The iPhone app** has the same ghost, alive, the same drawings, colours and type, generated from the same sources, and an icon in white, near black and one tint.
 - **The website** was started again: white, three fields of blue, one neutral ground, every part in one window. It has a new opening, nine agents in one row of windows, stories told in chapters, a whole phone, a film of one working day in the app, a library of twelve things, privacy, questions, and a close with a crowd of ghosts. The theme wall, the Games part and the list of what shipped were built in white first and then taken out.
 - **Pictures.** Every picture of the app was taken again, in light, saved without loss and at the density a screen needs. The film is cut from the running app and compared with it dot for dot.
 
@@ -39,6 +43,7 @@ The Terms, the Privacy Policy and the verified notices were not touched.
 - **What is chosen could not be as blue as wanted.** On the open chat's row the small grey words under the wash fall below 4.5:1 above 13% in Ghost's dark and 10% in the other themes, so there the wash stops, and the edge says the rest.
 - **At 16 pixels the ghost had one eye.** Every icon was one large drawing made smaller, and the two eyes ran into one grey mark in a tab, a taskbar and the tray. Each size has a drawing of its own now, on whole pixels (`packages/ui/scripts/icon.mts`), and a test fails when a file is not what the script draws.
 - **The chat covered the notifications.** The sidebar had become a layer of its own, so what opens from its foot over the chat was cut off at its edge and could not be pressed there. The layer is the list's now, and every menu and popover was opened before and after to look for another.
+- **A small ghost laid out the whole page.** A living ghost that is itself the item of a grid or a flex box has the page laid out again with every one of its frames, at several times the cost: on the start screen, in setup and on the site. It stands in a plain box everywhere now.
 - **The site promised an agent the app cannot run.** It and the README said "any agent that speaks ACP", but the app has a fixed list of nine. The sentence is gone.
 
 ## How it was looked at

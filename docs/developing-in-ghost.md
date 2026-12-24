@@ -191,9 +191,11 @@ on a first launch and 8 ms on the next, and the work moved after startup takes a
 The ghost flies from its place at the sidebar's foot to each control, and a card beside the control
 shows a small moving scene of what it does. A first visit is offered five stops: projects, New chat,
 choosing an agent, a first prompt and Search. After them come three chapters, Agents, Tools and
-Organizing, and each remembers how far it was walked. Take the tour, in Settings under General and
-in the command palette, opens the list of chapters with the introduction in it. Escape ends a
-flight. Under reduced motion the ghost stands beside each control at once and the scenes are still.
+Organizing, and each goes on where it was left. Take the tour, in Settings under General and in the
+command palette, opens the list of chapters with the introduction in it. The window stays usable
+under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
+wherever nothing else wants the key. Under reduced motion the ghost stands beside each control at
+once and the scenes are still.
 
 **Every feature with a UI adds its stop to the tour in the same pull request** (owner,
 22 November 2026).
@@ -212,11 +214,15 @@ flight. Under reduced motion the ghost stands beside each control at once and th
 4. Where doing the thing is safe, ask for it: `try` holds the words, and
    `components/tour/tries.ts` what counts as done and what is put back after. The tour never
    presses anything for the person. Nothing it asks for may send a message, start an agent or
-   change something somebody made, and Next always goes on without it.
+   change something somebody made, and Next always goes on without it. Where the real press would
+   do more than show, it is rehearsed: Enter in the first prompt sends nothing, and Terminal opens
+   on a line that says the agent's own interface was not started (`TerminalRehearsal.tsx`).
 
-Answering the offer, with yes or no, marks its stops as seen. A profile that has taken the tour
-gets a short offer for new stops. An experiment waits for its switch, and stops in a chat wait for
-a chat. Controls that a particular chat lacks, such as Run, are passed over.
+What a profile has seen is saved. A flight walked to its end counts the stops it reached and those
+it had to pass. Not now, or ending a flight early, counts all of them, so nobody who said no is
+asked again. A stop added later is new to everybody and is offered alone. An experiment waits for
+its switch, and stops in a chat wait for a chat. Controls that a particular chat lacks, such as Run,
+are passed over and left out of the count.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
 `node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) flies every stop against
@@ -224,14 +230,16 @@ A control that should not have a stop gets a line in `NOT_TOURED` in the same fi
 or when a control of the sidebar or of the chat's header has neither a stop nor a reason. A new
 surface that should be held to the same rule is added to that check's list of controls.
 
-How it is built: `components/tour/Tour.tsx` walks the stops and holds the card, and
-`components/tour/stage.ts` draws the mist, the ghost's trail and the ring round the control.
-`lib/tour/stand.ts` is where the ghost and the card stand, tested without a window; how the ghost
-flies is the design system's (`flightPose` in `packages/ui`). The stops a profile has seen are
-`tour_seen` in its setup preferences (`crates/ghost-core/src/onboarding.rs`), which accepts only
-stop names and only ever grows. How far a chapter was walked is kept on the computer
-(`lib/tour/progress.ts`). Setup hands the ghost to the tour where it last stood
-(`lib/tour/handover.ts`).
+How it is built, in `components/tour/`: `useTour.ts` says when the tour is offered, what a flight
+brings up in the window and what its end puts back. `Tour.tsx` holds the offer, the chapters and the
+layer over the window, `Flight.tsx` goes from stop to stop, and `StopCard.tsx` is a stop's card.
+`stage.ts` moves the light, the ghost and the card together, a frame at a time, and `sight.ts` reads
+where a control is and what it has opened. `lib/tour/stand.ts` is where the ghost and the card
+stand, tested without a window; how the ghost flies is the design system's (`ghostFlier` in
+`packages/ui`). The stops a profile has seen are `tour_seen` in its setup preferences
+(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. How far
+each chapter was walked is kept on the computer, for each profile (`lib/tour/progress.ts`). Setup
+hands the ghost to the tour where it last stood (`lib/tour/handover.ts`).
 
 ## Looks
 
