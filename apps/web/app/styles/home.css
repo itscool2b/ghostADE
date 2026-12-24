@@ -1,8 +1,8 @@
 /*
- * The home page. White, one ghost, large serif statements and a lot of air; the painted sky at the
- * opening and at the close only. Every part is whole in the printed page. What follows the scroll
- * runs on the browser's own scroll timelines, off the main thread; without them, without scripts or
- * under reduced motion a part simply stands finished.
+ * The home page. White, one flat blue ghost, large, plain statements and a lot of air. Every part is
+ * whole in the printed page. What follows the scroll runs on the browser's own scroll timelines, off
+ * the main thread; without them, without scripts or under reduced motion a part simply stands
+ * finished.
  */
 .home {
   position: relative;
@@ -21,74 +21,38 @@
 }
 /* ------------------------------------------------------------------------------ the opening */
 
-/* The painting covers its box and is held by the middle of its top edge (sky-drift.ts). */
-.sky {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: linear-gradient(var(--s-chosen), var(--s-bg));
-}
-.sky img,
-.sky canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 0;
-}
-/* Whatever shape the box has, its foot is the page's white. */
-.sky::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 22%;
-  background: linear-gradient(rgb(var(--s-page-k) / 0), var(--s-bg) 92%);
-}
-.sky canvas {
-  opacity: 0;
-}
-.sky canvas[data-drifting] {
-  opacity: 1;
-  transition: opacity 1400ms var(--s-swift);
-}
-
 .hero {
-  position: relative;
-  isolation: isolate;
-  overflow: clip;
-  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-10), 7.4vh, var(--sp-24)));
+  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 4.6vh, var(--sp-20)));
   text-align: center;
 }
-.hero > .sky {
-  z-index: -1;
-}
-.hero-copy {
-  position: relative;
-}
+/* One line across the page: a half of the statement, the ghost, and the other half. */
 .hero-title {
+  /* How far each half stands from the ghost, and how close to the other it starts. */
+  --room: 0.36em;
+  --shut: 1.46em 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--room);
   font-family: var(--s-display);
   font-size: var(--t-9);
   line-height: var(--l-9);
-  font-weight: 400;
-  letter-spacing: -0.04em;
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-9);
 }
-.hero-title .word-in {
-  overflow-wrap: normal;
+.hero-half {
+  flex: none;
+  white-space: nowrap;
+  /* The letters are centred by eye: what hangs under the line weighs less than what stands on it. */
+  transform: translateY(-0.04em);
 }
-/* The ghost is set between two words, as tall as the letters and a little over. */
+.hero-ghost ~ .hero-half {
+  --shut: -1.46em 0;
+}
 .hero-ghost {
-  /* Its room in the line: a word's space before it, and hardly any after its round back. */
-  --room: 0 0.06em 0 0.24em;
-  display: inline-block;
-  width: 0.94em;
-  margin: var(--room);
-  vertical-align: -0.19em;
-}
-.hero-left,
-.hero-right {
-  display: inline-block;
+  flex: none;
+  width: 2.5em;
 }
 /* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
 .byo {
@@ -100,7 +64,7 @@
   color: var(--s-soft);
   font-size: var(--t-5);
   line-height: var(--l-5);
-  letter-spacing: -0.02em;
+  letter-spacing: var(--s-tracking);
 }
 .byo-slot {
   display: inline-block;
@@ -162,42 +126,17 @@
   max-width: 1180px;
   margin-top: var(--sp-8);
 }
-/* The bank of cloud the window stands in, in front of it. */
-.hero-cloud {
-  position: relative;
-  z-index: 1;
-  display: block;
-  margin-top: -10.4vw;
-  pointer-events: none;
-}
-/* Its foot is the page's white, to the pixel. */
-.hero-cloud::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 34%;
-  background: linear-gradient(rgb(var(--s-page-k) / 0), var(--s-bg) 94%);
-}
-.hero-cloud img {
-  display: block;
-  width: 100%;
-  max-width: none;
-  height: auto;
-}
 @media (prefers-reduced-motion: no-preference) {
   /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
   .hero-title .word-in {
     animation: word-in 1200ms var(--s-out) calc(var(--w) * 90ms + 60ms) backwards;
   }
-  /* The ghost comes down out of the cloud and settles between the words it parts. */
+  /* The statement stands as one sentence until the ghost comes down into it and parts it. */
+  .hero-half {
+    animation: hero-half 1300ms var(--s-expo) 560ms backwards;
+  }
   .hero-ghost > .g-ghost {
-    animation: hero-ghost 1500ms var(--s-expo) 380ms backwards;
-  }
-  .hero-left {
-    animation: hero-left 1100ms var(--s-expo) 520ms backwards;
-  }
-  .hero-right {
-    animation: hero-right 1100ms var(--s-expo) 520ms backwards;
+    animation: hero-ghost 1500ms var(--s-expo) 480ms backwards;
   }
   .hero :is(.byo, .hero-actions, .announcement) {
     animation: hero-rise 1000ms var(--s-expo) 620ms backwards;
@@ -225,20 +164,15 @@
 @keyframes hero-ghost {
   from {
     opacity: 0;
-    transform: translate(1.6em, -1.5em) rotate(16deg) scale(0.7);
+    transform: translate(18%, -64%) rotate(18deg) scale(0.62);
   }
-  30% {
+  26% {
     opacity: 1;
   }
 }
-@keyframes hero-left {
+@keyframes hero-half {
   from {
-    transform: translateX(0.72em);
-  }
-}
-@keyframes hero-right {
-  from {
-    transform: translateX(-0.72em);
+    translate: var(--shut);
   }
 }
 @keyframes hero-rise {
@@ -268,10 +202,22 @@
     translate: 0 -0.7em;
   }
 }
+/*
+ * On a phone the halves are a line each with the ghost between them, and the longer one, 5.6em of
+ * letters, runs from one edge of the column to the other.
+ */
 @media (max-width: 767px) {
-  .hero-cloud {
-    margin-top: -17vw;
-    margin-inline: -22%;
+  .hero-title {
+    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.65, 104px);
+    --room: 0.24em;
+    --shut: 0 1.2em;
+    flex-direction: column;
+  }
+  .hero-ghost ~ .hero-half {
+    --shut: 0 -1.2em;
+  }
+  .hero-ghost {
+    width: 3em;
   }
 }
 @media (max-width: 479px) {

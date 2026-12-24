@@ -1,11 +1,10 @@
 /*
  * onghost.dev. See docs/design/visual-language.md, Website composition.
- * The page is white, with one light blue ghost and large serif statements. Its colours are the
+ * The page is white, with one light blue ghost and large, plain statements. Its colours are the
  * desktop's own light theme (packages/ui, tokens.css), so the page and the app it shows are one
  * thing. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r* corners and
- * --d-* duration; --m-* is the app where it is drawn on the page. The painted sky stands twice,
- * at the opening and at the close; everything between is plain white. Nothing glows, and nothing
- * rests blurred.
+ * --d-* duration; --m-* is the app where it is drawn on the page. Nothing is painted behind
+ * anything, the ghost is always the flat logo, nothing glows, and nothing rests blurred.
  */
 
 /*
@@ -13,37 +12,20 @@
  * breaks where it will and nothing moves when they do.
  */
 @font-face {
-  font-family: "Geist Fallback";
+  font-family: "Stand-in";
   src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
-  size-adjust: 102.2%;
-  ascent-override: 98.3%;
-  descent-override: 28.9%;
+  size-adjust: 102.7%;
+  ascent-override: 93.7%;
+  descent-override: 24.2%;
   line-gap-override: 0%;
-}
-@font-face {
-  font-family: "Source Serif Fallback";
-  src: local("Georgia");
-  size-adjust: 91.1%;
-  ascent-override: 113.7%;
-  descent-override: 36.8%;
-  line-gap-override: 0%;
-}
-@font-face {
-  font-family: "Source Serif Fallback 2";
-  src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Liberation Serif");
-  size-adjust: 99.7%;
-  ascent-override: 103.9%;
-  descent-override: 33.6%;
-  line-gap-override: 0%;
+  /* The letters the page is written in. Any other script goes on to Geist. */
+  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2318;
 }
 
 :root {
   --g-sans:
-    "Geist Variable", "Geist Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
-  --g-display:
-    "Source Serif 4 Variable", "Source Serif 4", "Source Serif Fallback", "Source Serif Fallback 2",
-    Georgia, "Times New Roman", serif;
+    "Timeless Sans", "Stand-in", "Geist Variable", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
   /* The page, a card a step off it, a panel inside a card, and what is raised over the page. */
   --s-bg: #ffffff;
   --s-card: #f7fafe;
@@ -87,11 +69,17 @@
   --s-night-line: rgb(255 255 255 / 0.12);
   --s-night-hover: rgb(255 255 255 / 0.1);
 
-  /* The serif, set large; Geist, for everything that is read or pressed. */
+  /*
+   * One face, as at Aside. A statement is its Sans cut at 500, tighter the larger it is set; what is
+   * read or pressed is its Grotesk.
+   */
   --s-display: var(--g-display);
-  --s-display-tracking: -0.032em;
-  --s-serif-tight: -0.022em;
-  --s-tracking: -0.014em;
+  --s-cut: var(--g-cut-statement);
+  --s-tracking-9: -0.042em;
+  --s-tracking-8: -0.038em;
+  --s-tracking-7: -0.034em;
+  --s-tracking-6: -0.024em;
+  --s-tracking: -0.012em;
 
   /*
    * The app drawn on the page, in Ghost light: each the desktop's own token, which static.test.mjs
@@ -182,14 +170,14 @@
   --l-4: 28px;
   --t-5: 22px;
   --l-5: 30px;
-  --t-6: clamp(26px, 2.5vw, 34px);
+  --t-6: clamp(24px, 2.2vw, 30px);
   --l-6: 1.16;
-  --t-7: clamp(38px, 4.4vw, 60px);
-  --l-7: 1.06;
-  --t-8: clamp(40px, 5.6vw, 84px);
-  --l-8: 1.03;
-  /* On a phone it is as wide as two lines allow. */
-  --t-9: min(13.6vw, max(52px, 7.6vw), 118px);
+  --t-7: clamp(34px, 3.8vw, 54px);
+  --l-7: 1.08;
+  --t-8: clamp(38px, 4.8vw, 74px);
+  --l-8: 1.05;
+  /* One line across the page with the ghost in it; on a phone, two as wide as they go. */
+  --t-9: min(6.2vw, 116px);
   --l-9: 1.02;
 
   /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
@@ -308,13 +296,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-body.site:not(:has(.admin-root)) {
-  font-feature-settings:
-    "calt" 0,
-    "rlig" 1,
-    "ss11" 1;
-}
-
 :where(h1, h2, h3, p, ul, ol, figure, dl, dd, blockquote) {
   margin: 0;
 }
@@ -398,8 +379,8 @@ svg {
 /* --------------------------------------------------------------------------- typography */
 
 /*
- * A statement is the serif, set large and light, in one ink; it stands on its own, with no label
- * above it. A second sentence takes its own line (.title-line).
+ * A statement is set large, in one ink and one weight; it stands on its own, with no label above
+ * it. A second sentence takes its own line (.title-line).
  */
 .title,
 .page-title {
@@ -407,14 +388,16 @@ svg {
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-8);
-  font-weight: 400;
-  letter-spacing: var(--s-display-tracking);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-8);
   text-wrap: balance;
 }
 
 .page-title {
   font-size: var(--t-7);
   line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
 }
 
 .title-line,
@@ -429,8 +412,9 @@ svg {
   font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
-  font-weight: 400;
-  letter-spacing: var(--s-serif-tight);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
 }
 

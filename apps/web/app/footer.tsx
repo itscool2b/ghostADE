@@ -1,4 +1,4 @@
-import { Ghost } from "@ghost/ui/graphite";
+import { Ghost, Wordmark } from "@ghost/ui/graphite";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
@@ -47,7 +47,9 @@ function Signature() {
       <span className="footer-ghost">
         <Ghost look />
       </span>
-      <span className="footer-name">Ghost ADE</span>
+      <span className="footer-name">
+        <Wordmark mark={false} />
+      </span>
     </a>
   );
 }

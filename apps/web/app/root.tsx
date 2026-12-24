@@ -10,8 +10,7 @@ import {
   useRouteError,
 } from "react-router";
 import "@ghost/ui/graphite.css";
-import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
-import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url";
+import face from "@ghost/ui/timeless-sans.woff2?url";
 import "./styles/index.css";
 import { BOOT_SCRIPT, Enhancements } from "./enhance";
 import { ErrorPage, FAILED_META, MISSING_META } from "./error-page";
@@ -19,7 +18,7 @@ import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
-const PREVIEW_ALT = "Many agents. One window. Ghost at work on a task, under a painted sky.";
+const PREVIEW_ALT = "Many agents. One window. Under it, Ghost at work on a task.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
@@ -54,20 +53,10 @@ export function Layout({ children }: { children: ReactNode }) {
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {!tool && <link rel="manifest" href="/manifest.json" />}
-        {/* The two faces of the page, asked for before the stylesheet names them: the statements'
-            and everything else's. */}
-        {tool
-          ? null
-          : [serif, sans].map((face) => (
-              <link
-                key={face}
-                rel="preload"
-                as="font"
-                type="font/woff2"
-                href={face}
-                crossOrigin="anonymous"
-              />
-            ))}
+        {/* The page's one face, asked for before the stylesheet names it. */}
+        {!tool && (
+          <link rel="preload" as="font" type="font/woff2" href={face} crossOrigin="anonymous" />
+        )}
         {/* Link previews: the opening of the home page in miniature (public/og.jpg, made by
             scripts/product-images.mjs); each page adds its own title, line and address (meta.ts). */}
         <meta property="og:site_name" content={SITE_NAME} />

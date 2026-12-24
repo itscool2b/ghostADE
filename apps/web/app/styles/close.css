@@ -1,39 +1,39 @@
 /*
- * The close (home/Close.tsx): the painted sky once more, and the agents gathering out of it into a
- * ring round the statement, where they go round like the hands of a clock. Along the foot a row of
- * ghosts looks out of the clouds. Every place in the ring is a turn of one point (--i), so it can be
- * drawn in to an oval on a narrow window without bending a mark.
+ * The close (home/Close.tsx): the agents gather into a ring round the statement, where they go round
+ * like the hands of a clock. Along the foot a row of ghosts looks over a ledge. Every place in the
+ * ring is a turn of one point (--i), so it can be drawn in to an oval on a narrow window without
+ * bending a mark.
  */
 .close {
-  --tall: clamp(600px, min(51vw, 84svh), 900px);
+  --tall: clamp(600px, min(58vw, 84svh), 920px);
   /* The ring's width for its height. */
   --oval: 1;
   --disc: 64px;
-  --sky: max(calc(var(--tall) + 2 * var(--sp-52)), 62vw);
+  /* A ghost along the foot, and the room over the ring and under it. */
+  --g: clamp(68px, 6.2vw, 132px);
+  --over: calc(var(--disc) / 2 + var(--sp-24));
+  --under: calc(var(--disc) / 2 + var(--sp-16) + var(--g));
   position: relative;
-  margin-top: calc(var(--s-section) - var(--sp-16));
+  margin-top: calc(var(--s-section) - var(--sp-24));
   /* A link to it lands with the ring in the middle of the window, under the bar. */
-  scroll-margin-top: calc(50svh - var(--sky) / 2 - var(--s-nav-h) - var(--sp-6));
+  scroll-margin-top: calc(50svh - var(--s-nav-h) / 2 - var(--sp-6) - var(--over) - var(--tall) / 2);
 }
-.close-sky {
+.close-stage {
   position: relative;
   isolation: isolate;
   display: grid;
-  place-items: center;
-  min-height: var(--sky);
+  justify-items: center;
+  padding-block: var(--over) var(--under);
+  border-bottom: 1px solid var(--s-line);
   overflow: clip;
   text-align: center;
 }
-.close-sky > .sky {
-  z-index: -1;
-}
-/* It comes out of the page's white as it goes back into it. */
-.close-sky > .sky::before {
+/* The agents come out of the page's white. */
+.close-stage::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
-  z-index: 1;
-  height: 16%;
+  height: var(--sp-24);
   background: linear-gradient(var(--s-bg) 6%, rgb(var(--s-page-k) / 0));
 }
 
@@ -48,8 +48,8 @@
   view-timeline: --close block;
 }
 .close-ghost {
-  width: clamp(72px, 8.4vw, 116px);
-  margin-bottom: var(--sp-5);
+  width: clamp(88px, 10vw, 156px);
+  margin-bottom: var(--sp-6);
 }
 .close-ring .title {
   max-width: 8em;
@@ -82,7 +82,7 @@
   height: 100%;
   overflow: visible;
   fill: none;
-  stroke: rgb(var(--s-page-k) / 0.85);
+  stroke: var(--s-ghost);
 }
 .ring-arm {
   rotate: calc(var(--i) * 36deg);
@@ -100,21 +100,12 @@
 }
 
 .crowd {
-  --g: clamp(68px, 6.2vw, 150px);
   position: absolute;
   inset: auto 0 0;
   display: flex;
   justify-content: center;
   gap: calc(var(--g) * 0.34);
   pointer-events: none;
-}
-/* They stand in the white at the sky's foot. */
-.crowd::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: calc(var(--g) * 0.62);
-  background: linear-gradient(rgb(var(--s-page-k) / 0), var(--s-bg) 88%);
 }
 .crowd-ghost {
   flex: none;
@@ -147,7 +138,7 @@
     transition: translate var(--d-rail) var(--s-spring) calc(var(--from) * 34ms);
   }
   /* A hand on the button, and they all come up to see, from the middle out. */
-  .close-sky:has(.btn-primary:is(:hover, :focus-visible)) .crowd-ghost {
+  .close-stage:has(.btn-primary:is(:hover, :focus-visible)) .crowd-ghost {
     translate: 0 calc(var(--h) * 1% - 34%);
   }
   .close:is([data-off]) :is(.ring-wheel, .ring-mark, .crowd-ghost svg),
@@ -194,7 +185,7 @@
   }
 }
 
-/* Every installer, under the sky. */
+/* Every installer, under the ledge. */
 .close .expand {
   margin-top: var(--sp-10);
 }

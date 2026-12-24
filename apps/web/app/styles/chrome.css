@@ -1,5 +1,5 @@
 /*
- * The bar and the foot. The bar is white; over the home page's painted sky it has no ground until
+ * The bar and the foot. The bar is white; at the head of the home page it has no line under it until
  * the page moves, and while the page is in its one dark part it wears the dark.
  */
 .site-nav {
@@ -22,7 +22,7 @@
   pointer-events: none;
 }
 
-.site-nav[data-sky] {
+.site-nav[data-bare] {
   margin-bottom: calc(-1 * var(--s-nav-h));
 }
 
@@ -36,7 +36,7 @@
   }
 }
 
-html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
+html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   opacity: 0;
 }
 
@@ -68,6 +68,7 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
 .nav-bar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
+  column-gap: var(--sp-4);
   height: 100%;
 }
 .nav-home,
@@ -296,13 +297,9 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
 }
 .footer-name {
   --t-9: var(--name);
+  display: flex;
   color: var(--s-ink);
   font-size: var(--t-9);
-  font-weight: var(--g-weight-semibold);
-  letter-spacing: -0.035em;
-  --l-9: 1;
-  line-height: var(--l-9);
-  white-space: nowrap;
 }
 .footer-legal {
   border-top: 1px solid var(--s-line);
@@ -316,6 +313,12 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
   color: var(--s-faint);
 }
 
+/* Between a phone and a desk the bar has room for the word, not for the system's name. */
+@media (max-width: 1023px) {
+  .nav-cta-for {
+    display: none;
+  }
+}
 @media (max-width: 880px) {
   .nav-bar {
     grid-template-columns: 1fr auto;
@@ -343,7 +346,9 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
     font-family: var(--s-display);
     font-size: var(--t-6);
     line-height: var(--l-6);
-    letter-spacing: var(--s-serif-tight);
+    font-weight: 500;
+    font-variation-settings: var(--s-cut);
+    letter-spacing: var(--s-tracking-6);
   }
   .nav-sheet :is(summary, .nav-links > a) {
     display: flex;
@@ -360,6 +365,8 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
     border-radius: 0;
     box-shadow: none;
     font-family: var(--g-sans);
+    font-weight: 400;
+    font-variation-settings: normal;
     letter-spacing: normal;
   }
   .nav-panel p {
@@ -378,6 +385,7 @@ html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
     margin-top: var(--sp-3);
     min-height: var(--sp-12);
     font-family: var(--g-sans);
+    font-variation-settings: normal;
     letter-spacing: normal;
   }
   .nav-sheet .nav-links .btn {

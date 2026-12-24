@@ -11,7 +11,9 @@
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-6);
-  letter-spacing: var(--s-display-tracking);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-8);
 }
 .ink-end {
   display: inline-block;
@@ -39,6 +41,7 @@
   font-family: var(--g-sans);
   font-size: 0.4em;
   font-weight: 500;
+  font-variation-settings: normal;
   letter-spacing: normal;
   line-height: var(--l-9);
 }
@@ -413,6 +416,10 @@
       animation-timeline: --views;
       animation-range: contain 48% contain 62%;
     }
+    /* The keyboard can come to the names while the window still fills the stage. */
+    .views-names:has(:focus-visible) {
+      animation: none;
+    }
   }
 }
 @keyframes view-draw-back {
@@ -502,6 +509,10 @@
     scroll-padding-inline: var(--s-gutter);
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
+  }
+  .views:focus-visible {
+    outline: 2px solid var(--s-focus);
+    outline-offset: -2px;
   }
   .views-title {
     position: sticky;

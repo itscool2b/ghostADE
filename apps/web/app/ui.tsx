@@ -75,7 +75,7 @@ export function SectionLink({
 }
 
 /**
- * An inner page, in the home page's language: a title in the serif at the statement's size (its
+ * An inner page, in the home page's language: a title at a statement's size (its
  * second sentence, `tone`, on its own line) and a grey line, then what the page is for. A `wide`
  * one keeps to the page's column, with the ghost (`art`) on the line under its title; a document has
  * its title beside it, and the ghost over that. Nothing else stands above a title.

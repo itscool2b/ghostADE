@@ -65,7 +65,10 @@
     .night {
       view-timeline: --night block;
     }
-    /* The dark reaches over what is before and after it for as long as it takes to turn. */
+    /*
+     * The dark reaches over what is before and after it for as long as it takes to turn. On a small
+     * screen the next part's words stand nearer to it, so it has closed sooner.
+     */
     .night-in {
       --over: 60svh;
       margin-block: calc(-1 * var(--over));
@@ -76,15 +79,20 @@
       animation-timeline: --night, --night;
       animation-range:
         entry 14% entry 90%,
-        exit 36% exit 90%;
+        exit 28% exit 72%;
     }
     /* The bar turns as the edge of the dark goes by behind it. */
     .night-span {
-      inset-block: -45svh 39svh;
+      inset-block: -45svh 53svh;
     }
     @media (min-width: 1024px) {
+      .night-in {
+        animation-range:
+          entry 14% entry 90%,
+          exit 36% exit 90%;
+      }
       .night-span {
-        top: -51svh;
+        inset-block: -51svh 39svh;
       }
     }
   }

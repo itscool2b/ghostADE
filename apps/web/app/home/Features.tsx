@@ -1,4 +1,4 @@
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { useReducedMotion } from "../motion";
 import { Glyph, type GlyphName } from "./Glyph";
 import { type PictureName, Shot } from "./Shot";
@@ -165,7 +165,20 @@ const GROUPS: readonly {
  */
 export function Features() {
   const track = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+
+  // On a phone the pictures are a row to be pushed along, which the keyboard has to be able to do.
+  useEffect(() => {
+    const box = row.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(() => {
+      if (box.scrollWidth > box.clientWidth + 1) box.tabIndex = 0;
+      else box.removeAttribute("tabindex");
+    });
+    sized.observe(box);
+    return () => sized.disconnect();
+  }, []);
 
   /** A picture picked while the window is still drawing back: the page goes on to where it has. */
   const settle = () => {
@@ -189,7 +202,8 @@ export function Features() {
   return (
     <section className="features" id="features" aria-labelledby="features-title" data-zone="">
       <div className="views-track" ref={track}>
-        <div className="views">
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of pictures to scroll, not a form's fields. */}
+        <div className="views" ref={row} role="group" aria-labelledby="features-title">
           <h2 className="title views-title" id="features-title">
             <span className="title-line">From the first edit</span>{" "}
             <span className="title-line">to the final review.</span>

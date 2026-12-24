@@ -1,5 +1,5 @@
 /*
- * The inner pages, in the home page's language: a serif title that stands on its own, a line under
+ * The inner pages, in the home page's language: a title that stands on its own, a line under
  * it, and then what the page is for. A wide page keeps to the page's column, its sections a heading
  * with what it says beside it. A document has its title beside it, which stays while it is read.
  */
@@ -76,8 +76,9 @@
   font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
-  font-weight: 400;
-  letter-spacing: var(--s-serif-tight);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
 }
 .prose h2:first-child {
@@ -368,8 +369,9 @@ html:has(.archive) {
   font-family: var(--s-display);
   font-size: var(--t-7);
   line-height: var(--l-7);
-  font-weight: 400;
-  letter-spacing: var(--s-display-tracking);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-7);
   scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
 }
 .release-entry {
@@ -485,13 +487,17 @@ html:has(.archive) {
   font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
-  letter-spacing: var(--s-serif-tight);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
 }
 .plans tbody tr:first-child td {
   font-family: var(--s-display);
   font-size: var(--t-7);
   line-height: var(--l-7);
-  letter-spacing: var(--s-display-tracking);
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-7);
 }
 .plans tbody tr:last-child > * {
   border-bottom: 0;

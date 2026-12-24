@@ -48,6 +48,7 @@ function Level() {
         aria-hidden="true"
         focusable="false"
       >
+        <circle className="level-sun" cx="596" cy="332" r="168" />
         <path
           className="level-hills"
           d="M-60 580V430C40 352 128 344 232 402 318 316 430 300 540 388 640 330 742 326 838 400 930 296 1068 286 1174 372 1244 330 1320 328 1380 356V580Z"
@@ -55,14 +56,6 @@ function Level() {
         <path
           className="level-hills level-near"
           d="M-60 580V500C70 430 190 434 318 494 452 424 600 436 724 502 866 430 1010 440 1130 496 1220 452 1310 456 1380 478V580Z"
-        />
-        <path
-          className="level-cloud"
-          d="M402 196h118a21 21 0 0 0 0-42h-8a31 31 0 0 0-58-9 24 24 0 0 0-36 12h-16a19.5 19.5 0 0 0 0 39Z"
-        />
-        <path
-          className="level-cloud"
-          d="M1056 146h146a23 23 0 0 0 0-46h-10a36 36 0 0 0-68-10 28 28 0 0 0-44 14h-24a21 21 0 0 0 0 42Z"
         />
       </svg>
       <span className="level-block level-start" />

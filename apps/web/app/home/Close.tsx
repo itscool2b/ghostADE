@@ -5,7 +5,6 @@ import type { Platform } from "../platform";
 import type { ArtifactKind } from "../release-types";
 import { Arrow, Disclosure } from "../ui";
 import { DownloadAction, SystemGlyph } from "./Hero";
-import { Sky } from "./Sky";
 import { AGENTS, AgentTile } from "./Sprite";
 import { Perch } from "./Thread";
 import { Words } from "./Words";
@@ -46,8 +45,8 @@ function Ring() {
           cy="370"
           r="370"
           pathLength={600}
-          strokeWidth="10"
-          strokeDasharray="0.8 9.2"
+          strokeWidth="13"
+          strokeDasharray="0.5 9.5"
         />
       </svg>
       <span className="ring-wheel">
@@ -65,7 +64,7 @@ function Ring() {
   );
 }
 
-/** How deep each ghost along the foot stands in the cloud, in hundredths of its height. */
+/** How far down behind the ledge each ghost along the foot stands, in hundredths of its height. */
 const DEPTHS = [34, 12, 40, 22, 6, 30, 14, 38, 10, 26, 36, 8, 32, 16, 28];
 
 function Crowd() {
@@ -90,15 +89,14 @@ function Crowd() {
 }
 
 /**
- * The close: the sky again, the agents gathered round the statement, one button, and every
- * installer under it. A link to #download opens those too when it leads inside them (ui.tsx).
+ * The close: the agents gathered round the statement, one button, and every installer under it. A
+ * link to #download opens those too when it leads inside them (ui.tsx).
  */
 export function Close() {
   const release = catalog.release;
   return (
     <section className="close" id="download" aria-labelledby="close-title" data-zone="">
-      <div className="close-sky">
-        <Sky name="close" />
+      <div className="close-stage">
         <Crowd />
         <div className="close-ring">
           <Ring />

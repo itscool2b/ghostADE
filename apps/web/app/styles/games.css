@@ -69,10 +69,9 @@
 .level-near {
   fill: var(--s-chosen);
 }
-.level-cloud {
-  fill: var(--s-raised);
-  stroke: var(--s-line);
-  stroke-width: 1.5;
+/* The one thing in the sky, low between the roofs, for the jump to go over. */
+.level-sun {
+  fill: var(--s-chosen);
 }
 /* A roof: a white wall and an ink slab that lies on it. */
 .level-block {

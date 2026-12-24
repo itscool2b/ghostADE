@@ -1,7 +1,7 @@
 /*
  * The app, drawn on the page at the desktop's own measures in Ghost light (home/AppWindow.tsx).
  * Everything it will hold has its place from the start, so nothing moves the rest as it comes: a
- * part fades up into its own room. The sidebar has no ground of its own and takes the sky's colour.
+ * part fades up into its own room.
  */
 .glyph {
   flex: none;
@@ -33,7 +33,7 @@
   height: 700px;
   padding: var(--edge);
   border-radius: 20px;
-  background: rgb(var(--s-page-k) / 0.62);
+  background: var(--m-window);
   box-shadow: var(--m-float);
 }
 .ui :where(p) {
@@ -71,7 +71,7 @@
 .app-new {
   margin-bottom: 18px;
   border-radius: 16px;
-  background: rgb(var(--s-page-k) / 0.72);
+  background: var(--m-raised);
   box-shadow: 0 0 0 1px var(--m-ring);
 }
 .app-project + .app-project {

@@ -21,7 +21,9 @@
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-6);
-  letter-spacing: -0.036em;
+  font-weight: 500;
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-8);
 }
 .roll h2 {
   display: inline;
@@ -90,6 +92,8 @@ html.js .name[data-pushed] .name-tag {
   gap: var(--sp-8);
   height: var(--foot);
   font-family: var(--g-sans);
+  font-weight: 400;
+  font-variation-settings: normal;
   letter-spacing: normal;
 }
 .name:has(:checked) .name-more {

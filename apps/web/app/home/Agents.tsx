@@ -52,23 +52,36 @@ export function Agents() {
   const visible = usePageVisible();
   const near = useInView(part, { threshold: 0.3 });
 
-  /** Gives a name its turn: its radio, the names pushed along to let its mark in, and the last one out. */
-  const choose = useCallback((index: number) => {
-    const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name") ?? []);
-    const before = all.findIndex((name) => name.hasAttribute("data-on"));
-    const radio = all[index]?.querySelector("input");
-    const tag = radio?.closest<HTMLElement>(".name-tag");
-    if (!radio || !tag) return;
-    radio.checked = true;
-    for (const [i, name] of all.entries()) {
-      name.toggleAttribute("data-on", i === index);
-      name.toggleAttribute("data-past", i === before && before !== index);
-      const other = name.querySelector<HTMLElement>(".name-tag");
-      name.toggleAttribute("data-pushed", i > index && other?.offsetTop === tag.offsetTop);
-    }
-    watch(tag, STAND_MS / 1000);
-    setTurn(index);
+  /** The names after the one in turn, on its line, move along to let its mark in. */
+  const makeRoom = useCallback(() => {
+    const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name-tag") ?? []);
+    const index = all.findIndex((tag) => tag.parentElement?.hasAttribute("data-on"));
+    for (const [i, tag] of all.entries())
+      tag.parentElement?.toggleAttribute(
+        "data-pushed",
+        index >= 0 && i > index && tag.offsetTop === all[index]?.offsetTop,
+      );
   }, []);
+
+  /** Gives a name its turn: its radio, room for its mark, and the last one out. */
+  const choose = useCallback(
+    (index: number) => {
+      const all = Array.from(names.current?.querySelectorAll<HTMLElement>(".name") ?? []);
+      const before = all.findIndex((name) => name.hasAttribute("data-on"));
+      const radio = all[index]?.querySelector("input");
+      const tag = radio?.closest<HTMLElement>(".name-tag");
+      if (!radio || !tag) return;
+      radio.checked = true;
+      for (const [i, name] of all.entries()) {
+        name.toggleAttribute("data-on", i === index);
+        name.toggleAttribute("data-past", i === before && before !== index);
+      }
+      makeRoom();
+      watch(tag, STAND_MS / 1000);
+      setTurn(index);
+    },
+    [makeRoom],
+  );
 
   useEffect(() => {
     const all = names.current?.querySelectorAll("input");
@@ -78,7 +91,13 @@ export function Agents() {
         Array.from(all ?? []).findIndex((radio) => radio.checked),
       ),
     );
-  }, [choose]);
+    // The lines break elsewhere in another window, or once the letters are in.
+    if (!names.current || typeof ResizeObserver === "undefined") return;
+    const resized = new ResizeObserver(makeRoom);
+    const box = names.current.closest(".roll");
+    if (box) resized.observe(box);
+    return () => resized.disconnect();
+  }, [choose, makeRoom]);
 
   const turning = near && visible && !reduced && !kept && !held;
   useEffect(() => {
@@ -139,6 +158,8 @@ export function Agents() {
                     value={id}
                     defaultChecked={index === 0}
                     aria-describedby={`agent-${id}`}
+                    // A hand on a name has picked it already, so a press on it changes nothing.
+                    onClick={() => setKept(true)}
                     onChange={() => {
                       setKept(true);
                       choose(index);

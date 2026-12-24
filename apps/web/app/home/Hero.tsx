@@ -1,9 +1,8 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, Fragment } from "react";
 import { type Platform, usePlatform } from "../platform";
 import { SectionLink } from "../ui";
 import { AppWindow } from "./AppWindow";
 import { announcement } from "./Shipped";
-import { Sky } from "./Sky";
 import { Subscriptions } from "./Subscriptions";
 import { Perch, watch } from "./Thread";
 
@@ -57,34 +56,29 @@ const GLANCE = 1.4;
 const glance = (line: Element) => watch(line, GLANCE);
 const at = (place: number) => ({ "--w": place }) as CSSProperties;
 
+/** The words of a half of the statement, which come into focus one after another. */
+const words = (text: string, from: number) =>
+  text.split(" ").map((word, index) => (
+    <Fragment key={word}>
+      {index > 0 && " "}
+      <span className="word-in" style={at(from + index)}>
+        {word}
+      </span>
+    </Fragment>
+  ));
+
 /**
- * The opening: a painted sky, the statement with the ghost set between its words, one button, and
- * the app at work in front of it all, standing in a bank of cloud that goes down into the page.
+ * The opening: white, and the statement in one line as wide as the page. The ghost comes down
+ * between its halves and parts them. Then one button, and the app at work.
  */
 export function Hero() {
   return (
     <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
-      <Sky name="sky" />
       <div className="wrap hero-copy">
         <h1 id="hero-title" className="hero-title">
-          <span className="word-in" style={at(0)}>
-            Many
-          </span>{" "}
-          <span className="word-in" style={at(1)}>
-            agents.
-          </span>
-          <br />{" "}
-          <span className="hero-left">
-            <span className="word-in" style={at(3)}>
-              One
-            </span>
-          </span>
-          <Perch className="hero-ghost" />{" "}
-          <span className="hero-right">
-            <span className="word-in" style={at(4)}>
-              window.
-            </span>
-          </span>
+          <span className="hero-half">{words("Many agents.", 0)}</span>{" "}
+          <Perch className="hero-ghost" />
+          <span className="hero-half">{words("One window.", 2)}</span>
         </h1>
         <Subscriptions onRoll={glance} />
         <div className="hero-actions">
@@ -97,15 +91,6 @@ export function Hero() {
       <div className="wrap hero-window">
         <AppWindow />
       </div>
-      <picture className="hero-cloud">
-        <source
-          media="(max-width: 767px)"
-          srcSet="/art/cloud-small.webp"
-          width={1200}
-          height={230}
-        />
-        <img src="/art/cloud.webp" width={2400} height={460} alt="" decoding="async" />
-      </picture>
     </section>
   );
 }

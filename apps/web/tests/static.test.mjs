@@ -189,8 +189,7 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
   const home = await readFile(new URL("index.html", root), "utf8");
   if (release?.version === "0.29.2")
     assert.match(home, /href="\/changelog#change-304">Model list updates<\/a>/);
-  // The painted sky is asked for at once and before the rest, and the cloud over the window's foot
-  // with it. Everything else waits until it is near.
+  // The opening is type and the app drawn in the page itself. Every picture waits until it is near.
   assert.doesNotMatch(home, /<canvas|<video|<iframe/);
   const pictures = [...home.matchAll(/<img ([^>]*)>/g)].map((match) => match[1]);
   const named = pictures.map((picture) => /src="([^"]+)"/.exec(picture)?.[1]);
@@ -217,22 +216,17 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
     "appearance",
   ];
   assert.deepEqual(named, [
-    "/art/sky.webp",
-    "/art/cloud.webp",
     ...agents.flatMap((agent) =>
       ["changes", "terminal", "chat"].map((view) => `/product/agents/${agent}-${view}.webp`),
     ),
     ...views.map((view) => `/product/${view}.webp`),
     "/art/rooftop.png",
-    "/art/close.webp",
   ]);
   for (const [i, picture] of pictures.entries()) {
     assert.match(picture, /width="\d+" height="\d+"/, named[i]);
-    if (i === 0) assert.match(picture, /loading="eager".*fetchPriority="high"/i);
-    else if (i === 1) assert.doesNotMatch(picture, /loading|fetchPriority/i);
-    else assert.match(picture, /loading="lazy"/, named[i]);
+    assert.match(picture, /loading="lazy"/, named[i]);
     // The front one of an agent's three and each of the window's eight say what they show. The
-    // two behind it, the sky and the game's still repeat what is beside them.
+    // two behind it and the game's still repeat what is beside them.
     const says =
       /-chat\.webp$/.test(named[i]) || views.some((view) => named[i].endsWith(`/${view}.webp`));
     assert.match(picture, says ? /alt="[^"]{30,}"/ : /alt=""/, named[i]);

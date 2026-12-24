@@ -175,11 +175,11 @@ export function SiteHeader() {
       document.addEventListener(type, close, { signal: controller.signal });
     return () => controller.abort();
   }, []);
-  // Over the painted sky the bar has no ground of its own until the page has moved.
-  const sky = path === "/";
+  // At the head of the home page the bar has no line under it until the page has moved.
+  const bare = path === "/";
   useEffect(() => {
     const header = bar.current;
-    if (!header || !sky) return;
+    if (!header || !bare) return;
     const moved = () => header.toggleAttribute("data-moved", window.scrollY > 24);
     moved();
     window.addEventListener("scroll", moved, { passive: true });
@@ -187,7 +187,7 @@ export function SiteHeader() {
       window.removeEventListener("scroll", moved);
       header.removeAttribute("data-moved");
     };
-  }, [sky]);
+  }, [bare]);
   // Over the page's one dark part the bar is dark (home/Night.tsx).
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each page has its own parts.
   useEffect(() => {
@@ -210,7 +210,7 @@ export function SiteHeader() {
     <header
       ref={bar}
       className="site-nav"
-      data-sky={sky ? "" : undefined}
+      data-bare={bare ? "" : undefined}
       data-body-action={inBody ? "" : undefined}
     >
       <div className="wrap nav-bar">
