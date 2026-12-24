@@ -176,11 +176,16 @@ export function VirtualRows({
           : 0;
         report({ width, height: height - Math.round(beyond) });
       }),
-    observeElementOffset: (instance, report) =>
-      observeElementOffset(instance, (offset, scrolls) => {
+    // The list begins where its scroller stands: a chat opens at its end. Not told, the virtualizer
+    // takes itself to stand at 0, draws the first rows and writes that 0 over the end.
+    observeElementOffset: (instance, report) => {
+      const element = instance.scrollElement;
+      if (element && laidOut(element)) report(element.scrollTop, false);
+      return observeElementOffset(instance, (offset, scrolls) => {
         const hidden = instance.scrollElement !== null && !laidOut(instance.scrollElement);
         report(hidden ? (instance.scrollOffset ?? offset) : offset, scrolls);
-      }),
+      });
+    },
     measureElement: (node, entry, instance) => {
       const height = measureElement(node, entry, instance);
       if (height > 0 || laidOut(node)) return height;
@@ -326,6 +331,12 @@ export function VirtualRows({
       returningToPrompt.current = null;
       if (index >= 0) virtual.scrollToIndex(index, { align: "start" });
     } else if (previous !== null && Math.abs(top - previous) > 0.5) {
+      // A list held at its end goes on there. What the virtualizer last heard can be a scroll event
+      // behind, which WebKit sends a frame late, and counting from it would leave the end.
+      if (stick.current?.pinned) {
+        stick.current.follow();
+        return;
+      }
       // Releasing the prompt header enlarges the viewport and can clamp the DOM's scrollTop
       // before this effect runs. Adjust the pre-clamp position, or the header height is
       // subtracted twice and the first visible prompt can alternate on every frame.

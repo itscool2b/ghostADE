@@ -99,6 +99,60 @@ const behindSettings = (page, meanwhile) =>
     return { left, first, later: look() };
   }, meanwhile);
 
+/**
+ * A long chat as it opens (`?preview=questions`, 272 rows): what every frame shows of it until it
+ * has come to rest. It stands at its end from its first frame on, with that end drawn. The list
+ * once took itself to stand at 0 and wrote that over the end: a blank frame here, and in the
+ * WebKitGTK of a Linux desktop the chat stayed at its first message (24 December 2026).
+ */
+async function longChatOpens(context, engine) {
+  for (const [width, height] of [
+    [960, 640],
+    [1440, 900],
+  ]) {
+    const page = await context.newPage();
+    if (engine === "chromium") await withoutCache(page);
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      const seen = [];
+      window.__opening = seen;
+      const look = () => {
+        const log = document.querySelector('[data-testid="transcript"]');
+        if (!log?.clientHeight) return;
+        const view = log.getBoundingClientRect();
+        const rows = [...log.querySelectorAll("[data-row-key]")]
+          .map((row) => ({ index: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+          .filter(({ box }) => box.bottom > view.top && box.top < view.bottom);
+        const list = log.querySelector('[data-testid="virtual-transcript"]');
+        seen.push({
+          below: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop),
+          rows: rows.map(({ index }) => index).sort((a, b) => a - b),
+          count: Number(list?.dataset.rowCount),
+        });
+      };
+      const after = new MessageChannel();
+      after.port1.onmessage = look;
+      const frame = () => {
+        after.port2.postMessage(null);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    await page.goto(`${url}/?preview=questions`);
+    await page.waitForFunction(() => window.__opening.length > 30);
+    const frames = await page.evaluate(() => window.__opening);
+    const astray = frames.findIndex(
+      ({ below, rows, count }) => below > 1 || count < 100 || rows.at(-1) !== count - 1,
+    );
+    assert.equal(
+      astray,
+      -1,
+      `${engine} ${width}x${height}: frame ${astray} of a chat that opens is not at its end: ${JSON.stringify(frames[astray])}`,
+    );
+    await page.close();
+  }
+}
+
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -1356,6 +1410,7 @@ async function inspect(engine, launcher) {
     page.on("pageerror", (error) => {
       if (!error.message.startsWith("ResizeObserver loop")) errors.push(error.message);
     });
+    await longChatOpens(context, engine);
     for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
     for (const theme of ["light", "dark"]) await toolDetails(page, theme);
     for (const theme of ["light", "dark"]) await richAnswer(page, theme);
