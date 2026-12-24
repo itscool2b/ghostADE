@@ -153,7 +153,7 @@ fn brightness(png: &[u8]) -> Option<f64> {
             count += 1;
         }
     }
-    (count > 0).then(|| sum as f64 / count as f64)
+    (count > 0).then_some(sum as f64 / count as f64)
 }
 
 /// The screen's brightness once `drawn` holds of it, looked at every two seconds for up to 30:

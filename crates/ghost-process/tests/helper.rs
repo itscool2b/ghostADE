@@ -366,7 +366,7 @@ async fn helper_failures_are_spawn_errors() {
 fn run_helper_outside_a_runtime_is_an_error() {
     let registry = LeftoverRegistry::disabled();
     let spec = helper(&["print-cwd"], &std::env::temp_dir());
-    let mut running = Box::pin(run_helper(&registry, spec));
+    let mut running = std::pin::pin!(run_helper(&registry, spec));
     let mut context = Context::from_waker(Waker::noop());
     match running.as_mut().poll(&mut context) {
         Poll::Ready(result) => assert!(matches!(result, Err(SpawnError::NoRuntime)), "{result:?}"),
