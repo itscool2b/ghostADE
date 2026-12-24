@@ -62,7 +62,7 @@ export function Hero() {
   const stage = useRef<HTMLDivElement>(null);
   const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
-    <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
+    <section className="hero" id="top" aria-labelledby="hero-title">
       <div className="wrap hero-copy">
         <h1 id="hero-title" className="hero-title">
           <span className="hero-line">

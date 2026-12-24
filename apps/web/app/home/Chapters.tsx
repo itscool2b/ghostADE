@@ -215,7 +215,6 @@ export function Chapters({
       id={id}
       aria-labelledby={`${id}-title`}
       ref={box}
-      data-zone=""
     >
       {/* Where a link to a chapter goes: the part's own beginning, so all of it is in view. */}
       {chapters.map((chapter) =>

@@ -1,6 +1,6 @@
 # onghost.dev
 
-React Router 7 interface, always dark, prerendered to static HTML. The Rust Worker in
+React Router 7 interface, always white, prerendered to static HTML. The Rust Worker in
 `apps/web-worker` serves `build/client`. `entry.server.tsx` is build-time React rendering only;
 the server output is removed by `ssr:false`. The app is local-only and needs no account, so the
 site has no sign-in, account or sync pages: a Ghost account, which only remote access needs, is
@@ -15,76 +15,105 @@ in `apps/relay` ([remote-sessions.md](../../docs/remote-sessions.md)).
 corepack pnpm --filter @ghost/web typecheck
 corepack pnpm --filter @ghost/web test
 corepack pnpm --filter @ghost/web test:browser
+corepack pnpm --filter @ghost/web test:release
 corepack pnpm --filter @ghost/web dev
+node apps/web/tests/remote-ui.mjs
 ```
 
-Browser checks use owned headless Chromium and WebKit and block external requests
-(`pnpm --filter @ghost/web test:browser chromium` runs one engine; Playwright's WebKit does not
-start on Arch Linux, which lacks the Ubuntu libraries it is built against). Their server answers
-as the Worker does, the styled page with status 404 for a missing page. They cover the page
-staying dark under a light system, the bar (sticky, opaque, 64px, its links), desktop and phone
-overflow down to 320px, keyboard focus and the skip link, every product picture loaded with its
-alt text, the navigation groups, the agent selector, four chapters and twelve index entries, the FAQ (one
-answer open at a time), the single primary action, the phone menu
-(links, solid sheet, Escape), the changelog's pull request links, the 404 page, every reveal
-settled and the drawings drawn under motion, and the page whole without JavaScript.
-`tests/drawn.mjs` holds what the pages draw and play: the wing drawn only while it is on screen
-and still when motion is reduced, the three stories played, replayed and at rest, and every
-release chosen by keyboard. Axe checks
-every page. Chromium verifies native Tab order; Windows WebKit lacks the OS full-keyboard-access
-setting, so that harness explicitly focuses the skip link and verifies keyboard activation. Real
-Safari/macOS acceptance remains pending.
+`test` builds the site and reads what was built (`tests/static.test.mjs`): the words, links and
+pictures in the HTML, the colors of the app drawn on the page against the desktop's own, the
+headers, and the size of it all against what the Worker may hold (16 MiB, 1,024 files).
 
-React Router 7.18.4 supports TypeScript through version 6 in its peer contract, so this package pins
+`test:browser` opens the built site in owned headless Chromium and WebKit and blocks external
+requests. Its server answers as the Worker does, the styled page with status 404 for a missing
+page. `tests/browser.mjs` runs ten passes one after another, about five minutes in each engine, as
+most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit film` runs
+one engine, and one pass of it, by themselves. (Playwright's WebKit does not start on Arch Linux,
+which lacks the Ubuntu libraries it is built against.)
+
+| Pass | What it asks |
+| --- | --- |
+| `still` | the home page under reduced motion: whole, at rest, every choice working, and the look the owner has ruled on |
+| `phone` | the same at 390 and 320px wide, at three dots to a pixel, by touch, with the menu's sheet |
+| `pages` | every other page at 320px, with its forms, links and contents |
+| `moving` | the opening, the agents' turn, the ghost that goes along and the crowd at the end |
+| `stories` | every chapter and scene played to its end, chosen, and played again |
+| `film` | the film's chapters, what holds it and what goes on, and every picture sharp at two dots to a pixel |
+| `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
+| `glide` | a glide to a part, and a page that opens in its middle |
+| `others` | the ghosts on the other pages, one filled button on each, and links to parts that have moved |
+| `scriptless` | the site without JavaScript |
+
+What a pass asks of one part stands in a module of its own: `agents.mjs`, `film.mjs`, `ghost.mjs`,
+`stories.mjs`, `pages.mjs` for the other pages, `look.mjs` for what the owner has ruled about how
+the page looks, and `page.mjs` for asking until the answer is yes. A check waits for what it
+needs, never for a time, and any error in the console fails it, a failed hydration's too. Axe reads
+every page. A pass that fails leaves a picture of each page it had open in `target/web-checks`.
+Chromium verifies native Tab order; Windows WebKit lacks the OS full-keyboard-access setting, so
+that harness focuses the skip link itself and verifies keyboard activation. Real Safari/macOS
+acceptance remains pending.
+
+`test:release` builds the site with an invented release and checks the download page made from it.
+`tests/remote-ui.mjs` works the remote page in both engines, in several themes, on a development
+server of its own.
+
+React Router 7.18.5 supports TypeScript through version 6 in its peer contract, so this package pins
 TypeScript 6.0.3 locally. The desktop/workspace compiler remains unchanged. The website uses the
-shared Geist font package and semantic tokens from `@ghost/ui`.
+shared semantic tokens from `@ghost/ui` and its typeface, Timeless Sans; Geist stands in for the
+scripts Timeless Sans does not have, and its mono sets the code in the drawn app.
 
 ## Design and pictures
 
-See [Website composition](../../docs/design/visual-language.md#website-composition) and the
-[review record](../../docs/design/checkpoint-2026-12-22-site.md). Every page flies the same wing,
-`app/home/Wing.tsx`: `flight.ts` is how it flies and what the hand draws of it, `ink.ts` the line,
-`gaze.ts` its eyes, and `route.ts` a way for a small one to fly with a line behind it.
-`motion.ts` has the two clocks: `drawings` for anything drawn as you watch, `useScene` for a story
-that plays once and again when pressed.
-The jump replay is the one 3D scene (`app/home/studio.ts`), fetched when its fold is near.
-The SVG drawings remain available without scripts, WebGL or motion. Keep text, controls and product
-pictures in the document. The site takes its colour, type, layout and corner scales from
-`app/styles/base.css`. `.github/scripts/check-styles.mjs` holds the site's sheets to those scales
-and fails on blur, soft shadows and raw colours outside `base.css`.
+See [Website composition](../../docs/design/visual-language.md#website-composition). The site takes
+its color, type, layout and corner scales from `app/styles/base.css`.
+`.github/scripts/check-styles.mjs` holds the site's sheets to those scales and fails on blur, soft
+shadows, eyebrows and raw colors outside `base.css`.
 
-Run `pnpm --filter @ghost/web dev` on port 1429 for the remote browser fixture. From the
-repository root, run `node apps/web/scripts/product-images.mjs`. It starts the desktop preview
-on port 1427 or accepts `--server http://127.0.0.1:1427`. Use the public fixture data only.
-Use Void in dark mode for every product picture. The script checks the palette before each capture. The homepage pictures use at least 3× capture density.
-Small crops use up to 6× to keep type clear when enlarged. Encode at the captured width.
-Three stories change in place from one capture to the next, so take both ends together:
-`handoff` with `handoff-codex`, `-cursor`, `-opencode`, `-pi` and `picker`; `factory-goal` with
-`factory`; and `remote-window` and `remote` with their `-done` pictures. The page moves pieces cut
-from these captures. The script records where they are as `parts`, in hundredths of the picture.
-Widen the Changes pane until its code fits before capturing it.
-A picture with a crop for phones has a second one with a `-detail` suffix.
-Use repeated `--only` arguments for a subset. The script writes WebP to `public/product`
-and dimensions to `app/product-images.json` for `home/Shot.tsx`. Its `--only og` option
-renders the link card with the wing and `handoff.webp`. Regenerate whenever the app
-changes a pictured state. Keep the desktop, browser client and native iPhone app distinct.
-The favicons come from the logo paths in `scripts/site-images.ts`.
+- **The ghost** is the one from `@ghost/ui`. On the home page `app/home/Thread.tsx` takes it from
+  part to part, to the place each part keeps for it (`data-perch`). A few have a place of their
+  own (`Sitter.tsx`), and the opening (`HeroGhost.tsx`) and the close (`Crowd.tsx`) a life of their
+  own. `Roost.tsx` has it on the other pages. A living ghost is redrawn at every frame, so it
+  stands in a plain box: as a child of a flex or a grid box it would lay out the page each time.
+- **The scenes** are the app drawn in HTML and CSS, told as moments (`scene.tsx`) by the clock in
+  `app/motion.ts`, which rests while nobody can see them. `Chapters.tsx` makes a part told in
+  chapters out of them. The HTML holds each one at its end, which is also what stands under
+  reduced motion and without scripts.
+- **The film** (`Film.tsx`, `film-story.ts`) plays one working day in the app from the app's own
+  pixels.
 
-To refresh the browser example, run `node scripts/product-images.mjs --only browser` from
-`apps/web`. The script opens Annotate in the desktop preview, loads the fictional Cadence audio editor
-from `scripts/cadence.mjs` and uses the preview’s simulated element picker to select Download.
-It writes the note in Ghost and checks that the selection and note fit inside the capture.
-The example is self-contained. The script sends nothing to an agent.
+Keep text, controls and pictures of the app in the document.
 
-Game development has a separate, optional platformer. The site loads `app/home/rooftop-game.ts`
-when the visitor chooses Play Rooftop. The game pauses when it leaves the viewport.
+Every picture of the app is the app as it renders, from public fixtures, in light, without loss and
+never enlarged. From the repository root:
 
-Without JavaScript the page is whole: every picture and every part's words are in the markup, the
-handoff changes with its agent menu and the releases with their list, and the agent list, seven workspace views, game frames, archive links and FAQ work natively. The notices page is the site's own too,
-in its frame like Privacy and Terms, the verified text prerendered from
-`virtual:third-party-notices`. The changelog page is built from the repository's `CHANGELOG.md` by
-`scripts/changelog.ts`, by month, each change linked to its pull request. Reduced motion holds
-everything in place. The Worker serves the styled `/404` with status 404 for a missing page.
+```powershell
+node apps/web/scripts/product-images.mjs
+node apps/web/scripts/readme-images.mjs
+```
+
+The first takes the film (`--only film`, `scripts/film.mjs`), the windows of the nine agents
+(`--only agents`) and the link cards (`--only og`, `scripts/opening.mjs`); the second the pictures of
+the repository's README. Both start the desktop preview on port 1427 or take
+`--server http://127.0.0.1:1427`, and `--out <folder>` writes elsewhere, to look first. The script
+compares every moment of the film with the whole window, dot for dot, and fails where they differ.
+No agent runs and nothing is sent. Take the pictures again whenever the app changes a pictured
+state ([developing-in-ghost.md](../../docs/developing-in-ghost.md), "The website"). Keep the
+desktop, browser client and native iPhone app distinct.
+
+`scripts/site-images.ts` serves the favicons and home-screen icons; `packages/ui/scripts/icon.mts`
+draws them, as it draws the app's.
+
+Run `pnpm --filter @ghost/web dev` on port 1429 for the remote page's fixture (`/remote?fixture`).
+
+Without JavaScript the page is whole: every picture and every part's words are in the markup, and
+the agents, the chapters, the handoff's choice of agent, the film's chapters, the questions and the
+installers work natively, as radios and folds. The notices page is the site's own too, in its frame
+like Privacy and Terms, the verified text prerendered from `virtual:third-party-notices`. The
+changelog page is built from the repository's `CHANGELOG.md` by `scripts/changelog.ts`, by month,
+each change linked to its pull request. Reduced motion holds everything in place. The Worker serves
+the styled `/404` with status 404 for a missing page.
+
+A link to a part the home page no longer has goes where that part went (`app/enhance.tsx`).
 
 `public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, download, changelog,
 privacy, terms and third-party notices pages. These pages and the public Ghost Plus plan page

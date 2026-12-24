@@ -250,7 +250,7 @@ export function Night() {
   );
   const [turn, setTurn] = useState(0);
   return (
-    <section className="night" id="trust" aria-labelledby="trust-title" data-zone="">
+    <section className="night" id="trust" aria-labelledby="trust-title">
       <div className="wrap">
         <div className="night-head">
           <h2 className="title" id="trust-title">

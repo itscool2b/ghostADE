@@ -231,7 +231,7 @@ export function Agents() {
   }, [soon]);
 
   return (
-    <section className="agents" id="agents" ref={part} aria-labelledby="agents-title" data-zone="">
+    <section className="agents" id="agents" ref={part} aria-labelledby="agents-title">
       <div className="wrap">
         <div className="roll" data-reveal="rise">
           <h2 id="agents-title">Ghost runs the agents you already use:</h2>{" "}
