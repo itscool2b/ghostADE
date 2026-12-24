@@ -145,7 +145,7 @@ jobs:
     name: Screenshots (Xcode ${{ inputs.xcode }})
     if: inputs.screenshots
     runs-on: ${{ inputs.xcode == '27' && 'xcode-27' || 'macos-26' }}
-    # Every theme is eight launches; all fifteen take well over an hour.
+    # Every theme is eight launches; all sixteen take well over an hour.
     timeout-minutes: 180
     steps:
       - name: Check out
