@@ -10,12 +10,12 @@ website's download and legal pages, and the release bucket are current.
 
 The owner revised the architecture on 2026-10-26: Rust owns backend logic, all application cloud
 infrastructure lives on Cloudflare, and the root `AGENTS.md` and `CLAUDE.md` stay byte-identical.
-The proposed full Aura styling pass supersedes the older Graphite, Orbit and Shallows directions. See [visual-language.md](design/visual-language.md) for current authority and review status.
+How Ghost looks is in [visual-language.md](design/visual-language.md) alone; what this plan says of colours, type and layout is as old as the plan.
 `docs/progress.md` records implementation status and `infra/README.md` records provisioned resources. Historical machine facts below are not current discovery.
 The owner narrowed the current release to Windows and macOS and deferred Linux/WSL, then added Linux
 back on 2026-11-04 (deb, rpm and AppImage, built on Ubuntu 22.04); WSL agent hosts stay deferred. CI is now
 reserved for a few deliberate integration checkpoints and the final verification, with failure
-fixes rerun as needed. Visual work follows the proposed Aura system, with a website that follows the system appearance and light and dark desktop appearances, and the audited references in [visual-language.md](design/visual-language.md). The full styling pass is being tested; owner visual approval and native release verification remain pending.
+fixes rerun as needed.
 
 ## Context
 The user runs many coding agents (Claude Code, Codex, Antigravity, Pi / oh-my-pi, Cursor, Grok Build,
@@ -79,7 +79,7 @@ most beautiful app of its kind, a killer onboarding, dead simple, every edge cas
 5. Every animation means something: agent marks and live labels show real state, not decoration.
 
 ## UX spec: app
-The proposed [visual language](design/visual-language.md) governs the desktop and website. Use system appearance by default with persisted light and dark overrides on desktop; the website and its standalone notices page remain light without an appearance control or persisted theme. Preserve the logo and remove standalone animal and water decoration. The following functional requirements remain in force.
+The [visual language](design/visual-language.md) governs the desktop and the website. The desktop follows the system's appearance by default and keeps a chosen Light or Dark in the profile; the website is light, without an appearance control or a stored theme. The following functional requirements remain in force.
 
 - Collapsible project/chat sidebar, Needs you inbox, agent dock, account menu, main transcript,
   composer, and a right panel for Changes, Files, Plan, and Session information.
@@ -96,7 +96,7 @@ The proposed [visual language](design/visual-language.md) governs the desktop an
   inability to ask is explicit. Never turn a generic automatic approval into a persistent rule.
 - Titles come from the agent or first user line, never a hidden title-generation prompt.
 
-**Boot and onboarding.** Use the proposed visual language for setup and show the hidden window after first paint;
+**Boot and onboarding.** Use the visual language for setup and show the hidden window after first paint;
 use cached detection and reconcile without blocking startup. Onboarding is keyboard-driven,
 resumable, re-runnable, and entirely skippable: welcome, discovery, account, motion preference,
 first project by folder/drop/gh clone. No agents means installation suggestions and a demo chat.
@@ -104,10 +104,10 @@ The account step stays disabled until M6; encrypted device approval/recovery and
 with M7. No screen promises sync before it works.
 
 ## UX spec: website (onghost.dev)
-Share semantic tokens and components with the app; use Geist on the website and Inter in desktop chrome. React/TypeScript renders interfaces;
+Share semantic tokens, components and the typeface with the app. React/TypeScript renders interfaces;
 prerender public pages and serve static assets through Cloudflare. Rust owns API behavior.
 
-- /: proposed Vercel-inspired hero, real desktop imagery and staged capability proof, followed by FAQ and closing. Preserve existing account availability and actions.
+- /: its parts are in the visual language, [Website composition](design/visual-language.md#website-composition). Preserve existing account availability and actions.
 - /download: every OS/architecture, version, notes, SHA-256 checksums, requirements and unsigned-build
   installation instructions. Works without JavaScript; always permits a different OS choice.
 - /signup and /signin: email, six-digit code, resend cooldown, Turnstile, clear expiry/delivery errors.

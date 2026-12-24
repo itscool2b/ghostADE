@@ -74,7 +74,7 @@ Library DTOs also have an independent pure-crate Specta exporter, checked for dr
 combined Windows desktop command export passed at d000c29. Later native verification remains
 subject to the final integrated checks and the recorded Application Control limitations.
 
-The dark Library screen supports source/agent/category filters, literal previews, a before/after
+The Library screen supports source/agent/category filters, literal previews, a before/after
 copy review, explicit apply and restart recovery. Unsupported MCP fields and plugin/package copies explain
 the limitation instead of displaying a working action. A preparation that completes after its
 item is closed is canceled; stale apply errors close the consumed review and remain visible.

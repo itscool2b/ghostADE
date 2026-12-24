@@ -133,11 +133,10 @@ reproduce. Give the owner a way to try the finished change before any remote run
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
   `patience` (`apps/desktop/scripts/patience.mjs`). Let a page finish loading before it is loaded
   again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
-  its list is whole: a press and a release on two different rows click neither. After a resize, let
-  the pictures that pick a file by width change over, for they keep their old shape until then
-  (`resize` in `apps/web/tests/browser.mjs`). Read what a script does about a changed preference
-  after the page's next frame, and ask for the end of a transition itself: WebKit calls it finished
-  before it has drawn it. And one Chromium tab strands a load at about its 45th quick page unless
+  its list is whole: a press and a release on two different rows click neither. Read what a script
+  does about a changed preference after the page's next frame, and ask for the end of a transition
+  itself: WebKit calls it finished before it has drawn it. The ghost never stops floating,
+  so Playwright never calls it stable: dispatch the press on it instead of `.click()`. And one Chromium tab strands a load at about its 45th quick page unless
   its cache is off (`withoutCache` in `check-chat.mjs`).
 - **The native app:** `tauri build --debug --no-bundle`, then `target\debug\ghost.exe`. It
   opens the development folder. For a throwaway first launch, set `GHOST_DATA_DIR` to a new
@@ -189,11 +188,12 @@ on a first launch and 8 ms on the next, and the work moved after startup takes a
 
 ## The tour
 
-Ghost's wing flies from the logo at the sidebar's foot to each control. A first visit offers
-five stops covering projects, New chat, agent choice, a first prompt and Search. From there,
-choose Agents, Tools or Organizing, or finish. Take the tour in Settings under General and in
-the command palette opens the same chooser, including the introduction. Escape ends a flight.
-In reduced motion the wing sits beside each control immediately.
+The ghost flies from its place at the sidebar's foot to each control, and a card beside the control
+shows a small moving scene of what it does. A first visit is offered five stops: projects, New chat,
+choosing an agent, a first prompt and Search. After them come three chapters, Agents, Tools and
+Organizing, and each remembers how far it was walked. Take the tour, in Settings under General and
+in the command palette, opens the list of chapters with the introduction in it. Escape ends a
+flight. Under reduced motion the ghost stands beside each control at once and the scenes are still.
 
 **Every feature with a UI adds its stop to the tour in the same pull request** (owner,
 22 November 2026).
@@ -205,11 +205,18 @@ In reduced motion the wing sits beside each control immediately.
 2. Add its entry to `TOUR_STOPS` in `apps/desktop/src/lib/tour/stops.ts` in order within its
    `topic` (`agents`, `tools` or `organize`). Use `place` to identify a control that is always
    present (`window`), one on the New chat page (`new-chat`) or one in an open chat (`chat`).
-   Set the `side` the wing settles on and write a short title and one or two plain sentences.
+   Set the `side` the ghost stands on and write a short title and one or two plain sentences.
+3. Draw its scene in `apps/desktop/src/components/tour/scenes/`, out of the parts in `kit.tsx`:
+   four to eleven seconds of the app at work, told as named moments, one of which is the still
+   picture. `?preview=scenes&only=<id>` plays it by itself. A stop without a scene fails the tests.
+4. Where doing the thing is safe, ask for it: `try` holds the words, and
+   `components/tour/tries.ts` what counts as done and what is put back after. The tour never
+   presses anything for the person. Nothing it asks for may send a message, start an agent or
+   change something somebody made, and Next always goes on without it.
 
-Closing the chooser acknowledges the available topics. Profiles that have already taken the
-tour get a short offer for new stops. An experiment waits for its switch, and in-chat stops
-wait for a chat. The wing passes over controls that a particular chat lacks, such as Run.
+Answering the offer, with yes or no, marks its stops as seen. A profile that has taken the tour
+gets a short offer for new stops. An experiment waits for its switch, and stops in a chat wait for
+a chat. Controls that a particular chat lacks, such as Run, are passed over.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
 `node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) flies every stop against
@@ -217,26 +224,26 @@ A control that should not have a stop gets a line in `NOT_TOURED` in the same fi
 or when a control of the sidebar or of the chat's header has neither a stop nor a reason. A new
 surface that should be held to the same rule is added to that check's list of controls.
 
-How it is built: `components/tour/Tour.tsx` draws the wing, the ring and the card;
-`lib/tour/flight.ts` is the geometry (where the wing settles, the arc it flies), tested without a
-window; the seen stops are `tour_seen` in the profile's setup preferences
-(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. The wing
-is the shared `Wing` (`packages/ui`), which the website flies too. On the desktop it flies only in
-setup and the tour ([design/visual-language.md](design/visual-language.md)).
+How it is built: `components/tour/Tour.tsx` walks the stops and holds the card, and
+`components/tour/stage.ts` draws the mist, the ghost's trail and the ring round the control.
+`lib/tour/stand.ts` is where the ghost and the card stand, tested without a window; how the ghost
+flies is the design system's (`flightPose` in `packages/ui`). The stops a profile has seen are
+`tour_seen` in its setup preferences (`crates/ghost-core/src/onboarding.rs`), which accepts only
+stop names and only ever grows. How far a chapter was walked is kept on the computer
+(`lib/tour/progress.ts`). Setup hands the ghost to the tour where it last stood
+(`lib/tour/handover.ts`).
 
 ## Looks
 
 The rule (owner, 9 December 2026, as a hard rule: "Whenever we add new functionality or that
 requires UI changes, it needs to follow this elite pattern of styling an organization"): **every
 change people can see is built to the Ghost standard, styling and organisation alike, in the same
-pull request, unasked.** It took the place of the rule of 25 November 2026, given after the Main
-styling pass ("Every future feature needs to look as breathtaking as the product"), and it holds
-for the same surfaces: the desktop app, the website, the remote page, the iPhone app, and the
-parts that are easy to skip (dialogs, menus, empty states, loading states, errors). Nothing ships
-that only works.
+pull request, unasked.** It holds for the desktop app, the website, the remote page, the iPhone app,
+and the parts that are easy to skip (dialogs, menus, empty states, loading states, errors). Nothing
+ships that only works.
 
-What the look is: [design/visual-language.md](design/visual-language.md), "Ghost". What the
-standard is: the same document, "The Ghost standard". What it was measured against:
+What the look is: [design/visual-language.md](design/visual-language.md), from "The look in short"
+on. What the standard is: the same document, "The Ghost standard". Where it came from:
 [design/reference-audit.md](design/reference-audit.md).
 
 Before a change that people can see is merged:
@@ -255,37 +262,52 @@ Before a change that people can see is merged:
    one action and one card of rows. A row is one setting with at most one line and one control.
    One filled button per view. What explains folds under one line. Anything that shows a secret
    once, or asks for more than about five things, is stepped.
-3. **Design every state**: empty, loading, error, off, busy, done, long text, a narrow window (960
+3. **Put the blue where it says something, and nowhere else**: Send, what is chosen, what is on,
+   what is going on, the focus ring, a link. The button that acts is ink. On white the ghost's
+   `#8cc3ff` is a fill with ink on it; words and thin lines take `--g-volt` and `--g-accent-line`.
+4. **Design every state**: empty, loading, error, off, busy, done, long text, a narrow window (960
    by 640 for the desktop, 320 wide for the website).
-4. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
-   colour: look at it in Ghost, in one other colorway and in one agent's theme.
-5. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
+5. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
+   colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
+   are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
+   sidebar stands on the window's glass.
+6. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
+   [visual-language.md](design/visual-language.md#the-living-ghost) names: never in a row, a
+   control, a transcript or as a loader. An empty page gets a drawing with the ghost in it
+   (`components/art/Drawings.tsx`).
+7. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
    beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
    which works wherever the keyboard is, and what may stop the turn is decided in one place
    (`lib/chat/turnEscape.ts`). The keyboard goes to a web page only through what the person does
    in Ghost's own window, never because the page asks, and never while they type in the chat.
-6. **Motion has a still form.** Anything that moves stays whole and readable under reduced
-   motion.
-7. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
+8. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
+   nothing dense fades over something dense. What moves stays whole and readable under reduced
+   motion. After a change to how the app moves, set
+   `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
+   from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
+   frames in a dozen things a person does all day. CI does not run it, since a shared runner's
+   frames say nothing.
+9. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
    the command palette where it fits, and a new thing people see has its tour stop (above). A
    page shown only while an experiment is on keeps its rows in search: while the experiment is
    off they lead to its switch (Software Factory's do), and its tour stop names the experiment
    (`experiment` in `stops.ts`) so the tour offers it only while it is on.
-8. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
-   own browser and compare it with the references. To see everything at once,
-   `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
-   `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
-   for a few), and `node apps/desktop/scripts/diff-shots.mjs before after` sets two runs against
-   each other, so a surface nobody meant to touch shows up. Take the second set twice first: live
-   states and clocks differ between any two runs. The phone's remote page has its own fixture on
-   the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
-   `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and `&appearance=`. The
-   iPhone app is pictured on GitHub's Macs: `ios-app.yml` with `screenshots=true`, and
-   `screenshot_themes` for a few themes ([ios-app.md](ios-app.md), "Checking it"). A change that
-   was never seen drawn is not finished, whatever its tests say.
-9. **On the website**: dark, complete without JavaScript, still under reduced motion, no sideways
-   scroll.
+10. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
+    own browser and compare it with the references. To see everything at once,
+    `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
+    `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
+    for a few), and `node apps/desktop/scripts/diff-shots.mjs before after` sets two runs against
+    each other, so a surface nobody meant to touch shows up. Take the second set twice first: live
+    states and clocks differ between any two runs. The phone's remote page has its own fixture on
+    the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
+    `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and
+    `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
+    `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
+    "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
+11. **On the website**: white in both system appearances, every part within one window, no more blue
+    fields than the three there are, light pictures only, one filled button in view, complete
+    without JavaScript, still under reduced motion, no sideways scroll.
 
 The tour stop and the changelog line below are part of the same habit: a feature is introduced
 and announced when it lands, and it looks finished when it lands.
@@ -300,27 +322,39 @@ have to change with every pull request; the question is asked with every one.
 
 What on the site follows the app:
 
-- **Recently shipped.** Always feature the latest shipped features in the homepage’s
-  [Recently shipped section](../apps/web/app/home/Shipped.tsx). Put the newest first with
-  the day it merged, a current picture and a narrow crop, and link it to its changelog entry. Keep
-  five. The top announcement links here.
-- **Pictures.** Check the agent picker, the chat before and after each handoff, Factory’s goal,
-  board, team, routes and report, browser annotation, terminal, diff, project, Variables,
-  Appearance, dashboard, and one chat on the computer and on a phone, waiting and answered.
-  The three stories change from one picture to the next in place, so retake both ends of a story
-  together. Refresh with `apps/web/scripts/product-images.mjs` and include the narrow crops. See the
-  [web instructions](../apps/web/README.md#design-and-pictures). The link preview pairs the
-  handoff with the same wing. Never use a private session.
-- **Drawings.** Check the handoff, usage limit, worktrees, memory, permission and game against
-  what the app does. The selector changes example prompts. Product UI comes from the app itself.
-- **Its lists.** Check `apps/web/app/home/Agents.tsx`, the chapters and index in
-  `apps/web/app/home/Features.tsx` and the questions in `Faq.tsx`. Keep the game’s jump in
-  `home/models.ts` and its drawing in `home/Games.tsx` consistent with each other and the app.
+- **The film** (`apps/web/app/home/Film.tsx`): one working day in the app, in eight chapters, from
+  the window with its chats to Settings. It is cut from the app itself. When a surface it passes
+  through looks or works differently, take it again:
+  `node apps/web/scripts/product-images.mjs --only film`. The script works `?preview=film` through
+  its own controls, photographs what each step changes, then lays the parts over one another as
+  the page does and compares the result with the whole window, dot for dot. What is said of each
+  chapter is in `home/film-story.ts`.
+- **The agents' pictures** (`--only agents`): the app with each agent, in that agent's own theme,
+  in light, each at something else. A new agent, a new theme or a new look of the chat takes them
+  again.
+- **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
+  `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
+- **The app drawn on the page**: the window in the opening, the handoff, Software Factory, the
+  phone, the privacy cards and the library are drawn in HTML and CSS, not photographed. Their
+  colours are the desktop's own Ghost light tokens (`--m-*` in `styles/base.css`;
+  `packages/ui/scripts/drawn-app.mts` names each one's source, and the site's tests fail when
+  they differ). Colour follows by itself or fails loudly. Shapes, words and controls do not:
+  check them against the app.
+- **Its lists.** Check the agents (`home/Agents.tsx`), the twelve things in the library
+  (`home/Library.tsx`), the chapters of the stories and the film, and the questions (`Faq.tsx`).
 - **What it claims.** The lines on games, remote access, sign-ins and approvals, the plans named
   under the opening statement (`home/Subscriptions.tsx`;
   [where each is from](design/checkpoint-2026-12-22-site.md#the-plans-it-names)), the systems on
   the download page, and the Ghost Plus pages. When what is true changes (a system, a limit, a
   price), the sentence changes.
+
+Every picture is the app itself on public fixtures, never a private session: in light, saved
+without loss, at each density a screen needs, and never enlarged. The scripts start the desktop's
+preview by themselves, or take `--server <address>` of one that runs; `--out <folder>` writes to
+another folder to look at first. `apps/web/scripts/studio.mjs` is what they share, and the
+[website's README](../apps/web/README.md) says how the pages are built and checked. The Worker
+carries every public file inside itself, so there is a ceiling on them
+([its README](../apps/web-worker/README.md)).
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.

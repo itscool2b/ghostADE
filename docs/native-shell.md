@@ -8,8 +8,13 @@ assertions or notifications.
 
 ## Window and long runs
 
-The application and main window explicitly request dark appearance. Windows 11 uses dark Mica;
-macOS materials inherit the dark window appearance. There is no native theme switch.
+The window, its menus and its title bar follow the open profile's look: System, Light or Dark, in the
+profile's theme (`appearance.rs`, `window.rs`). In dark the window's material (Acrylic or Mica on
+Windows 11, vibrancy or Liquid Glass on macOS) shows behind the sidebar and up through the title
+bar. Light is opaque in every theme: the window's own color is under its page and in its caption.
+A turn from dark to light over a material waits until the page says it has turned, or a second and
+a half, so the material never shows through what is left of the dark page. The rest of the look is in
+[design/visual-language.md](design/visual-language.md).
 
 Closing the window hides it after tray installation succeeds. Open, a left tray click, a second
 launch, macOS Dock reopen and notification clicks restore and focus it. If tray installation fails,

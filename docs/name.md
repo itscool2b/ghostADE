@@ -106,6 +106,7 @@ Renaming one would make an updated app stop recognising what it wrote before.
 | `auracode-remote` | the phone browser's key store | every phone is unpaired |
 | `auracode.agents.v1` | the secure-store entry agent sign-ins are kept under | every agent sign-in added in the app is lost |
 | `auracode.*` and `o7.*` page settings | keys the app's page keeps in its own storage (`o7.legal.accepted`, `o7.device-panel.*`) | the font, appearance and similar choices reset, and the terms are asked again |
+| `aura` | the stored id of the Ghost theme, in a profile's preferences and in what a phone is told of its computer's look | a profile or a phone that knows only the other id takes the theme for an unknown one |
 | `o7_phone_<n>`, `o7_iphone_<n>` | the ids of the emulators and simulators the app made | a new emulator is made and the old one stays on disk, unused |
 | `o7-counts`, `o7-counts-preview` | the site's counter databases | a D1 database cannot be renamed; the counts would start from zero in a new one |
 | `auracode://` | a link scheme earlier versions registered | the uninstaller would not find and remove it |
