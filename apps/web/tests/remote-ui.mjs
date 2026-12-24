@@ -2,7 +2,7 @@
 // Every engine, or the ones named: node tests/remote-ui.mjs firefox
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,18 @@ const engines = { chromium, webkit, firefox };
 const asked = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(engines);
 for (const name of asked) assert.ok(engines[name], `There is no engine ${name}`);
 const icons = fileURLToPath(new URL("../../desktop/src-tauri/icons/", import.meta.url));
+/**
+ * Pictures to add, as bytes. By its path WebKit on Windows refuses one whose time is a whole second,
+ * as in an unpacked archive: it rounds the time anew at each look and finds the file changed.
+ */
+const pictures = (names) =>
+  Promise.all(
+    names.map(async (name) => ({
+      name,
+      mimeType: "image/png",
+      buffer: await readFile(join(icons, name)),
+    })),
+  );
 const host = "127.0.0.1";
 const base = `http://${host}:1493/`;
 // React Router's development plugins can keep Node alive after Vite closes. Give the
@@ -228,7 +240,7 @@ async function small(browser, name) {
       const start = page.getByRole("dialog", { name: "New chat" });
       await start
         .locator("input[type=file]")
-        .setInputFiles(["128x128.png", "128x128@2x.png"].map((icon) => join(icons, icon)));
+        .setInputFiles(await pictures(["128x128.png", "128x128@2x.png"]));
       await start.getByRole("img").nth(1).waitFor();
       const sight = () =>
         start.evaluate((sheet) => {
