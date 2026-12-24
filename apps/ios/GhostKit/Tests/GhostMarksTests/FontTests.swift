@@ -6,6 +6,13 @@ import Testing
 
 private func family(_ font: CTFont) -> String { CTFontCopyFamilyName(font) as String }
 
+/// Whether the font is one of Timeless Sans's instances, by either of its family names.
+private func isTimeless(_ font: CTFont) -> Bool { family(font).hasPrefix("Timeless Sans") }
+
+private func named(_ instance: String, size: CGFloat = 100) -> CTFont {
+    CTFontCreateWithName(instance as CFString, size, nil)
+}
+
 private func glyphWidth(_ font: CTFont, _ character: Character) -> CGFloat {
     var units = Array(String(character).utf16)
     var glyphs = [CGGlyph](repeating: 0, count: units.count)
@@ -21,43 +28,62 @@ private func lineWidth(_ font: CTFont, _ text: String) -> CGFloat {
 
 @Suite("Fonts")
 struct FontTests {
-    @Test("registers Geist, Geist Mono and Source Serif 4 once, by their family names")
+    @Test("registers Timeless Sans and Geist Mono once, each with its license beside it")
     func registers() throws {
         #expect(GhostFonts.register())
         #expect(GhostFonts.register())
-        #expect(
-            GhostFonts.fontURLs.map(\.lastPathComponent)
-                == ["Geist[wght].ttf", "GeistMono[wght].ttf", "SourceSerif4[opsz,wght].ttf"])
-        #expect(family(CTFontCreateWithName(GhostFonts.sansPostScriptName as CFString, 12, nil)) == "Geist")
-        #expect(family(CTFontCreateWithName(GhostFonts.monoPostScriptName as CFString, 12, nil)) == "Geist Mono")
-        #expect(family(CTFontCreateWithName(GhostFonts.serifPostScriptName as CFString, 12, nil)) == "Source Serif 4")
-        // The licences travel with the fonts, each with its authors' copyright line.
+        #expect(GhostFonts.fontURLs.map(\.lastPathComponent) == ["TimelessSans.ttf", "GeistMono[wght].ttf"])
+        #expect(isTimeless(named(GhostFonts.sansPostScriptName)))
+        #expect(family(named(GhostFonts.monoPostScriptName)) == "Geist Mono")
+        // Timeless Sans may only be passed on with its maker's contract.
         let folder = try #require(GhostFonts.fontURLs.first).deletingLastPathComponent()
-        let licence = try String(contentsOf: folder.appendingPathComponent("OFL.txt"), encoding: .utf8)
-        #expect(licence.contains("SIL OPEN FONT LICENSE Version 1.1"))
-        let serifLicence = try String(contentsOf: folder.appendingPathComponent("OFL-SourceSerif4.txt"), encoding: .utf8)
-        #expect(serifLicence.contains("SIL OPEN FONT LICENSE Version 1.1"))
-        #expect(serifLicence.contains("The Source Serif 4 Project Authors"))
+        let contract = try String(contentsOf: folder.appendingPathComponent("LICENSE-TimelessSans.txt"), encoding: .utf8)
+        #expect(contract.contains("Timeless Free Font License"))
+        #expect(contract.contains("Copyright 2026 Timeless Ventures Private Limited"))
+        let license = try String(contentsOf: folder.appendingPathComponent("OFL.txt"), encoding: .utf8)
+        #expect(license.contains("SIL OPEN FONT LICENSE Version 1.1"))
     }
 
-    @Test("names the serif's instances the statements take, and its weight reaches the outlines")
-    func serif() {
+    // SwiftUI asks for the instances by name (GhostFont.dynamic), and CoreText finds them in the
+    // font's own table. A name it does not know would give another face without a word.
+    @Test("finds every instance the scale asks for, each heavier than the one before", arguments: [false, true])
+    func instances(bold: Bool) {
         #expect(GhostFonts.register())
-        // SwiftUI asks for these by name (GhostFont.dynamic); CoreText finds them in the fvar table.
-        for instance in ["Regular", "Medium", "SemiBold", "Bold", "ExtraBold"] {
-            let font = CTFontCreateWithName("SourceSerif4Roman-\(instance)" as CFString, 28, nil)
-            #expect(family(font) == "Source Serif 4", "\(instance)")
+        for statementCut in [false, true] {
+            var widths: [CGFloat] = []
+            for weight in GhostWeight.allCases {
+                let name = GhostFont.instance(weight, mono: false, statementCut: statementCut, bold: bold)
+                let slanted = GhostFont.instance(weight, mono: false, statementCut: statementCut, italic: true, bold: bold)
+                #expect(isTimeless(named(name)), "\(name)")
+                #expect(isTimeless(named(slanted)), "\(slanted)")
+                widths.append(glyphWidth(named(name), "H"))
+                #expect(glyphWidth(named(name), "H") < glyphWidth(named(slanted), "H"), "\(slanted)")
+            }
+            #expect(widths == widths.sorted() && Set(widths).count == widths.count, "\(widths)")
         }
-        let light = GhostFont.ctFont(size: 100, weight: 400, mono: false, serif: true, tabular: false)
-        let heavy = GhostFont.ctFont(size: 100, weight: 600, mono: false, serif: true, tabular: false)
-        #expect(family(light) == "Source Serif 4" && family(heavy) == "Source Serif 4")
-        #expect(glyphWidth(light, "H") < glyphWidth(heavy, "H"))
-        // The statement keeps the desktop's .g-statement: 28/36, regular, tracked in by 0.02 em.
+        for weight in GhostWeight.allCases {
+            let name = GhostFont.instance(weight, mono: true, bold: bold)
+            #expect(family(named(name)) == "Geist Mono", "\(name)")
+        }
+    }
+
+    @Test("sets a statement in its own cut, as the desktop does")
+    func statement() {
+        let text = GhostFont.ctFont(size: 100, weight: 500, mono: false, tabular: false)
+        let cut = GhostFont.ctFont(size: 100, weight: 500, mono: false, statementCut: true, tabular: false)
+        let variation = CTFontCopyVariation(cut) as? [NSNumber: NSNumber]
+        #expect(variation?[NSNumber(value: GhostFont.stylAxis)]?.doubleValue == 100)
+        // Another drawing of the same letter, and by name the same one.
+        #expect(glyphWidth(cut, "a") < glyphWidth(text, "a"))
+        let byName = named(GhostFont.instance(.medium, mono: false, statementCut: true))
+        #expect(abs(glyphWidth(byName, "a") - glyphWidth(cut, "a")) < 0.1)
+        // The desktop's .g-statement: 28/32, medium, tracked in by 0.022 em; and its large one.
         let statement = GhostTextStyle.statement
-        #expect(statement.serif && !statement.mono)
-        #expect(statement.size == 28 && statement.lineHeight == 36 && statement.tracking == -0.02)
-        #expect(statement.weight == .regular)
-        #expect([GhostTextStyle.display, .title, .heading, .chat, .code].allSatisfy { !$0.serif })
+        #expect(statement.size == 28 && statement.lineHeight == 32 && statement.tracking == -0.022)
+        let opening = GhostTextStyle.opening
+        #expect(opening.size == 38 && opening.lineHeight == 42 && opening.tracking == -0.034)
+        #expect([statement, opening].allSatisfy { $0.statementCut && !$0.mono && $0.weight == .medium })
+        #expect([GhostTextStyle.display, .title, .heading, .chat, .code].allSatisfy { !$0.statementCut })
     }
 
     @Test("sets 420, 510 and 600 on the wght axis, and the axis changes the drawing")
@@ -67,8 +93,8 @@ struct FontTests {
             var widths: [CGFloat] = []
             for weight in [400, 420, 510, 600] as [CGFloat] {
                 let font = GhostFont.ctFont(size: 100, weight: weight, mono: mono, tabular: false)
-                #expect(family(font) == (mono ? "Geist Mono" : "Geist"))
-                // CoreText leaves the axis default, 400, out of the variation it reports.
+                #expect(mono ? family(font) == "Geist Mono" : isTimeless(font))
+                // CoreText leaves an axis at its default, 400 in Geist Mono, out of what it reports.
                 let variation = CTFontCopyVariation(font) as? [NSNumber: NSNumber]
                 let reported = variation?[NSNumber(value: GhostFont.wghtAxis)]?.doubleValue ?? 400
                 #expect(reported == Double(weight), "wght \(weight)")
@@ -82,8 +108,9 @@ struct FontTests {
     @Test("sets tabular figures for times, and proportional ones elsewhere")
     func tabular() {
         let tabular = GhostFont.ctFont(size: 12, weight: 420, mono: false, tabular: true)
-        let widths = Set("0123456789".map { lineWidth(tabular, String(repeating: $0, count: 4)) })
-        #expect(widths.count == 1, "\(widths)")
+        let widths = "0123456789".map { lineWidth(tabular, String(repeating: $0, count: 4)) }
+        // Two sevens stand a hair closer together than any other pair.
+        #expect((widths.max() ?? 0) - (widths.min() ?? 0) < 0.25, "\(widths)")
         let proportional = GhostFont.ctFont(size: 12, weight: 420, mono: false, tabular: false)
         #expect(lineWidth(proportional, "1111") < lineWidth(proportional, "0000"))
     }
@@ -103,14 +130,14 @@ struct FontTests {
         for (style, size, lineHeight, weight, mono) in roles {
             #expect(style.size == size && style.lineHeight == lineHeight && style.weight == weight && style.mono == mono)
         }
-        #expect(GhostTextStyle.heading.tracking == -0.008)
-        #expect(GhostTextStyle.title.tracking == -0.012)
-        #expect(GhostTextStyle.display.tracking == -0.015)
+        #expect(GhostTextStyle.heading.tracking == -0.01)
+        #expect(GhostTextStyle.title.tracking == -0.015)
+        #expect(GhostTextStyle.display.tracking == -0.02)
         #expect(GhostTextStyle.time.tabular)
         #if os(macOS)
         #expect(GhostFont.scaled(15, relativeTo: .body) == 15)
         #endif
         #expect(GhostFont.bolder(420) == 600)
-        #expect(GhostFont.bolder(800) == 900)
+        #expect(GhostFont.bolder(800) == 800)
     }
 }

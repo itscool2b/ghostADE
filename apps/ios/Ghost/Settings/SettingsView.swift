@@ -227,8 +227,8 @@ struct Acknowledgements: View {
     var body: some View {
         List {
             Section {
-                Text("Geist and Geist Mono, by Vercel. SIL Open Font License 1.1.")
-                Text("Source Serif 4, by the Source Serif 4 Project Authors. SIL Open Font License 1.1.")
+                Text("Timeless Sans, by Timeless. Timeless Free Font License 1.3.")
+                Text("Geist Mono, by Vercel. SIL Open Font License 1.1.")
                 Text("highlight.js, by Ivan Sagalaev and others. BSD 3-Clause License.")
             } footer: {
                 Text("Agent logos belong to their makers and are used to name their agents.")

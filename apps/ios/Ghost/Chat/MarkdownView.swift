@@ -2,8 +2,8 @@ import GhostMarkdown
 import GhostMarks
 import SwiftUI
 
-/// An agent's answer, drawn block by block in Ghost's type: prose in Geist, code in Geist Mono on its
-/// own raised block with a Copy button, tables that scroll sideways.
+/// An agent's answer, drawn block by block in Ghost's type: prose in Timeless Sans, code in Geist
+/// Mono on its own raised block with a Copy button, tables that scroll sideways.
 struct MarkdownView: View {
     @Environment(\.style) private var style
     let blocks: [MarkdownBlock]
@@ -78,9 +78,9 @@ private struct BlockView: View {
         }
     }
 
-    /// Inline code in Geist Mono on a faint ground, strong words in Geist's semibold, emphasis in
-    /// italic, links in the accent. The fonts are named per run: Ghost's fonts carry their weight, so
-    /// the system cannot embolden them on its own.
+    /// Inline code in Geist Mono on a faint ground, strong words in the semibold, emphasis in the
+    /// font's own italic, links in the accent. The fonts are named per run: Ghost's fonts carry their
+    /// weight and their slant, so the system cannot set either on its own.
     private func styled(_ text: AttributedString, size: CGFloat = 15) -> AttributedString {
         var text = text
         for run in text.runs {
@@ -92,8 +92,8 @@ private struct BlockView: View {
                 let strong = intent.contains(.stronglyEmphasized)
                 let emphasized = intent.contains(.emphasized)
                 if strong || emphasized {
-                    let font = GhostFont.ui(size, weight: strong ? .semibold : .regular, relativeTo: .subheadline)
-                    text[run.range].font = emphasized ? font.italic() : font
+                    text[run.range].font = GhostFont.ui(
+                        size, weight: strong ? .semibold : .regular, italic: emphasized, relativeTo: .subheadline)
                 }
                 if intent.contains(.strikethrough) {
                     text[run.range].strikethroughStyle = .single
