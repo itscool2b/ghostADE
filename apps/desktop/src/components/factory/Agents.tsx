@@ -11,7 +11,7 @@ import type {
 import type { ProjectCoordination } from "../../lib/coordinator";
 import { chatState, KIND_LABELS, routeWords, sourceWords } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
-import { AgentsDrawing } from "../art/Drawings";
+import { AgentsDrawing, FactoryDrawing } from "../art/Drawings";
 import { Card, Empty, Fold, Section } from "../settings/SettingsRow";
 import { StateMark } from "./StateMark";
 
@@ -48,7 +48,7 @@ export function Agents({
         note="Talk to your coordinator. It assigns work and brings each worker’s report back to the same chat."
       >
         {!snapshot.coordinator_chat_id && snapshot.workers.length === 0 ? (
-          <Empty title="No agents yet" testId="factory-agents-empty">
+          <Empty title="No agents yet" art={<FactoryDrawing />} testId="factory-agents-empty">
             Give the factory a task above: its coordinator and workers show here.
           </Empty>
         ) : (

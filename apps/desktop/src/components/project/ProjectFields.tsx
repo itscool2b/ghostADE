@@ -127,7 +127,7 @@ export function ProjectIdentityCard({
           }}
         />
       </Row>
-      <Row title="Color" detail="A small spot beside its name on its page.">
+      <Row title="Color" detail="A spot beside its name.">
         <fieldset className="g-segmented project-fields-colors" data-testid="project-color">
           <legend className="sr-only">Project color</legend>
           {PROJECT_COLORS.map(({ value, tone, name }) => (

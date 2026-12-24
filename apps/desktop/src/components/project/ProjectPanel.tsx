@@ -1,6 +1,15 @@
 import { AgentMark, PixelLoader, StatusDot } from "@ghost/ui/graphite";
 import { ChevronRight, Plus } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type {
   AgentEntry,
   ConfigChoice,
@@ -34,9 +43,10 @@ import {
 import type { ProjectTab } from "../../lib/projectTabs";
 import type { WorkspaceStore } from "../../lib/workspace";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
+import { ChatDrawing, SearchDrawing } from "../art/Drawings";
 import { useClock } from "../chat/BackgroundTasks";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
-import { Card, Row, Section } from "../settings/SettingsRow";
+import { Card, Empty, Row, Section } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
 import { ProjectSettingsTab } from "./ProjectSettingsTab";
 import { VariablesTab } from "./VariablesTab";
@@ -391,33 +401,23 @@ function OverviewTab({
   if (overview.chats === 0)
     return (
       <div className="project-panel-overview">
-        <div className="project-panel-state" data-testid="project-empty">
-          <p className="project-panel-state-title">No chats in this project yet</p>
-          <p>Its activity, agents and time worked show here once a chat runs.</p>
-          <button
-            type="button"
-            className="g-button g-button-outline g-button-28"
-            onClick={onNewChat}
-          >
-            <Plus size={14} aria-hidden="true" />
-            New chat
-          </button>
-        </div>
+        <NoChats onNewChat={onNewChat}>
+          Its activity, agents and time worked show here once a chat runs.
+        </NoChats>
         {factorySection}
       </div>
     );
+  const days = activityDays(overview.activity, now);
+  const recent = days.reduce((sum, day) => sum + day.turns, 0);
   return (
     <div className="project-panel-overview" data-testid="project-overview">
       <dl className="project-panel-stats">
         <div>
           <dt>Chats</dt>
           <dd>{formatWhole(overview.chats)}</dd>
-          <dd className="project-panel-stat-note">
-            {overview.active_this_week > 0
-              ? `${formatWhole(overview.active_this_week)} active this week`
-              : "None active this week"}
-            {archived > 0 ? `, ${formatWhole(archived)} archived` : null}
-          </dd>
+          {archived > 0 ? (
+            <dd className="project-panel-stat-note">{formatWhole(archived)} archived</dd>
+          ) : null}
         </div>
         <div>
           <dt>Turns</dt>
@@ -431,7 +431,7 @@ function OverviewTab({
           <dt>Lines changed</dt>
           <dd>{formatWhole(overview.lines)}</dd>
           {overview.lines_complete ? null : (
-            <dd className="project-panel-stat-note">Still counting the newest turns</dd>
+            <dd className="project-panel-stat-note">Still counting</dd>
           )}
         </div>
         <div>
@@ -449,8 +449,11 @@ function OverviewTab({
         <section className="project-panel-card" aria-labelledby="project-activity-title">
           <h3 id="project-activity-title" className="project-panel-card-title">
             Last 30 days
+            <span>
+              {formatWhole(recent)} {recent === 1 ? "turn" : "turns"}
+            </span>
           </h3>
-          <ActivityStrip days={activityDays(overview.activity, now)} />
+          <ActivityStrip days={days} total={recent} />
         </section>
       </div>
       {factorySection}
@@ -488,7 +491,7 @@ function AgentsList({
             </span>
             {/* The share above says it in words; the bar only draws it. */}
             <span className="project-panel-agent-bar" aria-hidden="true">
-              <span style={{ inlineSize: `${share}%` }} />
+              <span style={{ inlineSize: `${share}%`, ...turn(index) }} />
             </span>
           </li>
         );
@@ -497,10 +500,18 @@ function AgentsList({
   );
 }
 
-function ActivityStrip({ days }: { readonly days: readonly ActivityDay[] }) {
+/** Its place among its neighbours, for a part that arrives in its turn. */
+const turn = (index: number) => ({ "--i": index }) as CSSProperties;
+
+function ActivityStrip({
+  days,
+  total,
+}: {
+  readonly days: readonly ActivityDay[];
+  readonly total: number;
+}) {
   const [tip, setTip] = useState<number | null>(null);
   const most = Math.max(1, ...days.map((day) => day.turns));
-  const total = days.reduce((sum, day) => sum + day.turns, 0);
   const busiest = days.reduce<ActivityDay | null>(
     (best, day) => (day.turns > (best?.turns ?? 0) ? day : best),
     null,
@@ -508,9 +519,6 @@ function ActivityStrip({ days }: { readonly days: readonly ActivityDay[] }) {
   const tipDay = tip === null ? undefined : days[tip];
   return (
     <div className="project-panel-activity">
-      <p className="project-panel-activity-total">
-        {formatWhole(total)} {total === 1 ? "turn" : "turns"}
-      </p>
       <div
         className="project-panel-activity-strip"
         role="img"
@@ -531,7 +539,11 @@ function ActivityStrip({ days }: { readonly days: readonly ActivityDay[] }) {
             <span
               className="project-panel-activity-bar"
               data-empty={day.turns === 0 ? "" : undefined}
-              style={day.turns === 0 ? undefined : { blockSize: `${(day.turns / most) * 100}%` }}
+              style={
+                day.turns === 0
+                  ? undefined
+                  : { blockSize: `${(day.turns / most) * 100}%`, ...turn(index) }
+              }
             />
           </span>
         ))}
@@ -553,6 +565,31 @@ function ActivityStrip({ days }: { readonly days: readonly ActivityDay[] }) {
   );
 }
 
+/** A project nobody has worked in yet. `children` says what will show here. */
+function NoChats({
+  onNewChat,
+  children,
+}: {
+  readonly onNewChat: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Empty
+      title="No chats in this project yet"
+      art={<ChatDrawing />}
+      testId="project-empty"
+      action={
+        <button type="button" className="g-button g-button-outline g-button-28" onClick={onNewChat}>
+          <Plus size={14} aria-hidden="true" />
+          New chat
+        </button>
+      }
+    >
+      {children}
+    </Empty>
+  );
+}
+
 function ChatsTab({
   chats,
   now,
@@ -570,15 +607,7 @@ function ChatsTab({
   const shown = chats.filter((entry) => (archived || !entry.archived) && chatMatches(entry, query));
   const searchId = useId();
   if (chats.length === 0)
-    return (
-      <div className="project-panel-state">
-        <p className="project-panel-state-title">No chats in this project yet</p>
-        <button type="button" className="g-button g-button-outline g-button-28" onClick={onNewChat}>
-          <Plus size={14} aria-hidden="true" />
-          New chat
-        </button>
-      </div>
-    );
+    return <NoChats onNewChat={onNewChat}>A chat started here is listed with its turns.</NoChats>;
   return (
     <div className="project-panel-chats-page">
       <div className="project-panel-chats-bar">
@@ -609,11 +638,18 @@ function ChatsTab({
         ) : null}
       </div>
       {shown.length === 0 ? (
-        <p className="project-panel-card-empty" role="status">
-          {query.trim() ? `No chat matches “${query.trim()}”.` : "No chats to show."}
-        </p>
+        <div role="status">
+          <Empty
+            title={query.trim() ? "No matching chats" : "No chats to show"}
+            art={<SearchDrawing />}
+          >
+            {query.trim()
+              ? `No chat matches “${query.trim()}”.`
+              : "Every chat here is archived. The switch above shows them."}
+          </Empty>
+        </div>
       ) : (
-        <ul className="project-panel-chats" data-testid="project-chats">
+        <ul className="g-card project-panel-chats" data-testid="project-chats">
           {shown.map((entry) => {
             const chat = entry.chat;
             const attention = chat.needs_attention;
@@ -632,22 +668,20 @@ function ChatsTab({
                   <span className="project-panel-chat-text">
                     <span className="project-panel-chat-title">
                       {chat.title ?? "New chat"}
-                      {entry.archived ? (
-                        <span className="project-panel-chat-tag">Archived</span>
-                      ) : null}
+                      {entry.archived ? <span className="g-chip">Archived</span> : null}
                     </span>
                     <span className="project-panel-chat-meta">
                       {chat.agent_name} · {stateLine(chat)} · {ago(entry.lastActive, now)}
                     </span>
                   </span>
-                  {attention || failed ? (
-                    <span className="project-panel-chat-status">
+                  <span className="project-panel-chat-status">
+                    {attention || failed ? (
                       <StatusDot
                         tone={attention ? "volt" : "red"}
                         label={attention ? "Needs you" : "Failed"}
                       />
-                    </span>
-                  ) : null}
+                    ) : null}
+                  </span>
                   <span className="project-panel-chat-turns">
                     {entry.turns > 0
                       ? `${formatWhole(entry.turns)} ${entry.turns === 1 ? "turn" : "turns"}`

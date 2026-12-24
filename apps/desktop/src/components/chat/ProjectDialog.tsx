@@ -121,7 +121,7 @@ export function ProjectDialog({
                   <span className="ui-mono">{folder}</span>
                 </span>
               ) : (
-                "Where its chats work. Choose one, or clone a repository into a new one."
+                "Where its chats work."
               )
             }
           >

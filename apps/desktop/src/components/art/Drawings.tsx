@@ -42,7 +42,8 @@ const PAGE = [160, 96] as const;
 
 /**
  * Lines behind the ghost, the ghost, and lines before it. It rises into its place once the lines
- * are there.
+ * are there. Where it looks over something, what it looks over hides its whole hem (three quarters
+ * of its width under its top, and lower): a hem that shows by a hair reads as bitten.
  */
 function Drawing({
   size = PAGE,
@@ -139,7 +140,7 @@ export function RemoteDrawing({ state }: { state: "off" | "asking" | "on" | "liv
 /** A list of devices with none in it: a phone and a tablet, waiting. */
 export function DevicesDrawing() {
   return (
-    <Drawing ghost={{ x: 84, y: 5, width: 44 }}>
+    <Drawing ghost={{ x: 84, y: 7.5, width: 44 }}>
       <Sheet d={boxPath(68, 38, 74, 50, 8)} i={0} />
       <Line d="M98 80h14" i={1} className="faded" />
       <Sheet d={boxPath(22, 16, 40, 72, 9)} i={2} />
@@ -176,12 +177,12 @@ export function AutomationsDrawing() {
 /** A chat with nothing said yet: the message box, a few words in it, and an answer to come. */
 export function ChatDrawing() {
   return (
-    <Drawing ghost={{ x: 30, y: 8, width: 48 }}>
+    <Drawing ghost={{ x: 28, y: 9, width: 52 }}>
       <Line d="M96 20h38M96 31h24" i={0} className="faded" />
-      <Sheet d={boxPath(14, 46, 132, 40, 14)} i={1} />
-      <Line d="M30 66h30" i={2} className="ink" />
-      <Line d={ringPath(127, 66, 9)} i={3} />
-      <Line d="M127 70v-8M123.4 65.4l3.6-3.6 3.6 3.6" i={4} />
+      <Sheet d={boxPath(14, 45, 132, 40, 14)} i={1} />
+      <Line d="M30 65h30" i={2} className="ink" />
+      <Line d={ringPath(127, 65, 9)} i={3} />
+      <Line d="M127 69v-8M123.4 64.4l3.6-3.6 3.6 3.6" i={4} />
     </Drawing>
   );
 }
@@ -220,7 +221,7 @@ export function PhoneDrawing() {
 /** No game here yet: the ghost has the controller. */
 export function GameDrawing() {
   return (
-    <Drawing ghost={{ x: 56, y: 6, width: 48 }}>
+    <Drawing ghost={{ x: 56, y: 9, width: 48 }}>
       <Sheet
         d="M48 42h64c14 0 21 11 23.5 26 2.3 15-4.5 23-13.5 23-7 0-11.5-6.5-16-13H54c-4.5 6.5-9 13-16 13-9 0-15.8-8-13.5-23C27 53 34 42 48 42Z"
         i={0}
@@ -271,7 +272,7 @@ export function BrowserDrawing() {
 /** No plan yet: a list of steps, the first one ticked, and the ghost holding it. */
 export function PlanDrawing() {
   return (
-    <Drawing ghost={{ x: 9, y: 30, width: 52 }}>
+    <Drawing ghost={{ x: 7, y: 30, width: 52 }}>
       <Sheet d={boxPath(57, 10, 78, 80, 9)} i={0} />
       <Sheet d={boxPath(82, 5, 28, 11, 4.5)} i={1} />
       <Line d={boxPath(68, 27, 10, 10, 3)} i={2} />
@@ -289,7 +290,7 @@ export function PlanDrawing() {
 export function FolderDrawing() {
   return (
     <Drawing
-      ghost={{ x: 56, y: 10, width: 48 }}
+      ghost={{ x: 53, y: 13, width: 54 }}
       behind={
         <Sheet
           d="M32 36a7 7 0 0 1 7-7h20l8 8h54a7 7 0 0 1 7 7v38a7 7 0 0 1-7 7H39a7 7 0 0 1-7-7Z"
@@ -309,7 +310,7 @@ export function FolderDrawing() {
 /** No agent on this computer yet: a terminal with a prompt, and the ghost looking over it. */
 export function AgentsDrawing() {
   return (
-    <Drawing ghost={{ x: 82, y: 4, width: 46 }}>
+    <Drawing ghost={{ x: 82, y: 6, width: 46 }}>
       <Sheet d={boxPath(18, 38, 124, 50, 10)} i={0} />
       <Line d="M32 56l9 7-9 7" i={1} className="ink" />
       <Line d="M49 70h20" i={2} />
@@ -359,11 +360,11 @@ export function DecisionsDrawing() {
 /** No changes: two files, line for line the same, and the ghost between them. */
 export function ChangesDrawing() {
   return (
-    <Drawing ghost={{ x: 56, y: 6, width: 48 }}>
-      <Sheet d={boxPath(16, 34, 60, 54, 8)} i={0} />
-      <Sheet d={boxPath(84, 34, 60, 54, 8)} i={1} />
-      <Line d="M28 48h30M96 48h30" i={2} className="ink" />
-      <Line d="M28 60h20M28 72h32M96 60h20M96 72h32" i={3} className="faded" />
+    <Drawing ghost={{ x: 57, y: 27, width: 46 }}>
+      <Sheet d={boxPath(4, 16, 46, 64, 8)} i={0} />
+      <Sheet d={boxPath(110, 16, 46, 64, 8)} i={1} />
+      <Line d="M14 31h22M120 31h22" i={2} className="ink" />
+      <Line d="M14 43h15M14 55h26M14 67h18M120 43h15M120 55h26M120 67h18" i={3} className="faded" />
     </Drawing>
   );
 }

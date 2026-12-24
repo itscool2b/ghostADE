@@ -14,6 +14,7 @@ import { inTauri } from "../../lib/ipc";
 import { generalApi } from "../../lib/setup";
 import type { WorkspaceStore } from "../../lib/workspace";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
+import { FolderDrawing } from "../art/Drawings";
 import { projectName } from "../chat/ChatList";
 import { Modal } from "../chat/Modal";
 import { WorkspaceRemovalDialog } from "../chat/WorkspaceRemovalDialog";
@@ -277,7 +278,12 @@ export function ProjectSettingsTab({
         action={folders.length > 0 ? addButton : null}
       >
         {folders.length === 0 ? (
-          <Empty title="No folders" testId="project-settings-no-folders" action={addButton}>
+          <Empty
+            title="No folders"
+            art={<FolderDrawing />}
+            testId="project-settings-no-folders"
+            action={addButton}
+          >
             Add the folder this project's code lives in, and its chats can start there.
           </Empty>
         ) : (

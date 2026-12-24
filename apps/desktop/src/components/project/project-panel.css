@@ -1,10 +1,10 @@
 /*
  * A project's page (ProjectPanel.tsx; docs/design/visual-language.md, Desktop composition): the
  * shared surface over the window (OverlayPanel, overlay-panel.css) with the project's name, its
- * colour as a small spot, New chat and four tabs under a head that stays. Overview is five figures
- * over two flat cards, its agents with share bars and its last 30 days as bars; Chats is a
- * searchable list; Variables and Settings are sections of rows. The theme's own ink only: nothing
- * glows, and the project's colour stays in its spot.
+ * colour as a small spot, New chat and four tabs under a head that stays. Overview is one card of
+ * five figures over two more, its agents with share bars and its last 30 days as bars; Chats is a
+ * searchable card of rows; Variables and Settings are sections of rows. The theme's own ink only:
+ * nothing glows, and the project's colour stays in its spot.
  */
 
 .project-panel-name {
@@ -26,12 +26,6 @@
 
 .project-panel-state p {
   margin: 0;
-}
-
-.project-panel-state-title {
-  color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
 }
 
 .project-panel-card-empty {
@@ -59,8 +53,24 @@
 .project-panel-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--g-space-20) var(--g-space-24);
   margin: 0;
+  overflow: hidden;
+  border-radius: var(--g-radius-16);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
+}
+
+/* A figure under its name. Each draws the hairline over and before it, and the card cuts off the
+   outermost, so the lines are right however the figures wrap. */
+.project-panel-stats > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: flex-start;
+  gap: var(--g-space-2) var(--g-space-8);
+  min-width: 0;
+  padding: var(--g-space-12) var(--g-space-16);
+  box-shadow: -1px -1px 0 var(--g-glass-rim);
 }
 
 @container (min-width: 560px) {
@@ -76,26 +86,27 @@
 }
 
 .project-panel-stats dt {
+  flex: 1 0 100%;
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
 }
 
 .project-panel-stats dd {
-  margin: var(--g-space-4) 0 0;
+  margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-title);
   line-height: var(--g-leading-title);
-  font-weight: var(--g-weight-regular);
+  font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-title);
   font-variant-numeric: tabular-nums;
 }
 
 .project-panel-stats .project-panel-stat-note {
-  margin-top: var(--g-space-2);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  font-weight: var(--g-weight-regular);
   letter-spacing: normal;
 }
 
@@ -103,7 +114,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--g-space-16);
-  margin-top: var(--g-space-32);
+  margin-top: var(--g-space-16);
 }
 
 @container (min-width: 720px) {
@@ -113,18 +124,34 @@
 }
 
 .project-panel-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: var(--g-space-20) var(--g-space-24);
+  padding: var(--g-space-16) var(--g-space-16) var(--g-space-20);
   border-radius: var(--g-radius-16);
-  background-color: var(--g-glass-card);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
+/* A card's name, and at its end what the whole of it comes to. */
 .project-panel-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--g-space-12);
   margin: 0 0 var(--g-space-16);
   color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
+  font-weight: var(--g-weight-medium);
+}
+
+.project-panel-card-title > span {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
   font-weight: var(--g-weight-regular);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Software Factory sits under the figures and the cards, a section of its own. */
@@ -132,14 +159,10 @@
   margin-top: var(--g-space-40);
 }
 
-.project-panel-overview > .project-panel-state + .g-section {
-  margin-top: var(--g-space-8);
-}
-
 .project-panel-agents {
   display: flex;
   flex-direction: column;
-  gap: var(--g-space-12);
+  gap: var(--g-space-16);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -168,6 +191,7 @@
   grid-column: 2;
   overflow: hidden;
   color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -176,6 +200,8 @@
   grid-row: 2;
   grid-column: 2 / 4;
   color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -190,41 +216,55 @@
   display: block;
   grid-row: 3;
   grid-column: 2 / 4;
-  height: 4px;
-  margin-top: var(--g-space-4);
+  height: 6px;
+  margin-top: var(--g-space-6);
   overflow: hidden;
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-control-hover);
 }
 
+/* The bars grow to their lengths as the page opens, one after the other. */
 .project-panel-agent-bar > span {
   display: block;
   height: 100%;
   border-radius: inherit;
   background-color: var(--g-accent-line);
+  transform-origin: left;
+  animation: project-bar-along var(--g-dur-spring) var(--g-ease-expo)
+    calc(var(--g-dur-fast) + var(--i, 0) * var(--g-dur-wave)) backwards;
 }
 
-.project-panel-activity-total {
-  margin: 0 0 var(--g-space-12);
-  color: var(--g-fg-3);
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
-  font-variant-numeric: tabular-nums;
+@keyframes project-bar-along {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes project-bar-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* The days fill the card, however tall the agents beside them make it. */
+.project-panel-activity {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .project-panel-activity-strip {
   position: relative;
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(30, minmax(0, 1fr));
-  align-items: end;
   gap: var(--g-space-2);
-  height: 96px;
+  min-height: 112px;
 }
 
 .project-panel-activity-day {
   display: flex;
   align-items: flex-end;
-  height: 100%;
 }
 
 .project-panel-activity-bar {
@@ -233,6 +273,9 @@
   min-height: 2px;
   border-radius: var(--g-radius-4) var(--g-radius-4) 0 0;
   background-color: var(--g-heat);
+  transform-origin: bottom;
+  animation: project-bar-up var(--g-dur-spring) var(--g-ease-expo)
+    calc(var(--g-dur-fast) + var(--i, 0) * var(--g-dur-wave) / 6) backwards;
   transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
@@ -277,8 +320,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--g-space-12);
-  margin-bottom: var(--g-space-12);
+  margin-bottom: var(--g-space-16);
 }
 
 .project-panel-chats-search {
@@ -296,23 +340,17 @@
   line-height: var(--g-leading-ui);
 }
 
-.project-panel-chats {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
+/* A chat's row: its agent, its name and how it stands, a spot when it wants you, its turns. The
+   last three keep their columns down the card, whatever each row has to show in them. */
 .project-panel-chat {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) var(--g-space-6) auto auto;
   align-items: center;
   gap: var(--g-space-12);
   width: 100%;
-  padding: var(--g-space-8) var(--g-space-12);
+  min-height: var(--g-row-card);
+  padding: var(--g-space-8) var(--g-space-16);
   border: 0;
-  border-radius: var(--g-radius-12);
   background: transparent;
   color: var(--g-fg-1);
   text-align: start;
@@ -323,7 +361,7 @@
 
 @media (hover: hover) {
   .project-panel-chat:hover {
-    background-color: var(--g-glass-control);
+    background-color: var(--g-glass-card);
   }
 
   .project-panel-chat:hover .project-panel-chat-go {
@@ -334,6 +372,7 @@
 .project-panel-chat:focus-visible {
   outline: 2px solid var(--g-focus);
   outline-offset: -2px;
+  border-radius: var(--g-radius-16);
 }
 
 .project-panel-chat-mark {
@@ -353,18 +392,9 @@
   overflow: hidden;
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.project-panel-chat-tag {
-  flex: none;
-  padding: 0 var(--g-space-6);
-  border-radius: var(--g-radius-pill);
-  background-color: var(--g-glass-control-hover);
-  color: var(--g-fg-2);
-  font-size: var(--g-text-meta);
-  line-height: var(--g-leading-meta);
 }
 
 .project-panel-chat-meta {
@@ -381,7 +411,9 @@
 }
 
 .project-panel-chat-turns {
+  min-width: 56px;
   color: var(--g-fg-3);
+  text-align: right;
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
@@ -520,12 +552,20 @@
 @media (prefers-reduced-motion: reduce) {
   .project-panel-chat,
   .project-panel-chat-go,
+  .project-panel-agent-bar > span,
   .project-panel-activity-bar {
+    animation: none;
     transition: none;
   }
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
-  :is(.project-panel-chat, .project-panel-chat-go, .project-panel-activity-bar) {
+  :is(
+    .project-panel-chat,
+    .project-panel-chat-go,
+    .project-panel-agent-bar > span,
+    .project-panel-activity-bar
+  ) {
+  animation: none;
   transition: none;
 }
