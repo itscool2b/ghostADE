@@ -141,7 +141,7 @@ main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
 }
 @media (pointer: coarse) {
   .footer-links a {
-    min-height: 40px;
+    min-height: var(--s-target);
   }
   .footer-base .footer-top {
     width: var(--s-target);

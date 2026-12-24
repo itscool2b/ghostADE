@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
 /** The native disclosure works before hydration and in the static site. */
@@ -34,6 +34,10 @@ export function openDestination(panel: HTMLDetailsElement) {
   delete panel.dataset.jump;
 }
 
+/** Pressed by keyboard. Firefox counts Enter on a link as a click, but by no pointer. */
+const byKeyboard = ({ detail, nativeEvent }: MouseEvent) =>
+  detail === 0 || (nativeEvent as PointerEvent).pointerType === "";
+
 /**
  * Same-document jumps get their own router history entries. Otherwise every native fragment
  * shares the "default" scroll position, even with a fragment visited on a different page.
@@ -66,7 +70,7 @@ export function SectionLink({
         // A second visit to the same hash must reopen a previously collapsed section too.
         const panel = target.closest<HTMLDetailsElement>("details.expand");
         if (panel) openDestination(panel);
-        if (event.detail) return;
+        if (!byKeyboard(event)) return;
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
       }}

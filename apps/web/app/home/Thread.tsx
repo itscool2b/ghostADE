@@ -70,7 +70,7 @@ const BAR = 56;
 /** How much further in than just in sight a perch has to be for the ghost to come to it, in px. */
 const IN = 20;
 /** What a perch has to be nearer than the one it is on by, in shares of the window, to be worth it. */
-const NEARER = 0.2;
+const NEARER = 0.15;
 /** Faster than this, in windows a second, the reader is not reading but on the way somewhere. */
 const RUSH = 1.2;
 /** How long the page has stood still when that is over, in ms. */

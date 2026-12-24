@@ -33,6 +33,12 @@ body > .page {
   font-size: inherit;
   line-height: inherit;
 }
+/* It is as tall as a finger needs, and its line of text is not. */
+@media (pointer: coarse) {
+  .page-lead .text-link {
+    margin-block: calc((var(--l-4) - var(--s-target)) / 2);
+  }
+}
 /* The one thing to do, and a line that says what it is. */
 .page-act {
   display: grid;
@@ -358,6 +364,12 @@ body > .page {
   }
   .page-head .rail a {
     min-height: var(--sp-7);
+  }
+}
+@media (pointer: coarse) {
+  .rail a,
+  .page-head .rail a {
+    min-height: var(--s-target);
   }
 }
 
@@ -754,6 +766,17 @@ html:has(.archive) {
 .change-pull:hover {
   color: var(--s-ink);
   text-decoration-color: currentColor;
+}
+/* A finger may miss the number by half a line. */
+@media (pointer: coarse) {
+  .change-pull {
+    position: relative;
+  }
+  .change-pull::after {
+    position: absolute;
+    inset: calc((var(--l-3) - var(--s-target)) / 2) calc(var(--sp-2) * -1);
+    content: "";
+  }
 }
 /* The one a link leads to. */
 .change:target {
