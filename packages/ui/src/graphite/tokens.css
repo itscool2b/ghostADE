@@ -445,7 +445,7 @@
   --g-accent-line: #146ef5;
   --g-chosen: #d6e8ff;
   --g-chosen-rim: #146ef5;
-  --g-mist: rgb(255 255 255 / 0.7);
+  --g-mist: rgb(255 255 255 / 0.47);
   --g-volt: #0f5bd6;
   --g-green: #0f6b3a;
   --g-red: #b3231f;
@@ -568,7 +568,7 @@
     --g-accent-line: #146ef5;
     --g-chosen: #d6e8ff;
     --g-chosen-rim: #146ef5;
-    --g-mist: rgb(255 255 255 / 0.7);
+    --g-mist: rgb(255 255 255 / 0.47);
     --g-volt: #0f5bd6;
     --g-green: #0f6b3a;
     --g-red: #b3231f;

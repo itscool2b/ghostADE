@@ -103,7 +103,7 @@
   --g-accent-line: #333333;
   --g-chosen: rgb(51 51 51 / 0.1);
   --g-chosen-rim: #333333;
-  --g-mist: rgb(255 255 255 / 0.7);
+  --g-mist: rgb(255 255 255 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #333333;
   --g-volt-tint: rgb(51 51 51 / 0.08);
@@ -243,7 +243,7 @@
   --g-accent-line: #7a5a14;
   --g-chosen: rgb(122 90 20 / 0.1);
   --g-chosen-rim: #7a5a14;
-  --g-mist: rgb(236 229 214 / 0.7);
+  --g-mist: rgb(236 229 214 / 0.47);
   --g-scrim: rgb(246 241 230 / 0.74);
   --g-volt: #7a5a14;
   --g-volt-tint: rgb(122 90 20 / 0.08);
@@ -386,7 +386,7 @@
   --g-accent-line: #2c5bd0;
   --g-chosen: rgb(44 91 208 / 0.1);
   --g-chosen-rim: #2c5bd0;
-  --g-mist: rgb(247 249 252 / 0.7);
+  --g-mist: rgb(247 249 252 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #2c5bd0;
   --g-volt-tint: rgb(44 91 208 / 0.08);
@@ -526,7 +526,7 @@
   --g-accent-line: #3a6b28;
   --g-chosen: rgb(58 107 40 / 0.1);
   --g-chosen-rim: #3a6b28;
-  --g-mist: rgb(247 249 244 / 0.7);
+  --g-mist: rgb(247 249 244 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #3a6b28;
   --g-volt-tint: rgb(58 107 40 / 0.08);
@@ -666,7 +666,7 @@
   --g-accent-line: #7040c4;
   --g-chosen: rgb(112 64 196 / 0.1);
   --g-chosen-rim: #7040c4;
-  --g-mist: rgb(250 247 252 / 0.7);
+  --g-mist: rgb(250 247 252 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #7040c4;
   --g-volt-tint: rgb(112 64 196 / 0.08);
@@ -841,7 +841,7 @@
   --g-accent-line: #ad3903;
   --g-chosen: rgb(173 57 3 / 0.1);
   --g-chosen-rim: #ad3903;
-  --g-mist: rgb(242 229 188 / 0.7);
+  --g-mist: rgb(242 229 188 / 0.47);
   --g-scrim: rgb(251 241 199 / 0.74);
   --g-volt: #ad3903;
   --g-volt-tint: rgb(173 57 3 / 0.08);
@@ -1016,7 +1016,7 @@
   --g-accent-line: #a1461f;
   --g-chosen: rgb(161 70 31 / 0.1);
   --g-chosen-rim: #a1461f;
-  --g-mist: rgb(251 249 245 / 0.7);
+  --g-mist: rgb(251 249 245 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #a1461f;
   --g-volt-tint: rgb(161 70 31 / 0.08);
@@ -1156,7 +1156,7 @@
   --g-accent-line: #2557d6;
   --g-chosen: rgb(37 87 214 / 0.1);
   --g-chosen-rim: #2557d6;
-  --g-mist: rgb(247 249 251 / 0.7);
+  --g-mist: rgb(247 249 251 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #2557d6;
   --g-volt-tint: rgb(37 87 214 / 0.08);
@@ -1296,7 +1296,7 @@
   --g-accent-line: #000000;
   --g-chosen: rgb(0 0 0 / 0.1);
   --g-chosen-rim: #000000;
-  --g-mist: rgb(255 255 255 / 0.7);
+  --g-mist: rgb(255 255 255 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #000000;
   --g-volt-tint: rgb(0 0 0 / 0.08);
@@ -1436,7 +1436,7 @@
   --g-accent-line: #8a4f00;
   --g-chosen: rgb(138 79 0 / 0.1);
   --g-chosen-rim: #8a4f00;
-  --g-mist: rgb(252 250 246 / 0.7);
+  --g-mist: rgb(252 250 246 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #8a4f00;
   --g-volt-tint: rgb(138 79 0 / 0.08);
@@ -1576,7 +1576,7 @@
   --g-accent-line: #4a3ad6;
   --g-chosen: rgb(74 58 214 / 0.1);
   --g-chosen-rim: #4a3ad6;
-  --g-mist: rgb(249 248 255 / 0.7);
+  --g-mist: rgb(249 248 255 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #4a3ad6;
   --g-volt-tint: rgb(74 58 214 / 0.08);
@@ -1716,7 +1716,7 @@
   --g-accent-line: #3b4a8f;
   --g-chosen: rgb(59 74 143 / 0.1);
   --g-chosen-rim: #3b4a8f;
-  --g-mist: rgb(248 248 252 / 0.7);
+  --g-mist: rgb(248 248 252 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #3b4a8f;
   --g-volt-tint: rgb(59 74 143 / 0.08);
@@ -1856,7 +1856,7 @@
   --g-accent-line: #0d6b35;
   --g-chosen: rgb(13 107 53 / 0.1);
   --g-chosen-rim: #0d6b35;
-  --g-mist: rgb(247 251 249 / 0.7);
+  --g-mist: rgb(247 251 249 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #0d6b35;
   --g-volt-tint: rgb(13 107 53 / 0.08);
@@ -1996,7 +1996,7 @@
   --g-accent-line: #a3146f;
   --g-chosen: rgb(163 20 111 / 0.1);
   --g-chosen-rim: #a3146f;
-  --g-mist: rgb(255 249 252 / 0.7);
+  --g-mist: rgb(255 249 252 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #a3146f;
   --g-volt-tint: rgb(163 20 111 / 0.08);
@@ -2136,7 +2136,7 @@
   --g-accent-line: #7a5512;
   --g-chosen: rgb(122 85 18 / 0.1);
   --g-chosen-rim: #7a5512;
-  --g-mist: rgb(253 251 245 / 0.7);
+  --g-mist: rgb(253 251 245 / 0.47);
   --g-scrim: rgb(255 255 255 / 0.74);
   --g-volt: #7a5512;
   --g-volt-tint: rgb(122 85 18 / 0.08);

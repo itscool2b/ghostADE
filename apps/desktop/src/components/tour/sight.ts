@@ -13,6 +13,8 @@ const HOME = ".chat-sidebar-footer-logo";
 const HOME_SIZE = 24;
 /** The scene at a card's head, in px (scenes.css). Without it a card is that much lower. */
 const SCENE = 168;
+/** What a card may cover before it goes without its scene, in square px (lib/tour/stand.ts). */
+const SLIVER = 900;
 
 export function homePose(): Pose {
   const box = document.querySelector(HOME)?.getBoundingClientRect();
@@ -57,17 +59,31 @@ export function findControl({
   return null;
 }
 
-/** What a stop's control has opened, or what it is a part of, that should be seen with it. */
+/** What a control may be a part of. The tour stands beside all of it where there is room. */
+const WHOLE = ".new-chat-card, .chat-composer, .chat-header, .chat-sidebar";
+
+function wholeOf(control: HTMLElement): Box | null {
+  const whole = control.closest(WHOLE);
+  return whole && whole !== control ? whole.getBoundingClientRect() : null;
+}
+
+/** What a stop's control has opened, that should be seen with it. */
 function opened({ id }: TourStop, control: HTMLElement): Element | null {
   const list =
     control.closest<HTMLDetailsElement>("details") ??
     control.querySelector<HTMLDetailsElement>("details");
   if (list?.open && !list.hasAttribute("data-closing"))
     return list.querySelector(":scope > .chat-popover-panel");
-  if (id === "first-message") return control.closest(".new-chat-card");
   if (id === "chat-view") return drawn('[data-testid="terminal-rehearsal"]');
   const pane = PANES[id];
   return pane ? drawn(pane) : null;
+}
+
+/** The list a stop asks you to open, as large as it can get (new-chat.css). */
+function toOpen({ id }: TourStop, control: HTMLElement): Box | null {
+  if (id !== "agents") return null;
+  const { left, bottom } = control.getBoundingClientRect();
+  return { left, top: bottom + 8, width: 280, height: Math.min(340, innerHeight - bottom - 24) };
 }
 
 /** The clear place for an element, `out` px around it, with the corners it has. */
@@ -94,16 +110,19 @@ export function aimAt(stop: TourStop, card: HTMLElement): Aim | null {
   const target: Box = node.getBoundingClientRect();
   const shown = opened(stop, node);
   const lit = shown ? holeOf(shown, 0) : null;
+  // Of a pane that is only words, those are what the card keeps off.
+  const words = shown?.querySelector(".terminal-rehearsal-words")?.getBoundingClientRect();
+  const company = { whole: wholeOf(node), open: words ?? lit ?? toOpen(stop, node) };
   const room = { width: window.innerWidth, height: window.innerHeight };
   const without = card.hasAttribute("data-compact");
   const width = card.offsetWidth;
   // All of it, also where it is taller than the window and scrolls.
   const height = card.scrollHeight + (without ? SCENE : 0);
-  let stands = place(target, stop.side, { width, height }, room, lit);
+  let stands = place(target, stop.side, { width, height }, room, company);
   let compact = false;
-  if (stands.covers > 0) {
-    const lower = place(target, stop.side, { width, height: height - SCENE }, room, lit);
-    if (lower.covers < stands.covers) {
+  if (stands.covers > SLIVER) {
+    const lower = place(target, stop.side, { width, height: height - SCENE }, room, company);
+    if (lower.covers < stands.covers - SLIVER) {
       stands = lower;
       compact = true;
     }

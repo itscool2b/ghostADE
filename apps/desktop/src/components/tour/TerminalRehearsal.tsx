@@ -16,7 +16,7 @@ export function TerminalRehearsal({ chat }: { readonly chat: ChatSummary }) {
     >
       <div className="terminal-chat-frame">
         <div className="terminal-rehearsal-words">
-          <AgentMark agent={chat.agent_id} size={32} />
+          <AgentMark agent={chat.agent_id} size={24} />
           <p>{chat.agent_name} opens here, in its own interface.</p>
           <p>The tour does not start it.</p>
         </div>

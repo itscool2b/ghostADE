@@ -449,17 +449,16 @@
   visibility: hidden;
 }
 
+/* Where a program in a terminal begins to write, and clear of the card under the switch. */
 .terminal-rehearsal-words {
   display: grid;
-  justify-items: center;
-  align-content: center;
+  justify-items: start;
   gap: var(--g-space-4);
-  width: 100%;
-  padding: var(--g-space-24);
+  width: fit-content;
+  margin: var(--g-space-24);
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-  text-align: center;
 }
 
 .terminal-rehearsal-words > p {

@@ -917,7 +917,7 @@ export function themeTokens(
     // As strong as it can be with the quietest text still readable on it, in all of them.
     chosen: rgba(channels(seed.accent), 0.1),
     "chosen-rim": dark ? rgba(channels(seed.accent), 0.55) : seed.accent,
-    mist: rgba(channels(seed.window), dark ? 0.6 : 0.7),
+    mist: rgba(channels(seed.window), dark ? 0.6 : 0.47),
     // Behind a dialog the window steps back into the theme's own paper in light, so white stays
     // white, and into its own night in dark, so a warm theme's is warm.
     scrim: dark

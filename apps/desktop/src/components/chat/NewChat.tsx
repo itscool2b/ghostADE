@@ -710,7 +710,12 @@ export function NewChat({
        * Type first (owner, 17 November 2026): the message box leads, as the Grok Bot app's new
        * chat does, with the agent, the folder and Chat or Terminal as chips under the words.
        */}
-      <div className="new-chat-card" data-layout="type-first" {...context.drop}>
+      <div
+        className="new-chat-card"
+        data-layout="type-first"
+        data-tour={terminalMode ? undefined : "first-message"}
+        {...context.drop}
+      >
         {!terminalMode ? (
           <ChatImagesProvider chatId="" api={attachmentsApi.images}>
             <ContextChips context={context} readOnly={starting} />
@@ -726,7 +731,6 @@ export function NewChat({
             ref={messageBox}
             className="new-chat-message"
             data-testid="new-chat-message"
-            data-tour="first-message"
             aria-label="First message"
             placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
             rows={3}
