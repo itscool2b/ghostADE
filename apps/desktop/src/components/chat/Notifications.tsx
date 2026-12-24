@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { BellDrawing } from "../art/Drawings";
+import { MakeRoom } from "../MakeRoom";
 import { Popover } from "./Popover";
 
 /** One notice in the panel: a list item (a toast's row, an agent's update, the repair notice). */
@@ -188,6 +189,7 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
       <h2 className="chat-inbox-title" ref={title} tabIndex={-1}>
         Notifications
       </h2>
+      <MakeRoom list={list} parts=".chat-inbox-list > li" order={keys} />
       {items.length > 0 ? (
         <ul
           className="chat-inbox-list"

@@ -262,36 +262,6 @@
   height: var(--g-control-sm);
 }
 
-/* ------------------------------------------------------------------------ chat list */
-
-/*
- * A chat that appears while the list is open (a new chat, one moved in, one synced from another
- * device) slides into its place, and the rows and projects under it make room: they start where they
- * stood and glide down by one row. ChatList marks it for 700ms (useArrivals). Hover and the open
- * chat's fill live in shell.css.
- */
-.chat-row-container[data-arrived] {
-  animation: ui-row-arrive var(--g-dur-glide) var(--g-ease-glide) both;
-}
-
-.chat-row-container[data-arrived] ~ .chat-row-container:not([data-arrived]),
-.chat-project-section:has(.chat-row-container[data-arrived]) ~ .chat-project-section {
-  animation: ui-make-room var(--g-dur-glide) var(--g-ease-glide);
-}
-
-@keyframes ui-row-arrive {
-  from {
-    opacity: 0;
-    transform: translateX(calc(var(--g-space-12) * -1));
-  }
-}
-
-@keyframes ui-make-room {
-  from {
-    transform: translateY(calc((var(--g-row) + var(--g-space-2)) * -1));
-  }
-}
-
 /* --------------------------------------------------------------------- pills and chips */
 
 /*
@@ -356,9 +326,6 @@
   .g-dialog[open],
   .g-dialog[open]::backdrop,
   :is(.chat-banner, .chat-notice, .conversation-notice),
-  .chat-row-container[data-arrived],
-  .chat-row-container[data-arrived] ~ .chat-row-container,
-  .chat-project-section:has(.chat-row-container[data-arrived]) ~ .chat-project-section,
   .chat-send:not(:disabled, [data-quiet]) > svg,
   .ui-pulse,
   .ui-pulse::after,

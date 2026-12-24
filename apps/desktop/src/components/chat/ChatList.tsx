@@ -29,6 +29,7 @@ import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
 import { deletionDate } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
+import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
 import { commandKey, Keys } from "./Keys";
 
@@ -162,50 +163,6 @@ function SidebarSkeleton() {
   );
 }
 
-/** How long a chat that just appeared keeps its arrival mark: its row's rise, with room to spare. */
-const ARRIVAL_MS = 700;
-
-/**
- * The chats that appeared after the list first showed, each for ARRIVAL_MS, so their rows rise in
- * once (motion.css) while the rows already there never move. Measured before paint, so a new row's
- * first frame is already its arrival's first frame.
- */
-export function useArrivals(ids: readonly string[] | null): ReadonlySet<string> {
-  const known = useRef<Set<string> | null>(null);
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
-  const key = ids === null ? null : ids.join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The ids are read through their key.
-  useLayoutEffect(() => {
-    if (ids === null) return;
-    if (known.current === null) {
-      known.current = new Set(ids);
-      return;
-    }
-    const seen = known.current;
-    const fresh = ids.filter((id) => !seen.has(id));
-    if (fresh.length === 0) return;
-    for (const id of fresh) seen.add(id);
-    setArrived((current) => new Set([...current, ...fresh]));
-    const timer = setTimeout(() => {
-      timers.current.delete(timer);
-      setArrived((current) => {
-        const next = new Set(current);
-        for (const id of fresh) next.delete(id);
-        return next;
-      });
-    }, ARRIVAL_MS);
-    timers.current.add(timer);
-  }, [key]);
-  useEffect(() => {
-    const pending = timers.current;
-    return () => {
-      for (const timer of pending) clearTimeout(timer);
-    };
-  }, []);
-  return arrived;
-}
-
 /** The time now, to the minute: the rows' "4m" and "2h" move on without a render a second. */
 function useMinute(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -227,6 +184,7 @@ export function ChatList({
   selected,
   onSelect,
   onNewChat,
+  composing = false,
   organization,
   createdProjectId,
   onNewProject,
@@ -267,6 +225,8 @@ export function ChatList({
   readonly selected: string | null;
   readonly onSelect: (chatId: string) => void;
   readonly onNewChat: () => void;
+  /** New chat's page is the one on show: its button is the chosen one, as an open chat's row is. */
+  readonly composing?: boolean;
   readonly organization?: WorkspaceSnapshot | null;
   readonly createdProjectId?: string | null;
   readonly onNewProject?: () => void;
@@ -307,6 +267,7 @@ export function ChatList({
   const [searching, setSearching] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [sectionFolded, setSectionFolded] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const revealed = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -331,7 +292,6 @@ export function ChatList({
   const dashboardButton = useDashboardButton(dashboardOpen);
   const now = useMinute();
   const all = chats ?? [];
-  const arrived = useArrivals(chats === null ? null : chats.map((chat) => chat.id));
   const unanswered = opening && error === null;
   const skeleton = useHeldFor(unanswered && chats === null, SKELETON_AFTER_MS);
   const late = useHeldFor(unanswered, OPENING_NOTE_AFTER_MS);
@@ -421,6 +381,12 @@ export function ChatList({
     }
   }
   const visible = visibleChatIds(projects, folded, sectionFolded);
+  // What the list holds, in its order: when it changes, the rows that stay glide to their places.
+  const held = [
+    waiting.map((chat) => chat.id),
+    sectionFolded ? [] : projects.map((project) => project.folder),
+    visible,
+  ].join("|");
   const shortcuts = useRef(visible);
   shortcuts.current = visible;
   useEffect(() => {
@@ -480,6 +446,7 @@ export function ChatList({
           data-testid="new-chat-button"
           data-tour="new-chat"
           aria-label="New chat"
+          aria-current={composing ? "page" : undefined}
           aria-keyshortcuts="Control+N Meta+N"
           data-tip={`New chat (${commandKey()} N)`}
           onClick={onNewChat}
@@ -619,9 +586,10 @@ export function ChatList({
           Finishing the last session
         </p>
       ) : null}
-      <div className="chat-project-scroll" data-glide="">
+      <MakeRoom list={scroll} order={held} still={chats === null || query !== "" || rail} />
+      <div ref={scroll} className="chat-project-scroll" data-glide="">
         {waiting.length > 0 ? (
-          <section className="chat-attention" aria-label="Needs you">
+          <section className="chat-attention" aria-label="Needs you" data-room="">
             <h2 className="chat-section-label">
               <span className="chat-section-title">Needs you</span>
               <span className="chat-section-count">{waiting.length}</span>
@@ -631,6 +599,7 @@ export function ChatList({
                 key={chat.id}
                 type="button"
                 className="chat-attention-row"
+                data-room=""
                 onClick={() => onSelect(chat.id)}
               >
                 <span className="chat-attention-mark">
@@ -652,6 +621,7 @@ export function ChatList({
         <section
           ref={sectionRef}
           className="chat-project-section"
+          data-room=""
           aria-label={section}
           aria-busy={unanswered && chats === null ? true : undefined}
         >
@@ -713,7 +683,7 @@ export function ChatList({
                 {projects.map((project) => {
                   const open = !folded.has(project.folder);
                   return (
-                    <li key={project.folder}>
+                    <li key={project.folder} data-room="">
                       <ProjectHeading
                         name={project.name}
                         folder={project.folder}
@@ -728,12 +698,12 @@ export function ChatList({
                         onFactory={onFactory}
                       />
                       {open ? (
-                        <ul className="chat-chats">
+                        <ul className="chat-chats" data-room="">
                           {project.chats.map((chat) => (
                             <li
                               key={chat.id}
                               className="chat-row-container"
-                              data-arrived={arrived.has(chat.id) ? "" : undefined}
+                              data-room=""
                               // A right-click opens what the row's ... opens, as people expect of a list.
                               onContextMenu={
                                 onChatOptions
@@ -787,6 +757,7 @@ export function ChatList({
             <button
               type="button"
               className="chat-see-all"
+              data-room=""
               data-tour="archived-chats"
               onClick={onShowArchived}
             >

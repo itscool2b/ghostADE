@@ -1934,6 +1934,7 @@ function Preview() {
               setSelected(null);
             })
           }
+          composing={selected === null && !launching}
         />
         <SidebarFooter
           onSettings={() =>

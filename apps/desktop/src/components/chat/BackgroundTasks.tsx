@@ -14,6 +14,7 @@ import {
   taskElapsed,
   toolUsesLabel,
 } from "../../lib/chat/tasks";
+import { MakeRoom } from "../MakeRoom";
 import { closePopover, Popover } from "./Popover";
 import "./tasks.css";
 
@@ -192,13 +193,19 @@ export function BackgroundTasks({
   const displays = listed.map((item) => taskDisplay(item, live, liveTasks));
   const running = displays.some((display) => display === "running");
   const now = useClock(running);
+  const pills = useRef<HTMLUListElement>(null);
   return (
     <>
       <TaskAnnouncer tasks={tasks} live={live} liveTasks={liveTasks} />
       {listed.length === 0 && earlier.length === 0 ? null : (
         <section className="chat-tasks" aria-label="Background tasks" data-testid="task-strip">
+          <MakeRoom
+            list={pills}
+            parts=".chat-tasks-list > li"
+            order={listed.map((item) => item.task.task_id).join()}
+          />
           {listed.length === 0 ? null : listed.length <= STRIP_PILLS ? (
-            <ul className="chat-tasks-list">
+            <ul className="chat-tasks-list" ref={pills}>
               {listed.map((item, index) => (
                 <TaskPill
                   key={item.task.task_id}

@@ -54,19 +54,21 @@ async function inspect(engine, launcher) {
       });
       const page = await context.newPage();
       patience(page, 12000);
-      // A row keeps its arrival mark for 700 ms. Reading it after the fact lost it on a slow
-      // machine (GitHub's Macs, 1 December 2026), and so did noting it from the middle of the
-      // kept lists' case (twice running on 10 December 2026): an audit, a picture and a click come
-      // first there, and the mark can have come and gone by then. Every row that is ever marked is
-      // noted as it happens, by the page, from before its own scripts run. So is what the sidebar
-      // held when it was first there: its placeholders come 150 ms later, which a slow machine
-      // needs only to look (GitHub's Macs, twice in December 2026).
+      // A row arrives in a moment (MakeRoom), which a slow machine looks past (GitHub's Macs, 1 and
+      // 10 December 2026: an audit, a picture and a click come first there). Every row that is
+      // ever asked to fade in is noted as it is asked, by the page, from before its own scripts
+      // run. So is what the sidebar held when it was first there: its placeholders come 150 ms
+      // later, which a slow machine needs only to look (GitHub's Macs, twice in December 2026).
       await page.addInitScript(() => {
         window.__arrived = new Set();
         window.__first = null;
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+          if (options?.id === "room" && Array.isArray(frames) && frames[0]?.opacity === 0)
+            window.__arrived.add(this.textContent ?? "");
+          return animate.call(this, frames, options);
+        };
         const note = () => {
-          for (const node of document.querySelectorAll(".chat-row-container[data-arrived]"))
-            window.__arrived.add(node.textContent ?? "");
           const section = document.querySelector(".chat-project-section");
           if (window.__first === null && section !== null)
             window.__first = {
@@ -75,12 +77,7 @@ async function inspect(engine, launcher) {
               busy: section.getAttribute("aria-busy"),
             };
         };
-        new MutationObserver(note).observe(document, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          attributeFilter: ["data-arrived"],
-        });
+        new MutationObserver(note).observe(document, { subtree: true, childList: true });
       });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));

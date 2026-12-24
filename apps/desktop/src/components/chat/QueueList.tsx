@@ -5,6 +5,7 @@ import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia"
 import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { MakeRoom } from "../MakeRoom";
 import { ChatImageTile, useMessageMedia } from "./ChatImages";
 import { fileIcon } from "./FileLink";
 
@@ -240,6 +241,11 @@ export function QueueList({
           ) : null}
         </span>
       </div>
+      <MakeRoom
+        list={list}
+        parts=".chat-queue > li"
+        order={queue.map((row) => row.prompt_id).join()}
+      />
       {queue.length > 0 ? (
         <ul className="chat-queue" ref={list}>
           {queue.map((row, index) => (

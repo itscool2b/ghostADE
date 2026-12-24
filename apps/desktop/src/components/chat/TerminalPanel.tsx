@@ -20,6 +20,7 @@ import {
   type PanelTab,
   type TerminalPanels,
 } from "../../lib/terminalPanel";
+import { MakeRoom } from "../MakeRoom";
 import { commandKey } from "./Keys";
 import { closePopover, Popover } from "./Popover";
 import "@xterm/xterm/css/xterm.css";
@@ -87,6 +88,7 @@ export function TerminalPanel({
   const panel = snapshot.chats.get(chatId) ?? CLOSED_PANEL;
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(PANEL_HEIGHT_MAX + PANEL_ROOM_ABOVE);
   const [renaming, setRenaming] = useState<string | null>(null);
   const base = useId();
@@ -199,7 +201,14 @@ export function TerminalPanel({
         onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
       />
       <header className="terminal-panel-header">
+        <MakeRoom
+          list={strip}
+          parts=".terminal-panel-tab"
+          order={tabs.map((tab) => tab.id).join()}
+          still={renaming !== null}
+        />
         <div
+          ref={strip}
           className="terminal-panel-tabs"
           data-glide=""
           role="tablist"

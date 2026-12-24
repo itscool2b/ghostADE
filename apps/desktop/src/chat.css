@@ -91,6 +91,15 @@
   color: var(--g-fg-3);
 }
 
+/* A marker of the turn itself, and Load earlier over it, begin where the words do. */
+.chat-segment > .chat-marker {
+  margin-left: var(--ui-gutter);
+}
+
+.chat-segment > .ui-row {
+  margin-left: calc(var(--ui-gutter) - var(--g-space-12));
+}
+
 /* ---------- Your message (6.4) ---------- */
 
 .chat-user-wrap {

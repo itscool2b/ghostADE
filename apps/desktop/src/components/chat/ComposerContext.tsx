@@ -14,6 +14,7 @@ import type { ComposerAttachment, FileMention } from "../../bindings";
 import type { ComposerTransport, StagingTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
+import { MakeRoom } from "../MakeRoom";
 import { AnnotationCard, ChatFileTile, ChatImageTile } from "./ChatImages";
 
 type Selection = string | File | ComposerAttachment;
@@ -286,8 +287,15 @@ export function ContextChips({
   }, [files]);
   if (!count && !files && !context.mentions.length && !context.busy && !context.dragging)
     return null;
+  const held = [
+    context.annotations.map((note) => note.label),
+    context.attachments.map((item) => item.id),
+    context.mentions,
+    context.failed.map((item) => item.name),
+  ].join("|");
   return (
     <section ref={tray} className="composer-context" aria-label="Message context">
+      <MakeRoom list={tray} parts=".composer-context > *" order={held} />
       {context.annotations.map((note, index) => (
         <AnnotationCard
           // biome-ignore lint/suspicious/noArrayIndexKey: Multiple picks can describe the same element.

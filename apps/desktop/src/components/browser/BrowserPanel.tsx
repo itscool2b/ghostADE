@@ -689,86 +689,83 @@ export function BrowserPanel({
       {!full ? (
         <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
-      <MakeRoom list={strip} order={tabs.map((entry) => entry.id).join()}>
-        <div ref={strip} className="browser-tabs-row">
-          <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
-            {tabs.map((entry) => (
-              <TabButton
-                key={entry.id}
-                tab={entry}
-                active={entry.id === tab?.id}
-                onActivate={() => {
-                  setView("page");
-                  store.api.activate(chatId, entry.id).catch(fail);
-                }}
-                onClose={() => closeTab(entry.id)}
-                onMove={(step) => cycle(step)}
-              />
-            ))}
-          </div>
-          <button
-            type="button"
-            className="g-button g-button-ghost g-button-icon g-button-28"
-            data-room=""
-            aria-label="New tab"
-            title="New tab (Ctrl+T)"
-            onClick={newTab}
-          >
-            <Plus size={16} />
-          </button>
-          {/* The native page must stay under the pointer as the mode changes. */}
-          <span role="status" className="sr-only">
-            {picking ? instructions : ""}
-          </span>
-          <span
-            className="browser-pick-help"
-            data-active={picking}
-            data-testid={
-              picking ? (note ? "browser-note-hint" : "browser-annotate-hint") : undefined
-            }
-            title={instructions}
-            aria-hidden="true"
-          >
-            <span className="browser-pick-keys">
-              <span className="browser-pick-how">
-                {note ? "Shift-click to add" : "Click or drag"}
+      <MakeRoom list={strip} order={tabs.map((entry) => entry.id).join()} />
+      <div ref={strip} className="browser-tabs-row">
+        <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
+          {tabs.map((entry) => (
+            <TabButton
+              key={entry.id}
+              tab={entry}
+              active={entry.id === tab?.id}
+              onActivate={() => {
+                setView("page");
+                store.api.activate(chatId, entry.id).catch(fail);
+              }}
+              onClose={() => closeTab(entry.id)}
+              onMove={(step) => cycle(step)}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          className="g-button g-button-ghost g-button-icon g-button-28"
+          data-room=""
+          aria-label="New tab"
+          title="New tab (Ctrl+T)"
+          onClick={newTab}
+        >
+          <Plus size={16} />
+        </button>
+        {/* The native page must stay under the pointer as the mode changes. */}
+        <span role="status" className="sr-only">
+          {picking ? instructions : ""}
+        </span>
+        <span
+          className="browser-pick-help"
+          data-active={picking}
+          data-testid={picking ? (note ? "browser-note-hint" : "browser-annotate-hint") : undefined}
+          title={instructions}
+          aria-hidden="true"
+        >
+          <span className="browser-pick-keys">
+            <span className="browser-pick-how">
+              {note ? "Shift-click to add" : "Click or drag"}
+            </span>
+            {!note ? (
+              <span className="browser-pick-levels">
+                <Keycap>↑</Keycap> Parent
+                <Keycap>↓</Keycap> Child
               </span>
-              {!note ? (
-                <span className="browser-pick-levels">
-                  <Keycap>↑</Keycap> Parent
-                  <Keycap>↓</Keycap> Child
-                </span>
-              ) : null}
-              <span className="browser-pick-escape">
-                <Keycap>Esc</Keycap> {note ? "Close" : "Exit"}
-              </span>
+            ) : null}
+            <span className="browser-pick-escape">
+              <Keycap>Esc</Keycap> {note ? "Close" : "Exit"}
             </span>
           </span>
-          <span className="browser-tabs-end">
-            {!narrow ? (
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-icon g-button-28"
-                aria-label={placement.full ? "Show the chat beside the browser" : "Full view"}
-                title={placement.full ? "Show the chat beside the browser" : "Full view"}
-                aria-pressed={placement.full}
-                onClick={() => onPlacement({ full: !placement.full })}
-              >
-                {placement.full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-              </button>
-            ) : null}
+        </span>
+        <span className="browser-tabs-end">
+          {!narrow ? (
             <button
               type="button"
               className="g-button g-button-ghost g-button-icon g-button-28"
-              aria-label="Close the browser"
-              title="Close the browser (Ctrl+Shift+B)"
-              onClick={onClose}
+              aria-label={placement.full ? "Show the chat beside the browser" : "Full view"}
+              title={placement.full ? "Show the chat beside the browser" : "Full view"}
+              aria-pressed={placement.full}
+              onClick={() => onPlacement({ full: !placement.full })}
             >
-              <X size={16} />
+              {placement.full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
-          </span>
-        </div>
-      </MakeRoom>
+          ) : null}
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-icon g-button-28"
+            aria-label="Close the browser"
+            title="Close the browser (Ctrl+Shift+B)"
+            onClick={onClose}
+          >
+            <X size={16} />
+          </button>
+        </span>
+      </div>
       <div className="browser-toolbar" role="toolbar" aria-label="Page">
         <button
           type="button"
