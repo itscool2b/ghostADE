@@ -80,7 +80,8 @@ async function show(
     const { at, how } = VISITS[visit.current % VISITS.length] as (typeof VISITS)[number];
     if (how === "pop") {
       await ghost.vanish(true);
-      ghost.face(1, true);
+      // It stands behind the words' last letter and looks back at them.
+      ghost.face(-1, true);
       await wait(20, over);
       box.setAttribute("data-jump", "");
       box.dataset.at = at;

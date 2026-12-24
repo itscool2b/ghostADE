@@ -39,11 +39,14 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
   );
 }
 
-/** The one filled button of a view: Ghost for the visitor's own system, once that is known. */
+/**
+ * The one filled button of a view: Ghost for the visitor's own system, once that is known. It is not
+ * dragged as a link is: Firefox keeps a link pressed in after a drag, until the next click.
+ */
 export function DownloadAction() {
   const platform = usePlatform();
   return (
-    <a className="btn btn-primary btn-lg" href="/download">
+    <a className="btn btn-primary btn-lg" href="/download" draggable={false}>
       {platform && <SystemGlyph platform={platform} />}
       {platform ? `Download for ${platform}` : "Download Ghost"}
     </a>
@@ -54,8 +57,8 @@ export function DownloadAction() {
 const GLANCE = 1.4;
 
 /**
- * The opening, laid out as Aside's: the statement in two lines, one line under it, one button, and
- * the app at work, rising out of a band of the ghost's own blue. The ghost comes and goes out of that.
+ * The opening, laid out as Aside's: the statement in one line, one line under it, one button, and the
+ * app at work, rising out of a band of the ghost's own blue. The ghost comes and goes out of that.
  */
 export function Hero() {
   const ghost = useRef<GhostHandle>(null);

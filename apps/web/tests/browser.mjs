@@ -174,8 +174,9 @@ const glideTo = (page, selector) =>
 /* ------------------------------------------------------------------------------ the opening */
 
 /**
- * The opening: the statement's two lines, each whole, and the app stand in the middle of the page,
- * the one button is on the first screen, and the app's window stands on its field.
+ * The opening: the statement's two sentences, each whole, beside each other or on a phone one under
+ * the other, and the app stand in the middle of the page, the one button is on the first screen, and
+ * the app's window stands on its field.
  */
 async function checkOpening(page) {
   const seen = await page.evaluate(() => {
@@ -186,17 +187,22 @@ async function checkOpening(page) {
       return {
         left: Math.min(...words.map((word) => word.left)),
         right: Math.max(...words.map((word) => word.right)),
+        top: words[0].top,
         // On one line, whatever the width: every word of it starts at the same height.
         whole: words.every((word) => Math.abs(word.top - words[0].top) < 1),
       };
     });
+    const [first, second] = lines;
+    const beside = Math.abs(first.top - second.top) < 1;
+    const rows = beside ? [{ left: first.left, right: second.right }] : lines;
     const app = bounds(".hero-window .app");
     const field = bounds(".hero-stage");
     const off = ({ left, right }) => (left + right - page) / 2;
     return {
       lines: lines.length,
       whole: lines.every((line) => line.whole),
-      middle: [...lines.map(off), off(app)],
+      beside: beside === page >= 540,
+      middle: [...rows.map(off), off(app)],
       inside: Math.min(...lines.flatMap((line) => [line.left, page - line.right])),
       margin: app.left,
       below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
@@ -205,7 +211,10 @@ async function checkOpening(page) {
     };
   });
   const label = JSON.stringify(seen);
-  assert.ok(seen.lines === 2 && seen.whole, `the statement keeps to two lines ${label}`);
+  assert.ok(
+    seen.lines === 2 && seen.whole && seen.beside,
+    `the statement is one line, and on a phone two ${label}`,
+  );
   // The word spaces and the statement's tight letters leave the middle a few pixels off.
   assert.ok(
     seen.middle.every((off) => Math.abs(off) < 6),
@@ -317,7 +326,7 @@ async function oneFilled(page, where, least = 1) {
       [...document.querySelectorAll(".btn-primary")]
         .filter((button) => {
           const { top, bottom } = button.getBoundingClientRect();
-          const under = button.closest(".site-nav") ? 0 : 64;
+          const under = button.closest(".site-nav") ? 0 : 56;
           return (
             button.checkVisibility({ visibilityProperty: true }) &&
             bottom > under &&
@@ -383,7 +392,7 @@ async function checkBar(page) {
     const { top, height } = nav.getBoundingClientRect();
     return { top, height, position: getComputedStyle(nav).position };
   });
-  assert.deepEqual(bar, { top: 0, height: 64, position: "sticky" });
+  assert.deepEqual(bar, { top: 0, height: 56, position: "sticky" });
   await groundIs(page, PAGE, 0, "is clear at the page's top");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
   await groundIs(page, PAGE, 1, "is white over the page");

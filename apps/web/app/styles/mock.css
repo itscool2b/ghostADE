@@ -200,9 +200,9 @@
   column-gap: var(--edge);
   box-sizing: border-box;
   padding: var(--edge);
-  border-radius: 22px;
+  border-radius: 20px;
   background: var(--m-window);
-  box-shadow: var(--m-float);
+  box-shadow: var(--m-pop);
 }
 .app-name {
   overflow: hidden;
@@ -430,10 +430,9 @@
 }
 .app .app-asked {
   margin-bottom: 14px;
-  padding: 8px 13px;
+  padding: 7px 13px;
   border-radius: 16px;
-  font-size: 15px;
-  line-height: 24px;
+  font-size: 14px;
 }
 .app .app-work {
   gap: 6px;
@@ -505,8 +504,7 @@
 }
 .app .app-answer {
   margin-top: 12px;
-  font-size: 15px;
-  line-height: 24px;
+  font-size: 14px;
 }
 .app-changed {
   display: flex;
@@ -548,7 +546,7 @@
   padding: 11px 8px 8px 15px;
 }
 .app .app-field {
-  font-size: 15px;
+  font-size: 14px;
 }
 .app .app-tools {
   height: 28px;
@@ -634,12 +632,12 @@
 .shop-bar b {
   margin-right: auto;
   color: var(--m-ink);
-  font-size: 15px;
+  font-size: 14px;
 }
 .shop .shop-title {
-  padding: 8px 0 10px;
-  font-size: 24px;
-  line-height: 32px;
+  padding: 6px 0 12px;
+  font-size: 21px;
+  line-height: 28px;
   letter-spacing: -0.02em;
 }
 .shop-item {
@@ -675,7 +673,7 @@
 .shop .shop-total {
   height: 34px;
   color: var(--m-ink);
-  font-size: 17px;
+  font-size: 15px;
 }
 .shop-sum {
   display: inline-flex;
@@ -699,12 +697,11 @@
 }
 .shop .shop-pay {
   justify-content: center;
-  height: 42px;
+  height: 38px;
   margin-top: 12px;
-  border-radius: 21px;
+  border-radius: 19px;
   background: var(--m-ink);
   color: var(--m-on-ink);
-  font-size: 14px;
   font-weight: 500;
 }
 

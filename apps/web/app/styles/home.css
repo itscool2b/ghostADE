@@ -22,14 +22,18 @@
 /* ------------------------------------------------------------------------------ the opening */
 
 /*
- * Aside's composition in solid colour: two lines, one line, one button, and the app rising out of a
- * band of the ghost's own blue.
+ * Aside's composition at Aside's size: the statement in one line, one line under it, one button, and
+ * the app rising out of a thin band of the ghost's own blue. On a laptop all of it is seen at once.
  */
 .hero {
+  --t-9: clamp(40px, 4.2vw, 56px);
   /* From the button down to the horizon. */
-  --fall: clamp(var(--sp-10), 6vh, var(--sp-16));
+  --fall: var(--sp-10);
+  /* From there up to the foot of the statement: the button, the line over it and what is between. */
+  --words: calc(var(--fall) + 106px);
   position: relative;
-  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.2vh, var(--sp-20)));
+  /* Under the window there is room for its shade, so none of it falls into the next part. */
+  padding-block: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.6vh, var(--sp-16))) var(--sp-8);
   overflow-x: clip;
   text-align: center;
 }
@@ -45,11 +49,14 @@
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-9);
 }
+/* Two sentences in one line; each keeps to itself where there is no room for both. */
 .hero-line {
-  display: block;
+  display: inline-block;
 }
 /* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
 .byo {
+  /* On a phone the longest plan's name and the sentence round it keep to the column. */
+  --t-5: min(18px, 4.2vw);
   /* A space's width before the mark and after the name. */
   --plan-end: 0.28em;
   --plan-start: 0.28em;
@@ -101,7 +108,7 @@
 .hero-actions {
   display: flex;
   justify-content: center;
-  margin-top: var(--sp-7);
+  margin-top: var(--sp-6);
 }
 /*
  * The band runs from one side of the screen to the other, and the window rises out of it: most of
@@ -109,7 +116,7 @@
  * ghost comes out of.
  */
 .hero-stage {
-  --over: clamp(var(--sp-7), 3.4vw, var(--sp-12));
+  --over: var(--sp-7);
   position: relative;
   margin-top: var(--fall);
   padding-top: var(--over);
@@ -118,13 +125,13 @@
   content: "";
   position: absolute;
   inset: 0 0 auto;
-  height: calc(var(--over) + min(36%, 228px));
+  height: calc(var(--over) + 124px);
   background: var(--s-block);
 }
 .hero-window {
   position: relative;
   z-index: 1;
-  max-width: 1040px;
+  max-width: 1000px;
 }
 
 /*
@@ -133,14 +140,14 @@
  * down or out it is at a place; at the sides of the screen it leans in instead.
  */
 .hero-ghost {
-  --size: clamp(72px, min(9vw, 14vh), 132px);
+  --size: clamp(60px, min(7vw, 11vh), 92px);
   --down: 0 112%;
   --peek: 0 61%;
   --up: 0 33%;
   --out: 0 -16%;
   --lean: 0deg;
   position: absolute;
-  left: min(82%, 50% + 600px);
+  left: min(82%, 50% + 440px);
   bottom: 100%;
   width: var(--size);
   margin-left: calc(var(--size) / -2);
@@ -159,18 +166,18 @@
   translate: var(--out);
 }
 .hero-ghost[data-at="west"] {
-  left: max(18%, 50% - 600px);
+  left: max(18%, 50% - 440px);
 }
 /* As far over as leaves its ribbon room. */
 .hero-ghost[data-at="far"] {
-  left: min(91%, 50% + 760px, 100% - 0.7 * var(--size));
+  left: min(91%, 50% + 580px, 100% - 0.7 * var(--size));
 }
 .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
   --down: -112% 0;
   --up: -34% 0;
   --lean: 22deg;
   left: calc(var(--size) / 2);
-  bottom: calc(100% + 24vh);
+  bottom: calc(100% + var(--fall) + 64px - 0.46 * var(--size));
 }
 .hero-ghost[data-at="starboard"] {
   --down: 112% 0;
@@ -178,11 +185,12 @@
   --lean: -20deg;
   left: calc(100% - var(--size) / 2);
 }
-/* Behind the end of the first line, its face past the letters. */
+/* Out of the air at the end of the statement, on the line the letters stand on. */
 .hero-ghost[data-at="letters"] {
+  --size: calc(1.3 * var(--t-9));
   --up: 0 0;
-  left: calc(50% + 3.22 * var(--t-9));
-  bottom: calc(100% + var(--fall) + 1.37 * var(--t-9) + 126px - 0.46 * var(--size));
+  left: calc(50% + 6.6 * var(--t-9));
+  bottom: calc(100% + var(--words) + 0.2 * var(--t-9));
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
@@ -224,13 +232,17 @@
   .byo :is(.byo-lead, .byo-rest, .plan[data-past]) {
     transition: translate var(--d-rail) var(--s-glide);
   }
+  /* They close up once the longer name between them is gone. */
+  .byo[data-closing] :is(.byo-lead, .byo-rest, .plan[data-past]) {
+    transition-delay: var(--d-down);
+  }
   /* The old name is out of the slot before the new one comes up into it. */
   .plan[data-now] > span {
     animation: plan-in var(--d-slow) var(--s-expo) calc(180ms + var(--i, 0) * var(--s-roll))
       backwards;
   }
   .plan[data-past] > span {
-    animation: plan-out var(--d-fast) var(--s-swift) calc(var(--i, 0) * var(--s-roll) / 4) both;
+    animation: plan-out var(--d-down) var(--s-swift) both;
   }
 }
 @keyframes hero-ghost {
@@ -274,32 +286,32 @@
     translate: 0 -0.4em;
   }
 }
-/* On a phone a line of the statement runs from one edge of the column to the other. */
-@media (max-width: 767px) {
+/*
+ * On a phone each sentence of the statement has a line. The ghost is small, leaps no higher than
+ * the button's foot, and leans in beside the button.
+ */
+@media (max-width: 539px) {
   .hero {
-    --fall: var(--sp-14);
+    --fall: var(--sp-16);
   }
-  /*
-   * There is nothing beside the words: it looks over the first line, and leans in beside the
-   * button. The places over the horizon are as far out as its ribbon allows.
-   */
+  .hero-line {
+    display: block;
+  }
   .hero-ghost {
+    --size: 48px;
+    --out: 0 -2%;
     left: 83%;
   }
   .hero-ghost[data-at="west"] {
     left: 17%;
   }
+  /* In the middle of what is left between the first sentence and the edge of the screen. */
   .hero-ghost[data-at="letters"] {
-    left: 76%;
-    bottom: calc(100% + var(--fall) + 1.83 * var(--t-9) + 126px - 0.46 * var(--size));
+    --size: min(44px, 11.4vw);
+    left: calc(75% + 1.45 * var(--t-9));
+    bottom: calc(100% + var(--words) + 1.26 * var(--t-9));
   }
   .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
-    bottom: calc(100% + var(--fall) + 22px - 0.46 * var(--size));
-  }
-}
-/* The longest plan's name and the sentence round it keep to the column. */
-@media (max-width: 479px) {
-  .byo {
-    --t-5: 4.25vw;
+    bottom: calc(100% + var(--fall) + 20px - 0.46 * var(--size));
   }
 }

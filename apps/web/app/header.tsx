@@ -197,17 +197,18 @@ export function SiteHeader() {
     >
       <div className="wrap nav-bar">
         <a className="nav-home" href="/" aria-label="Ghost home">
-          <Wordmark size={19} />
+          <Wordmark size={17} />
         </a>
         <Navigation path={path} />
         <div className="nav-end">
-          <a className="btn btn-quiet nav-github" href={REPOSITORY}>
+          <a className="btn btn-quiet nav-github" href={REPOSITORY} draggable={false}>
             <GitHubMark />
             GitHub
           </a>
           <a
             className={`btn ${quiet ? "btn-quiet" : "btn-primary"} nav-cta`}
             href="/download"
+            draggable={false}
             aria-current={here ? "page" : undefined}
           >
             {/* One flex item, so the button's gap does not open beside the word space. */}

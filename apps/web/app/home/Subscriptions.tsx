@@ -57,7 +57,10 @@ export function Subscriptions({ onRoll }: { onRoll: (line: Element) => void }) {
     if (!node) return;
     const name = node.querySelectorAll<HTMLElement>(".plan")[now];
     const size = Number.parseFloat(getComputedStyle(node).fontSize);
-    node.style.setProperty("--room", name ? `${(name.offsetWidth / size).toFixed(3)}em` : "0em");
+    const room = name ? name.offsetWidth / size : 0;
+    const before = Number.parseFloat(node.style.getPropertyValue("--room")) || 0;
+    node.toggleAttribute("data-closing", room < before);
+    node.style.setProperty("--room", `${room.toFixed(3)}em`);
   }, [now]);
 
   return (
