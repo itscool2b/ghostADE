@@ -279,17 +279,23 @@ Before a change that people can see is merged:
 3. **Put the blue where it says something, and nowhere else**: Send, what is chosen, what is on,
    what is going on, the focus ring, a link. The button that acts is ink. On white the ghost's
    `#8cc3ff` is a fill with ink on it; words and thin lines take `--g-volt` and `--g-accent-line`.
-4. **Design every state**: empty, loading, error, off, busy, done, long text, a narrow window (960
-   by 640 for the desktop, 320 wide for the website).
-5. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
+4. **Design every state**: empty, loading, error, off, busy, done, long text.
+5. **Nothing is big** (owner, 24 December 2026: "zoom out"). In the app nothing is set over the
+   large statement, 30px; on the website the opening is 64px at most and any other heading 44, on a
+   phone 44 and 32, all at weight 500, and the site's tests hold that. Never set something larger to
+   fill a space: take the space away.
+6. **Every size.** The desktop from its smallest window (960 by 640) to a 4K screen, the website from
+   320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
+   Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
+7. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
    are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
    sidebar stands on the window's glass.
-6. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
+8. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
    [visual-language.md](design/visual-language.md#the-living-ghost) names: never in a row, a
    control, a transcript or as a loader. An empty page gets a drawing with the ghost in it
    (`components/art/Drawings.tsx`).
-7. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
+9. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
    beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
    Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
    which works wherever the keyboard is, and what may stop the turn is decided in one place
@@ -298,20 +304,20 @@ Before a change that people can see is merged:
    never because the page asks, and never while they type in the chat. A page of the browser is a
    window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
    the focus: `BrowserPanel` then asks the keyboard back for it.
-8. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
-   nothing dense fades over something dense. A list whose rows come and go stands beside a
-   `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
-   whole and readable under reduced motion. After a change to how the app moves, set
-   `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
-   from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
-   frames in a dozen things a person does all day. CI does not run it, since a shared runner's
-   frames say nothing.
-9. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
-   the command palette where it fits, and a new thing people see has its tour stop (above). A
-   page shown only while an experiment is on keeps its rows in search: while the experiment is
-   off they lead to its switch (Software Factory's do), and its tour stop names the experiment
-   (`experiment` in `stops.ts`) so the tour offers it only while it is on.
-10. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
+10. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
+    nothing dense fades over something dense. A list whose rows come and go stands beside a
+    `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
+    whole and readable under reduced motion. After a change to how the app moves, set
+    `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
+    from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
+    frames in a dozen things a person does all day. CI does not run it, since a shared runner's
+    frames say nothing.
+11. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
+    the command palette where it fits, and a new thing people see has its tour stop (above). A
+    page shown only while an experiment is on keeps its rows in search: while the experiment is
+    off they lead to its switch (Software Factory's do), and its tour stop names the experiment
+    (`experiment` in `stops.ts`) so the tour offers it only while it is on.
+12. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
     own browser and compare it with the references. To see everything at once,
     `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
     `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
@@ -323,7 +329,7 @@ Before a change that people can see is merged:
     `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
     `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
     "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
-11. **On the website**: white in both system appearances, every part within one window, no more blue
+13. **On the website**: white in both system appearances, every part within one window, no more blue
     fields than the three there are, light pictures only, one filled button in view, complete
     without JavaScript, still under reduced motion, no sideways scroll.
 
