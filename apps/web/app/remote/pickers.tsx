@@ -145,7 +145,7 @@ export function ChatPickers({
           <p className="remote-hint">
             Model and thinking changes apply to this chat as you choose them.
           </p>
-          <div className="g-card">
+          <div className="g-card remote-pickers">
             <div className="g-card-row remote-picker-row">
               <label htmlFor={`${ids}-agent`}>Agent</label>
               <select

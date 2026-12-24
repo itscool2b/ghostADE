@@ -10,6 +10,7 @@ import { chromium, webkit } from "playwright";
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
+const icons = fileURLToPath(new URL("../../desktop/src-tauri/icons/", import.meta.url));
 const host = "127.0.0.1";
 const base = `http://${host}:1493/`;
 // React Router's development plugins can keep Node alive after Vite closes. Give the
@@ -179,6 +180,67 @@ async function inspect(browser, name, theme, appearance) {
   }
 }
 
+/**
+ * The sheets on the smallest phone and on one held on its side: every choice is in sight at once,
+ * an agent's name is read whole, and a picture that was just added is not under the buttons.
+ */
+async function small(browser, name) {
+  for (const [width, height] of [
+    [320, 568],
+    [844, 390],
+  ]) {
+    const at = `${name} ${width}x${height}`;
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).hostname === host ? route.continue() : route.abort(),
+    );
+    try {
+      await page.goto(`${base}remote?fixture&view=chat-idle`, { timeout: 45_000 });
+      await page.getByRole("button", { name: "Model and agent" }).click();
+      const choices = page.getByRole("dialog", { name: "Model and agent" });
+      await choices.getByRole("combobox", { name: "Thinking" }).waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const held = await choices.evaluate((sheet) => ({
+        hidden: sheet.scrollHeight - sheet.clientHeight,
+        cut: [...sheet.querySelectorAll("select")].flatMap((field) => {
+          const style = getComputedStyle(field);
+          const pen = document.createElement("canvas").getContext("2d");
+          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const words = field.selectedOptions[0].text;
+          const room =
+            field.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight);
+          return pen.measureText(words).width > room ? [words] : [];
+        }),
+      }));
+      assert.ok(held.hidden <= 1, `${at}: ${held.hidden}px of the choices are out of sight`);
+      assert.deepEqual(held.cut, [], `${at}: a choice is cut`);
+
+      await page.goto(`${base}remote?fixture`, { timeout: 45_000 });
+      await page.getByRole("button", { name: "New chat" }).click();
+      const start = page.getByRole("dialog", { name: "New chat" });
+      await start
+        .locator("input[type=file]")
+        .setInputFiles(["128x128.png", "128x128@2x.png"].map((icon) => join(icons, icon)));
+      await start.getByRole("img").nth(1).waitFor();
+      const sight = () =>
+        start.evaluate((sheet) => {
+          const foot = sheet.querySelector(".remote-dialog-actions").getBoundingClientRect();
+          const last = sheet.querySelector(".remote-photos li:last-child").getBoundingClientRect();
+          return Math.round(foot.top - last.bottom);
+        });
+      const deadline = Date.now() + 3000;
+      while ((await sight()) < 0 && Date.now() < deadline) await page.waitForTimeout(50);
+      assert.ok((await sight()) >= 0, `${at}: an added picture is ${-(await sight())}px under`);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 try {
   const deadline = Date.now() + 45_000;
   for (;;) {
@@ -200,12 +262,13 @@ try {
         const looks = themes.flatMap((theme) =>
           ["dark", "light"].map((appearance) => [theme, appearance]),
         );
-        await Promise.all(
-          looks.map(async ([theme, appearance]) => {
+        await Promise.all([
+          ...looks.map(async ([theme, appearance]) => {
             await inspect(browser, name, theme, appearance);
             console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
           }),
-        );
+          small(browser, name).then(() => console.log(`Remote chat: ${name} small passed`)),
+        ]);
       } finally {
         await browser.close();
       }

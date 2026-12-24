@@ -1141,12 +1141,26 @@ html:has(.remote) {
   margin: 0;
   padding: 6px;
   overflow-x: auto;
+  scroll-padding: 6px;
   list-style: none;
 }
 
 .remote-photos li {
   position: relative;
   flex: none;
+  width: 72px;
+  height: 72px;
+}
+
+/* A photo's place while it is read, so nothing moves when it is there. */
+.remote-photos li > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-glass-control);
+  color: var(--g-fg-3);
+  font-size: 13px;
 }
 
 .remote-photos img {
@@ -1449,6 +1463,22 @@ html:has(.remote) {
   text-overflow: ellipsis;
 }
 
+/*
+ * An agent's name is read whole: on the narrowest phones the labels keep to their own width, and on a
+ * folded one they stand over their choices.
+ */
+@media (max-width: 359px) {
+  .remote .remote-picker-row {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 319px) {
+  .remote .remote-picker-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .remote-help {
   color: var(--g-fg-2);
   font-size: 14px;
@@ -1614,6 +1644,23 @@ html:has(.remote) {
     grid-auto-flow: column;
   }
 
+  /* A sheet takes the height there is, and closes up too. */
+  .remote-dialog {
+    max-height: calc(var(--remote-height, 100dvh) - 12px);
+  }
+
+  .remote-dialog form {
+    padding-top: 16px;
+  }
+
+  .remote-dialog h2 {
+    margin-bottom: 0;
+  }
+
+  .remote-image-sheet img {
+    max-height: calc(100dvh - 148px);
+  }
+
   .remote-dialog .g-textarea {
     height: 76px;
   }
@@ -1634,6 +1681,39 @@ html:has(.remote) {
   .remote-bar-title > .remote-link {
     flex: 1 0 auto;
     margin: 0;
+  }
+}
+
+/* The choices of a chat stand two by two there, so none of them is under the sheet's edge. */
+@media (max-height: 500px) and (min-width: 640px) {
+  .remote-dialog:has(.remote-pickers) {
+    max-width: 640px;
+  }
+
+  .remote-pickers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .remote .remote-picker-row {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+
+  /* One line between the two rows, and a last choice alone has its row to itself. */
+  .remote-pickers > :nth-child(2)::before {
+    content: none;
+  }
+
+  .remote-pickers > :nth-child(odd):not(:last-child)::before {
+    right: 0;
+  }
+
+  .remote-pickers > :nth-child(even)::before {
+    left: 0;
+  }
+
+  .remote-pickers > :nth-child(odd):last-child {
+    grid-column: 1 / -1;
   }
 }
 
