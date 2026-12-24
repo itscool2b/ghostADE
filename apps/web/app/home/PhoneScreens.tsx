@@ -10,12 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { useChapter } from "./Chapters";
 import { Sign, StatusBar } from "./Phone";
 import { useAround } from "./PhoneGhost";
 import { AgentTile } from "./Sprite";
-import { type Moment, type Play, part, press, Replay, usePlay } from "./scene";
+import { type Moment, type Play, part, press, usePlay } from "./scene";
 
 /**
  * What the phone shows, a screen for each chapter: the app's remote page (pages/remote.tsx) at its
@@ -77,15 +76,6 @@ function Touch({ play, on }: { play: Play; on: string }) {
 const nth = (index: number) => ({ "--i": index }) as CSSProperties;
 const hit = (play: Play, on: string) => (play.down && play.on === on ? "" : undefined);
 
-/** Once more, beside the phone, when a chapter somebody chose has come to its end. */
-function Again({ play }: { play: Play }) {
-  const { corner } = useAround();
-  const chapter = useChapter();
-  if (!corner) return null;
-  const on = chapter?.on === true && chapter.held && play.started && play.done;
-  return createPortal(<Replay on={on} onClick={play.replay} />, corner);
-}
-
 /** An agent's tile: its logo, and in its place what the agent does while it works or waits. */
 function Tile({
   agent,
@@ -143,13 +133,16 @@ export function AnswerScreen() {
   const { ghost } = useAround();
   /** It waits for the reader, as the printed page does, until the scene begins to tell itself. */
   const [waits, setWaits] = useState(true);
+  /** The answer that stands there is the reader's own. */
+  const [mine, setMine] = useState(false);
   const [beat, setBeat] = useState(play.beat);
   if (beat !== play.beat) {
     setBeat(play.beat);
-    if (play.beat === 0) setWaits(false);
+    if (play.beat === 0) {
+      setWaits(false);
+      setMine(false);
+    }
   }
-  /** The answer that stands there is the reader's own. */
-  const [mine, setMine] = useState(false);
   /** Without scripts the button can answer nothing, and says so. */
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -435,7 +428,7 @@ function Chats() {
         <Ghost still />
         <p className="r-duo">
           <b>Studio</b>
-          <span data-tone="good">
+          <span>
             <i />
             Connected
           </span>
@@ -541,7 +534,6 @@ export function PairScreen() {
           </div>
         </div>
       </div>
-      <Again play={play} />
     </Screen>
   );
 }
@@ -655,7 +647,6 @@ export function AssistantScreen() {
           </span>
         </div>
       </div>
-      <Again play={play} />
     </Screen>
   );
 }

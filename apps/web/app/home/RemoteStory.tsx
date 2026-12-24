@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
 import { AroundPhone, PhoneGhost, type PhoneGhostHandle } from "./PhoneGhost";
@@ -34,21 +34,20 @@ const CHAPTERS: readonly Chapter[] = [
  */
 export function RemoteStory() {
   const ghost = useRef<PhoneGhostHandle>(null);
-  const [corner, setCorner] = useState<HTMLElement | null>(null);
-  const around = useMemo(() => ({ ghost, corner }), [corner]);
+  const around = useMemo(() => ({ ghost }), []);
   return (
     <AroundPhone value={around}>
       <Chapters id="remote" chapters={CHAPTERS} className="away">
-        <div className="away-shapes" aria-hidden="true">
-          <i data-shape="head" />
-          <i data-shape="hem" />
-          <i data-shape="hem" />
-          <i data-shape="hem" />
-          <i data-shape="dot" />
-          <i data-shape="eye" />
-          <i data-shape="eye" />
-        </div>
         <div className="wrap away-in">
+          <div className="away-shapes" aria-hidden="true">
+            <i data-shape="head" />
+            <i data-shape="hem" />
+            <i data-shape="hem" />
+            <i data-shape="hem" />
+            <i data-shape="dot" />
+            <i data-shape="eye" />
+            <i data-shape="eye" />
+          </div>
           <div className="away-head" data-reveal="rise">
             <h2 className="title" id="remote-title">
               Review the work from anywhere.
@@ -68,9 +67,8 @@ export function RemoteStory() {
             <Phone>
               <ChapterScenes />
             </Phone>
-            <div className="away-corner" ref={setCorner} />
           </div>
-          <ChapterList className="away-list" />
+          <ChapterList className="away-list" again />
         </div>
       </Chapters>
     </AroundPhone>

@@ -23,8 +23,6 @@ export interface PhoneGhostHandle {
 /** What the phone's screens reach outside of their glass. */
 export interface Around {
   readonly ghost: RefObject<PhoneGhostHandle | null>;
-  /** Where a screen puts what is not on the glass: the button to play it again. */
-  readonly corner: HTMLElement | null;
 }
 const Held = createContext<Around | null>(null);
 export const AroundPhone = Held.Provider;
