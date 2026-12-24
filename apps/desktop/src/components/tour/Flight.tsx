@@ -13,8 +13,10 @@ import {
   type Far,
   HOLD_MS,
   HOLD_PANE_MS,
+  LATE_PANE_MS,
   opensPane,
   type PaneKeeper,
+  shows,
   watcher,
 } from "./tries";
 
@@ -399,12 +401,17 @@ export function Flight({
     if (tried.current.has(at.stop.id)) return;
     tried.current.add(at.stop.id);
     ghost.current?.cheer();
-    const timer = setTimeout(
-      () => {
-        if (!document.querySelector("dialog[open]")) now.current.move(1);
-      },
-      opensPane(at.stop.id) ? HOLD_PANE_MS : HOLD_MS,
-    );
+    const opened = performance.now();
+    let timer = 0;
+    const hold = () => {
+      const late = !shows(at.stop.id) && performance.now() - opened < LATE_PANE_MS;
+      timer = window.setTimeout(late ? hold : on, late ? WATCH_MS : moment);
+    };
+    const moment = opensPane(at.stop.id) ? HOLD_PANE_MS : HOLD_MS;
+    const on = () => {
+      if (!document.querySelector("dialog[open]")) now.current.move(1);
+    };
+    hold();
     const stay = (event: Event) => {
       if (!(event instanceof KeyboardEvent && event.repeat)) clearTimeout(timer);
     };

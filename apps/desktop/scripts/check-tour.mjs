@@ -64,6 +64,10 @@ const LARGE = { width: 1440, height: 900 };
 const USUAL = { width: 1280, height: 800 };
 const SMALL = { width: 960, height: 640 };
 const NOTHING_DONE = { sent: 0, started: 0, stopped: 0, created: 0, shells: 0 };
+/** A terminal with words in it. */
+const SHELL = ".terminal-panel .xterm-accessibility-tree";
+/** Where a terminal asks for the graphics card and there is none, as in WebKit on GitHub's Macs. */
+const NO_CARD = "WebGL: context lost.";
 
 async function ready() {
   for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -180,10 +184,17 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
   const context = await browser.newContext({ viewport: LARGE, colorScheme: "light", ...look });
   const page = await context.newPage();
   patience(page, 15000);
+  await page.addInitScript({ content: `window.tourMeasure = ${measure};` });
   const errors = [];
+  let bare = false;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() !== "error") return;
+    const words = message.text();
+    bare ||= words === NO_CARD;
+    // The terminal then prints the empty log of its shader and is drawn without the card (xterm.ts).
+    if (bare && (words === NO_CARD || words === "null")) return;
+    errors.push(words);
   });
   const what = (text) => `${label}: ${text}`;
   const card = page.getByTestId("tour-card");
@@ -582,13 +593,50 @@ async function rules(browser, label) {
   await t.close();
 }
 
-/** What a try opened can be seen: neither the card nor the ghost is over it. */
-async function leaves(page, what, stop, opened) {
+/**
+ * A pane as the tour leaves it to be looked at: asked for before it is opened, and seen from inside
+ * the page a moment after it shows what it is for (`words`). The tour goes on by itself soon after,
+ * and on a slow machine a question from out here comes too late. With `press` you press in it, as
+ * soon as there is something to press.
+ */
+const opening = (page, pane, { words = null, press = false } = {}) =>
+  page.evaluate(
+    async ({ pane, words, press }) => {
+      const drawn = (selector) =>
+        [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0);
+      const there = () =>
+        drawn(pane) && (words === null || /\S/.test(drawn(words)?.textContent ?? ""));
+      const asked = performance.now();
+      while (!there()) {
+        if (performance.now() - asked > 15_000) return null;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      if (press)
+        drawn(words ?? pane).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      await new Promise((done) => setTimeout(done, 600));
+      const { left, top, right, bottom } = drawn(pane)?.getBoundingClientRect() ?? {};
+      return {
+        state: window.tourMeasure(),
+        box: { left, top, right, bottom },
+        acts: window.tourFixture.acts(),
+      };
+    },
+    { pane, words, press },
+  );
+
+/** The same for what stays until you do something about it. */
+async function standing(page, opened) {
   const box = await opened.evaluate((node) => {
     const { left, top, right, bottom } = node.getBoundingClientRect();
     return { left, top, right, bottom };
   });
-  const state = await page.evaluate(measure);
+  return { state: await page.evaluate(measure), box };
+}
+
+/** What a try opened can be seen: neither the card nor the ghost is over it. */
+function leaves(what, stop, seen) {
+  assert.ok(seen, what(`${stop}: what you opened is there to be looked at`));
+  const { state, box } = seen;
   assert.equal(state.stop, stop, what(`${stop}: the tour waits while you look at it`));
   for (const part of ["card", "ghost"])
     assert.ok(apart(state[part], box), what(`${stop}: the ${part} is off what you opened`));
@@ -608,7 +656,7 @@ async function openAgents({ page, control, what }) {
   );
   await page.waitForTimeout(500);
   const after = await page.evaluate(measure);
-  await leaves(page, what, "agents", list);
+  leaves(what, "agents", await standing(page, list));
   for (const part of ["card", "ghost"])
     assert.ok(
       Math.hypot(after[part].left - before[part].left, after[part].bottom - before[part].bottom) <
@@ -630,8 +678,8 @@ async function tries(browser, label) {
     assert.match(asks.words, words, what(`${stop}: what it asks`));
     assert.equal(asks.done, false, what(`${stop}: not done before you do it`));
   };
-  const nothing = async (after, shells = 0) =>
-    assert.deepEqual(await t.acts(), { ...NOTHING_DONE, shells }, what(`${after} does nothing`));
+  const nothing = async (after) =>
+    assert.deepEqual(await t.acts(), NOTHING_DONE, what(`${after} does nothing`));
 
   await t.take("intro");
   await t.at("projects");
@@ -677,7 +725,7 @@ async function tries(browser, label) {
   await page.getByTestId("chat-view-terminal").click();
   await page.getByTestId("terminal-rehearsal").waitFor();
   await page.waitForTimeout(600);
-  await leaves(page, what, "chat-view", page.locator(".terminal-rehearsal-words"));
+  leaves(what, "chat-view", await standing(page, page.locator(".terminal-rehearsal-words")));
   assert.equal(
     await page.getByTestId("terminal-chat").count(),
     0,
@@ -694,11 +742,11 @@ async function tries(browser, label) {
 
   const globe = t.control("browser");
   await asked("browser", /Press the globe/);
+  const pages = opening(page, ".browser-panel");
   await globe.click();
-  await t.did("browser");
-  assert.equal(await page.locator(".browser-panel").isVisible(), true, what("the browser opened"));
-  await page.waitForTimeout(600);
-  await leaves(page, what, "browser", page.locator(".browser-panel"));
+  const browsed = await pages;
+  leaves(what, "browser", browsed);
+  assert.equal(browsed.state.asks.done, true, what("browser: doing what it asks is seen as done"));
   // From the page to its divider it stays open, and the light goes on to the divider itself.
   const divider = await t.stand("browser-divider");
   holds(divider, what);
@@ -707,7 +755,7 @@ async function tries(browser, label) {
     "browser-divider",
     what("with the browser open the divider itself is the control"),
   );
-  await leaves(page, what, "browser-divider", page.locator(".browser-panel"));
+  leaves(what, "browser-divider", await standing(page, page.locator(".browser-panel")));
   await page.keyboard.press("ArrowRight");
   await t.at("device");
   assert.equal(
@@ -721,12 +769,17 @@ async function tries(browser, label) {
 
   const shell = t.control("terminal");
   await asked("terminal", /open a shell/);
+  // A first terminal comes late, as from a cold disk: the tour waits until it says something.
+  await page.route(/@xterm/, async (route) => {
+    await new Promise((done) => setTimeout(done, 2400));
+    await route.continue();
+  });
+  const shown = opening(page, ".terminal-panel", { words: SHELL });
   await shell.click();
-  await t.did("terminal");
-  await page.waitForFunction(() => window.tourFixture.acts().shells === 1);
-  await nothing("a shell", 1);
-  await page.waitForTimeout(400);
-  await leaves(page, what, "terminal", page.locator(".terminal-panel"));
+  const typed = await shown;
+  leaves(what, "terminal", typed);
+  assert.equal(typed.state.asks.done, true, what("terminal: doing what it asks is seen as done"));
+  assert.deepEqual(typed.acts, { ...NOTHING_DONE, shells: 1 }, what("a shell does nothing"));
   await t.at("changes");
   assert.equal(
     await shell.getAttribute("aria-expanded"),
@@ -808,9 +861,9 @@ async function kept(browser, label) {
   // A shell the tour asked for and you then used is yours.
   await replay("tools");
   await t.until("terminal");
+  const pressed = opening(page, ".terminal-panel", { words: SHELL, press: true });
   await t.control("terminal").click();
-  await t.did("terminal");
-  await page.waitForFunction(() => window.tourFixture.acts().shells === 1);
+  assert.equal((await pressed)?.acts.shells, 1, what("one shell opened"));
   await page.locator(".terminal-panel .xterm").first().click();
   await page.keyboard.type("dir");
   await page.waitForTimeout(2200);

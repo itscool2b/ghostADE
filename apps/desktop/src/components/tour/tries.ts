@@ -65,9 +65,19 @@ export function watcher(stop: string, sent: () => boolean): (() => Far) | null {
 
 /** How long what was done stays to be looked at before the tour goes on, in ms. */
 export const HOLD_MS = 900;
-/** The same for a pane that has just come in. */
+/** The same for a pane, once it has something to show. */
 export const HOLD_PANE_MS = 1_800;
-export const opensPane = (stop: string) => stop === "browser" || stop === "terminal";
+/** A pane that shows nothing by then is waited for no longer, in ms. */
+export const LATE_PANE_MS = 6_000;
+
+/** What there is to look at in a pane you opened: a first shell says nothing for a second or two. */
+const SIGHTS: Readonly<Record<string, () => boolean>> = {
+  browser: isDrawn(".browser-panel"),
+  terminal: () => /\S/.test(drawn(".terminal-panel .xterm-accessibility-tree")?.textContent ?? ""),
+};
+export const opensPane = (stop: string) => stop in SIGHTS;
+/** Whether what a stop asked you to open has something to show. */
+export const shows = (stop: string) => SIGHTS[stop]?.() ?? true;
 
 /** The pane each control of the chat's header opens beside or under the conversation. */
 export const PANES: Readonly<Record<string, string>> = {
