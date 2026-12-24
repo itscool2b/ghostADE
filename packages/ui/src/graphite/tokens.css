@@ -217,25 +217,26 @@
   --g-text-meta: 12px;
   --g-leading-meta: 16px;
   /*
-   * Headings sit one step under the Grok Bot app's (17, 22 and 26): 16/24, 20/28 and 24/32, each
-   * tighter as it grows. Main keeps the interface small and lets weight and tone carry rank.
+   * Headings sit a step under the Grok Bot app's (17, 22 and 26): 15/22, 18/26 and 22/28, each
+   * tighter as it grows. Nothing in the window is large: weight and tone carry rank (owner, 24
+   * December 2026: "i hate how everything is so big. zoom out").
    */
-  --g-text-heading: 16px;
-  --g-leading-heading: 24px;
+  --g-text-heading: 15px;
+  --g-leading-heading: 22px;
   --g-tracking-heading: -0.01em;
-  --g-text-title: 20px;
-  --g-leading-title: 28px;
+  --g-text-title: 18px;
+  --g-leading-title: 26px;
   --g-tracking-title: -0.015em;
-  --g-text-display: 24px;
-  --g-leading-display: 32px;
+  --g-text-display: 22px;
+  --g-leading-display: 28px;
   --g-tracking-display: -0.02em;
   /* A statement: a page's title, and the larger one that opens a screen. */
-  --g-text-statement: 28px;
-  --g-leading-statement: 32px;
+  --g-text-statement: 24px;
+  --g-leading-statement: 30px;
   --g-tracking-statement: -0.022em;
-  --g-text-statement-lg: 40px;
-  --g-leading-statement-lg: 44px;
-  --g-tracking-statement-lg: -0.034em;
+  --g-text-statement-lg: 30px;
+  --g-leading-statement-lg: 36px;
+  --g-tracking-statement-lg: -0.03em;
   --g-weight-statement: 500;
   --g-text-code: 13px;
   --g-leading-code: 20px;
