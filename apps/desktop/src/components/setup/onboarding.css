@@ -614,7 +614,7 @@
 }
 
 /* There is one ghost on its way: the logo at the sidebar's foot waits for it. */
-body:has(> .ghost-left) .chat-sidebar-footer-logo {
+:root[data-ghost-left] .chat-sidebar-footer-logo {
   visibility: hidden;
 }
 

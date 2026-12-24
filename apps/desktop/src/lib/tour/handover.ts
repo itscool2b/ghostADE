@@ -51,6 +51,7 @@ function dropCopy(): GhostPlace | null {
   const place = flier.now;
   flier.halt();
   node.remove();
+  document.documentElement.toggleAttribute("data-ghost-left", false);
   return { ...place };
 }
 
@@ -85,6 +86,7 @@ export function leaveGhost(at: GhostPlace, ghost?: GhostLeft): void {
   };
   copy = { node, flier, timer: window.setTimeout(goHome, ALONE_MS) };
   document.body.append(node);
+  document.documentElement.toggleAttribute("data-ghost-left", true);
   document.documentElement.toggleAttribute("data-arriving", true);
   setTimeout(() => document.documentElement.toggleAttribute("data-arriving", false), ARRIVING_MS);
 }

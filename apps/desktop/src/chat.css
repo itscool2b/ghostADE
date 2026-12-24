@@ -21,24 +21,28 @@
   min-height: 0;
 }
 
-.chat-transcript {
-  flex: 1;
-  min-height: 0;
-  /* Never sideways: the column may stand right of its place for a moment (PaneRoom). */
-  overflow: hidden auto;
-  overflow-anchor: none;
-  user-select: text;
-  scrollbar-width: thin;
-  scrollbar-color: var(--g-line-strong) transparent;
+/* The scroller's alone: were it inherited, every word of the chat would be styled anew with it. */
+@property --pane-rising {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
 
 /*
  * While the terminal comes up under the words (PaneRoom) their scroller still reaches as far down as
  * it did, so none of them is gone before it is covered. What it scrolls and where stays the same.
  */
-.chat-transcript:has([data-gliding]) {
+.chat-transcript {
+  flex: 1;
+  min-height: 0;
   margin-bottom: calc(var(--pane-rising, 0px) * -1);
   padding-bottom: var(--pane-rising, 0px);
+  /* Never sideways: the column may stand right of its place for a moment (PaneRoom). */
+  overflow: hidden auto;
+  overflow-anchor: none;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
 }
 
 /*

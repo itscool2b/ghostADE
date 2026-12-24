@@ -1016,6 +1016,7 @@
 
 /* A switch row: the name and its one line on the left, the switch on the right. */
 .new-chat-worktree-switch {
+  --switch-note: var(--g-fg-3);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1034,7 +1035,7 @@
 }
 
 .new-chat-worktree-switch small {
-  color: var(--g-fg-3);
+  color: var(--switch-note);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
@@ -1045,13 +1046,10 @@
 }
 
 @media (hover: hover) {
-  .new-chat-worktree-switch:hover:not(:has(> input:disabled)) {
-    background-color: var(--g-glass-control-hover);
-  }
-
   /* The hover fill takes the dark theme's third grey below 4.5:1 (axe, 7 December 2026). */
-  .new-chat-worktree-switch:hover:not(:has(> input:disabled)) small {
-    color: var(--g-fg-2);
+  .new-chat-worktree-switch:hover:not(:has(> input:disabled)) {
+    --switch-note: var(--g-fg-2);
+    background-color: var(--g-glass-control-hover);
   }
 }
 
@@ -1152,7 +1150,8 @@
   }
 }
 
-.new-chat-agent:is(:active, :has(> input:checked)) > small {
+.new-chat-agent:active > small,
+.new-chat-agent > input:checked ~ small {
   color: var(--g-fg-1);
 }
 

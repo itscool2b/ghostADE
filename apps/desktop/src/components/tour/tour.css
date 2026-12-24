@@ -472,7 +472,7 @@
   animation: terminal-rehearsal-in var(--g-dur-row) var(--g-ease-expo) backwards;
 }
 
-.chat-conversation:has(> .terminal-rehearsal) > :not(.terminal-rehearsal) {
+.chat-conversation[data-rehearsed] > :not(.terminal-rehearsal) {
   visibility: hidden;
 }
 

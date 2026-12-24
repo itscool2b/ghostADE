@@ -63,7 +63,7 @@ const mannerOf = (part: Element, manner: keyof typeof MOVES): Manner =>
 /** On a part while it is on its way. */
 const GLIDING = "data-gliding";
 
-/** On what the panes stand in, while one comes up from below: how much it is yet to cover. */
+/** On the words' scroller, while a pane comes up from below: how much of it that is yet to cover. */
 const RISING = "--pane-rising";
 
 const gliding = (part: Element) => part.getAnimations().some((animation) => animation.id === ROOM);
@@ -136,6 +136,7 @@ export class PaneRoom extends Component<PaneRoomProps, object, Places | null> {
     // A pane that rises takes what stands in it along.
     const risen = parts.find(({ manner }, at) => manner === "below" && starts[at])?.part;
     const sent: { readonly part: Element; readonly way: Animation }[] = [];
+    let rising = 0;
     for (const [at, { part, manner }] of parts.entries()) {
       const start = starts[at];
       if (!start || (part !== risen && risen?.contains(part))) continue;
@@ -148,12 +149,15 @@ export class PaneRoom extends Component<PaneRoomProps, object, Places | null> {
       const to = { ...(seen ? {} : { opacity: 1 }), ...(goes ? { transform: "none" } : {}) };
       sent.push({ part, way: part.animate([from, to], timing.way) });
       part.setAttribute(GLIDING, "");
-      if (manner === "below") within.style.setProperty(RISING, `${y}px`);
+      if (manner === "below") rising = y;
     }
+    const words = within.querySelector<HTMLElement>(".chat-transcript");
+    const glides = () => Boolean(words?.querySelector(`[${GLIDING}]`));
+    if (rising && glides()) words?.style.setProperty(RISING, `${rising}px`);
     // Everything is where it belongs, unless it has been sent on another way meanwhile.
     void Promise.allSettled(sent.map(({ way }) => way.finished)).then(() => {
       for (const { part } of sent) if (!gliding(part)) part.removeAttribute(GLIDING);
-      if (!within.querySelector(`[${GLIDING}]`)) within.style.removeProperty(RISING);
+      if (!glides()) words?.style.removeProperty(RISING);
     });
   }
 

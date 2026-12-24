@@ -1697,7 +1697,7 @@ export function ChatView({
             }
           />
           <div className="chat-work-area">
-            <div className="chat-conversation">
+            <div className="chat-conversation" data-rehearsed={rehearsed ? "" : undefined}>
               {rehearsed ? <TerminalRehearsal chat={state.chat} /> : null}
               {setup && setup.state !== "succeeded" ? (
                 <section className="chat-banner" aria-label="Setup status">

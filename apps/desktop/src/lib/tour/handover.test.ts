@@ -103,23 +103,27 @@ describe("the ghost that stays in the window meanwhile", () => {
     expect(node?.className).toBe("ghost-left");
     expect(node?.dataset).toEqual({});
     expect(node?.style.width).toBe("118.00px");
-    expect([...marks]).toEqual(["data-arriving"]);
+    // The sidebar's own ghost waits for as long as this one is on the page.
+    expect([...marks]).toEqual(["data-ghost-left", "data-arriving"]);
     expect(takeGhost()).toEqual(here);
     expect(inside.size).toBe(0);
+    expect([...marks]).toEqual(["data-arriving"]);
     vi.advanceTimersByTime(1_300);
     expect(marks.size).toBe(0);
   });
 
   it("goes home by itself where nobody comes for it, and is found there", async () => {
-    const { inside, leans, ghost } = page();
+    const { inside, marks, leans, ghost } = page();
     leaveGhost(here, ghost);
     await vi.advanceTimersByTimeAsync(700);
     expect(inside.size).toBe(1);
+    expect(marks.has("data-ghost-left")).toBe(true);
     // On its way to the left its head goes first, and it stands straight again at home.
     expect(Math.min(...leans.map(Number.parseFloat))).toBeLessThan(-4);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(leans.at(-1)).toBe("0.00deg");
     expect(inside.size).toBe(0);
+    expect(marks.has("data-ghost-left")).toBe(false);
     expect(takeGhost()).toEqual(home);
   });
 

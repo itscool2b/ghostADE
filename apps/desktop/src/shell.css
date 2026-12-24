@@ -27,8 +27,9 @@
   font-synthesis: none;
 }
 
+/* The columns, and not the width they are made of: a property that is inherited styles the window anew. */
 .chat-app[data-sidebar-collapsed="true"] {
-  --ui-sidebar-width: var(--ui-rail-width);
+  grid-template-columns: var(--ui-rail-width) minmax(0, 1fr);
 }
 
 .chat-drag {
@@ -3092,7 +3093,7 @@ details.setup-install-review[open] > summary::before {
   box-shadow: inset 0 -1px var(--g-focus);
 }
 
-.palette-input:has(input:focus-visible) > svg {
+.palette-input > svg:has(~ input:focus-visible) {
   color: var(--g-accent-line);
 }
 
