@@ -262,11 +262,6 @@
   animation: none;
 }
 
-/* The picture says who is joined; the drawing Settings has over its list would say it twice. */
-.onboarding .agent-connect {
-  display: none;
-}
-
 /* -------------------------------------------------------------- the first page */
 
 .setup-welcome {

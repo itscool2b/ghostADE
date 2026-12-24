@@ -46,6 +46,12 @@ const middleOf = (layer: HTMLElement): FlightPose => ({
 });
 
 /**
+ * What the ghost flies in: setup's scroller, whose child it is, so it moves along with the page. Asked
+ * of its own box, because a parent's ref is still empty while its children are being put in place.
+ */
+const roomOf = (body: HTMLElement | null) => body?.parentElement ?? null;
+
+/**
  * Setup's one ghost. On the first launch it draws itself in the middle of the window and flies to its
  * place in the heading; from there it goes to the middle of the picture, and it leaves the page from
  * wherever it stands. A page only keeps an empty perch for it (`data-perch`), so it is never drawn
@@ -54,7 +60,6 @@ const middleOf = (layer: HTMLElement): FlightPose => ({
  * Nothing waits for it: every page works from its first frame.
  */
 export function SetupGhost({
-  layer,
   stage,
   perch,
   hurried,
@@ -64,8 +69,6 @@ export function SetupGhost({
   onThere,
   ref,
 }: {
-  /** What it flies in: setup's scroller, so it moves along with the page. */
-  readonly layer: RefObject<HTMLElement | null>;
   readonly stage: GhostStage;
   /** Which perch the page has; a new one is flown to. */
   readonly perch: string;
@@ -88,7 +91,7 @@ export function SetupGhost({
   const visible = shown || stage === "drawing" || (stage === "there" && (reduced || drew.current));
 
   useLayoutEffect(() => {
-    const room = layer.current;
+    const room = roomOf(body.current);
     if (!room || !body.current) return;
     flier.current ??= ghostFlier(
       body.current,
@@ -114,12 +117,12 @@ export function SetupGhost({
     void it.fly(place, { bow: BOW }).then((there) => {
       if (there) onThere();
     });
-  }, [layer, stage, perch, hurried, reduced, ghost, onThere]);
+  }, [stage, perch, hurried, reduced, ghost, onThere]);
 
   // A window that changes size, or a page that does, takes its perch along.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Another perch is another page to watch.
   useEffect(() => {
-    const room = layer.current;
+    const room = roomOf(body.current);
     if (!room || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const it = flier.current;
@@ -131,7 +134,7 @@ export function SetupGhost({
     for (const node of room.querySelectorAll(".setup-column, .setup-content"))
       observer.observe(node);
     return () => observer.disconnect();
-  }, [layer, stage, perch]);
+  }, [stage, perch]);
 
   // Not drawn, it is conjured. Two frames in, it knows that it is on the screen.
   useEffect(() => {
@@ -152,7 +155,7 @@ export function SetupGhost({
 
   useImperativeHandle(ref, () => ({
     place: () => {
-      const room = layer.current;
+      const room = roomOf(body.current);
       const it = flier.current;
       if (!room || !it || stoodAt.current === null) return null;
       const box = room.getBoundingClientRect();

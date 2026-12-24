@@ -53,7 +53,8 @@ function useConnectAgents(agents: readonly AgentEntry[] | null) {
 
 /**
  * Setup's roster: what this computer has first; the agents it lacks fold into one row until
- * asked. Rows resolve in place as detection finishes.
+ * asked. Rows resolve in place as detection finishes. Setup's own picture beside it says who is
+ * joined to Ghost (SetupMap.tsx).
  */
 export function AgentRoster({
   agents,
@@ -74,35 +75,30 @@ export function AgentRoster({
   // down among them.
   const present = agents.filter((agent) => !folded.includes(agent));
   const shown = everyAgent ? [...present, ...folded] : present;
-  const { connect, onPhase } = useConnectAgents(agents);
   return (
-    <>
-      {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
-      <ul className="agent-list" data-compact="">
-        {shown.map((agent, index) => (
-          <AgentRow
-            key={agent.id}
-            agent={agent}
-            transport={transport}
-            onRefresh={onRefresh}
-            index={index}
-            onPhase={onPhase}
-          />
-        ))}
-        {folded.length > 0 ? (
-          <li className="agent-list-more">
-            <button
-              type="button"
-              aria-expanded={everyAgent}
-              onClick={() => setEveryAgent(!everyAgent)}
-            >
-              {everyAgent ? "Hide the agents not installed" : `Show ${folded.length} not installed`}
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-          </li>
-        ) : null}
-      </ul>
-    </>
+    <ul className="agent-list" data-compact="">
+      {shown.map((agent, index) => (
+        <AgentRow
+          key={agent.id}
+          agent={agent}
+          transport={transport}
+          onRefresh={onRefresh}
+          index={index}
+        />
+      ))}
+      {folded.length > 0 ? (
+        <li className="agent-list-more">
+          <button
+            type="button"
+            aria-expanded={everyAgent}
+            onClick={() => setEveryAgent(!everyAgent)}
+          >
+            {everyAgent ? "Hide the agents not installed" : `Show ${folded.length} not installed`}
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </li>
+      ) : null}
+    </ul>
   );
 }
 

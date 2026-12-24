@@ -988,7 +988,6 @@ export function Onboarding({
       )}
       <SetupGhost
         ref={flown}
-        layer={shell}
         stage={stage}
         perch={step === "welcome" ? "heading" : "picture"}
         hurried={skipped}
