@@ -77,11 +77,11 @@ struct FontTests {
         #expect(glyphWidth(cut, "a") < glyphWidth(text, "a"))
         let byName = named(GhostFont.instance(.medium, mono: false, statementCut: true))
         #expect(abs(glyphWidth(byName, "a") - glyphWidth(cut, "a")) < 0.1)
-        // The desktop's .g-statement: 28/32, medium, tracked in by 0.022 em; and its large one.
+        // The desktop's .g-statement: 24/30, medium, tracked in by 0.022 em; and its large one.
         let statement = GhostTextStyle.statement
-        #expect(statement.size == 28 && statement.lineHeight == 32 && statement.tracking == -0.022)
+        #expect(statement.size == 24 && statement.lineHeight == 30 && statement.tracking == -0.022)
         let opening = GhostTextStyle.opening
-        #expect(opening.size == 38 && opening.lineHeight == 42 && opening.tracking == -0.034)
+        #expect(opening.size == 32 && opening.lineHeight == 38 && opening.tracking == -0.03)
         #expect([statement, opening].allSatisfy { $0.statementCut && !$0.mono && $0.weight == .medium })
         #expect([GhostTextStyle.display, .title, .heading, .chat, .code].allSatisfy { !$0.statementCut })
     }
@@ -120,12 +120,12 @@ struct FontTests {
         let roles: [(GhostTextStyle, CGFloat, CGFloat, GhostWeight, Bool)] = [
             (.caption, 11, 16, .regular, false), (.small, 12, 16, .regular, false),
             (.interface, 13, 20, .regular, false), (.chat, 14, 22, .regular, false),
-            (.prose, 15, 24, .regular, false), (.heading, 17, 24, .semibold, false),
-            (.title, 22, 28, .medium, false), (.display, 26, 32, .medium, false),
+            (.prose, 15, 24, .regular, false), (.heading, 16, 22, .semibold, false),
+            (.title, 19, 26, .medium, false), (.display, 22, 28, .medium, false),
             (.code, 13, 20, .regular, true), (.terminal, 12.5, 18, .regular, true),
             (.rowTitle, 15, 21, .medium, false), (.meta, 13, 18, .regular, false),
             (.time, 12, 16, .regular, false), (.composer, 16, 22, .regular, false),
-            (.sheetTitle, 18, 24, .medium, false), (.barTitle, 16, 22, .medium, false),
+            (.sheetTitle, 17, 24, .medium, false), (.barTitle, 16, 22, .medium, false),
         ]
         for (style, size, lineHeight, weight, mono) in roles {
             #expect(style.size == size && style.lineHeight == lineHeight && style.weight == weight && style.mono == mono)

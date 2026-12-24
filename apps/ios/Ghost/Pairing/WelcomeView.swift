@@ -29,14 +29,14 @@ struct WelcomeView: View {
             // It pops out of the air, and the words come up under it. A tap has it twirl; the next
             // has it pop out and in again.
             LivingGhost(cue: cue, arriving: true)
-                .frame(width: 140, height: 140 / GhostLogo.aspectRatio)
+                .frame(width: 112, height: 112 / GhostLogo.aspectRatio)
                 .contentShape(.rect)
                 .onTapGesture {
                     if taps.isMultiple(of: 2) { cue.twirl() } else { cue.pop() }
                     taps += 1
                 }
                 .accessibilityHidden(true)
-                .padding(.bottom, 36)
+                .padding(.bottom, 28)
             // Two lines on every iPhone, and the line under them in two halves: broken here, not
             // wherever the screen ends.
             Text("Ghost on\nyour iPhone")
@@ -46,7 +46,7 @@ struct WelcomeView: View {
                 .accessibilityLabel("Ghost on your iPhone")
                 .modifier(ComingUp(arrived: arrived, delay: 0.45))
             Text("Follow and steer the agents\non your computer.")
-                .ghostFont(.ui(17))
+                .ghostFont(.ui(16))
                 .foregroundStyle(style.fg2)
                 .multilineTextAlignment(.center)
                 .accessibilityLabel("Follow and steer the agents on your computer.")

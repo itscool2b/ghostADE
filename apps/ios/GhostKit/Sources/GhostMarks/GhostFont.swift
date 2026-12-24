@@ -63,26 +63,26 @@ public struct GhostTextStyle: Sendable, Hashable {
     public static let chat = GhostTextStyle(size: 14, lineHeight: 22, relativeTo: .subheadline)
     /// 15/24: prose, the phone's body.
     public static let prose = GhostTextStyle(size: 15, lineHeight: 24, relativeTo: .subheadline)
-    /// 17/24 semibold.
+    /// 16/22 semibold.
     public static let heading = GhostTextStyle(
-        size: 17, lineHeight: 24, tracking: -0.01, weight: .semibold, relativeTo: .headline)
-    /// 22/28 medium.
+        size: 16, lineHeight: 22, tracking: -0.01, weight: .semibold, relativeTo: .headline)
+    /// 19/26 medium.
     public static let title = GhostTextStyle(
-        size: 22, lineHeight: 28, tracking: -0.015, weight: .medium, relativeTo: .title2)
-    /// 26/32 medium.
+        size: 19, lineHeight: 26, tracking: -0.015, weight: .medium, relativeTo: .title2)
+    /// 22/28 medium.
     public static let display = GhostTextStyle(
-        size: 26, lineHeight: 32, tracking: -0.02, weight: .medium, relativeTo: .title)
+        size: 22, lineHeight: 28, tracking: -0.02, weight: .medium, relativeTo: .title)
     /// 13/20 Geist Mono: code blocks and inline code.
     public static let code = GhostTextStyle(size: 13, lineHeight: 20, mono: true, relativeTo: .footnote)
     /// 12.5/18 Geist Mono: terminal output.
     public static let terminal = GhostTextStyle(size: 12.5, lineHeight: 18, mono: true, relativeTo: .caption)
-    /// 28/32 medium in the statements' cut: a statement, as the desktop's `.g-statement` (the
+    /// 24/30 medium in the statements' cut: a statement, as the desktop's `.g-statement` (the
     /// pairing sheet's question, a locked app's name). Never a label.
     public static let statement = GhostTextStyle(
-        size: 28, lineHeight: 32, tracking: -0.022, weight: .medium, statementCut: true, relativeTo: .title)
-    /// 38/42, tighter still: the one line a whole screen is about, as the desktop's large statement.
+        size: 24, lineHeight: 30, tracking: -0.022, weight: .medium, statementCut: true, relativeTo: .title)
+    /// 32/38, tighter still: the one line a whole screen is about, as the desktop's large statement.
     public static let opening = GhostTextStyle(
-        size: 38, lineHeight: 42, tracking: -0.034, weight: .medium, statementCut: true, relativeTo: .largeTitle)
+        size: 32, lineHeight: 38, tracking: -0.03, weight: .medium, statementCut: true, relativeTo: .largeTitle)
 
     // The phone remote's scale (apps/web/app/styles/remote.css).
     /// 15/21 medium: a chat row's title.
@@ -93,8 +93,8 @@ public struct GhostTextStyle: Sendable, Hashable {
     public static let time = GhostTextStyle(size: 12, lineHeight: 16, tabular: true, relativeTo: .caption)
     /// 16/22: the composer.
     public static let composer = GhostTextStyle(size: 16, lineHeight: 22, relativeTo: .callout)
-    /// 18/24 medium: a sheet's title.
-    public static let sheetTitle = GhostTextStyle(size: 18, lineHeight: 24, weight: .medium, relativeTo: .title3)
+    /// 17/24 medium: a sheet's title.
+    public static let sheetTitle = GhostTextStyle(size: 17, lineHeight: 24, weight: .medium, relativeTo: .title3)
     /// 16/22 medium: a bar's title.
     public static let barTitle = GhostTextStyle(size: 16, lineHeight: 22, weight: .medium, relativeTo: .callout)
 }

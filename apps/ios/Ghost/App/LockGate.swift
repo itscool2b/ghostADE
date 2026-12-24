@@ -20,12 +20,12 @@ struct LockGate: ViewModifier {
                         VStack(spacing: 28) {
                             // It wakes while Face ID looks.
                             LivingGhost(asking ? .wait : .asleep)
-                                .frame(width: 112, height: 112 / GhostLogo.aspectRatio)
+                                .frame(width: 88, height: 88 / GhostLogo.aspectRatio)
                             Button {
                                 Task { await unlock() }
                             } label: {
                                 Label("Unlock Ghost", systemImage: "faceid")
-                                    .ghostFont(.ui(16, weight: .medium))
+                                    .ghostFont(.ui(15, weight: .medium))
                                     .padding(.horizontal, 8)
                             }
                             .buttonStyle(.glass)
