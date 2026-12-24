@@ -199,8 +199,20 @@ describe("saving what the tour showed", () => {
 
 describe("where the ghost and the card stand", () => {
   const window: Size = { width: 1440, height: 900 };
-  const card: Size = { width: 360, height: 400 };
+  // A card with its scene and a step to do.
+  const card: Size = { width: 312, height: 326 };
   const tall = GHOST_SIZE * GHOST_RATIO;
+  /** How much of one box lies on another, in square px. */
+  const on = (a: Box, b: Box) =>
+    Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
+    Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+  /** The box the ghost of a placement takes up. */
+  const drawn = ({ ghost }: ReturnType<typeof place>): Box => ({
+    left: ghost.x - ghost.size / 2,
+    top: ghost.y - tall / 2,
+    width: ghost.size,
+    height: tall,
+  });
   const inside = (box: Box, room: Size) => {
     expect(box.left).toBeGreaterThanOrEqual(12);
     expect(box.top).toBeGreaterThanOrEqual(12);
@@ -214,13 +226,13 @@ describe("where the ghost and the card stand", () => {
     expect(right.ghost).toEqual({ x: 248 + 8 + GHOST_SIZE / 2, y: 228, size: GHOST_SIZE });
     expect(right.card.x).toBe(248 + 16 + GHOST_SIZE);
     // The card's top is a little over the ghost.
-    expect(right.card.y).toBe(188);
+    expect(right.card.y).toBe(196);
     const button = { left: 700, top: 14, width: 28, height: 28 };
     const below = place(button, "below", card, window);
     expect(below).toMatchObject({ side: "below", covers: 0 });
     expect(below.ghost.x).toBe(714);
     expect(below.ghost.y).toBeCloseTo(42 + 8 + tall / 2);
-    expect(below.card).toEqual({ x: 714 - 180, y: Math.round(42 + 16 + tall) });
+    expect(below.card).toEqual({ x: 714 - 156, y: Math.round(42 + 16 + tall) });
   });
   it("takes another side when the card would cover the control on the one asked for", () => {
     const atRightEdge = { left: 1380, top: 400, width: 40, height: 40 };
@@ -239,15 +251,7 @@ describe("where the ghost and the card stand", () => {
         for (const side of ["right", "left", "above", "below"] as const) {
           const placed = place({ left, top, width: 28, height: 28 }, side, card, window);
           inside({ left: placed.card.x, top: placed.card.y, ...card }, window);
-          inside(
-            {
-              left: placed.ghost.x - GHOST_SIZE / 2,
-              top: placed.ghost.y - tall / 2,
-              width: GHOST_SIZE,
-              height: tall,
-            },
-            window,
-          );
+          inside(drawn(placed), window);
           expect(Number.isInteger(placed.card.x) && Number.isInteger(placed.card.y)).toBe(true);
           expect(placed.covers).toBe(0);
         }
@@ -282,24 +286,19 @@ describe("where the ghost and the card stand", () => {
     );
   });
   it("stands beside a message box and off the list its control is about to open", () => {
-    // New chat as it is at 1280 by 800, and in narrower windows.
-    const chat = (width: number) => {
-      const box = { left: 256 + (width - 256 - 672) / 2, top: 316, width: 672, height: 98 };
-      const pill = { left: box.left + 36, top: 378, width: 142, height: 30 };
-      const list = { left: pill.left, top: 416, width: 280, height: 340 };
-      return { box, pill, list, room: { width, height: 800 } };
+    // New chat as it is at 1280 by 800, and in narrower and lower windows.
+    const chat = (width: number, height = 800) => {
+      const box = { left: 256 + (width - 264 - 672) / 2, top: 288, width: 672, height: 100 };
+      const pill = { left: box.left + 38, top: 352, width: 140, height: 28 };
+      const list = { left: pill.left, top: 388, width: 280, height: 340 };
+      return { box, pill, list, room: { width, height } };
     };
-    const low = { width: 360, height: 366 };
+    const low = card;
     const free = (placed: ReturnType<typeof place>, ...boxes: readonly Box[]) => {
       expect(placed.covers).toBe(0);
       for (const box of boxes) {
-        const { x, y } = placed.card;
-        const clear =
-          x + low.width <= box.left ||
-          x >= box.left + box.width ||
-          y + low.height <= box.top ||
-          y >= box.top + box.height;
-        expect(clear).toBe(true);
+        expect(on({ left: placed.card.x, top: placed.card.y, ...low }, box)).toBe(0);
+        expect(on(drawn(placed), box)).toBe(0);
       }
     };
     const wide = chat(1280);
@@ -313,7 +312,7 @@ describe("where the ghost and the card stand", () => {
       beside,
     );
     // No room for both beside it: the ghost stays there and the card goes under it.
-    const less = chat(1200);
+    const less = chat(1120);
     const round = place(less.pill, "left", low, less.room, { whole: less.box, open: less.list });
     free(round, less.box, less.list);
     expect(round.ghost.x).toBeLessThan(less.box.left);
@@ -326,15 +325,93 @@ describe("where the ghost and the card stand", () => {
         open: { ...less.list, height: 171 },
       }),
     ).toEqual(round);
-    // The box itself, which opens nothing: round its corner.
+    // The box itself, which opens nothing: under it, and in a lower window round its corner.
     const own = place(less.box, "left", low, less.room);
     free(own, less.box);
     expect(own.side).toBe("below");
-    expect(own.card.x).toBe(less.box.left);
+    expect(own.ghost.y).toBeGreaterThan(388);
+    const lower = chat(1120, 740);
+    const corner = place(lower.box, "left", low, lower.room);
+    free(corner, lower.box);
+    expect(corner.side).toBe("below");
+    expect(corner.ghost.x).toBeLessThan(lower.box.left);
+    expect(corner.card.x).toBe(lower.box.left);
+  });
+  it("keeps a card over or under its control in the pane that is in, and off the sidebar", () => {
+    // The two ends of a message box in the smallest window, 960 by 640.
+    const room = { width: 960, height: 640 };
+    const pane = { left: 256, top: 8, width: 696, height: 624 };
+    const whole = { left: 272, top: 524, width: 664, height: 92 };
+    const plus = { left: 280, top: 580, width: 28, height: 28 };
+    const send = { left: 900, top: 580, width: 28, height: 28 };
+    const first = place(plus, "above", card, room, { whole, pane });
+    expect(first).toMatchObject({ side: "above", covers: 0, card: { x: 268 } });
+    // The ghost stays over its control, whatever the card had to do.
+    expect(first.ghost.x).toBe(294);
+    const last = place(send, "above", card, room, { whole, pane });
+    expect(last).toMatchObject({ side: "above", covers: 0, card: { x: 952 - 12 - 312 } });
+    expect(last.ghost.x).toBe(914);
+    // One in the middle of the pane is not moved, nor is one in a pane it does not fit in.
+    const middle = { ...plus, left: 590 };
+    expect(place(middle, "above", card, room, { whole, pane }).card.x).toBe(604 - 156);
+    const narrow = { ...pane, width: 330 };
+    expect(place(plus, "above", card, room, { whole, pane: narrow }).card.x).toBe(294 - 156);
+  });
+  it("keeps the ghost off the words beside its control, and still beside it", () => {
+    // The chat's header with a message under the globe, as it is at 1280 by 800.
+    const room = { width: 1280, height: 800 };
+    const header = { left: 256, top: 8, width: 1016, height: 40 };
+    const globe = { left: 1076, top: 14, width: 28, height: 28 };
+    const message = { left: 861, top: 72, width: 263, height: 40 };
+    const bare = place(globe, "below", card, room, { whole: header });
+    expect(bare.ghost.x).toBe(1090);
+    expect(on(drawn(bare), message)).toBeGreaterThan(0);
+    const aside = place(globe, "below", card, room, { whole: header, words: [message] });
+    expect(aside).toMatchObject({ side: "below", covers: 0 });
+    // To the nearer end of the message, with a little air, on the same height and near its control.
+    expect(aside.ghost).toEqual({ ...bare.ghost, x: 1124 + 3 + GHOST_SIZE / 2 });
+    expect(drawn(aside).left - (globe.left + globe.width)).toBeLessThan(56);
+    // Its card is where it was: words may lie under that.
+    expect(aside.card).toEqual(bare.card);
+
+    // A message as wide as the pane: the two go to another side of the control.
+    const button = { left: 700, top: 400, width: 28, height: 28 };
+    const line = { left: 300, top: 440, width: 900, height: 20 };
+    const over = place(button, "below", card, room, { words: [line] });
+    expect(over).toMatchObject({ side: "above", covers: 0 });
+    expect(over.ghost.x).toBe(714);
+  });
+  it("stands on a box's empty edge before it goes to another row of it", () => {
+    // Customize in the sidebar of the smallest window, with the chat's words right beside it.
+    const room = { width: 960, height: 640 };
+    const sidebar = { left: 0, top: 0, width: 256, height: 640 };
+    const row = { left: 12, top: 190, width: 232, height: 30 };
+    const words = [176, 200, 228].map((top) => ({ left: 288, top, width: 600, height: 20 }));
+    const placed = place(row, "right", card, room, { whole: sidebar, words });
+    expect(placed.side).toBe("right");
+    expect(placed.covers).toBe(0);
+    // Level with its row, a few px over the sidebar's edge and off every word.
+    expect(placed.ghost).toEqual({ x: 244 + 8 + GHOST_SIZE / 2, y: 205, size: GHOST_SIZE });
+    expect(256 - drawn(placed).left).toBeLessThanOrEqual(6);
+    for (const line of words) expect(on(drawn(placed), line)).toBe(0);
+    // Without words there it is clear of the sidebar.
+    expect(drawn(place(row, "right", card, room, { whole: sidebar })).left).toBe(256 + 8);
+  });
+  it("covers the fewest words where they are all round, and never leaves the window for them", () => {
+    const button = { left: 700, top: 400, width: 28, height: 28 };
+    const page = [{ left: 0, top: 0, width: 1440, height: 900 }];
+    const placed = place(button, "below", card, window, { words: page });
+    expect(placed.covers).toBeCloseTo(GHOST_SIZE * tall);
+    inside(drawn(placed), window);
+    inside({ left: placed.card.x, top: placed.card.y, ...card }, window);
+    // The control itself is never what it stands on instead.
+    expect(on(drawn(placed), button)).toBe(0);
+    expect(on({ left: placed.card.x, top: placed.card.y, ...card }, button)).toBe(0);
   });
   it("keeps what moves the tour on in reach at high zoom, where no side is clear", () => {
     const zoomed = { width: 400, height: 320 };
-    const low = { width: 360, height: 220 };
+    // The same card without its scene.
+    const low = { width: 312, height: 326 - 135 };
     const placed = place({ left: 16, top: 80, width: 340, height: 180 }, "below", low, zoomed);
     inside({ left: placed.card.x, top: placed.card.y, ...low }, zoomed);
     expect(placed.covers).toBeGreaterThan(0);

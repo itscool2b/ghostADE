@@ -16,6 +16,7 @@ import { ThemeWindow } from "../../settings/ThemeWindow";
 import {
   Carried,
   ChatRow,
+  Chats,
   Chosen,
   In,
   Lines,
@@ -46,16 +47,18 @@ const projectPage: Scene = {
   still: "page",
   draw: ({ since }) => (
     <>
-      <Sheet at={[12, 16, 176, 180]} className="scene-side">
+      <Sheet at={[12, 10, 176, 180]} className="scene-side">
         <span className="chat-section-label">Projects</span>
         <ProjectRow name="storefront" hand="project" />
-        <ChatRow title="Fix the checkout total" />
-        <ChatRow title="Add search" />
+        <Chats>
+          <ChatRow title="Fix refunds" />
+          <ChatRow title="Add search" />
+        </Chats>
       </Sheet>
       <In
         on={since("page")}
-        from="small"
-        at={[124, 22, 222, 180]}
+        grows="0% 20%"
+        at={[132, 16, 212, 180]}
         className="scene-sheet scene-over"
       >
         <span className="scene-title">
@@ -109,23 +112,29 @@ const archivedChats: Scene = {
   draw: ({ since }) => {
     const archive = since("archived") && !since("back");
     return (
-      <Sheet at={[52, 10, 256, 180]} className="scene-side">
+      <Sheet at={[52, -7, 256, 180]} className="scene-side">
         <span className="scene-stack">
           <In on={!archive} from="left">
             <span className="chat-section-label">Projects</span>
             <ProjectRow name="storefront" />
-            <ChatRow title="Fix the checkout total" time="4m" />
-            <In on={since("back")} from="above" late={3}>
-              <ChatRow title="Move the pictures" time="now" on />
-            </In>
+            <Chats missing={since("back") ? 0 : 1} late={3}>
+              <ChatRow title="Fix the checkout total" time="4m" />
+              <In on={since("back")} from="above" late={3}>
+                <ChatRow title="Move the pictures" time="now" on />
+              </In>
+            </Chats>
           </In>
           <In on={archive} from="right">
             <span className="chat-section-label">Archived</span>
-            <In on={!since("restored")} from="left">
-              <ChatRow title="Move the pictures" time="Nov 12" hand="old" />
-            </In>
-            <ChatRow title="Try another font" time="Nov 9" />
-            <ChatRow title="Read the old tests" time="Oct 30" />
+            <ProjectRow name="storefront" />
+            <Chats missing={since("restored") ? 1 : 0}>
+              <In on={!since("restored")}>
+                <ChatRow title="Move the pictures" time="Nov 12" hand="old" />
+              </In>
+              <Carried by={[0, since("restored") ? -32 : 0]}>
+                <ChatRow title="Try another font" time="Nov 9" />
+              </Carried>
+            </Chats>
           </In>
         </span>
         <span className="scene-nav-foot">
@@ -153,7 +162,7 @@ const dashboard: Scene = {
       <Lane left={16} name="Needs you" tone="volt" />
       <Lane left={128} name="Working" live />
       <Lane left={240} name="Finished" />
-      <Carried at={[128, 44, 104]} by={since("asks") && !since("answered") ? [-112, 0] : [0, 0]}>
+      <Carried at={[134, 36, 92]} by={since("asks") && !since("answered") ? [-112, 0] : [0, 0]}>
         <Agent
           title="Add refunds"
           agent="codex"
@@ -161,8 +170,8 @@ const dashboard: Scene = {
           word={since("asks") && !since("answered") ? "Asks you" : "Working"}
         />
       </Carried>
-      <span data-hand="answer" style={{ position: "absolute", left: 72, top: 80 }} />
-      <Carried at={[128, 104, 104]} by={since("finished") ? [112, -60] : [0, 0]}>
+      <span data-hand="answer" style={{ position: "absolute", left: 72, top: 72 }} />
+      <Carried at={[134, 94, 92]} by={since("finished") ? [112, -58] : [0, 0]}>
         <Agent
           title="Fix the total"
           agent="claude-code"
@@ -230,15 +239,15 @@ const automations: Scene = {
   still: "request",
   draw: ({ since }) => (
     <>
-      <svg className="scene-wire" viewBox="0 0 360 168" aria-hidden="true" focusable="false">
-        <path d="M120 84H160M200 84H240" />
-        <path d="M120 84H160" pathLength={1} data-on={since("runs") ? "" : undefined} />
-        <path d="M200 84H240" pathLength={1} data-on={since("passes") ? "" : undefined} />
+      <svg className="scene-wire" viewBox="0 0 360 156" aria-hidden="true" focusable="false">
+        <path d="M132 78H160M200 78H228" />
+        <path d="M132 78H160" pathLength={1} data-on={since("runs") ? "" : undefined} />
+        <path d="M200 78H228" pathLength={1} data-on={since("passes") ? "" : undefined} />
       </svg>
       <In
         on={since("issue")}
         from="left"
-        at={[14, 56, 106, 56]}
+        at={[16, 50, 116, 56]}
         className="scene-sheet scene-event"
       >
         <CircleDot size={14} />
@@ -265,7 +274,7 @@ const automations: Scene = {
       <In
         on={since("request")}
         from="left"
-        at={[240, 56, 106, 56]}
+        at={[228, 50, 116, 56]}
         className="scene-sheet scene-event"
       >
         <GitPullRequest size={14} />
@@ -290,32 +299,39 @@ const notifications: Scene = {
   still: "open",
   draw: ({ since }) => (
     <>
-      <Sheet at={[36, 116, 288, 80]} className="scene-foot">
-        <span className="scene-foot-ghost">
-          <Ghost calm small />
-        </span>
-        <span className="scene-row">
-          <StatusDot tone="green" />
-          <span className="g-button g-button-ghost g-button-28 g-button-icon" data-hand="bell">
-            <span className="chat-inbox-bell" data-attention={since("one") ? "new" : undefined}>
-              <Bell
-                key={since("two") ? "two" : since("one") ? "one" : "none"}
-                size={16}
-                data-ring={since("one") ? "" : undefined}
-              />
-              {since("one") && !since("open") ? (
-                <span className="chat-inbox-count" key={since("two") ? 2 : 1}>
-                  {since("two") ? 2 : 1}
-                </span>
-              ) : null}
-            </span>
+      <Sheet at={[36, -20, 288, 210]} className="scene-side scene-low">
+        <ProjectRow name="storefront" />
+        <Chats>
+          <ChatRow title="Fix the checkout total" time="4m" />
+          <ChatRow title="Add search to the catalog" time="2h" />
+        </Chats>
+        <span className="scene-foot">
+          <span className="scene-foot-ghost">
+            <Ghost calm small />
           </span>
-          <span className="g-button g-button-ghost g-button-28 g-button-icon">
-            <Settings size={16} />
+          <span className="scene-row">
+            <StatusDot tone="green" />
+            <span className="g-button g-button-ghost g-button-28 g-button-icon" data-hand="bell">
+              <span className="chat-inbox-bell" data-attention={since("one") ? "new" : undefined}>
+                <Bell
+                  key={since("two") ? "two" : since("one") ? "one" : "none"}
+                  size={16}
+                  data-ring={since("one") ? "" : undefined}
+                />
+                {since("one") && !since("open") ? (
+                  <span className="chat-inbox-count" key={since("two") ? 2 : 1}>
+                    {since("two") ? 2 : 1}
+                  </span>
+                ) : null}
+              </span>
+            </span>
+            <span className="g-button g-button-ghost g-button-28 g-button-icon">
+              <Settings size={16} />
+            </span>
           </span>
         </span>
       </Sheet>
-      <Menu on={since("open")} grows="72% 100%" at={[56, 12, 268]} className="scene-news">
+      <Menu on={since("open")} grows="76% 100%" at={[44, 4, 272]} className="scene-news">
         <News
           mark={<AgentMark agent="codex" size={18} />}
           name="Codex needs an answer"
@@ -354,7 +370,7 @@ const settings: Scene = {
   ],
   still: "on",
   draw: ({ since }) => (
-    <Sheet at={[16, 14, 364, 190]} className="scene-window scene-settings">
+    <Sheet at={[16, 10, 364, 190]} className="scene-window scene-settings">
       <span className="scene-window-side" data-glide="">
         {["General", "Agents", "Remote access", "About"].map((name) => (
           <span
@@ -368,7 +384,7 @@ const settings: Scene = {
         ))}
       </span>
       <span className="scene-window-pane">
-        <In on={!since("page")} from="above" at={[16, 14, 200]} className="scene-plan">
+        <In on={!since("page")} from="above" at={[16, 12, 200]} className="scene-plan">
           <span className="g-statement">General</span>
           <span className="g-card">
             <SettingRow name="Notifications" line="When a chat needs you">
@@ -379,7 +395,7 @@ const settings: Scene = {
             </SettingRow>
           </span>
         </In>
-        <In on={since("page")} at={[16, 14, 200]} className="scene-plan">
+        <In on={since("page")} at={[16, 12, 200]} className="scene-plan">
           <span className="g-statement">Remote access</span>
           <span className="g-card">
             <SettingRow name="Remote access" line="From your phone">
@@ -413,7 +429,7 @@ const themes: Scene = {
   still: "night",
   draw: ({ since }) => (
     <>
-      <span className="scene-look" style={{ left: 24, top: 12 }}>
+      <span className="scene-look" style={{ left: 28, top: 8 }}>
         <ThemeWindow id="aura" appearance="light" />
         <span
           data-on={since("night") ? "" : undefined}
@@ -428,7 +444,7 @@ const themes: Scene = {
           <ThemeWindow id="claude" appearance="dark" />
         </span>
       </span>
-      <Sheet at={[232, 12, 104, 96]} className="scene-side scene-looks">
+      <Sheet at={[228, 8, 104, 96]} className="scene-side scene-looks">
         {LOOKS.map(({ id, name }) => (
           <span
             key={id}
@@ -467,7 +483,7 @@ const chatCleanup: Scene = {
   still: "chosen",
   draw: ({ since }) => (
     <>
-      <Sheet at={[24, 14, 312, 160]} className="scene-cleanup">
+      <Sheet at={[24, 10, 312, 180]} className="scene-cleanup">
         <SettingRow name="Auto-archive" line="For chats gone quiet">
           <span className="g-button g-button-28 g-button-outline" data-hand="delay">
             <Turned turned={since("chosen")}>{["After 10 days", "After 30 days"]}</Turned>
@@ -483,7 +499,7 @@ const chatCleanup: Scene = {
       <Menu
         on={since("menu") && !since("chosen")}
         grows="80% 0%"
-        at={[196, 58, 128]}
+        at={[196, 50, 128]}
         className="scene-delays"
       >
         <MenuRow chosen={!since("chosen")}>After 10 days</MenuRow>
@@ -525,9 +541,9 @@ export const ORGANIZE: Readonly<Record<string, Scene>> = {
 
 /** What the light goes to in the invitation: its middle, and its size. */
 const LIT: Readonly<Record<string, readonly [x: number, y: number, w: number, h: number]>> = {
-  new: [84, 44, 104, 32],
-  box: [232, 118, 176, 52],
-  chats: [84, 100, 108, 52],
+  new: [84, 36, 114, 38],
+  box: [234, 123, 166, 54],
+  chats: [79, 90, 100, 66],
 };
 
 /** The invitation: the light goes over a small window, and the ghost flies ahead of it. */
@@ -544,7 +560,7 @@ export const INVITATION: Scene = {
     ];
     return (
       <>
-        <Sheet at={[24, 18, 312, 180]} className="scene-window">
+        <Sheet at={[24, 14, 312, 180]} className="scene-window">
           <span className="scene-window-side">
             <span className="g-button g-button-28 chat-nav-create">
               <SquarePen size={14} />
@@ -553,10 +569,10 @@ export const INVITATION: Scene = {
             <Lines widths={[72, 88, 60]} />
           </span>
           <span className="scene-window-pane">
-            <Lines at={[16, 20, 168]} widths={[92, 80, 44]} />
+            <Lines at={[20, 44, 148]} widths={[92, 80, 44]} />
             <span
               className="scene-box"
-              style={{ position: "absolute", left: 14, top: 78, width: 172 }}
+              style={{ position: "absolute", left: 12, top: 88, width: 156 }}
             >
               <span className="scene-box-words">
                 <Lines widths={[62]} />

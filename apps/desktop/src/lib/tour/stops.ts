@@ -21,10 +21,10 @@ export type TourSide = "right" | "left" | "above" | "below";
 
 /** The introduction stands on its own. Every other stop belongs to one optional topic. */
 export const TOUR_TOPICS = [
-  { id: "intro", title: "Introduction", detail: "From your project to your first prompt" },
-  { id: "agents", title: "Agents", detail: "Accounts, handoffs and instructions" },
-  { id: "tools", title: "Tools", detail: "Browser, terminal, files and reviews" },
-  { id: "organize", title: "Organizing", detail: "Projects, archives and preferences" },
+  { id: "intro", title: "Introduction", detail: "Your project and first prompt" },
+  { id: "agents", title: "Agents", detail: "Accounts, handoffs, instructions" },
+  { id: "tools", title: "Tools", detail: "Browser, terminal, files, reviews" },
+  { id: "organize", title: "Organizing", detail: "Projects, archives, preferences" },
 ] as const;
 export type TourTopic = (typeof TOUR_TOPICS)[number]["id"];
 

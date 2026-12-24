@@ -27,6 +27,21 @@ import { PaneKeeper } from "./tries";
 
 /** How long the window is left alone before the tour is offered. */
 const OFFER_AFTER_MS = 700;
+/** Where typing goes in the open chat: its message box, or a terminal chat's terminal (ChatView.tsx). */
+const TYPING =
+  '[data-testid="composer-input"], [data-testid="terminal-chat"] .xterm-helper-textarea';
+
+/**
+ * The keyboard is back on what held it before the tour (lib/focusReturn.ts). Where that went with a
+ * chat the tour had put away for New chat, the one that is back takes it.
+ */
+function giveBack(): void {
+  restoreFocusSoon();
+  setTimeout(() => {
+    if (document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>(TYPING)?.focus({ preventScroll: true });
+  }, 50);
+}
 
 /** What the window shows, as far as a flight changes it. */
 export interface TourView {
@@ -296,7 +311,7 @@ export function useTour(screen: TourScreen): Touring {
                   ? available.map((stop) => stop.id)
                   : seenAfter("declined", []),
               );
-              restoreFocusSoon();
+              giveBack();
             },
             sent: () => sent.current,
             onSend: () => {
@@ -330,7 +345,7 @@ export function useTour(screen: TourScreen): Touring {
               }
               record(seenAfter(outcome, visited));
               setState(null);
-              restoreFocusSoon();
+              giveBack();
             },
           }
         : null,

@@ -1,17 +1,20 @@
 /*
  * The tour's scenes (kit.tsx): the app at work in miniature at the head of a card, made of its own
- * parts at their own size. A stage of 360 by 168; what stands on it is placed there in px, as in a
- * drawing. Everything that changes moves on position, scale and opacity, so a scene never lays the
- * window out again.
+ * parts at their own size and shown a step smaller, as wide as the card is. A stage of 360 by 156;
+ * what stands on it is placed there in px, as in a drawing. Everything that changes moves on position,
+ * scale and opacity, or on the edge it is cut at, so a scene never lays the window out again. Nothing
+ * fades over something else: what goes is cut, and what opens comes whole out of what opened it.
  */
 
 .scene {
   --scene-ground: var(--g-bg);
   --scene-sheet: var(--ui-menu-fill);
+  --scene-lifted: var(--g-surface-3);
   position: relative;
   flex: none;
   width: 360px;
-  height: 168px;
+  height: 156px;
+  zoom: 86.6667%; /* 312 of 360: the card's width (tour.css) */
   overflow: hidden;
   background-color: var(--scene-ground);
   color: var(--g-fg-1);
@@ -24,6 +27,7 @@
 
 :root[data-theme="light"] .scene {
   --scene-ground: var(--g-surface-3);
+  --scene-lifted: var(--scene-sheet);
 }
 
 .scene-stage {
@@ -116,6 +120,10 @@
 
 /* ------------------------------------------------------------------- arriving and moving */
 
+/*
+ * Nothing dense is ever seen through something dense. What goes is gone at once, as in the app, so
+ * what comes in its place comes to an empty one.
+ */
 .scene-in {
   transition:
     opacity var(--g-dur-row) var(--g-ease),
@@ -125,8 +133,14 @@
 
 .scene-in:not([data-on]) {
   opacity: 0;
-  transition-duration: var(--g-dur-base);
-  transition-delay: 0ms;
+  transition: none;
+}
+
+/* Words that are sent leave the box upward, which says its own line again once they are out. */
+.scene-in[data-leaves]:not([data-on]) {
+  transition:
+    opacity var(--g-dur-base) var(--g-ease),
+    transform var(--g-dur-base) var(--g-ease);
 }
 
 .scene-in[data-from="below"]:not([data-on]) {
@@ -149,30 +163,55 @@
   transform: scale(0.94);
 }
 
-.scene-carried {
-  transition: transform var(--g-dur-ink) var(--g-ease-spring);
+/*
+ * What opens over the rest (a menu, a page, a note) is whole from its first frame: it comes out of
+ * what was pressed, in a circle, and goes back into it. `--grows` is where that is, in its own box.
+ */
+.scene-in[data-from="opener"] {
+  clip-path: circle(200% at var(--grows));
+  transform-origin: var(--grows);
+  transition:
+    clip-path var(--g-dur-ink) var(--g-ease-glide),
+    box-shadow var(--g-dur-row) var(--g-ease),
+    transform var(--g-dur-spring) var(--g-ease-spring);
 }
 
+.scene-in[data-from="opener"]:not([data-on]) {
+  visibility: hidden;
+  clip-path: circle(0% at var(--grows));
+  box-shadow: none;
+  opacity: 1;
+  transform: scale(0.94);
+  transition:
+    clip-path var(--g-dur-fast) linear,
+    box-shadow var(--g-dur-fast) linear,
+    transform var(--g-dur-fast) linear,
+    visibility 0ms var(--g-dur-fast);
+}
+
+.scene-carried {
+  transition: transform var(--g-dur-ink) var(--g-ease-spring)
+    calc(var(--late, 0) * var(--g-dur-wave));
+}
+
+/* One thing turns into another as on a drum: the two go up as one, behind an opening one high. */
 .scene-turned {
   display: inline-grid;
+  clip-path: inset(-2px -4px);
 }
 
 .scene-turned > span {
   grid-area: 1 / 1;
   justify-self: end;
-  transition:
-    opacity var(--g-dur-base) var(--g-ease),
-    transform var(--g-dur-land) var(--g-ease-spring);
+  transition: transform var(--g-dur-spring) var(--g-ease-spring);
 }
 
 .scene-turned:not([data-turned]) > span:last-child {
-  opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(calc(100% + 4px));
 }
 
 .scene-turned[data-turned] > span:first-child {
-  opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(calc(-100% - 4px));
 }
 
 /* ------------------------------------------------------------------------- typed words */
@@ -194,12 +233,16 @@
   transition-property: clip-path;
 }
 
-/* The caret travels with the words: a box as wide as they are, carried by the same steps. */
+/*
+ * The caret travels with the words: a box as wide as they are, carried by the same steps. It stands
+ * clear of the line that is there before them, and then of the last letter.
+ */
 .scene-typed::after {
   content: "";
   position: absolute;
   inset: 2px 0;
   border-left: 1.5px solid var(--g-accent-line);
+  translate: -3px;
   transition-property: transform;
 }
 
@@ -218,6 +261,7 @@
 
 .scene-typed[data-on]::after {
   transform: translateX(100%);
+  translate: 1px;
 }
 
 /* ------------------------------------------------------------------------- the parts */
@@ -234,22 +278,32 @@
     var(--g-shadow-control);
 }
 
+/* What lies on a sheet or on a lane is a step lighter than it where the window is dark. */
+.scene :is(.g-menu, .scene-over, .scene-note, .scene-comment, .scene-task) {
+  background-color: var(--scene-lifted);
+}
+
 .scene-side {
   padding: var(--g-space-4) var(--g-space-8);
 }
 
 .scene-side .chat-section-label {
-  margin-bottom: 0;
+  margin: 0;
+}
+
+/* The stem the chats hang on grows and shrinks with their number: it always ends at the last one. */
+.scene-chats::before {
+  clip-path: inset(0 0 calc(var(--missing) * (var(--g-row) + var(--g-space-2))));
+  transition: clip-path var(--g-dur-ink) var(--g-ease-spring)
+    calc(var(--late, 0) * var(--g-dur-wave));
 }
 
 .scene-page {
   padding: var(--g-space-12) var(--g-space-16);
 }
 
-/* A menu stands over what opened it, and grows from there. */
 .scene .g-menu {
   min-width: 0;
-  transform-origin: var(--grows, 50% 100%);
 }
 
 .scene .g-menu-item {
@@ -317,6 +371,7 @@
 
 .scene-box-words {
   position: relative;
+  display: block;
   min-height: calc(var(--g-leading-chat) + var(--g-space-20));
   padding: var(--g-space-12) var(--g-space-16) var(--g-space-8);
   font-size: var(--g-text-chat);
@@ -342,8 +397,15 @@
   margin-left: auto;
 }
 
+/* What the box asks makes way for the first letter at once, and is back when the words have left. */
 .scene-ask {
   color: var(--g-fg-3);
+  transition: opacity var(--g-dur-fast) var(--g-ease) var(--g-dur-base);
+}
+
+.scene-ask[data-gone] {
+  opacity: 0;
+  transition: none;
 }
 
 .scene-agent {
@@ -442,7 +504,7 @@
   align-items: center;
   gap: var(--g-space-8);
   box-sizing: border-box;
-  height: var(--g-band);
+  height: var(--g-tile);
   padding: 0 var(--g-space-8) 0 var(--g-space-16);
   box-shadow: inset 0 -1px var(--g-glass-rim);
 }
@@ -467,17 +529,12 @@
   border-radius: var(--g-radius-pill);
 }
 
-.scene-ask[data-gone] {
-  opacity: 0;
-  transition: opacity var(--g-dur-micro) var(--g-ease);
-}
-
 /* ---------------------------------------------------------------- one scene's own things */
 
 /* The whole window, small: its sidebar and its pane. */
 .scene-window {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 120px minmax(0, 1fr);
 }
 
 .scene-window-side {
@@ -505,6 +562,11 @@
 
 .scene-hero > :first-child {
   width: 30px;
+}
+
+.scene-hero > .g-statement {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
 }
 
 .scene-mine {
@@ -547,7 +609,7 @@
   display: flex;
   align-items: center;
   gap: var(--g-space-12);
-  height: var(--g-band);
+  height: var(--g-row-tall);
   padding: 0 var(--g-space-16);
   box-shadow: inset 0 -1px var(--g-glass-rim);
   font-size: var(--g-text-chat);
@@ -571,7 +633,7 @@
 }
 
 .scene-query .scene-ask {
-  left: var(--g-space-2);
+  left: 0;
 }
 
 .scene-results {
@@ -593,7 +655,7 @@
 .scene-paper {
   display: grid;
   gap: var(--g-space-8);
-  padding: var(--g-space-12);
+  padding: var(--g-space-8) var(--g-space-12) var(--g-space-12);
   border-radius: var(--g-radius-10);
 }
 
@@ -613,7 +675,7 @@
 .scene .g-menu-item.scene-account {
   align-items: center;
   height: auto;
-  padding: var(--g-space-6) var(--g-space-8) var(--g-space-8);
+  padding: var(--g-space-4) var(--g-space-8) var(--g-space-6);
 }
 
 .scene-account > .scene-grow {
@@ -666,8 +728,8 @@
 }
 
 .scene-plan > .g-statement {
-  font-size: var(--g-text-title);
-  line-height: var(--g-leading-title);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
 }
 
 .scene-step {
@@ -686,8 +748,8 @@
   width: 16px;
   height: 16px;
   color: var(--g-fg-3);
-  font-size: var(--g-text-key);
-  line-height: var(--g-leading-key);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -729,7 +791,7 @@
 .scene-session {
   display: grid;
   gap: var(--g-space-6);
-  padding: var(--g-space-8) var(--g-space-8) var(--g-space-12);
+  padding: var(--g-space-6) var(--g-space-8) var(--g-space-8);
 }
 
 .scene-session > :first-child {
@@ -758,7 +820,7 @@
 .scene-customize {
   display: grid;
   align-content: start;
-  gap: var(--g-space-8);
+  gap: var(--g-space-6);
 }
 
 .scene-customize .g-tabs > .g-segment {
@@ -766,8 +828,8 @@
 }
 
 .scene .g-card-row {
-  min-height: calc(var(--g-row-card) - var(--g-space-6));
-  padding: var(--g-space-8) var(--g-space-12);
+  min-height: calc(var(--g-row-card) - var(--g-space-12));
+  padding: var(--g-space-6) var(--g-space-12);
 }
 
 .scene .g-state {
@@ -780,26 +842,19 @@
   white-space: nowrap;
 }
 
-/* The board: three lanes, and tasks that cross them. */
+/* The board: three lanes with their names on them, and tasks that cross them. */
 .scene-lane {
   position: absolute;
-  top: 16px;
+  top: 8px;
   bottom: -14px;
   box-sizing: border-box;
   width: 104px;
-  padding: var(--g-space-4) var(--g-space-8);
+  padding: var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-glass-control);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
-}
-
-.scene-lane::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 24px 0 0;
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-control);
 }
 
 .scene-task {
@@ -970,8 +1025,8 @@
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-control);
   color: var(--g-fg-2);
-  font-size: var(--g-text-key);
-  line-height: var(--g-leading-key);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
 }
 
 .scene-shop {
@@ -988,7 +1043,7 @@
 /* The order at the right of a checkout: what it comes to, and the button that pays it. */
 .scene-order {
   position: absolute;
-  top: 44px;
+  top: 40px;
   right: 16px;
   display: grid;
   justify-items: end;
@@ -1023,7 +1078,6 @@
   padding: var(--g-space-6) var(--g-space-12);
   border-radius: var(--g-radius-10);
   box-shadow: var(--g-shadow-pop);
-  transform-origin: 100% 0;
 }
 
 .scene-side-page {
@@ -1046,6 +1100,11 @@
 /* Held by the hand, it goes exactly where the hand goes. */
 .scene-dragged {
   transition-timing-function: var(--g-ease-expo);
+}
+
+/* What was written is as wide as its pane, which the divider makes wider and narrower. */
+.scene-written {
+  transform-origin: 0 0;
 }
 
 /* A phone, large enough to use. */
@@ -1085,19 +1144,38 @@
   overflow: hidden;
   border-radius: var(--g-radius-8);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
-  font-size: var(--g-text-key);
-  line-height: var(--g-leading-key);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
 }
 
 .scene-field > .scene-ask {
   position: absolute;
 }
 
+/* Who does what on the phone: quiet until it is their turn. */
+.scene-turn {
+  color: var(--g-fg-4);
+  transition: color var(--g-dur-row) var(--g-ease);
+}
+
+.scene-turn > :first-child {
+  opacity: 0.4;
+  transition: opacity var(--g-dur-row) var(--g-ease);
+}
+
+.scene-turn[data-on] {
+  color: var(--g-fg-1);
+}
+
+.scene-turn[data-on] > :first-child {
+  opacity: 1;
+}
+
 /* The agent's own hand on the phone: a ring that comes down on what it taps. */
 .scene-tap {
   position: absolute;
-  top: 92px;
-  left: 48px;
+  top: 90px;
+  left: 90px;
   width: 28px;
   height: var(--g-control);
   box-sizing: border-box;
@@ -1105,7 +1183,7 @@
   border-radius: var(--g-radius-pill);
   background-color: var(--g-chosen);
   opacity: 0;
-  transform: translate(40px, 40px);
+  transform: translate(20px, 48px);
   transition:
     opacity var(--g-dur-base) var(--g-ease),
     transform var(--g-dur-ink) var(--g-ease-expo);
@@ -1166,7 +1244,7 @@
 
 @keyframes scene-hop {
   to {
-    transform: translateY(-34px);
+    transform: translateY(-28px);
   }
 }
 
@@ -1269,7 +1347,6 @@
   padding: var(--g-space-6) var(--g-space-6) var(--g-space-6) var(--g-space-12);
   border-radius: var(--g-radius-12);
   box-shadow: var(--g-shadow-pop);
-  transform-origin: 20% 0;
 }
 
 /* What the agent did, a call a line. */
@@ -1277,7 +1354,7 @@
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
-  height: calc(var(--g-control-sm) + var(--g-space-2));
+  height: var(--g-control-sm);
   color: var(--g-fg-2);
 }
 
@@ -1431,7 +1508,6 @@
 /* ------------------------------------------------------------------------- organizing */
 
 .scene-over {
-  transform-origin: 0 30%;
   box-shadow: var(--g-shadow-pop);
 }
 
@@ -1462,7 +1538,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--g-space-4);
-  height: var(--g-row-card);
+  height: calc(var(--g-row-card) - var(--g-space-8));
   padding: 0 var(--g-space-16);
 }
 
@@ -1503,7 +1579,7 @@
 .scene-nav-foot {
   position: absolute;
   right: 0;
-  bottom: 22px;
+  bottom: 17px;
   left: 0;
   padding: var(--g-space-2) var(--g-space-8);
   background-color: var(--scene-sheet);
@@ -1565,12 +1641,11 @@
 .scene-event .scene-quiet {
   display: block;
   margin-top: var(--g-space-2);
-  font-size: var(--g-text-key);
 }
 
 .scene-hub {
   position: absolute;
-  top: 64px;
+  top: 58px;
   left: 160px;
   display: grid;
   place-items: center;
@@ -1578,8 +1653,23 @@
   height: var(--g-row-tall);
 }
 
+/* The ghost pops out of the hub, and the agent pops in where it was. */
+.scene-hub .scene-turned {
+  clip-path: none;
+}
+
 .scene-hub .scene-turned > span {
   place-self: center;
+  transition: transform var(--g-dur-spring) var(--g-ease-spring) var(--g-dur-micro);
+}
+
+.scene-hub .scene-turned:not([data-turned]) > span:last-child {
+  transform: scale(0);
+}
+
+.scene-hub .scene-turned[data-turned] > span:first-child {
+  transform: scale(0);
+  transition: transform var(--g-dur-base) var(--g-ease);
 }
 
 .scene-hub-ghost {
@@ -1587,18 +1677,22 @@
   width: 32px;
 }
 
-/* The sidebar's foot, and what the bell opens over it. */
+/* The sidebar's lower end: a project and its foot, and what the bell opens over them. */
 .scene-foot {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  align-content: start;
-  height: var(--g-tile);
-  padding: var(--g-space-8) var(--g-space-12);
+  margin-top: var(--g-space-8);
+  padding: 0 var(--g-space-4);
+}
+
+.scene-low {
+  padding-top: var(--g-space-32);
 }
 
 .scene-foot-ghost {
   width: 24px;
+  margin-top: var(--g-space-2);
 }
 
 .scene .scene-news {
@@ -1642,10 +1736,6 @@
   background-color: var(--g-chosen);
 }
 
-.scene-settings {
-  grid-template-columns: 120px minmax(0, 1fr);
-}
-
 .scene-settings > .scene-window-side {
   isolation: isolate;
   gap: var(--g-space-2);
@@ -1654,7 +1744,7 @@
 /* A window that turns: the next look comes out of the button that was pressed, in a circle. */
 .scene-look {
   position: absolute;
-  width: 184px;
+  width: 172px;
   overflow: hidden;
   border-radius: var(--g-radius-12);
   box-shadow: 0 0 0 1px var(--g-glass-rim-strong);
@@ -1679,7 +1769,7 @@
 .scene-modes {
   position: absolute;
   bottom: 10px;
-  left: 24px;
+  left: 28px;
   font-size: var(--g-text-meta);
 }
 

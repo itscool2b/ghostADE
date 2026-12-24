@@ -69,6 +69,9 @@ export function createFocusReturn(doc: Document = document, win: Window = window
   const onFocusIn = (event: FocusEvent) => {
     const target = event.target as HTMLElement | null;
     if (!target || typeof target.focus !== "function" || target === doc.body) return;
+    // The tour reads out one heading after another. None of them is a place to go back to, and a
+    // chapter of them would push out the one that is.
+    if (target.closest(".tour")) return;
     recent = [target, ...recent.filter((element) => element !== target)].slice(0, HISTORY);
   };
   const onPress = () => {

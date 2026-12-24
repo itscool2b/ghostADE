@@ -3,7 +3,8 @@
  * under the tour, so a key is the tour's only where nothing else wants it: never while a dialog, a
  * menu or a list is open, never one that just closed something (lib/chat/turnEscape.ts), and Enter
  * and the arrows only from the tour itself or from nowhere. A key it takes goes no further, so an
- * Escape that leaves the tour does not stop an agent as well.
+ * Escape that leaves the tour does not stop an agent as well. One held down is one press: it goes on
+ * by one stop, and not through a whole chapter.
  */
 import { useEffect, useRef } from "react";
 import { TurnEscape } from "../../lib/chat/turnEscape";
@@ -41,11 +42,14 @@ export function useTourKeys(keys: TourKeys): void {
         return;
       // The card's own radios keep their arrows, and Enter on a button is the button's.
       if (document.querySelector("dialog[open]") || target?.closest("input")) return;
-      if (event.key === "ArrowRight" && next) next("ArrowRight");
-      else if (event.key === "Enter" && next && !target?.closest("button")) next("Enter");
-      else if (event.key === "ArrowLeft" && back) back();
-      else return;
+      let go: (() => void) | undefined;
+      if (event.key === "ArrowRight" && next) go = () => next("ArrowRight");
+      else if (event.key === "Enter" && next && !target?.closest("button"))
+        go = () => next("Enter");
+      else if (event.key === "ArrowLeft") go = back;
+      if (!go) return;
       event.preventDefault();
+      if (!event.repeat) go();
     };
     // On the document, so before the window's own listeners: the chat's Escape is one of them.
     window.addEventListener("keydown", pressed, true);

@@ -28,7 +28,7 @@ export interface Size {
 }
 
 /** The ghost's width beside a stop. */
-export const GHOST_SIZE = 44;
+export const GHOST_SIZE = 33;
 /** The light in time: `--g-ease-glide`, so it is on the next control before the ghost is. */
 export const glide = bezierEase(0.32, 0.72, 0, 1);
 
@@ -40,6 +40,12 @@ export const mix = (from: number, to: number, k: number) => from + (to - from) *
 
 /** Space between a control and the ghost, and between the ghost and the card. */
 const GAP = 8;
+/** Space the ghost leaves to words beside it. */
+const AIR = 3;
+/** How far past the ends of its control the ghost may stand to keep off words. */
+const ASIDE = 56;
+/** The empty edge of a control's box, which the ghost may stand on for the same reason. */
+const RIM = 6;
 /** How far the window's edge keeps the card and the ghost away. */
 const EDGE = 12;
 /** How far out from its control the ring runs. */
@@ -56,8 +62,12 @@ const OPPOSITE: Readonly<Record<TourSide, TourSide>> = {
 export interface Company {
   /** The larger box it is a part of: a message box, a chat's header, the sidebar. */
   readonly whole?: Box | null;
+  /** The pane that is in. A card over or under its control stays in it, and off the sidebar. */
+  readonly pane?: Box | null;
   /** The list or the pane it has opened, or is about to: then nothing has to move for it. */
   readonly open?: Box | null;
+  /** The lines and icons near by. The ghost never stands on one; the card may lie on them. */
+  readonly words?: readonly Box[];
 }
 
 export interface Placement {
@@ -72,6 +82,12 @@ export interface Placement {
 
 const right = (box: Box) => box.left + box.width;
 const foot = (box: Box) => box.top + box.height;
+const less = (box: Box, rim: number): Box => ({
+  left: box.left + rim,
+  top: box.top + rim,
+  width: box.width - rim * 2,
+  height: box.height - rim * 2,
+});
 
 /** How much of `a` lies on `b`, in square px. */
 function shared(a: Box, b: Box): number {
@@ -110,23 +126,70 @@ const ghostBox = ({ x, y, size }: Pose): Box => ({
   height: size * GHOST_RATIO,
 });
 
-/** The ghost just off one side of `clear`, level with the control. */
-function perch(clear: Box, target: Box, side: TourSide, window: Size): Pose {
-  const x = level(side)
-    ? side === "right"
-      ? right(clear) + GAP + GHOST_SIZE / 2
-      : clear.left - GAP - GHOST_SIZE / 2
-    : target.left + target.width / 2;
-  const y = level(side)
-    ? target.top + target.height / 2
-    : side === "below"
-      ? foot(clear) + GAP + TALL / 2
-      : clear.top - GAP - TALL / 2;
-  return {
-    x: clamp(x, EDGE + GHOST_SIZE / 2, window.width - EDGE - GHOST_SIZE / 2),
-    y: clamp(y, EDGE + TALL / 2, window.height - EDGE - TALL / 2),
-    size: GHOST_SIZE,
-  };
+/** The place nearest to `at` that is in none of the `taken` stretches, or `at` where all is taken. */
+function nearestFree(
+  at: number,
+  taken: readonly (readonly [from: number, to: number])[],
+  low: number,
+  high: number,
+): number {
+  const free = (place: number) => taken.every(([from, to]) => place <= from || place >= to);
+  if (free(at)) return at;
+  let best = at;
+  let way = Number.POSITIVE_INFINITY;
+  for (const place of taken.flat())
+    if (place >= low && place <= high && Math.abs(place - at) < way && free(place)) {
+      best = place;
+      way = Math.abs(place - at);
+    }
+  return best;
+}
+
+/**
+ * The ghost just off one side of `clear`, level with the middle of the control. Where words are in
+ * that place it goes along the side to the nearest that is free, up to `aside` px past the control.
+ */
+function perch(
+  clear: Box,
+  target: Box,
+  side: TourSide,
+  window: Size,
+  words: readonly Box[],
+  aside: number,
+): Pose {
+  const x = clamp(
+    level(side)
+      ? side === "right"
+        ? right(clear) + GAP + GHOST_SIZE / 2
+        : clear.left - GAP - GHOST_SIZE / 2
+      : target.left + target.width / 2,
+    EDGE + GHOST_SIZE / 2,
+    window.width - EDGE - GHOST_SIZE / 2,
+  );
+  const y = clamp(
+    level(side)
+      ? target.top + target.height / 2
+      : side === "below"
+        ? foot(clear) + GAP + TALL / 2
+        : clear.top - GAP - TALL / 2,
+    EDGE + TALL / 2,
+    window.height - EDGE - TALL / 2,
+  );
+  const [wide, tall] = [GHOST_SIZE / 2 + AIR, TALL / 2 + AIR];
+  if (level(side)) {
+    const taken = words
+      .filter((line) => line.left < x + wide && right(line) > x - wide)
+      .map((line) => [line.top - tall, foot(line) + tall] as const);
+    const low = Math.max(EDGE + TALL / 2, target.top - aside);
+    const high = Math.min(window.height - EDGE - TALL / 2, foot(target) + aside);
+    return { x, y: aside ? nearestFree(y, taken, low, high) : y, size: GHOST_SIZE };
+  }
+  const taken = words
+    .filter((line) => line.top < y + tall && foot(line) > y - tall)
+    .map((line) => [line.left - wide, right(line) + wide] as const);
+  const low = Math.max(EDGE + GHOST_SIZE / 2, target.left - aside);
+  const high = Math.min(window.width - EDGE - GHOST_SIZE / 2, right(target) + aside);
+  return { x: aside ? nearestFree(x, taken, low, high) : x, y, size: GHOST_SIZE };
 }
 
 /**
@@ -174,16 +237,17 @@ const FAR = 40;
 /**
  * Where the ghost and the card stand for a control at `target`: the ghost beside it on the `side`
  * asked for, and the card beyond the ghost. They keep off the control, off what it opens and off
- * all of the box it is a part of, and take another side where there is no room on that one. Then
- * they stand round a corner from each other, the ghost off one side and the card off the next. In a
- * window with no such place at all they cover least: what moves the tour on stays in reach.
+ * all of the box it is a part of, the ghost off every word near by as well, and take another side
+ * where there is no room on that one. Then they stand round a corner from each other, the ghost off
+ * one side and the card off the next. In a window with no such place at all they cover least: what
+ * moves the tour on stays in reach.
  */
 export function place(
   target: Box,
   side: TourSide,
   card: Size,
   window: Size,
-  { whole = null, open = null }: Company = {},
+  { whole = null, pane = null, open = null, words = [] }: Company = {},
 ): Placement {
   const ring: Box = {
     left: target.left - RING,
@@ -195,22 +259,33 @@ export function place(
   const sides = [...new Set<TourSide>([side, OPPOSITE[side], "above", "below", "right", "left"])];
   // Taller than the window, some of the card is out of it wherever it stands.
   const cut = Math.max(0, card.height + EDGE * 2 - window.height) * card.width;
+  // Over or under its control a card has it in the middle, as far as their pane goes.
+  const middle = target.left + (target.width - card.width) / 2;
+  const across =
+    pane && pane.width >= card.width + EDGE * 2
+      ? clamp(middle, pane.left + EDGE, right(pane) - EDGE - card.width)
+      : middle;
   let least: Placement | null = null;
-  /** The first of these places that covers nothing, the nearest to the ghost before the others. */
-  const free = (at: TourSide, ghost: Pose, places: readonly Point[]) => {
+  /**
+   * The first of these places that covers nothing, the nearest to the ghost before the others. The
+   * ghost may stand on the outer `rim` px of the control's box.
+   */
+  const free = (at: TourSide, ghost: Pose, places: readonly Point[], rim = 0) => {
     const own = ghostBox(ghost);
     const away = Math.max(0, between(own, target) - NEAR);
+    const read = words.reduce((sum, line) => sum + shared(own, line), 0);
     let found: { readonly stands: Placement; readonly gap: number } | null = null;
     for (const corner of places) {
-      const words: Box = { left: corner.x, top: corner.y, ...card };
-      const gap = between(own, words);
+      const lies: Box = { left: corner.x, top: corner.y, ...card };
+      const gap = between(own, lies);
       const covers =
         cut +
-        // The control first, then what it opens, then the rest of its box, then its own ghost.
-        (shared(words, ring) + shared(own, ring)) * 16 +
-        (open ? shared(words, open) + shared(own, open) : 0) * 4 +
-        (whole ? shared(words, whole) + shared(own, whole) : 0) +
-        shared(words, own) / 4 +
+        // The control first, then what it opens, then the rest of its box, then words, then its ghost.
+        (shared(lies, ring) + shared(own, ring)) * 16 +
+        (open ? shared(lies, open) + shared(own, open) : 0) * 4 +
+        (whole ? shared(lies, whole) + shared(own, less(whole, rim)) : 0) +
+        read +
+        shared(lies, own) / 4 +
         (away + Math.max(0, gap - NEAR)) * FAR;
       const stands: Placement = { side: at, ghost, card: corner, covers };
       if (!least || covers < least.covers) least = stands;
@@ -219,31 +294,39 @@ export function place(
     return found;
   };
   /** The two off the same side, one beyond the other. */
-  const beyond = (clear: Box, at: TourSide) =>
+  const beyond = (clear: Box, at: TourSide, { rim = 0, aside = 0 } = {}) =>
     free(
       at,
-      perch(clear, target, at, window),
+      perch(clear, target, at, window, words, aside),
       corners(
         clear,
         at,
         GAP * 2 + (level(at) ? GHOST_SIZE : TALL),
         // The card's top a little over the ghost: it is level with what it brings.
-        level(at)
-          ? target.top + target.height / 2 - 40
-          : target.left + (target.width - card.width) / 2,
+        level(at) ? target.top + target.height / 2 - 32 : across,
         card,
         window,
         open,
       ),
+      rim,
     );
+  // Level with the control where that can be. With words in that place the ghost stands on the empty
+  // edge of the box rather than beside another row, and goes along the side after that.
+  const ways = [
+    [target, {}],
+    [body, {}],
+    [target, { rim: RIM }],
+    [target, { aside: ASIDE }],
+    [body, { aside: ASIDE }],
+  ] as const;
   for (const at of sides)
-    for (const clear of whole ? [target, body] : [target]) {
-      const found = beyond(clear, at);
+    for (const [clear, how] of ways) {
+      const found = beyond(clear, at, how);
       if (found) return found.stands;
     }
   let nearest: ReturnType<typeof free> = null;
   for (const by of sides) {
-    const ghost = perch(body, target, by, window);
+    const ghost = perch(body, target, by, window, words, ASIDE);
     for (const at of sides) {
       if (level(at) === level(by)) continue;
       // From the corner the ghost is at.
@@ -261,7 +344,7 @@ export function place(
   if (nearest) return nearest.stands;
   if (open)
     for (const at of sides) {
-      const found = beyond(around(body, open), at);
+      const found = beyond(around(body, open), at, { aside: ASIDE });
       if (found) return found.stands;
     }
   return least as unknown as Placement;

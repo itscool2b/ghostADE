@@ -14,7 +14,7 @@ import {
   Terminal,
   Volume2,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   Ask,
   Box,
@@ -44,7 +44,7 @@ const chatView: Scene = {
   draw: ({ since }) => {
     const terminal = since("terminal") && !since("back");
     return (
-      <Sheet at={[16, 14, 328, 190]}>
+      <Sheet at={[16, 10, 328, 190]}>
         <span className="scene-head">
           <strong>Checkout total</strong>
           <span className="g-segmented">
@@ -58,7 +58,7 @@ const chatView: Scene = {
             </Segment>
           </span>
         </span>
-        <Carried at={[0, 44, 656]} by={[terminal ? -328 : 0, 0]} className="scene-two">
+        <Carried at={[0, 36, 656]} by={[terminal ? -328 : 0, 0]} className="scene-two">
           <span className="scene-talk">
             <span className="scene-mine">
               <Said>Why is the total a cent off?</Said>
@@ -100,7 +100,7 @@ const browser: Scene = {
   still: "note",
   draw: ({ since }) => (
     <>
-      <Sheet at={[16, 12, 328, 112]}>
+      <Sheet at={[16, 10, 328, 102]}>
         <span className="scene-bar">
           <span className="scene-url">
             <Lock size={11} />
@@ -131,14 +131,14 @@ const browser: Scene = {
         </span>
         <In
           on={since("note") && !since("sent")}
-          from="small"
-          at={[40, 68, 180]}
+          grows="100% 0%"
+          at={[40, 62, 180]}
           className="scene-sheet scene-note"
         >
           <Typed text="Make this one larger" on={since("note")} />
         </In>
       </Sheet>
-      <Box at={[16, 132, 328]}>
+      <Box at={[16, 120, 328]}>
         <Ask gone={since("sent")}>Message Claude Code</Ask>
         <In on={since("sent")} from="above" at={[12, 10]} className="scene-row">
           <span className="scene-chip">
@@ -167,23 +167,22 @@ const browserDivider: Scene = {
   ],
   still: "even",
   draw: ({ since }) => {
-    const by = since("evened") ? 0 : since("narrow") ? 72 : since("wide") ? -72 : 0;
+    const by = since("evened") ? 0 : since("narrow") ? 52 : since("wide") ? -60 : 0;
+    const held = since("evened") ? "" : " scene-dragged";
     return (
-      <Sheet at={[16, 14, 328, 180]}>
-        <span className="scene-talk" style={{ width: 150 }}>
-          <span className="scene-mine">
-            <Said>Is it right now?</Said>
-          </span>
-          <Lines widths={[92, 100, 64, 84]} />
+      <Sheet at={[16, 10, 328, 180]}>
+        <span className="scene-talk" style={{ width: 164 }}>
+          <Carried by={[by, 0]} className={`scene-mine${held}`}>
+            <Said>Fixed?</Said>
+          </Carried>
+          <Carried scale={[1 + by / 132, 1]} className={`scene-written${held}`}>
+            <Lines widths={[92, 100, 64, 84]} />
+          </Carried>
         </span>
         <span data-hand="middle" style={{ position: "absolute", left: 164, top: 84 }} />
-        <span data-hand="left" style={{ position: "absolute", left: 92, top: 84 }} />
-        <span data-hand="right" style={{ position: "absolute", left: 236, top: 84 }} />
-        <Carried
-          at={[164, 0, 260, 180]}
-          by={[by, 0]}
-          className={since("evened") ? "scene-side-page" : "scene-side-page scene-dragged"}
-        >
+        <span data-hand="left" style={{ position: "absolute", left: 104, top: 84 }} />
+        <span data-hand="right" style={{ position: "absolute", left: 216, top: 84 }} />
+        <Carried at={[164, 0, 260, 180]} by={[by, 0]} className={`scene-side-page${held}`}>
           <span className="scene-bar">
             <span className="scene-url">
               <Lock size={11} />
@@ -218,38 +217,60 @@ const device: Scene = {
   still: "agent",
   draw: ({ since, at }) => (
     <>
-      <span className="scene-handset" style={{ left: 32, top: 12 }}>
-        <In on={!since("in")} from="left" at={[0, 0, 124, 180]} className="scene-app">
+      <span className="scene-handset" style={{ left: 32, top: 8 }}>
+        <Carried by={[since("in") ? -124 : 0, 0]} at={[0, 0, 124, 180]} className="scene-app">
           <span className="g-statement">Sign in</span>
           <span className="scene-field" data-hand="email">
             <Ask gone={since("typing")}>Email</Ask>
             <Typed text="ada@shop.test" on={since("typing")} caret={since("typing")} />
           </span>
           <span className="g-button g-button-primary g-button-28">Continue</span>
-        </In>
-        <In on={since("in")} from="right" at={[0, 0, 124, 180]} className="scene-app">
+        </Carried>
+        <Carried by={[since("in") ? 0 : 124, 0]} at={[0, 0, 124, 180]} className="scene-app">
           <span className="g-statement">Welcome</span>
           <Lines widths={[100, 72]} />
           <span className="scene-goods">
             <span />
             <span />
           </span>
-        </In>
+        </Carried>
         <span
           className="scene-tap"
           data-on={since("agent") && !since("in") ? "" : undefined}
           data-down={at("tapped") ? "" : undefined}
         />
       </span>
-      <In on={since("typing")} from="right" at={[184, 46]} className="scene-row">
-        <MousePointer2 size={16} /> You type an email
-      </In>
-      <In on={since("agent")} from="right" at={[184, 82]} className="scene-row">
-        <AgentMark agent="claude-code" size={16} /> Claude Code signs in
-      </In>
+      <Turn at={42} on={since("typing")} mark={<MousePointer2 size={16} />}>
+        You type an email
+      </Turn>
+      <Turn at={78} on={since("agent")} mark={<AgentMark agent="claude-code" size={16} />}>
+        Claude Code signs in
+      </Turn>
     </>
   ),
 };
+
+function Turn({
+  at,
+  on,
+  mark,
+  children,
+}: {
+  at: number;
+  on: boolean;
+  mark: ReactNode;
+  children: string;
+}) {
+  return (
+    <span
+      className="scene-row scene-turn"
+      data-on={on ? "" : undefined}
+      style={{ position: "absolute", left: 184, top: at }}
+    >
+      {mark} {children}
+    </span>
+  );
+}
 
 /** A game runs beside the chat, and its last fifteen seconds go to the agent. */
 const game: Scene = {
@@ -262,7 +283,7 @@ const game: Scene = {
   still: "sent",
   draw: ({ since }) => (
     <>
-      <Sheet at={[16, 12, 328, 112]} className="scene-game">
+      <Sheet at={[16, 10, 328, 102]} className="scene-game">
         <span className="scene-roofs">
           {[0, 1, 2, 3, 4, 5].map((roof) => (
             <span key={roof} style={{ "--roof": roof } as CSSProperties} />
@@ -277,7 +298,7 @@ const game: Scene = {
           Send last 15 s
         </span>
       </Sheet>
-      <Box at={[16, 132, 328]}>
+      <Box at={[16, 120, 328]}>
         <Ask gone={since("clipped")}>Message Claude Code</Ask>
         <In on={since("clipped")} from="above" at={[12, 9]} className="scene-row">
           <span className="scene-film">
@@ -305,7 +326,7 @@ const terminal: Scene = {
   ],
   still: "ready",
   draw: ({ since }) => (
-    <Sheet at={[16, 14, 328, 190]}>
+    <Sheet at={[16, 10, 328, 190]}>
       <span className="scene-head">
         <strong>Fix the checkout total</strong>
         <span
@@ -316,8 +337,8 @@ const terminal: Scene = {
           <Terminal size={16} />
         </span>
       </span>
-      <Lines at={[16, 60, 200]} widths={[92, 100, 74]} />
-      <In on={since("shell")} at={[0, 44, 328, 146]} className="scene-panel">
+      <Lines at={[16, 52, 200]} widths={[92, 100, 74]} />
+      <In on={since("shell")} at={[0, 36, 328, 154]} className="scene-panel">
         <span className="g-tabs" style={{ padding: "6px 8px" }}>
           <Segment on={!since("agent")}>PowerShell</Segment>
           <In on={since("agent")} from="left">
@@ -366,7 +387,7 @@ const run: Scene = {
   ],
   still: "up",
   draw: ({ since }) => (
-    <Sheet at={[16, 14, 328, 190]}>
+    <Sheet at={[16, 10, 328, 190]}>
       <span className="scene-head">
         <strong>Fix the checkout total</strong>
         <span className="g-button g-button-28" data-hand="run">
@@ -390,7 +411,7 @@ const run: Scene = {
           <i>ready</i> in 312 ms
         </In>
       </span>
-      <In on={since("up")} late={2} at={[152, 58, 160, 150]} className="scene-sheet">
+      <In on={since("up")} late={2} at={[152, 48, 160, 150]} className="scene-sheet">
         <span className="scene-shop">
           <strong>Storefront</strong>
           <span className="scene-goods">
@@ -422,7 +443,7 @@ const changes: Scene = {
   ],
   still: "comment",
   draw: ({ since }) => (
-    <Sheet at={[16, 14, 328, 190]}>
+    <Sheet at={[16, 10, 328, 190]}>
       <span className="scene-head">
         <span className="scene-mono">src/checkout.ts</span>
         <span className="scene-quiet scene-count">
@@ -439,8 +460,8 @@ const changes: Scene = {
       </span>
       <In
         on={since("comment") && !since("sent")}
-        from="small"
-        at={[40, 114, 272]}
+        grows="20% 0%"
+        at={[40, 104, 272]}
         className="scene-sheet scene-comment"
       >
         <span className="scene-grow">
@@ -450,7 +471,7 @@ const changes: Scene = {
           Send
         </span>
       </In>
-      <In on={since("sent")} late={2} at={[42, 124]}>
+      <In on={since("sent")} late={2} at={[42, 116]}>
         <Working words="Claude Code is reading your comment" agent="claude-code" />
       </In>
     </Sheet>
@@ -468,7 +489,7 @@ const toolResults: Scene = {
   ],
   still: "why",
   draw: ({ since }) => (
-    <Sheet at={[24, 16, 312, 190]} className="scene-page">
+    <Sheet at={[24, 8, 312, 190]} className="scene-page">
       <span className="scene-call" data-hand="worked" data-open={since("open") ? "" : undefined}>
         Worked for 18 s · 3 steps
         <ChevronRight size={12} />
@@ -510,7 +531,7 @@ const readAloud: Scene = {
   ],
   still: "reading",
   draw: ({ since }) => (
-    <Sheet at={[24, 22, 312, 190]} className="scene-page scene-reply">
+    <Sheet at={[24, 16, 312, 190]} className="scene-page scene-reply">
       <span className="scene-spoken" data-on={since("reading") ? "" : undefined}>
         {REPLY.map((word, i) => (
           <span key={word + String(i)} style={{ "--word": i } as CSSProperties}>
@@ -566,18 +587,18 @@ const attachments: Scene = {
     const large = since("large") && !since("back");
     return (
       <>
-        <Box at={[24, 66, 312]} ready={since("dropped")}>
+        <Box at={[24, 60, 312]} ready={since("dropped")}>
           <Ask>Message Claude Code</Ask>
         </Box>
-        <In on={since("dropped")} from="above" late={2} at={[104, 22, 124]} className="scene-file">
+        <In on={since("dropped")} from="above" late={2} at={[104, 14, 124]} className="scene-file">
           <FileText size={16} />
           <span>
             receipts.pdf
             <span className="scene-quiet">2 pages</span>
           </span>
         </In>
-        <In on={since("dropped")} from="above" at={[40, 18]}>
-          <Carried by={large ? [112, 42] : [0, 0]} scale={large ? 3 : 1}>
+        <In on={since("dropped")} from="above" at={[40, 14]}>
+          <Carried by={large ? [112, 40] : [0, 0]} scale={large ? 3.1 : 1}>
             <span className="scene-picture" data-hand="picture">
               <Receipt />
             </span>

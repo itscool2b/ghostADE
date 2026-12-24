@@ -1,5 +1,5 @@
 import { AgentMark, Ghost, Keycap } from "@ghost/ui/graphite";
-import { Folder, MessageSquare, Plus, RefreshCw, Search, SquarePen } from "lucide-react";
+import { MessageSquare, Plus, RefreshCw, Search, SquarePen } from "lucide-react";
 import { FIRST_PROMPT } from "../../../lib/tour/stops";
 import { commandKey } from "../../chat/Keys";
 import {
@@ -8,6 +8,7 @@ import {
   Box,
   Carried,
   ChatRow,
+  Chats,
   In,
   Lines,
   Menu,
@@ -34,7 +35,7 @@ const projects: Scene = {
   ],
   still: "open",
   draw: ({ since }) => (
-    <Sheet at={[52, 18, 256, 180]} className="scene-side">
+    <Sheet at={[52, 14, 256, 180]} className="scene-side">
       <span className="chat-section-label">
         Projects
         <span
@@ -47,12 +48,14 @@ const projects: Scene = {
       <In on={since("folder")} from="above">
         <ProjectRow name="storefront" />
       </In>
-      <In on={since("chats")} from="above">
-        <ChatRow title="Fix the checkout total" time="4m" on={since("open")} hand="chat" />
-      </In>
-      <In on={since("chats")} from="above" late={1}>
-        <ChatRow title="Add search to the catalog" time="2h" />
-      </In>
+      <Chats missing={since("chats") ? 0 : 2}>
+        <In on={since("chats")} from="above">
+          <ChatRow title="Fix the checkout total" time="4m" on={since("open")} hand="chat" />
+        </In>
+        <In on={since("chats")} from="above" late={1}>
+          <ChatRow title="Add search to the catalog" time="2h" />
+        </In>
+      </Chats>
     </Sheet>
   ),
 };
@@ -67,7 +70,7 @@ const newChat: Scene = {
   ],
   still: "ready",
   draw: ({ since }) => (
-    <Sheet at={[16, 16, 364, 180]} className="scene-window">
+    <Sheet at={[12, 12, 368, 180]} className="scene-window">
       <span className="scene-window-side">
         <span className="g-button g-button-28 chat-nav-create" data-hand="new">
           <SquarePen size={14} />
@@ -76,16 +79,16 @@ const newChat: Scene = {
         <Lines widths={[72, 88, 60, 80]} />
       </span>
       <span className="scene-window-pane">
-        <In on={!since("page")} from="above" at={[16, 18, 200]}>
+        <In on={!since("page")} from="above" at={[16, 18, 196]}>
           <Lines widths={[46, 92, 80, 88, 34]} />
         </In>
-        <In on={since("page")} at={[0, 12, 232]} className="scene-hero">
+        <In on={since("page")} at={[0, 12, 228]} className="scene-hero">
           <span>
             <Ghost calm small />
           </span>
           <span className="g-statement">New chat</span>
         </In>
-        <In on={since("page")} late={2} at={[8, 94, 216, 90]} className="scene-box">
+        <In on={since("page")} late={2} at={[6, 82, 216, 90]} className="scene-box">
           <span className="scene-box-words">
             <Typed text="" on={false} />
             <Ask>What should the agent do?</Ask>
@@ -110,7 +113,7 @@ const agents: Scene = {
   draw: ({ since }) => (
     <>
       <Box
-        at={[24, 76, 312]}
+        at={[24, 68, 312]}
         controls={
           <span className="scene-pill" data-hand="agent">
             <Turned turned={since("picked")}>
@@ -124,7 +127,7 @@ const agents: Scene = {
       >
         <Ask>What should the agent do?</Ask>
       </Box>
-      <Menu on={since("menu") && !since("done")} grows="78% 100%" at={[128, 12, 176]}>
+      <Menu on={since("menu") && !since("done")} grows="78% 100%" at={[128, 4, 176]}>
         <MenuRow mark={<AgentMark agent="claude-code" size={18} />} chosen={!since("picked")}>
           Claude Code
         </MenuRow>
@@ -149,17 +152,17 @@ const firstMessage: Scene = {
   ],
   still: "answer",
   draw: ({ since }) => (
-    <Sheet at={[16, 14, 328, 190]}>
-      <In on={since("sent")} at={[0, 12, 312]} className="scene-mine">
+    <Sheet at={[16, 10, 328, 190]}>
+      <In on={since("sent")} at={[0, 10, 312]} className="scene-mine">
         <Said>{FIRST_PROMPT}</Said>
       </In>
-      <In on={since("working") && !since("answer")} at={[16, 54]}>
+      <In on={since("working") && !since("answer")} at={[16, 56]}>
         <Working words="Reading package.json" agent="claude-code" />
       </In>
-      <In on={since("answer")} at={[16, 50, 280]}>
+      <In on={since("answer")} at={[16, 54, 280]}>
         It starts in <span className="scene-code">src/main.ts</span>.
       </In>
-      <Carried at={[10, 52, 308]} by={[0, since("sent") ? 34 : 0]}>
+      <Carried at={[10, 54, 308]} by={[0, since("sent") ? 48 : 0]}>
         <Box
           ready={since("typing") && !since("sent")}
           working={since("sent") && !since("answer")}
@@ -167,7 +170,7 @@ const firstMessage: Scene = {
           controls={<AgentName agent="claude-code" name="Claude Code" />}
         >
           <Ask gone={since("typing") && !since("sent")}>What should the agent do?</Ask>
-          <In on={!since("sent")} from="above" at={[16, 12]}>
+          <In on={!since("sent")} from="above" leaves at={[16, 12]}>
             <Typed text={FIRST_PROMPT} on={since("typing")} />
           </In>
         </Box>
@@ -188,13 +191,13 @@ const search: Scene = {
   still: "found",
   draw: ({ since, at }) => (
     <>
-      <In on={!since("open")} from="small" at={[0, 0, 360, 168]} className="scene-middle">
+      <In on={!since("open")} from="small" at={[0, 0, 360, 156]} className="scene-middle">
         <span className="scene-keys" data-down={at("down") ? "" : undefined}>
           <Keycap>{commandKey()}</Keycap>
           <Keycap>K</Keycap>
         </span>
       </In>
-      <In on={since("open")} from="small" at={[32, 16, 296, 180]} className="scene-sheet">
+      <In on={since("open")} grows="50% 38%" at={[32, 10, 296, 180]} className="scene-sheet">
         <span className="scene-query">
           <Search size={16} />
           <span>
@@ -214,9 +217,6 @@ const search: Scene = {
           <Carried at={[8, 60, 280]} by={[0, since("found") ? -30 : 0]}>
             <MenuRow mark={<RefreshCw size={14} />}>Check for updates</MenuRow>
           </Carried>
-          <In on={!since("found")} at={[8, 90, 280]}>
-            <MenuRow mark={<Folder size={14} />}>Open a folder</MenuRow>
-          </In>
         </span>
       </In>
     </>

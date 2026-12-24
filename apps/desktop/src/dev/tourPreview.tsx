@@ -5,7 +5,8 @@
  * `&offer` lets the screen offer the tour by itself, as the app does; `&go` opens the topic list;
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the ghost in as setup's end does; `&stopped` has every chat's agent stopped,
- * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn.
+ * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
+ * `&full` fills every chat with a long conversation, so there are words all round the controls.
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
@@ -39,6 +40,7 @@ import {
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
+import { installFocusReturn } from "../lib/focusReturn";
 import { GameStore } from "../lib/game";
 import { MobileStore } from "../lib/mobile";
 import { type ProjectEnvApi, projectEnvApi } from "../lib/projectEnv";
@@ -186,6 +188,29 @@ const answered = [
   ),
   ev.turnEnded("tour-turn"),
 ];
+/** A conversation longer than any window, its lines of every length. */
+const told = params.has("full")
+  ? Array.from({ length: 14 }, (_, turn) => [
+      ev.turnStarted(`tour-told-${turn}`),
+      ev.user(
+        `tour-told-${turn}.u`,
+        turn % 3
+          ? "And the refunds?"
+          : "Look at the receipts of last month as well, line by line, and say which of them are a cent off and why.",
+      ),
+      ev.message(
+        `tour-told-${turn}-answer`,
+        [
+          "Every receipt adds up now. I went through them line by line and compared what was charged with what the order says.",
+          "- The refunds were rounded twice, once for each line and once for the whole.\n- Orders in another currency keep four places until the end.\n- Three tests hold it.",
+          "Done. The totals agree.",
+        ]
+          .slice(turn % 3)
+          .join("\n\n"),
+      ),
+      ev.turnEnded(`tour-told-${turn}`),
+    ]).flat()
+  : [];
 const unavailable = async (): Promise<never> => {
   throw new Error("This fixture only shows the tour.");
 };
@@ -286,7 +311,7 @@ export function TourWindow() {
           const chat = chats.find((entry) => entry.id === id);
           if (!chat) throw new Error("Unknown fixture chat.");
           const busy = chat.status === "running";
-          const events = busy ? [...answered, ...underWay] : answered;
+          const events = [...told, ...answered, ...(busy ? underWay : [])];
           return attachResult(
             id,
             events.length,
@@ -459,6 +484,8 @@ export function TourWindow() {
 
 /** What the window leans on outside React. */
 export function prepareTourPreview(): void {
+  // As App.tsx has it: after the tour the keyboard is back on what held it before.
+  installFocusReturn();
   if (sidebar) {
     // Each example chat has one finished turn. New projects start empty.
     projectOverviewApi.read = async (projectId) => {

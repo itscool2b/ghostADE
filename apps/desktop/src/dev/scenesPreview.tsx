@@ -42,7 +42,7 @@ function ScenesPreview() {
       data-testid="scenes-preview"
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, 360px)",
+        gridTemplateColumns: "repeat(auto-fill, 312px)",
         gap: 24,
         justifyContent: "center",
         height: "auto",

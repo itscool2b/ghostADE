@@ -27,9 +27,9 @@ import "./scenes.css";
  * with a hand that does the thing. It is told as moments, one after another, and starts over.
  *
  * A drawing is a function of the time alone: it asks whether a moment has come (`since`) and draws
- * what is true then. CSS carries everything from one moment to the next, on position, scale and
- * opacity. So a scene costs one render a moment, never runs while it cannot be seen, and its `still`
- * moment is a finished picture for whoever asks for less motion.
+ * what is true then. CSS carries everything from one moment to the next, on position, scale, opacity
+ * and the edge a thing is cut at. So a scene costs one render a moment, never runs while it cannot be
+ * seen, and its `still` moment is a finished picture for whoever asks for less motion.
  */
 export interface Moment {
   readonly name: string;
@@ -171,7 +171,7 @@ export function ScenePlayer({
 
 const names = (...all: readonly (string | false | undefined)[]) => all.filter(Boolean).join(" ");
 
-/** A place on the stage, which is 360 by 168: from its top left corner, in px. */
+/** A place on the stage, which is 360 by 156: from its top left corner, in px. */
 export type At = readonly [x: number, y: number, width?: number, height?: number];
 
 const placed = (at: At | undefined, more?: CSSProperties): CSSProperties | undefined =>
@@ -187,11 +187,17 @@ interface Part {
   readonly children?: ReactNode;
 }
 
-/** What arrives in a scene: not there until `on`, then in from a side, `late` steps after its kin. */
+/**
+ * What arrives in a scene: not there until `on`, then in from a side, `late` steps after its kin.
+ * With `grows` it opens over what is there, out of what was pressed: that point, in its own box.
+ * It goes at once, unless it `leaves`: then it is seen off upward.
+ */
 export function In({
   on,
   from = "below",
   late = 0,
+  grows,
+  leaves = false,
   hand,
   at,
   className,
@@ -200,37 +206,51 @@ export function In({
   readonly on: boolean;
   readonly from?: "below" | "above" | "left" | "right" | "small" | "here";
   readonly late?: number;
+  readonly grows?: string;
+  readonly leaves?: boolean;
 }) {
+  const how = { ...(late ? { "--late": late } : null), ...(grows ? { "--grows": grows } : null) };
   return (
     <div
       className={names("scene-in", className)}
-      data-from={from}
+      data-from={grows ? "opener" : from}
       data-on={on ? "" : undefined}
+      data-leaves={leaves ? "" : undefined}
       data-hand={hand}
-      style={placed(at, late ? ({ "--late": late } as CSSProperties) : undefined)}
+      style={placed(at, how as CSSProperties)}
     >
       {children}
     </div>
   );
 }
 
-/** What is carried across a scene: `by` so many px from where it is drawn, on the spring. */
+/**
+ * What is carried across a scene: `by` so many px from where it is drawn, on the spring, `late`
+ * steps after the rest.
+ */
 export function Carried({
   by = [0, 0],
   scale = 1,
+  late = 0,
   hand,
   at,
   className,
   children,
 }: Part & {
   readonly by?: readonly [x: number, y: number];
-  readonly scale?: number;
+  readonly scale?: number | readonly [x: number, y: number];
+  readonly late?: number;
 }) {
+  const [x, y] = typeof scale === "number" ? [scale, scale] : scale;
+  const how = {
+    transform: `translate(${by[0]}px, ${by[1]}px) scale(${x}, ${y})`,
+    ...(late ? { "--late": late } : null),
+  };
   return (
     <div
       className={names("scene-carried", className)}
       data-hand={hand}
-      style={placed(at, { transform: `translate(${by[0]}px, ${by[1]}px) scale(${scale})` }) ?? {}}
+      style={placed(at, how as CSSProperties)}
     >
       {children}
     </div>
@@ -246,24 +266,12 @@ export function Sheet({ hand, at, className, children }: Part) {
   );
 }
 
-/** A menu, grown from what opened it: `grows` is where that is, in the menu's own box. */
+/** A menu: it `grows` out of what opened it. */
 export function Menu({
-  on,
-  grows = "50% 100%",
-  at,
   className,
-  children,
-}: Part & { readonly on: boolean; readonly grows?: string }) {
-  return (
-    <div
-      className={names("scene-in g-menu", className)}
-      data-from="small"
-      data-on={on ? "" : undefined}
-      style={placed(at, { "--grows": grows } as CSSProperties)}
-    >
-      {children}
-    </div>
-  );
+  ...menu
+}: Part & { readonly on: boolean; readonly grows: string }) {
+  return <In className={names("g-menu", className)} {...menu} />;
 }
 
 /** A menu's row: what stands before its name, the name, and the check when it is the chosen one. */
@@ -357,6 +365,29 @@ export function ProjectRow({
         <span className="chat-project-label">{name}</span>
       </span>
     </span>
+  );
+}
+
+/**
+ * A project's chats, on the stem under its folder. `missing` of them are not there (yet, or any
+ * more), and the stem ends that much higher.
+ */
+export function Chats({
+  missing = 0,
+  late = 0,
+  children,
+}: {
+  readonly missing?: number;
+  readonly late?: number;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      className="chat-chats scene-chats"
+      style={{ "--missing": missing, "--late": late } as CSSProperties}
+    >
+      {children}
+    </div>
   );
 }
 

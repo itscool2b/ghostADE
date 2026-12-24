@@ -15,6 +15,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
+  outline: none;
   pointer-events: none;
 }
 
@@ -75,13 +76,13 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 360px;
+  width: 312px;
   max-width: calc(100vw - var(--g-space-24));
   max-height: calc(100dvh - var(--g-space-24));
   overflow: hidden auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
   box-shadow:
     inset 0 0 0 1px var(--g-glass-rim),
@@ -165,10 +166,12 @@
   transition-duration: var(--g-dur-land);
 }
 
+/* A line of it is a step closer than in the window: it is read once, at a glance. */
 .tour-words {
+  --g-leading-ui: 19px;
   display: grid;
-  gap: var(--g-space-8);
-  padding: var(--g-space-16) var(--g-space-20);
+  gap: var(--g-space-6);
+  padding: var(--g-space-12) var(--g-space-16);
 }
 
 .tour-head {
@@ -177,23 +180,30 @@
   gap: var(--g-space-8);
 }
 
+.tour-head > .g-button {
+  margin-right: calc(var(--g-space-6) * -1);
+}
+
+.tour-title {
+  margin: 0;
+  color: var(--g-fg-1);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
+  font-weight: var(--g-weight-medium);
+  letter-spacing: var(--g-tracking-heading);
+  text-wrap: balance;
+}
+
 .tour-head > .tour-title {
   flex: 1;
   min-width: 0;
 }
 
-.tour-head > .g-button {
-  margin-right: calc(var(--g-space-6) * -1);
-}
-
-.tour-title:not(.g-statement) {
-  margin: 0;
-  color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-semibold);
-  letter-spacing: var(--g-tracking-heading);
-  text-wrap: balance;
+/* The two that stand at the sidebar's foot, before and after, are asked and not told. */
+.tour-home .tour-title {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
 }
 
 .tour-title:focus {
@@ -214,9 +224,9 @@
   display: flex;
   align-items: flex-start;
   gap: var(--g-space-8);
-  margin: var(--g-space-4) 0 0;
-  padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-10);
+  margin: var(--g-space-2) 0 0;
+  padding: var(--g-space-6) var(--g-space-8);
+  border-radius: var(--g-radius-8);
   background-color: var(--g-chosen);
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
@@ -244,8 +254,8 @@
 /* An empty circle, which fills and ticks itself once it is done. */
 .tour-tick {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   margin-top: var(--g-space-2);
   overflow: visible;
   fill: none;
@@ -290,7 +300,7 @@
 
 .tour-appearance {
   justify-self: start;
-  margin-top: var(--g-space-4);
+  margin-top: var(--g-space-2);
 }
 
 /* ------------------------------------------------------------------------- the foot */
@@ -301,7 +311,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--g-space-4);
-  margin-top: var(--g-space-8);
+  margin-top: var(--g-space-4);
 }
 
 .tour-foot > .tour-count {
@@ -327,11 +337,13 @@
 }
 
 .tour-topics .g-card {
-  margin-top: var(--g-space-8);
+  margin-top: var(--g-space-6);
 }
 
 .tour-topics .g-card-open {
-  min-height: var(--g-row-card);
+  column-gap: var(--g-space-8);
+  min-height: calc(var(--g-row-plain) + var(--g-space-6));
+  padding: var(--g-space-6) var(--g-space-12);
   animation: tour-card-in var(--g-dur-land) var(--g-ease-expo)
     calc(var(--topic, 0) * var(--g-dur-wave) / 2) backwards;
 }
@@ -357,8 +369,22 @@
   color: var(--g-fg-3);
 }
 
-.tour-topics .g-card-open-end {
-  gap: var(--g-space-6);
+.tour-topics .g-card-text {
+  gap: var(--g-space-8);
+}
+
+/* What it is and how far it has been walked on one line, and what is in it on the next. */
+.tour-topic {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--g-space-8);
+  min-width: 0;
+}
+
+.tour-topic > .g-card-line {
+  grid-column: 1 / -1;
 }
 
 /* A chapter's icon in a ring that closes as the chapter is walked. */
@@ -367,8 +393,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--g-control-lg);
-  height: var(--g-control-lg);
+  width: var(--g-control);
+  height: var(--g-control);
   color: var(--g-fg-2);
 }
 

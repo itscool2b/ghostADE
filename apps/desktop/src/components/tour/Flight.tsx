@@ -6,7 +6,7 @@ import type { SetupApi } from "../../lib/setup";
 import type { TourStop, TourTopic } from "../../lib/tour/stops";
 import { useTourKeys } from "./keys";
 import { StopCard, type StopView } from "./StopCard";
-import { aimAt, findControl, homePose } from "./sight";
+import { aimAt, findControl, homePose, NO_WORDS, type Words, wordsBy } from "./sight";
 import type { TourStage } from "./stage";
 import {
   drawn,
@@ -106,6 +106,8 @@ export function Flight({
   const visited = useRef(new Set<string>());
   const tried = useRef(new Set<string>());
   const watching = useRef<(() => Far) | null>(null);
+  /** What can be read round the control: looked at before a flight and once the ghost is down. */
+  const words = useRef<Words>(NO_WORDS);
   /** The ghost is down beside the control. */
   const landed = useRef(false);
   /** Your hand is somewhere in the window since the last stop, so the keyboard stays there. */
@@ -158,11 +160,22 @@ export function Flight({
     latest.current.onWalk(ids);
     setPassed((before) => [...new Set([...before, ...ids])]);
   };
+  /**
+   * In the air the keyboard is the tour's own. The card that had it is on its way out, and what had
+   * it before the tour would get it back (lib/focusReturn.ts), where a second Enter sends a draft. A
+   * hand that is somewhere in the window keeps it there.
+   */
+  const hold = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest(".tour")) return;
+    card.current?.closest<HTMLElement>(".tour")?.focus({ preventScroll: true });
+  };
   /** What a stop asks, as far as it is known before the tour is there. */
   const asked = (stop: TourStop): Far | null =>
     !stop.try ? null : tried.current.has(stop.id) ? "done" : "todo";
   /** On to `stop`, the card that stands there going away. */
   const turn = (stop: TourStop) => {
+    hold();
     if (placed && !reduced) setGone({ key: at.key, view });
     watching.current = null;
     landed.current = false;
@@ -183,10 +196,17 @@ export function Flight({
     if (by > 0) latest.current.onWalk([at.stop.id]);
     const next = visible[position - 1 + by];
     if (next) turn(next);
-    else if (by > 0) end("finished");
+    else if (by > 0) {
+      hold();
+      end("finished");
+    }
   };
   const now = useRef({ end, move, pass, turn });
   now.current = { end, move, pass, turn };
+
+  // The button that began the flight went with its card.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as it begins.
+  useLayoutEffect(hold, []);
 
   // A stop: bring its place into view, wait for its control, then fly to it. A control that never
   // shows is passed, in the direction you were going.
@@ -217,8 +237,9 @@ export function Flight({
           setFar(tried.current.has(stop.id) ? "done" : (watching.current?.() ?? null));
         });
         stage.card = body;
+        words.current = wordsBy(stop);
         stage.go(
-          () => aimAt(stop, body),
+          () => aimAt(stop, body, words.current),
           () => {
             if (!live) return;
             panes.arrive(stop.id);
@@ -230,6 +251,7 @@ export function Flight({
             if (!live) return;
             landed.current = true;
             latest.current.onPlaced(stop);
+            words.current = wordsBy(stop);
             read();
           },
         );
@@ -259,12 +281,20 @@ export function Flight({
       if (target instanceof Element && target !== document.body && !target.closest(".tour"))
         busy.current = true;
     };
+    // New chat puts the keyboard in its message box as it opens, also where the tour opened it.
+    const taken = ({ target }: Event) => {
+      if (landed.current || busy.current || !(target instanceof Element)) return;
+      if (target.closest(".tour, dialog")) return;
+      card.current?.closest<HTMLElement>(".tour")?.focus({ preventScroll: true });
+    };
     document.addEventListener("pointerdown", elsewhere, true);
     document.addEventListener("keydown", elsewhere, true);
+    document.addEventListener("focusin", taken, true);
     return () => {
       live = false;
       document.removeEventListener("pointerdown", elsewhere, true);
       document.removeEventListener("keydown", elsewhere, true);
+      document.removeEventListener("focusin", taken, true);
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
@@ -294,6 +324,8 @@ export function Flight({
           return;
         }
       }
+      // In the air what was read before it holds.
+      if (landed.current) words.current = wordsBy(at.stop, words.current);
       stage.look();
       note();
     };
@@ -305,7 +337,10 @@ export function Flight({
       frame = requestAnimationFrame(look);
     };
     const used = (event: Event) => panes.touch(event.target);
-    const resize = () => stage.snap();
+    const resize = () => {
+      words.current = wordsBy(at.stop);
+      stage.snap();
+    };
     const timer = setInterval(look, WATCH_MS);
     document.addEventListener("click", soon, true);
     document.addEventListener("keyup", soon, true);
@@ -441,7 +476,10 @@ export function Flight({
       setup={setup}
       onBack={() => move(-1)}
       onNext={() => move(1)}
-      onEnd={() => end("stopped")}
+      onEnd={() => {
+        hold();
+        end("stopped");
+      }}
     />
   ));
 }

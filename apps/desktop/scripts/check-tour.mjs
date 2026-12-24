@@ -5,14 +5,17 @@
  * What it holds the tour to, a part at a time, both engines:
  * - `light`, `dark`: it is offered and never starts by itself; every stop (lib/tour/stops.ts) is
  *   flown in order by keys and buttons, the ring on the stop's own control, the ghost and the card
- *   beside it and off the box it is part of, its scene playing, its heading in focus, and the control
- *   itself still there to press. Once home, the window is as it was.
+ *   beside it and off the box it is part of, no words under the ghost, its scene playing, its heading
+ *   in focus, and the control itself still there to press. Once home, the window is as it was.
  * - `rules`: the owner's rule that every control of the sidebar and of the chat's header has a stop
  *   or a written reason for having none; what is offered to whom; a no is a no.
  * - `tries`: everything a card asks for, done on the real control as a person would, also in a chat
  *   whose agent is stopped: nothing is sent, no agent starts, no chat is made, no shell stays.
  * - `kept`: a draft, a pane, a shell and the open chat are put back, and what a person did stays.
- * - `keys`: Escape belongs to an open list, dialog or field first and never stops an agent.
+ * - `keys`: Escape belongs to an open list, dialog or field first and never stops an agent, and a key
+ *   held down is one press.
+ * - `stays`: in the air the keyboard is the tour's, so a second Enter never sends a draft, and after
+ *   it the keyboard is back where it was; on the ground nothing moves for words that come later.
  * - `chapters`: one left half way goes on where it was left, a finished one starts over, and the tour
  *   is found again in Settings and in Search.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
@@ -97,11 +100,37 @@ function measure() {
     control ??= host;
   }
   const whole = control?.closest(".new-chat-card, .chat-composer, .chat-header, .chat-sidebar");
+  const pane = control?.closest(".chat-main");
   const middle = control?.getBoundingClientRect();
   const under =
     middle &&
     document.elementFromPoint(middle.left + middle.width / 2, middle.top + middle.height / 2);
   const ghost = document.querySelector('[data-testid="tour-ghost"]');
+  // What the ghost lies on that can be read or pressed: every line and every icon seen in its place.
+  const on = [];
+  const spot = ghost?.getBoundingClientRect();
+  const meets = (node, { left, top, right, bottom }) => {
+    if (!spot) return false;
+    const [x0, x1] = [Math.max(left, spot.left), Math.min(right, spot.right)];
+    const [y0, y1] = [Math.max(top, spot.top), Math.min(bottom, spot.bottom)];
+    if (x1 - x0 <= 0.5 || y1 - y0 <= 0.5) return false;
+    return document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2).includes(node);
+  };
+  const range = document.createRange();
+  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) {
+    const node = words.currentNode.parentElement;
+    const said = words.currentNode.data.trim();
+    if (!said || node.closest(".tour, script, style")) continue;
+    range.selectNodeContents(words.currentNode);
+    if ([...range.getClientRects()].some((line) => meets(node, line))) on.push(said.slice(0, 40));
+  }
+  for (const node of document.querySelectorAll("svg, img, button, input, textarea, canvas")) {
+    if (node.closest(".tour") || !meets(node, node.getBoundingClientRect())) continue;
+    on.push(
+      `<${node.localName} ${node.getAttribute("aria-label") ?? node.className?.baseVal ?? ""}>`,
+    );
+  }
   const ring = document.querySelector(".tour-ring");
   const scene = card?.querySelector(".scene");
   const step = card?.querySelector(".tour-step");
@@ -120,11 +149,14 @@ function measure() {
     asks: step ? { words: step.textContent, done: step.hasAttribute("data-done") } : null,
     scene: scene ? scene.getBoundingClientRect().height : 0,
     card: box(card),
+    side: card?.dataset.side ?? null,
     ring: ring?.hasAttribute("data-shown") ? box(ring) : null,
     rings: document.querySelectorAll(".tour-ring").length,
     ghost: box(ghost),
+    ghostOn: on,
     control: box(control),
     whole: box(whole),
+    pane: box(pane),
     // What a press in its middle would reach: the control, and not the tour.
     pressable: Boolean(under && (control.contains(under) || under.contains(control))),
     view: { width: innerWidth, height: innerHeight },
@@ -209,10 +241,11 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
       let state;
       for (let attempt = 0; attempt < 20; attempt += 1) {
         state = await page.evaluate(measure);
-        const { ring, control } = state;
+        const { ring, control, ghostOn } = state;
         if (
           ring &&
           control &&
+          ghostOn.length === 0 &&
           ["left", "top", "right", "bottom"].every((edge) => {
             const out = Math.abs(ring[edge] - control[edge]);
             return out >= 2 && out <= 6;
@@ -304,6 +337,12 @@ function holds(state, what) {
   // A control is explained with the box it is a part of: a message box, the header, the sidebar.
   if (state.whole)
     assert.ok(apart(state.card, state.whole), what(`${stop}: the card is off the whole box`));
+  assert.deepEqual(state.ghostOn, [], what(`${stop}: the ghost lies on no words`));
+  // Over or under its control a card stays in that control's pane, and off the sidebar.
+  if (state.pane && ["above", "below"].includes(state.side)) {
+    assert.ok(state.card.left >= state.pane.left, what(`${stop}: the card is off the sidebar`));
+    assert.ok(state.card.right <= state.pane.right, what(`${stop}: the card is in its pane`));
+  }
   assert.equal(state.pressable, true, what(`${stop}: its control can be pressed`));
   assert.equal(state.logo.visibility, "hidden", what(`${stop}: one ghost is out, and not two`));
 }
@@ -909,9 +948,19 @@ async function keys(browser, label) {
   await t.at("projects");
   await page.keyboard.press("ArrowLeft");
   await stands("projects", "there is nothing before the first stop");
+  // Held down, a key goes on by one stop, and not through the chapter.
+  for (let press = 0; press < 8; press += 1) {
+    await page.keyboard.down("ArrowRight");
+    await page.waitForTimeout(40);
+  }
+  await page.keyboard.up("ArrowRight");
+  await t.at("new-chat");
+  await stands("new-chat", "a key held down is one press");
   await t.until("agents");
   await t.control("agents").locator("summary").click();
   await t.control("agents").locator(".chat-popover-panel").waitFor();
+  // A list listens for Escape once its own toggle has come, a render after the click.
+  await page.waitForTimeout(300);
   await page.keyboard.press("Escape");
   await t.did("agents");
   // A key held back the going on, so the tour waits here. The other list in the box is the same.
@@ -977,6 +1026,92 @@ async function keys(browser, label) {
   await page.waitForTimeout(600);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => window.tourFixture.acts().stopped > 0);
+  await t.close();
+}
+
+/** The keyboard in the air, and the ghost and the card on the ground. */
+async function stays(browser, label) {
+  const t = await visit(browser, label, { look: { viewport: USUAL }, fixture: "&open" });
+  const { page, what, chooser } = t;
+  const message = page.getByTestId("composer-input");
+  const inBox = () =>
+    page
+      .waitForFunction(() => document.activeElement?.matches('[data-testid="composer-input"]'))
+      .catch(() => assert.fail(what("after the tour the keyboard is back in the message box")));
+  /** Every Enter twice, the second while the ghost is in the air, to the end of a chapter. */
+  const walk = async (topic) => {
+    await t.search("Take the tour");
+    await chooser.waitFor();
+    // Whatever holds the keyboard from here to the end of the chapter, a frame at a time.
+    await page.evaluate(() => {
+      window.__held = new Set();
+      const look = () => {
+        if (document.querySelector('.tour[data-phase="flight"]')) {
+          const node = document.activeElement;
+          if (!node?.closest(".tour")) window.__held.add(node?.dataset.testid ?? node?.localName);
+        }
+        window.__look = requestAnimationFrame(look);
+      };
+      cancelAnimationFrame(window.__look);
+      look();
+    });
+    await page.getByTestId(`tour-topic-${topic}`).press("Enter");
+    for (let step = 0; step < 14; step += 1) {
+      // Each stop is read out first: its heading has the keyboard once the ghost is down.
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-testid="tour-topics"]') ||
+          document.activeElement?.matches('[data-testid="tour-card"][data-placed] h2'),
+      );
+      if (await chooser.count()) break;
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(60);
+      await page.keyboard.press("Enter");
+    }
+    await chooser.waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => [...window.__held]),
+      [],
+      what(`${topic}: the keyboard stays with the tour from its first stop to its last`),
+    );
+    assert.deepEqual(await t.acts(), NOTHING_DONE, what(`${topic}: a second Enter does nothing`));
+    await page.keyboard.press("Escape");
+    await t.gone();
+    await inBox();
+    assert.equal(await message.inputValue(), "Half a thought", what("the draft is still there"));
+  };
+  await message.fill("Half a thought");
+  await walk("agents");
+  // This one puts the chat away and brings it back with a message box of its own.
+  await walk("intro");
+
+  // An agent that goes on writing beside the tour moves nothing. A new window size does, and then
+  // the ghost is off what was written.
+  await t.search("Take the tour");
+  await t.take("agents");
+  await t.until("composer");
+  const down = await t.stand("composer");
+  holds(down, what);
+  await page.waitForTimeout(1100);
+  await page.evaluate(({ left, top }) => {
+    const late = document.createElement("p");
+    late.textContent = "Written later";
+    late.style.cssText = `position:fixed;margin:0;left:${left}px;top:${top + 8}px`;
+    document.body.append(late);
+  }, down.ghost);
+  await page.waitForTimeout(700);
+  const later = await page.evaluate(measure);
+  for (const part of ["card", "ghost"])
+    for (const edge of ["left", "top"])
+      assert.ok(
+        Math.abs(later[part][edge] - down[part][edge]) <= 1,
+        what(`the ${part} keeps its place for words that come later (${edge})`),
+      );
+  assert.deepEqual(later.ghostOn, ["Written later"], what("the words did come under the ghost"));
+  await page.setViewportSize({ width: USUAL.width, height: USUAL.height - 2 });
+  await page.waitForTimeout(200);
+  holds(await t.stand("composer"), what);
+  await t.leave();
   await t.close();
 }
 
@@ -1117,6 +1252,7 @@ const PARTS = {
   kept,
   rules,
   keys,
+  stays,
   small,
   chapters,
   still,

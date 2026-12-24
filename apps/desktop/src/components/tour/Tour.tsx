@@ -119,7 +119,8 @@ export function Tour({
     return () => made.dispose();
   }, [from]);
   return (
-    <div className="tour" data-phase={state.phase} data-testid="tour">
+    // It can hold the keyboard itself, which it does while the ghost is in the air (Flight.tsx).
+    <div className="tour" tabIndex={-1} data-phase={state.phase} data-testid="tour">
       <svg ref={light} className="tour-light" aria-hidden="true" focusable="false">
         <path className="tour-mist" fillRule="evenodd" />
         <rect className="tour-ring" />
@@ -237,7 +238,7 @@ function Offer({
     >
       <ScenePlayer scene={INVITATION} />
       <div className="tour-words">
-        <h2 id={`${id}-title`} className="tour-title g-statement">
+        <h2 id={`${id}-title`} className="tour-title">
           {words.title}
         </h2>
         <p id={`${id}-body`} className="tour-body">
@@ -310,7 +311,7 @@ function Chooser({
       {...over}
     >
       <div className="tour-words">
-        <h2 ref={heading} id={`${id}-title`} tabIndex={-1} className="tour-title g-statement">
+        <h2 ref={heading} id={`${id}-title`} tabIndex={-1} className="tour-title">
           Explore Ghost
         </h2>
         <p id={`${id}-body`} className="tour-body">
@@ -328,22 +329,26 @@ function Chooser({
             >
               <span className="g-card-text">
                 <Walked topic={topic} at={at} fresh={finished === topic} />
-                <span>
+                <span className="tour-topic">
                   <strong className="g-card-name">{title}</strong>
+                  {at.stops.length ? <span className="tour-count">{walkedWords(at)}</span> : null}
                   <span className="g-card-line">
                     {at.stops.length ? detail : "Start a chat to explore these tools."}
                   </span>
                 </span>
               </span>
               <span className="g-card-open-end">
-                {at.stops.length ? <span className="tour-count">{walkedWords(at)}</span> : null}
                 <ChevronRight size={14} aria-hidden="true" />
               </span>
             </button>
           ))}
         </div>
         <div className="tour-actions">
-          <button type="button" className="g-button g-button-primary" onClick={onDecline}>
+          <button
+            type="button"
+            className="g-button g-button-primary g-button-28"
+            onClick={onDecline}
+          >
             Done
           </button>
         </div>
@@ -393,7 +398,7 @@ function Walked({
         {walked > 0 ? <circle cx="16" cy="16" r="14.5" pathLength={1} /> : null}
         {done ? <path d="M10.5 16.6 14.4 20.4 21.6 12" pathLength={1} /> : null}
       </svg>
-      {done && !fresh ? null : <Icon size={16} />}
+      {done && !fresh ? null : <Icon size={14} />}
     </span>
   );
 }

@@ -29,13 +29,14 @@ function page() {
     performance: { now: () => now },
     getComputedStyle: () => ({ visibility: "visible" }),
   };
-  const element = (name: string) => {
+  const element = (name: string, within = "") => {
     const node = {
       name,
       isConnected: true,
       hidden: false,
       disabled: false,
-      closest: (selector: string) => (selector.includes("[hidden]") && node.hidden ? node : null),
+      closest: (selector: string) =>
+        selector === within || (selector.includes("[hidden]") && node.hidden) ? node : null,
       getClientRects: () => (node.isConnected ? [{}] : []),
       focus() {
         if (!node.isConnected || node.hidden) return;
@@ -97,6 +98,16 @@ describe("focus that falls to nothing", () => {
     blur();
     flush();
     expect(doc.activeElement).toBe(terminal);
+  });
+
+  it("goes back past the tour, however many headings that has read out", () => {
+    const { doc, element, blur, flush } = page();
+    const composer = element("composer");
+    composer.focus();
+    for (let stop = 1; stop <= 11; stop += 1) element(`heading ${stop}`, ".tour").focus();
+    blur();
+    flush();
+    expect(doc.activeElement).toBe(composer);
   });
 
   it("leaves focus where a click on plain text put it, and dialogs to themselves", () => {

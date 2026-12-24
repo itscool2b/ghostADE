@@ -36,20 +36,20 @@ const chatAgent: Scene = {
   still: "working",
   draw: ({ since }) => (
     <>
-      <span className="scene-tile" style={{ position: "absolute", left: 40, top: 26 }}>
+      <span className="scene-tile" style={{ position: "absolute", left: 40, top: 14 }}>
         <AgentMark agent="claude-code" size={44} />
       </span>
-      <span className="scene-tile" style={{ position: "absolute", left: 276, top: 26 }}>
+      <span className="scene-tile" style={{ position: "absolute", left: 276, top: 14 }}>
         <AgentMark agent="codex" size={44} state={since("working") ? "tool" : "idle"} />
       </span>
-      <Carried at={[100, 14, 92]} by={[since("passed") ? 66 : 0, 0]}>
+      <Carried at={[100, 6, 92]} by={[since("passed") ? 66 : 0, 0]}>
         <In on={since("written")} from="left" className="scene-sheet scene-paper">
           <strong>Summary</strong>
           <Lines widths={[96, 70]} />
         </In>
       </Carried>
       <Box
-        at={[24, 88, 312]}
+        at={[24, 72, 312]}
         controls={
           <span className="scene-pill" data-hand="agent">
             <Turned turned={since("codex")}>
@@ -82,7 +82,7 @@ const accountSwitch: Scene = {
   draw: ({ since }) => (
     <>
       <Box
-        at={[24, 86, 312]}
+        at={[24, 74, 312]}
         controls={
           <>
             <AgentName agent="claude-code" name="Claude Code" />
@@ -99,7 +99,7 @@ const accountSwitch: Scene = {
       >
         <Ask>Message Claude Code</Ask>
       </Box>
-      <Menu on={since("menu") && !since("done")} grows="84% 100%" at={[86, 10, 228]}>
+      <Menu on={since("menu") && !since("done")} grows="84% 100%" at={[86, 4, 228]}>
         <Account name="Main account" used={0.92} chosen={!since("picked")} />
         <Account name="Work" used={0.18} chosen={since("picked")} hand="work" />
       </Menu>
@@ -140,11 +140,11 @@ const composer: Scene = {
   ],
   still: "queued",
   draw: ({ since }) => (
-    <Sheet at={[16, 10, 328, 190]}>
+    <Sheet at={[16, 8, 328, 190]}>
       <In on at={[16, 12]}>
         <Working words="Editing checkout.ts" agent="claude-code" />
       </In>
-      <In on={since("queued")} at={[22, 36, 284, 70]} className="scene-tray">
+      <In on={since("queued")} at={[22, 40, 284, 70]} className="scene-tray">
         <span className="scene-quiet">
           <span className="chat-queue-dot" /> Claude Code is still working · 1 queued
         </span>
@@ -153,7 +153,7 @@ const composer: Scene = {
           <X size={12} />
         </span>
       </In>
-      <Carried at={[10, 52, 308]} by={[0, since("queued") ? 34 : 0]}>
+      <Carried at={[10, 52, 308]} by={[0, since("queued") ? 52 : 0]}>
         <Box
           working={!since("typing") || since("queued")}
           controls={
@@ -173,7 +173,7 @@ const composer: Scene = {
           }
         >
           <Ask gone={since("typing") && !since("queued")}>Queue a message for Claude Code</Ask>
-          <In on={!since("queued")} from="above" at={[16, 12]}>
+          <In on={!since("queued")} from="above" leaves at={[16, 12]}>
             <Typed text="Cover refunds too" on={since("typing")} />
           </In>
         </Box>
@@ -196,7 +196,7 @@ const reviewPlans: Scene = {
   ],
   still: "step-1",
   draw: ({ since }) => (
-    <Sheet at={[36, 14, 288, 180]} className="scene-page scene-plan">
+    <Sheet at={[36, 8, 288, 180]} className="scene-page scene-plan">
       <span className="g-statement">Round the total once</span>
       <span>
         {PLAN.map((step, i) => (
@@ -238,7 +238,7 @@ const chatMore: Scene = {
   ],
   still: "menu",
   draw: ({ since }) => (
-    <Sheet at={[16, 12, 380, 190]}>
+    <Sheet at={[16, 8, 380, 190]}>
       <span className="scene-head">
         <strong>Fix the checkout total</strong>
         <span
@@ -248,8 +248,8 @@ const chatMore: Scene = {
           <Ellipsis size={16} />
         </span>
       </span>
-      <Lines at={[16, 62, 130]} widths={[92, 100, 74, 88, 40]} />
-      <Menu on={since("menu")} grows="92% 0%" at={[118, 38, 202]}>
+      <Lines at={[16, 54, 130]} widths={[92, 100, 74, 88, 40]} />
+      <Menu on={since("menu")} grows="92% 0%" at={[118, 30, 202]}>
         <span className="scene-session">
           <span>
             <AgentMark agent="claude-code" size={16} /> Claude Code
@@ -283,7 +283,7 @@ const customize: Scene = {
   ],
   still: "on",
   draw: ({ since }) => (
-    <Sheet at={[28, 14, 304, 180]} className="scene-page scene-customize">
+    <Sheet at={[28, 6, 304, 182]} className="scene-page scene-customize">
       <span className="g-tabs">
         <Segment on={!since("servers")}>Plugins</Segment>
         <Segment on={since("servers")} hand="mcp">
@@ -318,7 +318,7 @@ const customize: Scene = {
 
 const LANES = ["To do", "Doing", "Done"];
 
-/** A task goes across the board, and a worker takes the next one. */
+/** A task goes across the board, and a worker takes the next one. A lane makes room before one comes. */
 const softwareFactory: Scene = {
   moments: [
     { name: "board", ms: 900, hand: null },
@@ -334,7 +334,10 @@ const softwareFactory: Scene = {
           {lane}
         </span>
       ))}
-      <Carried at={[16, 44, 104]} by={[since("second") ? 224 : since("first") ? 112 : 0, 0]}>
+      <Carried
+        at={[22, 36, 92]}
+        by={[since("second") ? 224 : since("first") ? 112 : 0, since("done") ? 58 : 0]}
+      >
         <Task
           title="Round once"
           agent="claude-code"
@@ -342,16 +345,9 @@ const softwareFactory: Scene = {
         />
       </Carried>
       <Carried
-        at={[16, 104, 104]}
-        by={
-          since("done")
-            ? [224, 0]
-            : since("second")
-              ? [112, -60]
-              : since("first")
-                ? [0, -60]
-                : [0, 0]
-        }
+        at={[22, 94, 92]}
+        by={[since("done") ? 224 : since("second") ? 112 : 0, since("first") ? -58 : 0]}
+        late={since("second") && !since("done") ? 0 : 2}
       >
         <Task
           title="Test refunds"
@@ -386,11 +382,13 @@ const assistants: Scene = {
   still: "fixed",
   draw: ({ since }) => (
     <>
-      <In on={since("asked")} from="left" at={[20, 18, 230]} className="scene-from">
+      <span className="scene-from" style={{ position: "absolute", left: 20, top: 12 }}>
         <BotMark bot="grok" size={28} />
-        <span className="scene-sheet scene-bubble">Fix the checkout total</span>
-      </In>
-      <In on={since("chat")} at={[84, 64, 256]} className="scene-sheet scene-chat-card">
+        <In on={since("asked")} grows="0% 50%" className="scene-sheet scene-bubble">
+          Fix the checkout total
+        </In>
+      </span>
+      <In on={since("chat")} at={[84, 52, 256]} className="scene-sheet scene-chat-card">
         <AgentMark
           agent="claude-code"
           size={24}
@@ -401,7 +399,7 @@ const assistants: Scene = {
           <span className="scene-quiet">storefront · on this computer</span>
         </span>
       </In>
-      <In on={since("fixed")} from="right" at={[20, 122, 230]} className="scene-from">
+      <In on={since("fixed")} from="right" at={[20, 112, 230]} className="scene-from">
         <BotMark bot="grok" size={28} />
         <span className="scene-sheet scene-bubble">Done. All 24 tests pass.</span>
       </In>
@@ -420,7 +418,7 @@ const deviceAccounts: Scene = {
   still: "phone",
   draw: ({ since }) => (
     <>
-      <Sheet at={[20, 24, 246, 128]} className="scene-device">
+      <Sheet at={[20, 27, 246, 102]} className="scene-device">
         <SettingRow
           mark={
             <span className="g-tile-mark">
@@ -434,7 +432,7 @@ const deviceAccounts: Scene = {
           <Switch on={since("allowed")} hand="allow" />
         </SettingRow>
       </Sheet>
-      <span className="scene-phone" style={{ left: 280, top: 24 }}>
+      <span className="scene-phone" style={{ left: 280, top: 18 }}>
         <Lines widths={[60, 100, 82]} />
         <span className="scene-phone-foot">
           <In on={since("phone")} from="small">
