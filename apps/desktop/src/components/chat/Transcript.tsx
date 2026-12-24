@@ -500,7 +500,8 @@ export function Transcript({
         />
       ),
     });
-  if (segments.length === 0 && state.phase === "live" && pendingLabel === null)
+  const empty = segments.length === 0 && state.phase === "live" && pendingLabel === null;
+  if (empty)
     rows.push({
       key: "empty",
       estimate: 200,
@@ -622,6 +623,7 @@ export function Transcript({
       <div
         ref={scrollRef}
         className="chat-transcript"
+        data-empty={empty ? "" : undefined}
         role="log"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Scroll regions need keyboard navigation and a focus target after jumping to latest.
         tabIndex={0}

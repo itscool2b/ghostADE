@@ -297,6 +297,21 @@
   padding-top: var(--g-space-16);
 }
 
+/* A terminal may leave less room than the drawing and its line take (267px): then the line is alone. */
+.chat-transcript[data-empty] {
+  container: transcript / size;
+}
+
+@container transcript (height < 267px) {
+  .chat-empty {
+    padding-top: 0;
+  }
+
+  .chat-empty > .drawing {
+    display: none;
+  }
+}
+
 /* ---------- Controls (4.1, 4.2) ---------- */
 
 /*

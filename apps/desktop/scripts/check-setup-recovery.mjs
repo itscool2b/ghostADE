@@ -14,6 +14,29 @@ export async function checkSetupRecovery(browser, url) {
     await page.goto(`${url}/?preview=setup-recovery`);
     await page.getByRole("region", { name: "Review setup command" }).waitFor();
     assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
+
+    // The setup's terminal leaves an empty chat little room in the smallest window. Its line stands
+    // whole there, without the drawing, which is back once there is room for both.
+    const emptyChatFits = (drawn) =>
+      page.waitForFunction((drawn) => {
+        const log = document.querySelector(".chat-transcript");
+        const words = document.createRange();
+        words.selectNodeContents(log.querySelector(".chat-empty > .chat-centered"));
+        const [room, line] = [log.getBoundingClientRect(), words.getBoundingClientRect()];
+        const drawing = log.querySelector(".chat-empty > .drawing").getBoundingClientRect();
+        return (
+          line.top >= room.top &&
+          line.bottom <= room.bottom &&
+          log.scrollHeight <= log.clientHeight &&
+          drawing.height > 0 === drawn
+        );
+      }, drawn);
+    await emptyChatFits(true);
+    await page.setViewportSize({ width: 960, height: 640 });
+    await emptyChatFits(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await emptyChatFits(true);
+
     const compose = page.getByTestId("composer-input");
     await compose.fill("first draft");
     await compose.press("Enter");
