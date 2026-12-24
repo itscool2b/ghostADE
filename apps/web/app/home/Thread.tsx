@@ -41,9 +41,10 @@ export const watch = (target: Element, seconds: number) => traveller?.look(targe
 export const cheer = () => traveller?.cheer();
 
 /**
- * A place for the ghost in a part of the page. The printed page has a ghost standing at each; once
- * the page is awake there is one, which twirls out of the part the reader leaves and pops up in the
- * next (Thread). An `empty` one is a place it may go to, with nobody standing there in print.
+ * A place for the ghost in a part of the page. The printed page has a ghost standing at each. Where
+ * scripts are on their way only the opening's is to be seen (base.css): once the page is awake there
+ * is one, which twirls out of the part the reader leaves and pops up in the next (Thread). An
+ * `empty` one is a place it may go to, with nobody standing there in print.
  */
 export function Perch({ className = "", empty = false }: { className?: string; empty?: boolean }) {
   return (
@@ -58,13 +59,16 @@ export function Perch({ className = "", empty = false }: { className?: string; e
   );
 }
 
-/** How far down the window the reader is taken to be reading, as a share of it and at most in px. */
-const READING = 0.5;
-const DEEPEST = 640;
-/** The page's bar, in px: a ghost under it is not in sight. */
-const BAR = 64;
+/**
+ * How far down the window the reader is taken to be reading, as a share of it and at most in px. Two
+ * parts are often in one window, and a link to a part puts it at the top: it is that one they read.
+ */
+const READING = 0.42;
+const DEEPEST = 460;
+/** The page's bar, in px (`--s-nav-h`): a ghost under it is not in sight. */
+const BAR = 56;
 /** How much further in than just in sight a perch has to be for the ghost to come to it, in px. */
-const IN = 30;
+const IN = 20;
 /** What a perch has to be nearer than the one it is on by, in shares of the window, to be worth it. */
 const NEARER = 0.2;
 /** Faster than this, in windows a second, the reader is not reading but on the way somewhere. */
@@ -210,13 +214,14 @@ export function Thread() {
       follow();
     });
 
-    // It stands where the printed one does, if that is in sight, and otherwise is nowhere yet.
-    on = want = nearest();
-    stand();
-    if (!on || own(on)) void live.current?.vanish(true);
+    // The opening's has been standing there in print. Anywhere else it pops up now.
+    want = nearest();
+    if (want === perches[0]) on = want;
+    void live.current?.vanish(true);
     page.setAttribute("data-thread", "");
     for (const perch of perches) if (perch !== on) residentAt(perch)?.hide?.();
-    void residentAt(on)?.enter(true);
+    if (on) void residentAt(on)?.enter(true);
+    else void move();
     resized.observe(page);
     window.addEventListener("scroll", onScroll, { passive: true });
     const present = () => residentAt(on)?.ghost() ?? live.current;

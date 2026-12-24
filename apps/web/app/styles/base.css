@@ -705,6 +705,12 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 [data-thread] .perch:not([data-own]) > .g-ghost {
   visibility: hidden;
 }
+/* Two parts are often in one window. Until the home page is awake only the opening's is there. */
+@media (prefers-reduced-motion: no-preference) {
+  html.js:not([data-ready]) .home > :not(.hero) .perch .g-ghost {
+    visibility: hidden;
+  }
+}
 .thread {
   position: absolute;
   inset: 0;
