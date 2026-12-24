@@ -6,7 +6,9 @@ function field(text: string, columns = 10) {
   let height = "";
   let collapsed = 0;
   const lines = () =>
-    fake.value.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / fake.columns)), 0);
+    fake.value
+      .split("\n")
+      .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / fake.columns)), 0);
   const fake = {
     value: text,
     columns,

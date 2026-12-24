@@ -1,0 +1,582 @@
+import { AgentMark, Ghost, StatusDot } from "@ghost/ui/graphite";
+import {
+  Archive,
+  ArrowLeft,
+  Bell,
+  ChevronDown,
+  CircleDot,
+  GitPullRequest,
+  LayoutDashboard,
+  Plus,
+  Settings,
+  SquarePen,
+} from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import type { ThemePreference } from "../../../bindings";
+import { ThemeWindow } from "../../settings/ThemeWindow";
+import {
+  Carried,
+  ChatRow,
+  Chosen,
+  In,
+  Lines,
+  Menu,
+  MenuRow,
+  NavRow,
+  ProjectRow,
+  press,
+  type Scene,
+  Segment,
+  SettingRow,
+  Sheet,
+  Switch,
+  Turned,
+} from "./kit";
+
+const DAYS = [3, 5, 2, 7, 6, 1, 4, 8, 6, 9, 5, 7, 11, 12];
+
+/** A project's name is pressed, and its page opens: its work, then its variables. */
+const projectPage: Scene = {
+  moments: [
+    { name: "sidebar", ms: 600, hand: null },
+    ...press("project"),
+    { name: "page", ms: 1500 },
+    ...press("variables"),
+    { name: "secrets", ms: 2300, hand: null },
+  ],
+  still: "page",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[12, 16, 176, 180]} className="scene-side">
+        <span className="chat-section-label">Projects</span>
+        <ProjectRow name="storefront" hand="project" />
+        <ChatRow title="Fix the checkout total" />
+        <ChatRow title="Add search" />
+      </Sheet>
+      <In
+        on={since("page")}
+        from="small"
+        at={[124, 22, 222, 180]}
+        className="scene-sheet scene-over"
+      >
+        <span className="scene-title">
+          <strong>storefront</strong>
+          <span className="g-button g-button-24">
+            <Plus size={12} /> New chat
+          </span>
+        </span>
+        <span className="g-tabs scene-small-tabs">
+          <Segment on={!since("secrets")}>Overview</Segment>
+          <Segment on={since("secrets")} hand="variables">
+            Variables
+          </Segment>
+        </span>
+        <span className="scene-stack">
+          <In on={!since("secrets")} from="left" className="scene-bars">
+            {DAYS.map((share, day) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: Days never move.
+                key={day}
+                data-on={since("page") ? "" : undefined}
+                style={{ "--share": share / 12, "--day": day } as CSSProperties}
+              />
+            ))}
+          </In>
+          <In on={since("secrets")} from="right" className="scene-vars">
+            <span>
+              API_URL <span>localhost:5173</span>
+            </span>
+            <span>
+              STRIPE_KEY <span>••••••••</span>
+            </span>
+          </In>
+        </span>
+      </In>
+    </>
+  ),
+};
+
+/** The archive opens where the projects were, and a chat comes back from it. */
+const archivedChats: Scene = {
+  moments: [
+    { name: "projects", ms: 600, hand: null },
+    ...press("archive"),
+    { name: "archived", ms: 900 },
+    ...press("old", 600),
+    { name: "restored", ms: 700 },
+    { name: "back", ms: 2300, hand: null },
+  ],
+  still: "archived",
+  draw: ({ since }) => {
+    const archive = since("archived") && !since("back");
+    return (
+      <Sheet at={[52, 10, 256, 180]} className="scene-side">
+        <span className="scene-stack">
+          <In on={!archive} from="left">
+            <span className="chat-section-label">Projects</span>
+            <ProjectRow name="storefront" />
+            <ChatRow title="Fix the checkout total" time="4m" />
+            <In on={since("back")} from="above" late={3}>
+              <ChatRow title="Move the pictures" time="now" on />
+            </In>
+          </In>
+          <In on={archive} from="right">
+            <span className="chat-section-label">Archived</span>
+            <In on={!since("restored")} from="left">
+              <ChatRow title="Move the pictures" time="Nov 12" hand="old" />
+            </In>
+            <ChatRow title="Try another font" time="Nov 9" />
+            <ChatRow title="Read the old tests" time="Oct 30" />
+          </In>
+        </span>
+        <span className="scene-nav-foot">
+          <NavRow icon={archive ? ArrowLeft : Archive} hand="archive">
+            {archive ? "Back to projects" : "Archived chats"}
+          </NavRow>
+        </span>
+      </Sheet>
+    );
+  },
+};
+
+/** Three lanes: a chat that worked now needs an answer, and another has finished. */
+const dashboard: Scene = {
+  moments: [
+    { name: "working", ms: 1200, hand: null },
+    { name: "asks", ms: 1300 },
+    { name: "finished", ms: 1000 },
+    ...press("answer"),
+    { name: "answered", ms: 2300, hand: null },
+  ],
+  still: "finished",
+  draw: ({ since }) => (
+    <>
+      <Lane left={16} name="Needs you" tone="volt" />
+      <Lane left={128} name="Working" live />
+      <Lane left={240} name="Finished" />
+      <Carried at={[128, 44, 104]} by={since("asks") && !since("answered") ? [-112, 0] : [0, 0]}>
+        <Agent
+          title="Add refunds"
+          agent="codex"
+          state={since("asks") && !since("answered") ? "waiting" : "tool"}
+          word={since("asks") && !since("answered") ? "Asks you" : "Working"}
+        />
+      </Carried>
+      <span data-hand="answer" style={{ position: "absolute", left: 72, top: 80 }} />
+      <Carried at={[128, 104, 104]} by={since("finished") ? [112, -60] : [0, 0]}>
+        <Agent
+          title="Fix the total"
+          agent="claude-code"
+          state={since("finished") ? "done" : "tool"}
+          word={since("finished") ? "Finished" : "Working"}
+        />
+      </Carried>
+    </>
+  ),
+};
+
+function Lane({
+  left,
+  name,
+  tone,
+  live,
+}: {
+  left: number;
+  name: string;
+  tone?: "volt";
+  live?: boolean;
+}) {
+  return (
+    <span className="scene-lane" style={{ left }}>
+      <span className="scene-row">
+        {tone || live ? <StatusDot tone={tone} live={live} /> : <Chosen on />}
+        {name}
+      </span>
+    </span>
+  );
+}
+
+function Agent({
+  title,
+  agent,
+  state,
+  word,
+}: {
+  title: string;
+  agent: string;
+  state: "tool" | "waiting" | "done";
+  word: string;
+}) {
+  return (
+    <span className="scene-sheet scene-task" data-asks={state === "waiting" ? "" : undefined}>
+      {title}
+      <span data-on="">
+        <AgentMark agent={agent} size={16} state={state} />
+        <span className="scene-quiet">{word}</span>
+      </span>
+    </span>
+  );
+}
+
+/** Something happens elsewhere, an agent starts by itself, and there is a pull request. */
+const automations: Scene = {
+  moments: [
+    { name: "nothing", ms: 500, hand: null },
+    { name: "issue", ms: 900 },
+    { name: "runs", ms: 900 },
+    { name: "works", ms: 1500 },
+    { name: "passes", ms: 760 },
+    { name: "request", ms: 2700 },
+  ],
+  still: "request",
+  draw: ({ since }) => (
+    <>
+      <svg className="scene-wire" viewBox="0 0 360 168" aria-hidden="true" focusable="false">
+        <path d="M120 84H160M200 84H240" />
+        <path d="M120 84H160" pathLength={1} data-on={since("runs") ? "" : undefined} />
+        <path d="M200 84H240" pathLength={1} data-on={since("passes") ? "" : undefined} />
+      </svg>
+      <In
+        on={since("issue")}
+        from="left"
+        at={[14, 56, 106, 56]}
+        className="scene-sheet scene-event"
+      >
+        <CircleDot size={14} />
+        <span>
+          New issue
+          <span className="scene-quiet">#41 A cent off</span>
+        </span>
+      </In>
+      <span className="scene-hub" data-on={since("works") ? "" : undefined}>
+        <Turned turned={since("works")}>
+          {[
+            <span key="ghost" className="scene-hub-ghost">
+              <Ghost calm small />
+            </span>,
+            <AgentMark
+              key="agent"
+              agent="claude-code"
+              size={32}
+              state={since("request") ? "done" : "tool"}
+            />,
+          ]}
+        </Turned>
+      </span>
+      <In
+        on={since("request")}
+        from="left"
+        at={[240, 56, 106, 56]}
+        className="scene-sheet scene-event"
+      >
+        <GitPullRequest size={14} />
+        <span>
+          Pull request
+          <span className="scene-quiet">#42 Rounding</span>
+        </span>
+      </In>
+    </>
+  ),
+};
+
+/** The bell counts, and opens on what happened. */
+const notifications: Scene = {
+  moments: [
+    { name: "quiet", ms: 600, hand: null },
+    { name: "one", ms: 620 },
+    { name: "two", ms: 700 },
+    ...press("bell"),
+    { name: "open", ms: 3000, hand: null },
+  ],
+  still: "open",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[36, 116, 288, 80]} className="scene-foot">
+        <span className="scene-foot-ghost">
+          <Ghost calm small />
+        </span>
+        <span className="scene-row">
+          <StatusDot tone="green" />
+          <span className="g-button g-button-ghost g-button-28 g-button-icon" data-hand="bell">
+            <span className="chat-inbox-bell" data-attention={since("one") ? "new" : undefined}>
+              <Bell
+                key={since("two") ? "two" : since("one") ? "one" : "none"}
+                size={16}
+                data-ring={since("one") ? "" : undefined}
+              />
+              {since("one") && !since("open") ? (
+                <span className="chat-inbox-count" key={since("two") ? 2 : 1}>
+                  {since("two") ? 2 : 1}
+                </span>
+              ) : null}
+            </span>
+          </span>
+          <span className="g-button g-button-ghost g-button-28 g-button-icon">
+            <Settings size={16} />
+          </span>
+        </span>
+      </Sheet>
+      <Menu on={since("open")} grows="72% 100%" at={[56, 12, 268]} className="scene-news">
+        <News
+          mark={<AgentMark agent="codex" size={18} />}
+          name="Codex needs an answer"
+          line="Add refunds · now"
+        />
+        <News
+          mark={<AgentMark agent="claude-code" size={18} />}
+          name="Claude Code changed memory"
+          line="storefront · 2 minutes ago"
+        />
+      </Menu>
+    </>
+  ),
+};
+
+function News({ mark, name, line }: { mark: ReactNode; name: string; line: string }) {
+  return (
+    <span className="scene-new">
+      {mark}
+      <span className="scene-grow">
+        {name}
+        <span className="scene-quiet">{line}</span>
+      </span>
+    </span>
+  );
+}
+
+/** Settings is gone through to Remote access, which is turned on, and the light goes green. */
+const settings: Scene = {
+  moments: [
+    { name: "general", ms: 700, hand: null },
+    ...press("remote"),
+    { name: "page", ms: 700 },
+    ...press("switch"),
+    { name: "on", ms: 2500, hand: null },
+  ],
+  still: "on",
+  draw: ({ since }) => (
+    <Sheet at={[16, 14, 364, 190]} className="scene-window scene-settings">
+      <span className="scene-window-side" data-glide="">
+        {["General", "Agents", "Remote access", "About"].map((name) => (
+          <span
+            key={name}
+            className="scene-nav-item"
+            aria-current={name === (since("page") ? "Remote access" : "General")}
+            data-hand={name === "Remote access" ? "remote" : undefined}
+          >
+            {name}
+          </span>
+        ))}
+      </span>
+      <span className="scene-window-pane">
+        <In on={!since("page")} from="above" at={[16, 14, 200]} className="scene-plan">
+          <span className="g-statement">General</span>
+          <span className="g-card">
+            <SettingRow name="Notifications" line="When a chat needs you">
+              <Switch on />
+            </SettingRow>
+            <SettingRow name="Tour" line="Take it again">
+              <span className="g-button g-button-24">Start</span>
+            </SettingRow>
+          </span>
+        </In>
+        <In on={since("page")} at={[16, 14, 200]} className="scene-plan">
+          <span className="g-statement">Remote access</span>
+          <span className="g-card">
+            <SettingRow name="Remote access" line="From your phone">
+              <Switch on={since("on")} hand="switch" />
+            </SettingRow>
+          </span>
+          <In on={since("on")} className="scene-row scene-quiet">
+            <StatusDot tone="green" /> Your phone is connected
+          </In>
+        </In>
+      </span>
+    </Sheet>
+  ),
+};
+
+const LOOKS: readonly { readonly id: ThemePreference; readonly name: string }[] = [
+  { id: "aura", name: "Ghost" },
+  { id: "void", name: "Void" },
+  { id: "claude", name: "Claude" },
+];
+
+/** The window turns from the button that was pressed: to dark, then to another theme. */
+const themes: Scene = {
+  moments: [
+    { name: "light", ms: 700, hand: null },
+    ...press("dark"),
+    { name: "night", ms: 1100 },
+    ...press("claude", 600),
+    { name: "other", ms: 2300, hand: null },
+  ],
+  still: "night",
+  draw: ({ since }) => (
+    <>
+      <span className="scene-look" style={{ left: 24, top: 12 }}>
+        <ThemeWindow id="aura" appearance="light" />
+        <span
+          data-on={since("night") ? "" : undefined}
+          style={{ "--from": "78% 118%" } as CSSProperties}
+        >
+          <ThemeWindow id="aura" appearance="dark" />
+        </span>
+        <span
+          data-on={since("other") ? "" : undefined}
+          style={{ "--from": "122% 72%" } as CSSProperties}
+        >
+          <ThemeWindow id="claude" appearance="dark" />
+        </span>
+      </span>
+      <Sheet at={[232, 12, 104, 96]} className="scene-side scene-looks">
+        {LOOKS.map(({ id, name }) => (
+          <span
+            key={id}
+            className="scene-nav-item"
+            aria-current={id === (since("other") ? "claude" : "aura")}
+            data-hand={id}
+          >
+            {name}
+          </span>
+        ))}
+      </Sheet>
+      <span className="g-segmented scene-modes">
+        {["System", "Light", "Dark"].map((mode) => (
+          <Segment
+            key={mode}
+            on={mode === (since("night") ? "Dark" : "Light")}
+            hand={mode.toLowerCase()}
+          >
+            {mode}
+          </Segment>
+        ))}
+      </span>
+    </>
+  ),
+};
+
+/** The delay is made longer, and a chat that was on its way out stays. */
+const chatCleanup: Scene = {
+  moments: [
+    { name: "ten", ms: 900, hand: null },
+    ...press("delay"),
+    { name: "menu", ms: 560 },
+    ...press("thirty", 480),
+    { name: "chosen", ms: 2700, hand: null },
+  ],
+  still: "chosen",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[24, 14, 312, 160]} className="scene-cleanup">
+        <SettingRow name="Auto-archive" line="For chats gone quiet">
+          <span className="g-button g-button-28 g-button-outline" data-hand="delay">
+            <Turned turned={since("chosen")}>{["After 10 days", "After 30 days"]}</Turned>
+            <ChevronDown size={12} />
+          </span>
+        </SettingRow>
+        <span className="scene-kept">
+          <Kept title="Add search to the catalogue" days="2 days ago" kept />
+          <Kept title="Compare two payment pages" days="12 days ago" kept={since("chosen")} />
+          <Kept title="Try another font" days="31 days ago" kept={false} />
+        </span>
+      </Sheet>
+      <Menu
+        on={since("menu") && !since("chosen")}
+        grows="80% 0%"
+        at={[196, 58, 128]}
+        className="scene-delays"
+      >
+        <MenuRow chosen={!since("chosen")}>After 10 days</MenuRow>
+        <MenuRow chosen={false}>After 14 days</MenuRow>
+        <MenuRow chosen={since("chosen")} hand="thirty">
+          After 30 days
+        </MenuRow>
+      </Menu>
+    </>
+  ),
+};
+
+function Kept({ title, days, kept }: { title: string; days: string; kept: boolean }) {
+  return (
+    <span className="scene-keep" data-kept={kept ? "" : undefined}>
+      <span className="scene-grow">{title}</span>
+      <Turned turned={kept}>
+        {[
+          <span key="gone" className="scene-row">
+            <Archive size={12} /> Archived
+          </span>,
+          days,
+        ]}
+      </Turned>
+    </span>
+  );
+}
+
+export const ORGANIZE: Readonly<Record<string, Scene>> = {
+  "project-page": projectPage,
+  "archived-chats": archivedChats,
+  dashboard,
+  automations,
+  notifications,
+  settings,
+  themes,
+  "chat-cleanup": chatCleanup,
+};
+
+/** What the light goes to in the invitation: its middle, and its size. */
+const LIT: Readonly<Record<string, readonly [x: number, y: number, w: number, h: number]>> = {
+  new: [84, 44, 104, 32],
+  box: [232, 118, 176, 52],
+  chats: [84, 100, 108, 52],
+};
+
+/** The invitation: the light goes over a small window, and the ghost flies ahead of it. */
+export const INVITATION: Scene = {
+  moments: [
+    { name: "new", ms: 1500, hand: null },
+    { name: "box", ms: 1700 },
+    { name: "chats", ms: 1700 },
+  ],
+  still: "box",
+  draw: ({ since }) => {
+    const [x, y, w, h] = LIT[since("chats") ? "chats" : since("box") ? "box" : "new"] ?? [
+      0, 0, 0, 0,
+    ];
+    return (
+      <>
+        <Sheet at={[24, 18, 312, 180]} className="scene-window">
+          <span className="scene-window-side">
+            <span className="g-button g-button-28 chat-nav-create">
+              <SquarePen size={14} />
+              New chat
+            </span>
+            <Lines widths={[72, 88, 60]} />
+          </span>
+          <span className="scene-window-pane">
+            <Lines at={[16, 20, 168]} widths={[92, 80, 44]} />
+            <span
+              className="scene-box"
+              style={{ position: "absolute", left: 14, top: 78, width: 172 }}
+            >
+              <span className="scene-box-words">
+                <Lines widths={[62]} />
+              </span>
+            </span>
+          </span>
+        </Sheet>
+        <span
+          className="scene-light"
+          style={{
+            transform: `translate(${x - 50}px, ${y - 25}px) scale(${w / 100}, ${h / 50})`,
+          }}
+        />
+        <span className="scene-guide" style={{ transform: `translateX(${x + w / 2 + 6}px)` }}>
+          <span style={{ transform: `translateY(${y - 16}px)` }}>
+            <Ghost calm small />
+          </span>
+        </span>
+      </>
+    );
+  },
+};

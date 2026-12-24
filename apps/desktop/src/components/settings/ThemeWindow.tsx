@@ -1,6 +1,7 @@
 import { swatch } from "@ghost/ui/graphite";
 import type { ReactNode } from "react";
 import type { ThemePreference } from "../../bindings";
+import "./theme-window.css";
 
 /**
  * A small drawing of the window in a theme: the window under a sidebar with three rows (the first

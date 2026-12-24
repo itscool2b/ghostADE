@@ -1,0 +1,1770 @@
+/*
+ * The tour's scenes (kit.tsx): the app at work in miniature at the head of a card, made of its own
+ * parts at their own size. A stage of 360 by 168; what stands on it is placed there in px, as in a
+ * drawing. Everything that changes moves on position, scale and opacity, so a scene never lays the
+ * window out again.
+ */
+
+.scene {
+  --scene-ground: var(--g-bg);
+  --scene-sheet: var(--ui-menu-fill);
+  position: relative;
+  flex: none;
+  width: 360px;
+  height: 168px;
+  overflow: hidden;
+  background-color: var(--scene-ground);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  text-align: left;
+  user-select: none;
+  contain: strict;
+}
+
+:root[data-theme="light"] .scene {
+  --scene-ground: var(--g-surface-3);
+}
+
+.scene-stage {
+  position: absolute;
+  inset: 0;
+  animation: scene-up var(--g-dur-row) var(--g-ease);
+  transition: opacity var(--g-dur-row) var(--g-ease);
+}
+
+.scene[data-over] .scene-stage {
+  opacity: 0;
+}
+
+@keyframes scene-up {
+  from {
+    opacity: 0;
+  }
+}
+
+/* -------------------------------------------------------------------------- the hand */
+
+/*
+ * An arrow in the theme's ink with the page's colour round it. Across and down run on two curves of
+ * their own, so its way bends as a hand's does. The tip is what points: it sits on the part.
+ */
+.scene-hand,
+.scene-hand > span {
+  position: absolute;
+  z-index: 9;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.scene-hand {
+  transform: translateX(var(--x, 300px));
+  transition:
+    transform var(--g-dur-ink) var(--g-ease-expo),
+    opacity var(--g-dur-base) var(--g-ease);
+}
+
+.scene-hand > span {
+  transform: translateY(var(--y, 190px));
+  transition: transform var(--g-dur-ink) var(--g-ease-glide);
+}
+
+.scene-hand[data-away] {
+  opacity: 0;
+}
+
+.scene-hand svg {
+  display: block;
+  margin: calc(var(--g-space-2) * -1) 0 0 calc(var(--g-space-2) * -1);
+  overflow: visible;
+  fill: var(--g-fg-1);
+  stroke: var(--g-bg);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transform-origin: 20% 16%;
+}
+
+.scene-hand[data-press] svg {
+  animation: scene-press var(--g-dur-row) var(--g-ease);
+}
+
+@keyframes scene-press {
+  40% {
+    transform: scale(0.82);
+  }
+}
+
+/* What is pressed gives a little, and says so. */
+.scene [data-hit] {
+  animation: scene-hit var(--g-dur-row) var(--g-ease);
+}
+
+.scene :is(.chat-nav-action, .chat-row, .chat-project-name)[data-hit]::before {
+  opacity: 1;
+}
+
+.scene .g-menu-item[data-hit] {
+  background-color: var(--g-glass-control-hover);
+}
+
+@keyframes scene-hit {
+  40% {
+    transform: scale(0.96);
+  }
+}
+
+/* ------------------------------------------------------------------- arriving and moving */
+
+.scene-in {
+  transition:
+    opacity var(--g-dur-row) var(--g-ease),
+    transform var(--g-dur-spring) var(--g-ease-spring);
+  transition-delay: calc(var(--late, 0) * var(--g-dur-wave));
+}
+
+.scene-in:not([data-on]) {
+  opacity: 0;
+  transition-duration: var(--g-dur-base);
+  transition-delay: 0ms;
+}
+
+.scene-in[data-from="below"]:not([data-on]) {
+  transform: translateY(10px);
+}
+
+.scene-in[data-from="above"]:not([data-on]) {
+  transform: translateY(-10px);
+}
+
+.scene-in[data-from="left"]:not([data-on]) {
+  transform: translateX(-16px);
+}
+
+.scene-in[data-from="right"]:not([data-on]) {
+  transform: translateX(16px);
+}
+
+.scene-in[data-from="small"]:not([data-on]) {
+  transform: scale(0.94);
+}
+
+.scene-carried {
+  transition: transform var(--g-dur-ink) var(--g-ease-spring);
+}
+
+.scene-turned {
+  display: inline-grid;
+}
+
+.scene-turned > span {
+  grid-area: 1 / 1;
+  justify-self: end;
+  transition:
+    opacity var(--g-dur-base) var(--g-ease),
+    transform var(--g-dur-land) var(--g-ease-spring);
+}
+
+.scene-turned:not([data-turned]) > span:last-child {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.scene-turned[data-turned] > span:first-child {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* ------------------------------------------------------------------------- typed words */
+
+.scene-typed {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+
+.scene-typed > span,
+.scene-typed::after {
+  transition: 0ms steps(var(--keys));
+}
+
+.scene-typed > span {
+  display: inline-block;
+  clip-path: inset(0 100% 0 0);
+  transition-property: clip-path;
+}
+
+/* The caret travels with the words: a box as wide as they are, carried by the same steps. */
+.scene-typed::after {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  border-left: 1.5px solid var(--g-accent-line);
+  transition-property: transform;
+}
+
+.scene-typed:not([data-caret])::after {
+  opacity: 0;
+}
+
+.scene-typed[data-on] > span,
+.scene-typed[data-on]::after {
+  transition-duration: calc(var(--keys) * var(--g-dur-wave) / 2);
+}
+
+.scene-typed[data-on] > span {
+  clip-path: inset(0);
+}
+
+.scene-typed[data-on]::after {
+  transform: translateX(100%);
+}
+
+/* ------------------------------------------------------------------------- the parts */
+
+/* A piece of the window, cut out. */
+.scene-sheet {
+  isolation: isolate;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--g-radius-14);
+  background-color: var(--scene-sheet);
+  box-shadow:
+    inset 0 0 0 1px var(--g-glass-rim),
+    var(--g-shadow-control);
+}
+
+.scene-side {
+  padding: var(--g-space-4) var(--g-space-8);
+}
+
+.scene-side .chat-section-label {
+  margin-bottom: 0;
+}
+
+.scene-page {
+  padding: var(--g-space-12) var(--g-space-16);
+}
+
+/* A menu stands over what opened it, and grows from there. */
+.scene .g-menu {
+  min-width: 0;
+  transform-origin: var(--grows, 50% 100%);
+}
+
+.scene .g-menu-item {
+  font-size: var(--g-text-ui);
+}
+
+.scene .g-menu-item > svg {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
+.scene-grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-quiet {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene-mono {
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-ui);
+  white-space: pre;
+}
+
+.scene-lines {
+  display: grid;
+  gap: var(--g-space-8);
+}
+
+.scene-lines > span {
+  height: 6px;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-glass-control-active);
+}
+
+/* The check that says which one is chosen: it draws itself where it lands. */
+.scene-check {
+  flex: none;
+  color: var(--g-accent-line);
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    transform var(--g-dur-land) var(--g-ease-spring);
+}
+
+.scene-check:not([data-on]) {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+/* The message box. */
+.scene-box {
+  box-sizing: border-box;
+  border-radius: var(--ui-composer-radius);
+  background-color: var(--ui-composer-fill);
+  box-shadow: var(--ui-composer-shadow);
+}
+
+.scene-box-words {
+  position: relative;
+  min-height: calc(var(--g-leading-chat) + var(--g-space-20));
+  padding: var(--g-space-12) var(--g-space-16) var(--g-space-8);
+  font-size: var(--g-text-chat);
+  line-height: var(--g-leading-chat);
+}
+
+.scene-box-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  padding: 0 var(--g-space-8) var(--g-space-8) var(--g-space-16);
+  color: var(--g-fg-3);
+}
+
+.scene-box-foot > svg {
+  flex: none;
+}
+
+.scene-box-end {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  margin-left: auto;
+}
+
+.scene-ask {
+  color: var(--g-fg-3);
+}
+
+.scene-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+/* The send button: grey while there is nothing to send, then the theme's mark. */
+.scene-send {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--g-control);
+  height: var(--g-control);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-fill-primary-disabled);
+  color: var(--g-fg-4);
+}
+
+.scene-send::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--g-accent);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    transform var(--g-dur-spring) var(--g-ease-spring);
+}
+
+.scene-send > svg {
+  position: relative;
+}
+
+.scene-send[data-ready] {
+  color: var(--g-on-accent);
+}
+
+.scene-send[data-ready]::before {
+  opacity: 1;
+  transform: none;
+}
+
+.scene-send[data-working] {
+  background-color: var(--g-primary);
+  color: var(--g-on-light);
+}
+
+/* A message you sent: paper in the theme's mark, as in the chat. */
+.scene-said {
+  display: inline-block;
+  padding: var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--ui-paper);
+  color: var(--ui-paper-ink);
+}
+
+.scene-working {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+/* A chip in the message box: a picture, a file, an element from a page. */
+.scene-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  box-sizing: border-box;
+  height: var(--g-control-sm);
+  padding: 0 var(--g-space-8) 0 var(--g-space-6);
+  border-radius: var(--g-radius-8);
+  background-color: var(--g-glass-control);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+/* The head of a pane: its name, then its controls at the right end. */
+.scene-head {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  height: var(--g-band);
+  padding: 0 var(--g-space-8) 0 var(--g-space-16);
+  box-shadow: inset 0 -1px var(--g-glass-rim);
+}
+
+.scene-head > :first-child {
+  margin-right: auto;
+}
+
+.scene-code {
+  padding: 1px var(--g-space-4);
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-control);
+  font-family: var(--g-mono);
+  font-size: var(--g-text-code-inline);
+}
+
+/* What the hand can press at the foot of the box: as far apart as the app's own. */
+.scene-tool,
+.scene-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--g-radius-pill);
+}
+
+.scene-ask[data-gone] {
+  opacity: 0;
+  transition: opacity var(--g-dur-micro) var(--g-ease);
+}
+
+/* ---------------------------------------------------------------- one scene's own things */
+
+/* The whole window, small: its sidebar and its pane. */
+.scene-window {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+
+.scene-window-side {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-16);
+  padding: var(--g-space-8);
+  box-shadow: inset -1px 0 var(--g-glass-rim);
+}
+
+.scene-window-side > .scene-lines {
+  gap: var(--g-space-16);
+  padding: 0 var(--g-space-8);
+}
+
+.scene-window-pane {
+  position: relative;
+}
+
+.scene-hero {
+  display: grid;
+  justify-items: center;
+  gap: var(--g-space-4);
+}
+
+.scene-hero > :first-child {
+  width: 30px;
+}
+
+.scene-mine {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.scene-middle {
+  display: grid;
+  place-items: center;
+}
+
+/* Two keys, large enough to press. */
+.scene-keys {
+  display: flex;
+  gap: var(--g-space-8);
+}
+
+.scene-keys > .g-keycap {
+  min-width: var(--g-row-plain);
+  height: var(--g-row-plain);
+  padding: 0 var(--g-space-12);
+  border-radius: var(--g-radius-12);
+  background-color: var(--scene-sheet);
+  box-shadow:
+    inset 0 0 0 1px var(--g-glass-rim-strong),
+    var(--g-shadow-control);
+  color: var(--g-fg-1);
+  font-family: var(--g-sans);
+  font-size: var(--g-text-prose);
+  transition: transform var(--g-dur-fast) var(--g-ease);
+}
+
+.scene-keys[data-down] > .g-keycap {
+  background-color: var(--g-chosen);
+  transform: translateY(2px) scale(0.96);
+}
+
+.scene-query {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-12);
+  height: var(--g-band);
+  padding: 0 var(--g-space-16);
+  box-shadow: inset 0 -1px var(--g-glass-rim);
+  font-size: var(--g-text-chat);
+}
+
+.scene-query > svg {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
+/* What is typed stands where the question stood. */
+.scene-query > span,
+.scene-box-words {
+  position: relative;
+}
+
+.scene-query .scene-ask,
+.scene-box-words > .scene-ask {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.scene-query .scene-ask {
+  left: var(--g-space-2);
+}
+
+.scene-results {
+  position: relative;
+  display: block;
+  margin-top: var(--g-space-6);
+}
+
+.scene-result {
+  display: block;
+  border-radius: var(--g-radius-10);
+}
+
+.scene-result[data-on] {
+  background-color: var(--g-chosen);
+}
+
+/* A page of paper handed from one agent to the other. */
+.scene-paper {
+  display: grid;
+  gap: var(--g-space-8);
+  padding: var(--g-space-12);
+  border-radius: var(--g-radius-10);
+}
+
+.scene-paper > strong,
+.scene-head > strong {
+  overflow: hidden;
+  font-weight: var(--g-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-paper > strong {
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene .g-menu-item.scene-account {
+  align-items: center;
+  height: auto;
+  padding: var(--g-space-6) var(--g-space-8) var(--g-space-8);
+}
+
+.scene-account > .scene-grow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  overflow: visible;
+}
+
+.scene-account .g-meter {
+  grid-column: 1 / -1;
+  margin-top: var(--g-space-4);
+}
+
+/* What waits for the agent, on the tray behind the box. */
+.scene-tray {
+  padding: var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
+  background-color: var(--ui-tray-fill);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+}
+
+.scene-tray > .scene-quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+}
+
+.scene-tray-row {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  margin-top: var(--g-space-4);
+}
+
+.scene-tray-row > svg {
+  color: var(--g-fg-3);
+}
+
+.scene-word {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The plan: its title, its steps, its answer. */
+.scene-plan {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-8);
+}
+
+.scene-plan > .g-statement {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+}
+
+.scene-step {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  height: 22px;
+  color: var(--g-fg-2);
+  transition: color var(--g-dur-base) var(--g-ease);
+}
+
+.scene-step-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-key);
+  line-height: var(--g-leading-key);
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-step-mark > svg {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  padding: var(--g-space-2);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-accent);
+  color: var(--g-on-accent);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    transform var(--g-dur-spring) var(--g-ease-spring);
+}
+
+.scene-step[data-done] {
+  color: var(--g-fg-1);
+}
+
+.scene-step[data-done] > .scene-step-mark > svg {
+  opacity: 1;
+  transform: none;
+}
+
+.scene-plan-foot {
+  position: relative;
+}
+
+.scene-plan-foot > .scene-in:first-child {
+  display: flex;
+  gap: var(--g-space-8);
+}
+
+.scene-session {
+  display: grid;
+  gap: var(--g-space-6);
+  padding: var(--g-space-8) var(--g-space-8) var(--g-space-12);
+}
+
+.scene-session > :first-child {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+}
+
+.scene-session .scene-turned > span {
+  justify-self: start;
+}
+
+.scene-more {
+  margin-right: var(--g-space-48);
+}
+
+/* Two pages in one place: the one that goes and the one that comes. */
+.scene-stack {
+  display: grid;
+}
+
+.scene-stack > * {
+  grid-area: 1 / 1;
+}
+
+.scene-customize {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-8);
+}
+
+.scene-customize .g-tabs > .g-segment {
+  height: var(--g-control);
+}
+
+.scene .g-card-row {
+  min-height: calc(var(--g-row-card) - var(--g-space-6));
+  padding: var(--g-space-8) var(--g-space-12);
+}
+
+.scene .g-state {
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene .g-card-line {
+  white-space: nowrap;
+}
+
+/* The board: three lanes, and tasks that cross them. */
+.scene-lane {
+  position: absolute;
+  top: 16px;
+  bottom: -14px;
+  box-sizing: border-box;
+  width: 104px;
+  padding: var(--g-space-4) var(--g-space-8);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene-lane::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 24px 0 0;
+  border-radius: var(--g-radius-12);
+  background-color: var(--g-glass-control);
+}
+
+.scene-task {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-4);
+  white-space: nowrap;
+  box-sizing: border-box;
+  height: calc(var(--g-row-card) - var(--g-space-8));
+  padding: var(--g-space-6) var(--g-space-8);
+  border-radius: var(--g-radius-10);
+}
+
+.scene-task > span {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  transition: opacity var(--g-dur-base) var(--g-ease);
+}
+
+.scene-task > span:not([data-on]) {
+  opacity: 0;
+}
+
+/* A message from an assistant, with its mark. */
+.scene-from {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+}
+
+.scene-bubble {
+  padding: var(--g-space-6) var(--g-space-12);
+}
+
+.scene-chat-card {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-12);
+  padding: var(--g-space-8) var(--g-space-12);
+}
+
+.scene-chat-card .scene-quiet {
+  display: block;
+}
+
+.scene-phone {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  align-content: space-between;
+  width: 60px;
+  height: 120px;
+  padding: var(--g-space-16) var(--g-space-8) var(--g-space-8);
+  border-radius: var(--g-radius-14);
+  background-color: var(--scene-sheet);
+  box-shadow:
+    inset 0 0 0 1px var(--g-glass-rim-strong),
+    var(--g-shadow-control);
+}
+
+.scene-phone-foot {
+  display: grid;
+  justify-items: center;
+}
+
+/* -------------------------------------------------------------------------- the tools */
+
+.scene-row {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  white-space: nowrap;
+}
+
+.scene-row > svg {
+  flex: none;
+}
+
+/* A control that is switched on: the wash of what is chosen. */
+.scene .g-button {
+  transition: background-color var(--g-dur-fast) var(--g-ease);
+}
+
+.scene .g-button[data-lit] {
+  background-color: var(--g-chosen);
+  color: var(--g-fg-1);
+}
+
+/* A chat beside its terminal, two panes wide. */
+.scene-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.scene-talk {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-12);
+  padding: var(--g-space-12) var(--g-space-16);
+}
+
+.scene-shell {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-4);
+  padding: var(--g-space-12) var(--g-space-16);
+  color: var(--g-fg-2);
+  font-family: var(--g-mono);
+  font-size: var(--g-text-term);
+  line-height: var(--g-leading-term);
+  white-space: nowrap;
+}
+
+.scene-shell .scene-in {
+  display: grid;
+  gap: var(--g-space-4);
+}
+
+.scene-shell .scene-in > .scene-in,
+.scene-shell > .scene-in {
+  display: block;
+}
+
+.scene-shell b {
+  color: var(--g-accent-line);
+  font-weight: var(--g-weight-medium);
+}
+
+.scene-shell i {
+  color: var(--g-green);
+  font-style: normal;
+}
+
+.scene-panel {
+  background-color: var(--scene-sheet);
+  box-shadow: inset 0 1px var(--g-glass-rim);
+}
+
+.scene-panel .g-segment {
+  height: var(--g-control-sm);
+  font-size: var(--g-text-meta);
+}
+
+.scene-panel .scene-shell {
+  padding-top: var(--g-space-4);
+}
+
+/* A page in the browser: its address, then a shop drawn in the window's own tones. */
+.scene-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  height: var(--g-control-lg);
+  padding: 0 var(--g-space-6);
+  box-shadow: inset 0 -1px var(--g-glass-rim);
+}
+
+.scene-url {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--g-space-6);
+  min-width: 0;
+  height: 20px;
+  padding: 0 var(--g-space-8);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-glass-control);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-key);
+  line-height: var(--g-leading-key);
+}
+
+.scene-shop {
+  display: grid;
+  justify-items: start;
+  gap: var(--g-space-8);
+  padding: var(--g-space-8) var(--g-space-16);
+}
+
+.scene-shop > strong {
+  font-weight: var(--g-weight-semibold);
+}
+
+/* The order at the right of a checkout: what it comes to, and the button that pays it. */
+.scene-order {
+  position: absolute;
+  top: 44px;
+  right: 16px;
+  display: grid;
+  justify-items: end;
+  gap: var(--g-space-6);
+}
+
+.scene-shop > .scene-lines {
+  width: 110px;
+  gap: var(--g-space-6);
+}
+
+.scene-goods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--g-space-8);
+  width: 100%;
+}
+
+.scene-goods > span {
+  height: 22px;
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-control-active);
+}
+
+/* What Annotate has picked wears the browser's own frame. */
+.scene .g-button[data-picked] {
+  outline: 2px solid var(--g-accent-line);
+  outline-offset: 3px;
+}
+
+.scene-note {
+  padding: var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-10);
+  box-shadow: var(--g-shadow-pop);
+  transform-origin: 100% 0;
+}
+
+.scene-side-page {
+  background-color: var(--scene-sheet);
+  box-shadow: inset 1px 0 var(--g-glass-rim-strong);
+}
+
+/* The handle of the divider, on its edge. */
+.scene-side-page::before {
+  content: "";
+  position: absolute;
+  top: 72px;
+  left: -2px;
+  width: 5px;
+  height: var(--g-control-sm);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-accent-line);
+}
+
+/* Held by the hand, it goes exactly where the hand goes. */
+.scene-dragged {
+  transition-timing-function: var(--g-ease-expo);
+}
+
+/* A phone, large enough to use. */
+.scene-handset {
+  position: absolute;
+  box-sizing: border-box;
+  width: 132px;
+  height: 200px;
+  overflow: hidden;
+  border: 4px solid var(--g-surface-4);
+  border-radius: var(--g-radius-22);
+  background-color: var(--scene-sheet);
+}
+
+.scene-app {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  padding: var(--g-space-16) var(--g-space-12);
+}
+
+.scene-app > .g-statement {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+}
+
+.scene-app > .g-button {
+  width: 100%;
+}
+
+.scene-field {
+  position: relative;
+  box-sizing: border-box;
+  height: var(--g-control);
+  padding: var(--g-space-6) var(--g-space-8);
+  overflow: hidden;
+  border-radius: var(--g-radius-8);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  font-size: var(--g-text-key);
+  line-height: var(--g-leading-key);
+}
+
+.scene-field > .scene-ask {
+  position: absolute;
+}
+
+/* The agent's own hand on the phone: a ring that comes down on what it taps. */
+.scene-tap {
+  position: absolute;
+  top: 92px;
+  left: 48px;
+  width: 28px;
+  height: var(--g-control);
+  box-sizing: border-box;
+  border: 2px solid var(--g-accent-line);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-chosen);
+  opacity: 0;
+  transform: translate(40px, 40px);
+  transition:
+    opacity var(--g-dur-base) var(--g-ease),
+    transform var(--g-dur-ink) var(--g-ease-expo);
+}
+
+.scene-tap[data-on] {
+  opacity: 1;
+  transform: none;
+}
+
+.scene-tap[data-down] {
+  transform: scale(0.7);
+  transition-duration: var(--g-dur-base);
+}
+
+/* A small game: roofs go by, and the ghost hops them. */
+.scene-roofs {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--g-tile);
+}
+
+.scene-roofs > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 62px;
+  height: 100%;
+  border-radius: var(--g-radius-6) var(--g-radius-6) 0 0;
+  background-color: var(--g-surface-4);
+  transform: translateX(calc(var(--roof) * 80px - 24px));
+  animation: scene-roof var(--g-dur-hover) linear calc(var(--roof) * var(--g-dur-hover) / -6)
+    infinite;
+}
+
+.scene-roofs > span:nth-child(even) {
+  height: var(--g-control-sm);
+}
+
+@keyframes scene-roof {
+  from {
+    transform: translateX(400px);
+  }
+  to {
+    transform: translateX(-80px);
+  }
+}
+
+.scene-hopper {
+  position: absolute;
+  bottom: 30px;
+  left: 92px;
+  width: 30px;
+  animation: scene-hop calc(var(--g-dur-hover) / 6) var(--g-ease-out) infinite alternate;
+}
+
+@keyframes scene-hop {
+  to {
+    transform: translateY(-34px);
+  }
+}
+
+.scene-score,
+.scene-clip {
+  position: absolute;
+  top: 8px;
+}
+
+.scene-score {
+  left: 12px;
+  color: var(--g-fg-2);
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-ui);
+}
+
+.scene-clip {
+  right: 8px;
+}
+
+/* The last seconds of play, as a strip of frames. */
+.scene-film {
+  display: flex;
+  gap: 1px;
+  padding: var(--g-space-2);
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-control-active);
+}
+
+.scene-film > span {
+  position: relative;
+  width: 18px;
+  height: 20px;
+  border-radius: var(--g-radius-4);
+  background-color: var(--scene-sheet);
+}
+
+.scene-film > span::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-ghost);
+  transform: translateY(calc((var(--frame) - 2) * (var(--frame) - 2) * 2px - 8px));
+}
+
+/* A diff, as in Changes. */
+.scene-count > ins,
+.scene-output ins {
+  color: var(--g-green);
+  text-decoration: none;
+}
+
+.scene-count > del,
+.scene-output del {
+  color: var(--g-red);
+  text-decoration: none;
+}
+
+.scene-count {
+  padding-right: var(--g-space-8);
+  font-family: var(--g-mono);
+}
+
+.scene-diff {
+  display: grid;
+  padding: var(--g-space-6) 0;
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-ui);
+  white-space: pre;
+}
+
+.scene-diff > span {
+  display: flex;
+  gap: var(--g-space-12);
+  padding: 0 var(--g-space-16);
+}
+
+.scene-diff > span > span {
+  color: var(--g-fg-3);
+}
+
+.scene-diff > [data-kind="add"] {
+  background-color: var(--g-diff-add-line);
+}
+
+.scene-diff > [data-kind="del"] {
+  background-color: var(--g-diff-del-line);
+}
+
+.scene-comment {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  padding: var(--g-space-6) var(--g-space-6) var(--g-space-6) var(--g-space-12);
+  border-radius: var(--g-radius-12);
+  box-shadow: var(--g-shadow-pop);
+  transform-origin: 20% 0;
+}
+
+/* What the agent did, a call a line. */
+.scene-call {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  height: calc(var(--g-control-sm) + var(--g-space-2));
+  color: var(--g-fg-2);
+}
+
+.scene-call > svg {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
+.scene-call > svg:last-child {
+  transition: transform var(--g-dur-land) var(--g-ease-spring);
+}
+
+.scene-call[data-open] > svg:last-child {
+  transform: rotate(90deg);
+}
+
+.scene-call > .g-chip {
+  margin-left: auto;
+}
+
+.scene-output {
+  display: grid;
+  margin-top: var(--g-space-4);
+  padding: var(--g-space-8) var(--g-space-12);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-code-bg);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  color: var(--g-fg-2);
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-term);
+}
+
+/* A reply read aloud: the words come up in ink as they are said. */
+.scene-reply {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-16);
+}
+
+.scene-spoken {
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
+}
+
+.scene-spoken > span {
+  color: var(--g-fg-3);
+}
+
+.scene-spoken[data-on] > span {
+  color: var(--g-fg-1);
+  transition: color var(--g-dur-base) var(--g-ease) calc(var(--word) * var(--g-dur-land));
+}
+
+.scene-after {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-16);
+  color: var(--g-fg-3);
+}
+
+.scene-speaker {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+}
+
+.scene-speaker[data-on] {
+  color: var(--g-accent-line);
+}
+
+.scene-speaker svg {
+  display: block;
+}
+
+.scene-voice {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-2);
+  height: 16px;
+}
+
+.scene-voice > span {
+  width: 2px;
+  height: 14px;
+  border-radius: var(--g-radius-pill);
+  background-color: currentColor;
+  transform: scaleY(0.15);
+}
+
+.scene-speaker[data-on] .scene-voice > span {
+  animation: scene-voice var(--g-dur-land) var(--g-ease-in-out)
+    calc(var(--bar) * var(--g-dur-wave) * -1.7) infinite alternate;
+}
+
+@keyframes scene-voice {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* A picture and a document in the message box. */
+.scene-file {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  height: calc(var(--g-tile) + var(--g-space-2));
+  padding: 0 var(--g-space-12);
+  border-radius: var(--g-radius-10);
+  background-color: var(--scene-sheet);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene-file .scene-quiet {
+  display: block;
+}
+
+.scene-picture {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: calc(var(--g-tile) + var(--g-space-2));
+  overflow: hidden;
+  border-radius: var(--g-radius-8);
+  background-color: var(--scene-sheet);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+}
+
+.scene-picture > svg {
+  display: block;
+  fill: none;
+  stroke: var(--g-line-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.scene-picture > svg > text {
+  fill: var(--g-fg-1);
+  stroke: none;
+  font-family: var(--g-mono);
+}
+
+.scene-picture > svg > rect {
+  stroke: var(--g-red);
+  stroke-width: 1;
+}
+
+/* ------------------------------------------------------------------------- organizing */
+
+.scene-over {
+  transform-origin: 0 30%;
+  box-shadow: var(--g-shadow-pop);
+}
+
+.scene-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--g-space-12) var(--g-space-12) var(--g-space-6) var(--g-space-16);
+}
+
+.scene-title > strong {
+  font-size: var(--g-text-chat);
+  font-weight: var(--g-weight-medium);
+}
+
+.scene-small-tabs {
+  padding: 0 var(--g-space-8) var(--g-space-12);
+}
+
+.scene .scene-small-tabs > .g-segment {
+  height: var(--g-control-sm);
+  padding: 0 var(--g-space-8);
+  font-size: var(--g-text-meta);
+}
+
+/* A month of work, a bar a day. */
+.scene-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--g-space-4);
+  height: var(--g-row-card);
+  padding: 0 var(--g-space-16);
+}
+
+.scene-bars > span {
+  flex: 1;
+  height: 100%;
+  border-radius: var(--g-radius-4) var(--g-radius-4) 0 0;
+  background-color: var(--g-accent-line);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform var(--g-dur-ink) var(--g-ease-spring)
+    calc(var(--g-dur-base) + var(--day) * var(--g-dur-wave) / 3);
+}
+
+.scene-bars > span[data-on] {
+  transform: scaleY(var(--share));
+}
+
+.scene-vars {
+  display: grid;
+  align-content: start;
+  gap: var(--g-space-8);
+  padding: 0 var(--g-space-16);
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-ui);
+}
+
+.scene-vars > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.scene-vars > span > span {
+  color: var(--g-fg-3);
+}
+
+.scene-nav-foot {
+  position: absolute;
+  right: 0;
+  bottom: 22px;
+  left: 0;
+  padding: var(--g-space-2) var(--g-space-8);
+  background-color: var(--scene-sheet);
+  box-shadow: inset 0 1px var(--g-glass-rim);
+}
+
+.scene-lane > .scene-row {
+  gap: var(--g-space-6);
+}
+
+.scene-lane .scene-check {
+  color: inherit;
+}
+
+.scene-task {
+  transition: box-shadow var(--g-dur-base) var(--g-ease);
+}
+
+.scene-task[data-asks] {
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
+}
+
+/* From what happened to who sees to it: a line that draws itself. */
+.scene-wire {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--g-glass-rim-strong);
+  stroke-width: 1.5;
+}
+
+.scene-wire > path + path {
+  stroke: var(--g-accent-line);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset var(--g-dur-flight) var(--g-ease-glide);
+}
+
+.scene-wire > path + path[data-on] {
+  stroke-dashoffset: 0;
+}
+
+.scene-event {
+  display: flex;
+  gap: var(--g-space-8);
+  box-sizing: border-box;
+  padding: var(--g-space-8);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+.scene-event > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--g-green);
+}
+
+.scene-event .scene-quiet {
+  display: block;
+  margin-top: var(--g-space-2);
+  font-size: var(--g-text-key);
+}
+
+.scene-hub {
+  position: absolute;
+  top: 64px;
+  left: 160px;
+  display: grid;
+  place-items: center;
+  width: var(--g-row-tall);
+  height: var(--g-row-tall);
+}
+
+.scene-hub .scene-turned > span {
+  place-self: center;
+}
+
+.scene-hub-ghost {
+  display: block;
+  width: 32px;
+}
+
+/* The sidebar's foot, and what the bell opens over it. */
+.scene-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-content: start;
+  height: var(--g-tile);
+  padding: var(--g-space-8) var(--g-space-12);
+}
+
+.scene-foot-ghost {
+  width: 24px;
+}
+
+.scene .scene-news {
+  padding: var(--g-space-6);
+}
+
+.scene-new {
+  display: flex;
+  gap: var(--g-space-12);
+  padding: var(--g-space-6) var(--g-space-8);
+}
+
+.scene-new .scene-quiet {
+  display: block;
+}
+
+.scene-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--g-control);
+  padding: 0 var(--g-space-8);
+  border-radius: var(--g-radius-8);
+  color: var(--g-fg-2);
+  white-space: nowrap;
+}
+
+.scene-nav-item::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.scene-nav-item[aria-current="true"] {
+  color: var(--g-fg-1);
+}
+
+.scene-nav-item[aria-current="true"]::before {
+  background-color: var(--g-chosen);
+}
+
+.scene-settings {
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+
+.scene-settings > .scene-window-side {
+  isolation: isolate;
+  gap: var(--g-space-2);
+}
+
+/* A window that turns: the next look comes out of the button that was pressed, in a circle. */
+.scene-look {
+  position: absolute;
+  width: 184px;
+  overflow: hidden;
+  border-radius: var(--g-radius-12);
+  box-shadow: 0 0 0 1px var(--g-glass-rim-strong);
+}
+
+.scene-look > span + span {
+  position: absolute;
+  inset: 0;
+  clip-path: circle(0% at var(--from));
+  transition: clip-path var(--g-dur-draw) var(--g-ease-glide);
+}
+
+.scene-look > span + span[data-on] {
+  clip-path: circle(150% at var(--from));
+}
+
+.scene-looks {
+  display: grid;
+  align-content: start;
+}
+
+.scene-modes {
+  position: absolute;
+  bottom: 10px;
+  left: 24px;
+  font-size: var(--g-text-meta);
+}
+
+.scene .scene-modes > .g-segment {
+  height: 20px;
+  font-size: var(--g-text-meta);
+}
+
+.scene .scene-modes {
+  height: var(--g-control-sm);
+}
+
+.scene-kept {
+  display: grid;
+  padding: var(--g-space-4) var(--g-space-16);
+  box-shadow: inset 0 1px var(--g-glass-rim);
+}
+
+.scene-keep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-12);
+  height: calc(var(--g-control-sm) + var(--g-space-2));
+  color: var(--g-fg-1);
+  transition: color var(--g-dur-row) var(--g-ease);
+}
+
+.scene-keep:not([data-kept]) {
+  color: var(--g-fg-4);
+}
+
+.scene-keep .scene-turned {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.scene-keep .scene-row {
+  gap: var(--g-space-4);
+}
+
+/* ------------------------------------------------------------------------ the invitation */
+
+/* The light: a clear pane whose own shadow is the mist over everything else. */
+.scene-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100px;
+  height: calc(var(--g-row-plain) + var(--g-space-6));
+  border-radius: var(--g-radius-10);
+  box-shadow: 0 0 0 600px var(--g-mist);
+  outline: 1.5px solid var(--g-accent-line);
+  transition: transform var(--g-dur-arrive) var(--g-ease-glide);
+}
+
+.scene-guide,
+.scene-guide > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.scene-guide {
+  transition: transform var(--g-dur-draw) var(--g-ease-glide);
+}
+
+.scene-guide > span {
+  width: 30px;
+  transition: transform var(--g-dur-draw) var(--g-ease-expo);
+}
+
+/* ------------------------------------------------------------------------ less motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .scene *,
+  .scene *::before,
+  .scene *::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"]) .scene :is(*, *::before, *::after) {
+  animation: none;
+  transition: none;
+}

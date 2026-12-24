@@ -119,6 +119,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/tourPreview").then(({ mountTourPreview }) =>
           mountTourPreview(container),
         );
+      else if (mode === "scenes")
+        void import("./dev/scenesPreview").then(({ mountScenesPreview }) =>
+          mountScenesPreview(container),
+        );
       else if (mode === "ghost")
         void import("./dev/ghostPreview").then(({ mountGhostPreview }) =>
           mountGhostPreview(container),
