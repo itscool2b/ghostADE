@@ -255,8 +255,9 @@ struct GhostLife: Sendable {
             let wound = -0.55 * wind * (1 - spin)
             let broad = 0.05 * wind * (1 - up) * (1 - spin)
             let low = 0.09 * wind * (1 - Ease.share(k, 0.15, 0.3))
+            let spun = (2 * once + 0.24) * spin
             return Turned(
-                round: wound + (2 * once + 0.24) * spin - 0.24 * back,
+                round: wound + spun - 0.24 * back,
                 wide: 1 + broad - 0.03 * up,
                 tall: 1 - low + 0.07 * up,
                 high: 120 * up)
@@ -268,16 +269,20 @@ struct GhostLife: Sendable {
             let last = Ease.share(k, 0.86, 1)
             let low = 1 - 0.11 * wind * (1 - Ease.share(k, 0.2, 0.36))
             let long = 1 + 0.42 * Ease.smooth(spin)
+            let spun = (2.25 * once + 0.55) * spin * spin
+            let broad = 1 + 0.06 * wind * (1 - spin)
+            let left = 1 - pow(thin, 2.2)
             return Turned(
-                round: -0.55 * wind + (2.25 * once + 0.55) * spin * spin,
-                wide: (1 + 0.06 * wind * (1 - spin)) * (1 - pow(thin, 2.2)),
+                round: spun - 0.55 * wind,
+                wide: broad * left,
                 tall: low * long * (1 - last * last),
                 high: 150 * spin * spin)
         case .appear:
             // Bursts out bigger than it is, still turning, slows down and settles.
             let out = Ease.share(k, 0.1, 0.5)
             let o = out - 1
-            let big = out == 0 ? 0 : 1 + 2.4 * o * o * o + 1.4 * o * o
+            let over = 1 + 2.4 * o * o * o
+            let big = out == 0 ? 0 : over + 1.4 * o * o
             let left = 1 - Ease.share(k, 0.1, 0.94)
             return Turned(
                 round: -2 * once * left * left * left,
@@ -306,7 +311,9 @@ struct GhostLife: Sendable {
     mutating func step(_ passed: Double) -> GhostMoment {
         let dt = max(0, min(0.1, passed))
         clock += dt
-        wave += dt * (mood == .wait ? 1.35 : 1) * (mood == .asleep ? 0.6 : 1)
+        let haste = mood == .wait ? 1.35 : 1.0
+        let ease = mood == .asleep ? 0.6 : 1.0
+        wave += dt * haste * ease
 
         // Its eyes: about, as it likes.
         if clock > nextGlance {
@@ -355,7 +362,8 @@ struct GhostLife: Sendable {
         sparks.removeAll { now >= $0.born + $0.lives }
         let hop = cheering ? pow(sin(Double.pi * min(1, cheer / 0.72)), 0.9) : 0
         if cheering && cheer > 0.7 && cheer - dt / Self.cheering <= 0.7 { give.speed += 3.2 }
-        drowsy = Self.toward(drowsy, mood == .asleep ? 1 : 0, 3, dt)
+        let dozing = mood == .asleep ? 1.0 : 0.0
+        drowsy = Self.toward(drowsy, dozing, 3, dt)
         let pleased = trick != nil ? clock - trickAt > 0.3 : clock < gladUntil
         if trick != nil { gladUntil = clock + 0.5 }
         glad = Self.toward(glad, (cheering && cheer < 0.86) || pleased ? 1 : 0, 16, dt)
@@ -368,12 +376,11 @@ struct GhostLife: Sendable {
         let squash = max(-0.2, min(0.24, give.at))
         // Falling asleep its eyes close to a line, which then curves down and stays; no blinks there.
         let shut = max(blink * (1 - drowsy), sin(Double.pi * drowsy)) * (1 - glad)
-        let quick =
-            spinning || !sparks.isEmpty || flare > 0 || blink > 0 || looking > 0.0025
-            || !give.settled(near: 0.004) || abs(glad) > 0.01
-        let still =
-            calm && !quick && looking < 0.0004 && ripple < 0.001
-            && abs(drowsy - (mood == .asleep ? 1 : 0)) < 0.002 && lean.settled(near: 0.01)
+        let magical = spinning || !sparks.isEmpty || flare > 0
+        let looksAlive = blink > 0 || looking > 0.0025 || abs(glad) > 0.01
+        let quick = magical || looksAlive || !give.settled(near: 0.004)
+        let settled = looking < 0.0004 && ripple < 0.001 && abs(drowsy - dozing) < 0.002
+        let still = calm && !quick && settled && lean.settled(near: 0.01)
 
         var moment = GhostMoment()
         moment.pose = GhostPose(
@@ -381,7 +388,8 @@ struct GhostLife: Sendable {
             look: Pair(Self.tidy(eyes.x), Self.tidy(eyes.y)),
             shut: Self.tidy(shut), glad: Self.tidy(glad - drowsy * (1 - glad)),
             turn: round, flare: flare)
-        moment.stance.y = Self.tidy(float * 20 - hop * 190 - turned.high + squash * 210)
+        let bobbing = float * 20 - hop * 190
+        moment.stance.y = Self.tidy(bobbing - turned.high + squash * 210)
         moment.stance.lean = Self.tidy(lean.at)
         moment.stance.wide = Self.tidy(turned.wide * (1 + squash * 0.8))
         moment.stance.tall = Self.tidy(turned.tall * (1 - squash + hop * 0.04))

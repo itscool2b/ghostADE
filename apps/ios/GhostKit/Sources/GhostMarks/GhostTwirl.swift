@@ -144,7 +144,8 @@ enum GhostTwirl {
         let tilt = 46 * round
         func wide(_ at: Double) -> Double {
             let half = body(at * leftCorner).y
-            let bent = 1 - 0.06 * sin(Double.pi * at) + 0.36 * at * at * at
+            let waist = 0.06 * sin(Double.pi * at)
+            let bent = 1 - waist + 0.36 * at * at * at
             return half * bent
         }
         var points = knots.map { knot -> Pair in
