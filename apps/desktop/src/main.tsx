@@ -22,6 +22,7 @@ import { readLaunchLists } from "./lib/launchCache";
 import { acceptLegal } from "./lib/legal";
 import { leaveLinesAsTyped } from "./lib/oneLine";
 import { installProfileEvents } from "./lib/profiles";
+import { keepRingsForKeys } from "./lib/quietFocus";
 import { keepBarRoom } from "./lib/scrollBar";
 import { StreamStore } from "./lib/session";
 import { setMotionPreference, setupApi } from "./lib/setup";
@@ -42,6 +43,7 @@ keepBarRoom();
 if (!inTauri() || (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")))
   delete document.documentElement.dataset.opening;
 watchPresses();
+keepRingsForKeys();
 glideChosen();
 leaveLinesAsTyped();
 installProfileEvents();

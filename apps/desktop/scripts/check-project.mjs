@@ -81,6 +81,29 @@ const focused = (page) =>
     const active = document.activeElement;
     return active?.getAttribute("data-testid") ?? active?.tagName ?? "";
   });
+/** Whether what has focus shows a ring. */
+const ringed = (page) => page.evaluate(() => document.activeElement.matches(":focus-visible"));
+/** What cuts off the ring of what has focus, and by how much. */
+const cuts = (page) =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    const box = at.getBoundingClientRect();
+    const style = getComputedStyle(at);
+    const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+    const found = [];
+    for (let over = at.parentElement; over; over = over.parentElement) {
+      if (getComputedStyle(over).overflow === "visible") continue;
+      const room = over.getBoundingClientRect();
+      const past = Math.max(
+        room.left - box.left,
+        room.top - box.top,
+        box.right - room.right,
+        box.bottom - room.bottom,
+      );
+      if (past + reach > 0.5) found.push(`${over.className || over.tagName}: ${past + reach}px`);
+    }
+    return found;
+  });
 /** Waits until a locator matches exactly `count` elements. */
 const counts = async (locator, count, what) => {
   for (let i = 0; i < 100; i++) {
@@ -562,9 +585,21 @@ try {
         const chatPanel = page.getByTestId("project-panel");
         await chatPanel.waitFor();
         assert.equal(await words(chatPanel.locator(".overlay-head h2")), "Client portal");
-        await page.keyboard.press("Escape");
+        // A ring is for the keyboard: a press shows none, on the page or on the name after it.
+        assert.equal(await ringed(page), false, "the page opened with a press has a ring");
+        await chatPanel.getByRole("button", { name: "Close Client portal" }).click();
         await counts(chatPanel, 0, "the page closes");
         assert.equal(await focused(page), "chat-header-project", "focus goes back to the name");
+        assert.equal(await ringed(page), false, "the name has a ring after a press");
+        await page.keyboard.press("Enter");
+        await chatPanel.waitFor();
+        assert.equal(await ringed(page), true, "the page opened with a key has no ring");
+        await page.keyboard.press("Escape");
+        await counts(chatPanel, 0, "and closes on Escape");
+        assert.equal(await focused(page), "chat-header-project", "focus goes back once more");
+        assert.equal(await ringed(page), true, "the name has no ring after a key");
+        assert.deepEqual(await cuts(page), [], "the ring of the project's name is cut off");
+        await shot("chat-header-ring");
         await page.locator(".chat-header-menu summary").click();
         await page.getByTestId("chat-project-variables").click();
         await chatPanel.waitFor();

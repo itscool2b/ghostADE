@@ -2184,12 +2184,15 @@ details.setup-install-review[open] > summary::before {
   padding: 0 var(--g-space-8) 0 var(--g-space-16);
 }
 
+/* It cuts off a long title and keeps room for the focus ring of the project's name in it. */
 .chat-header-who {
   display: flex;
   flex: 1 1 auto;
   align-items: baseline;
   gap: var(--g-space-8);
   min-width: 0;
+  margin: calc(-1 * var(--g-space-4));
+  padding: var(--g-space-4);
   overflow: hidden;
   white-space: nowrap;
 }
