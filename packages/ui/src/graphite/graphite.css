@@ -298,6 +298,11 @@
   transition: border-color var(--g-dur-fast) var(--g-ease);
 }
 
+/* A search field is a field like any other: WebKit before macOS 15 draws its own box in its place. */
+:where(.g-root) :where(input[type="search"]) {
+  appearance: none;
+}
+
 :is(.g-input, .g-textarea)::placeholder {
   color: var(--g-fg-3);
   opacity: 1;
@@ -2065,6 +2070,15 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 
 .g-sheet-size:where([data-over]) {
   color: var(--g-red);
+}
+
+/*
+ * The rows of a set of choices, in a box of their own under the set's label. The fieldset is never
+ * the grid itself: WebKit before macOS 15 makes the label of one as narrow as its longest word.
+ */
+.g-choices {
+  display: grid;
+  gap: var(--g-space-8);
 }
 
 /* A choice among a few, each a card: the name, one line, and what picking it means. */

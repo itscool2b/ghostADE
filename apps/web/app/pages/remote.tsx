@@ -1854,30 +1854,34 @@ function Questions({
       {questions.map((question) => (
         <fieldset key={question.id}>
           <legend>{question.question}</legend>
-          {question.options.map((option, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
-            <label key={index} className="remote-choice">
+          <div className="g-choices">
+            {question.options.map((option, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
+              <label key={index} className="remote-choice">
+                <input
+                  type={question.multi_select ? "checkbox" : "radio"}
+                  name={`question-${question.id}`}
+                  checked={(selected[question.id] ?? []).includes(index)}
+                  onChange={() => toggle(question, index)}
+                />
+                <span>
+                  <strong>{option.label}</strong>
+                  {option.description ? <span>{option.description}</span> : null}
+                </span>
+              </label>
+            ))}
+            {question.allow_free_text ? (
               <input
-                type={question.multi_select ? "checkbox" : "radio"}
-                name={`question-${question.id}`}
-                checked={(selected[question.id] ?? []).includes(index)}
-                onChange={() => toggle(question, index)}
+                className="g-input"
+                aria-label={`Another answer to: ${question.question}`}
+                placeholder="Something else"
+                value={texts[question.id] ?? ""}
+                onChange={(event) =>
+                  setTexts({ ...texts, [question.id]: event.currentTarget.value })
+                }
               />
-              <span>
-                <strong>{option.label}</strong>
-                {option.description ? <span>{option.description}</span> : null}
-              </span>
-            </label>
-          ))}
-          {question.allow_free_text ? (
-            <input
-              className="g-input"
-              aria-label={`Another answer to: ${question.question}`}
-              placeholder="Something else"
-              value={texts[question.id] ?? ""}
-              onChange={(event) => setTexts({ ...texts, [question.id]: event.currentTarget.value })}
-            />
-          ) : null}
+            ) : null}
+          </div>
         </fieldset>
       ))}
       <div className="remote-card-actions">

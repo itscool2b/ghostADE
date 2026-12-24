@@ -48,7 +48,8 @@
 /*
  * The header draws no line; words scrolling up fade out beneath it into the pane, as the Grok Bot
  * app's toolbar does. A 16px band held at the scroller's top that takes no room, so at rest it
- * covers only the column's top padding.
+ * covers only the column's top padding. It ends in the pane's own colour, never in `transparent`,
+ * which is black: WebKitGTK before 2.46 blends the two as they are, and drew a grey band.
  */
 .chat-transcript::before {
   content: "";
@@ -58,7 +59,10 @@
   display: block;
   height: var(--g-space-16);
   margin-bottom: calc(var(--g-space-16) * -1);
-  background-image: linear-gradient(var(--ui-pane-fill), transparent);
+  background-image: linear-gradient(
+    var(--ui-pane-fill),
+    color-mix(in srgb, var(--ui-pane-fill) 1%, transparent)
+  );
   pointer-events: none;
 }
 
@@ -68,11 +72,6 @@
   gap: var(--g-space-16);
   max-width: calc(var(--g-app-column) + 32px);
   margin: 0 auto;
-  /* Centred, then snapped down to the 4px grid, so the column never lands on a half step. */
-  margin-left: max(
-    0px,
-    round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
-  );
   padding: var(--g-space-24) var(--g-space-16) var(--g-space-32);
 }
 
@@ -2397,9 +2396,9 @@ ul.chat-user-memory-changed {
  * hairline, so it holds the label's contrast in every theme; the shared keycap's darker tile
  * is for glyphs.
  */
-.chat-plan-actions .g-button-primary .g-keycap {
+.chat-plan-actions .g-button-primary:where(:not(:disabled)) .g-keycap {
   background-color: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-on-light) 45%, transparent);
   color: inherit;
 }
 
@@ -2699,11 +2698,22 @@ ul.chat-user-memory-changed {
   width: 100%;
   max-width: calc(var(--g-app-column) + 32px);
   margin: 0 auto;
-  margin-left: max(
-    0px,
-    round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
-  );
   padding: 0 var(--g-space-16) var(--g-space-16);
+}
+
+/*
+ * The column and the dock are centred, then snapped down to the 4px grid, so they never land on a
+ * half step. Only where the engine can round a share of a width: WebKit before 18.2 takes it for
+ * nothing, and the chat stood at the pane's left edge. (scrollbar-width came with the cure.)
+ */
+@supports (scrollbar-width: thin) {
+  .chat-transcript-inner,
+  .chat-dock {
+    margin-left: max(
+      0px,
+      round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
+    );
+  }
 }
 
 /*
@@ -4658,6 +4668,9 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   height: 18px;
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-control-active);
+}
+.chat-account-initial::before {
+  content: attr(data-initial);
 }
 .chat-account-ring-track {
   stroke: var(--g-line);

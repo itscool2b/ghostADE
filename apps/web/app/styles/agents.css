@@ -167,7 +167,11 @@
   padding-left: var(--side);
   transform: translateX(calc(var(--step) * var(--at) * -1));
 }
-@supports (width: round(down, 1px, 1px)) {
+/*
+ * Safari before 18.2 knows round(), and counts one inside another as nothing: the row stood half a
+ * screen to the right. It has the plain measures above, told apart by what came with 18.2.
+ */
+@supports (scrollbar-width: thin) and (width: round(down, 1px, 1px)) {
   .reel {
     --w: round(down, var(--wide), 4px);
   }

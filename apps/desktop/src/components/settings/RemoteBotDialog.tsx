@@ -463,57 +463,61 @@ export function BotDialog({
             ) : step === 1 ? (
               <fieldset className="remote-levels">
                 <legend>What it can do</legend>
-                {LEVELS.map(([value, title, words]) => (
-                  <label key={value} className="g-choice">
-                    <input
-                      type="radio"
-                      name="remote-bot-level"
-                      checked={level === value}
-                      onChange={() => setLevel(value)}
-                    />
-                    <span className="g-choice-text">
-                      <strong className="g-choice-name">{title}</strong>
-                      <span className="g-choice-line">{words}</span>
-                    </span>
-                  </label>
-                ))}
+                <div className="g-choices">
+                  {LEVELS.map(([value, title, words]) => (
+                    <label key={value} className="g-choice">
+                      <input
+                        type="radio"
+                        name="remote-bot-level"
+                        checked={level === value}
+                        onChange={() => setLevel(value)}
+                      />
+                      <span className="g-choice-text">
+                        <strong className="g-choice-name">{title}</strong>
+                        <span className="g-choice-line">{words}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             ) : (
               <>
                 <fieldset className="remote-levels">
                   <legend>What it may approve</legend>
-                  <label className="g-choice">
-                    <input
-                      type="checkbox"
-                      checked={approving}
-                      disabled={level === "read"}
-                      onChange={(event) => setApprove(event.currentTarget.checked)}
-                    />
-                    <span className="g-choice-text">
-                      <strong className="g-choice-name">Answer what agents ask</strong>
-                      <span className="g-choice-line">
-                        Permission requests (run a command, edit a file) and questions, and
-                        loosening a chat's access. Off, the bot can decline but not answer, and you
-                        answer in Ghost or on your phone. The bot reads what agents write, so with
-                        this on, what it reads could talk it into saying yes.
+                  <div className="g-choices">
+                    <label className="g-choice">
+                      <input
+                        type="checkbox"
+                        checked={approving}
+                        disabled={level === "read"}
+                        onChange={(event) => setApprove(event.currentTarget.checked)}
+                      />
+                      <span className="g-choice-text">
+                        <strong className="g-choice-name">Answer what agents ask</strong>
+                        <span className="g-choice-line">
+                          Permission requests (run a command, edit a file) and questions, and
+                          loosening a chat's access. Off, the bot can decline but not answer, and
+                          you answer in Ghost or on your phone. The bot reads what agents write, so
+                          with this on, what it reads could talk it into saying yes.
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                  <label className="g-choice">
-                    <input
-                      type="checkbox"
-                      checked={accessing}
-                      disabled={level !== "full"}
-                      onChange={(event) => setFullAccess(event.currentTarget.checked)}
-                    />
-                    <span className="g-choice-text">
-                      <strong className="g-choice-name">Full access in a chat</strong>
-                      <span className="g-choice-line">
-                        Let it switch a chat to full access, where the agent runs without asking.
-                        Full control only.
+                    </label>
+                    <label className="g-choice">
+                      <input
+                        type="checkbox"
+                        checked={accessing}
+                        disabled={level !== "full"}
+                        onChange={(event) => setFullAccess(event.currentTarget.checked)}
+                      />
+                      <span className="g-choice-text">
+                        <strong className="g-choice-name">Full access in a chat</strong>
+                        <span className="g-choice-line">
+                          Let it switch a chat to full access, where the agent runs without asking.
+                          Full control only.
+                        </span>
                       </span>
-                    </span>
-                  </label>
+                    </label>
+                  </div>
                 </fieldset>
                 <Notice tone="warning" icon={<ShieldAlert size={16} aria-hidden="true" />}>
                   A bot that can send directs your agents, and agents can edit files and run

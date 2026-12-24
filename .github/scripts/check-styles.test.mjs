@@ -316,6 +316,34 @@ for (const [name, css, expected] of [
   });
 }
 
+test("what an older WebKit cannot take fails, on the website too", async () => {
+  const { lintOlder } = await import("./check-styles.mjs");
+  const older = (css) =>
+    lintOlder(css, "x.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    older(`
+    /* color-mix(in srgb, currentColor 45%, transparent) is only written about here. */
+    .key { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
+    .row { --w: round(down, var(--wide), 4px); }
+    @supports (width: round(down, 1px, 1px)) { .row { margin-left: round(down, 12%, 4px); } }`),
+    [
+      [3, "box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)"],
+      [4, "--w: round(down, var(--wide), 4px)"],
+      [5, "margin-left: round(down, 12%, 4px)"],
+    ],
+  );
+  assert.deepEqual(
+    older(`
+    .key { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-fg-1) 45%, transparent); }
+    .key { outline: 1px solid currentColor; }
+    .dot { width: round(6 * var(--pt), 1px); }
+    @supports (scrollbar-width: thin) and (width: round(down, 1px, 1px)) {
+      @media (min-width: 600px) { .row { margin-left: round(down, 12%, 4px); } }
+    }`),
+    [],
+  );
+});
+
 test("eyebrows fail wherever they hide", async () => {
   const { lintEyebrows } = await import("./check-styles.mjs");
   const eyebrows = (text) => lintEyebrows(text, "x.css").map((found) => found.problem);

@@ -9,6 +9,10 @@ interface Fit {
 
 const fits = new WeakMap<HTMLTextAreaElement, Fit>();
 
+/** Whether the engine sizes a textarea to its words by itself (`field-sizing: content`). */
+export const fitsItself = (): boolean =>
+  typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
+
 /**
  * Sizes a textarea to its text, between `min` and `max` pixels. It is measured collapsed, which
  * would also collapse everything laid out around it for that moment: a transcript scrolled to its

@@ -290,7 +290,21 @@ Before a change that people can see is merged:
    320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
    Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
    What a press brings (a review, a refusal, a result) comes into view by itself: `bringIntoView` in
-   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`.
+   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. The windows of Linux and
+   macOS are drawn by an engine no browser check here drives. It reads the 0% in `flex: 1` as no
+   height in a column that is as high as what is in it, and Search showed no results there: such a
+   part is `flex: 1 1 auto`, and `check-layout.mjs` asks for it. On a Mac the window's own three
+   buttons lie over the page at its top left and take every press there; the same check lays them
+   over each view and lets nothing stand under them. Nor does it let anything lie below the
+   window's foot: the window's own page never scrolls, so a pointer cannot get there. After a large
+   change, look at those two windows as well ("Looking at it from Windows" under Linux, and under
+   macOS, below), and at the engines of older Macs and iPhones ("Older engines", below).
+   A page is drawn before its answers are here. What Settings is opened at is held in view while
+   the page fills in (`lib/keepInView.ts`). A fixture answers at once and shows nothing of it; the
+   development build's window does: its page's own `layout-shift` entries, read over DevTools while
+   each view opens, name every part that jumped. A line that comes or goes while a program starts lies on
+   its terminal, not above it: above it the terminal changes size, the program is told, and a shell
+   writes its prompt again.
 7. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
    are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
@@ -311,7 +325,10 @@ Before a change that people can see is merged:
    never offers what was found for other words: what was found carries the question it answers, and
    until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
    the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
-   makes it blink.
+   makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
+   appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
+   corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
+   a box of paths, arguments or commands says `spellCheck={false}` itself.
 10. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
     nothing dense fades over something dense. A list whose rows come and go stands beside a
     `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What is moved
@@ -589,6 +606,12 @@ process has the same name. Stop the PID you started. A plain `cargo build` or `c
 and shows an empty window when none runs), so build with the Tauri command again before starting
 it.
 
+**Looking at it from Windows.** WSL opens the same build on a screen of its own:
+`Xvfb :77 -screen 0 1440x900x24`, then `DISPLAY=:77 GDK_BACKEND=x11 GHOST_DATA_DIR=<a new folder>
+target/debug/ghost`, and `import -window root` pictures it. Without `GDK_BACKEND=x11` it opens on the
+person's own desktop. A preview surface needs no Rust: a small GTK window with a `WebKit2.WebView`
+(`python3`, `gi`, WebKit2 4.1) draws a built copy of the fixtures in the engine the window has.
+
 On NVIDIA's driver under Wayland the window used to close as soon as it opened ("Error 71
 (Protocol error) dispatching to Wayland display"): the driver puts the window's surface under
 explicit sync once WebKitGTK's GPU renderer draws to it, and GTK 3 then commits a frame without an
@@ -740,6 +763,44 @@ it with the installed app (`LaunchOptions::webview_data_dir` has no effect there
 nothing in web storage except the stress view's frame log, so this is harmless today. Anything
 that starts keeping state in web storage changes that. `host-upgrade` covers Windows and Linux.
 On macOS, copy `/Applications/Ghost.app` aside before replacing it.
+
+**Looking at it without a Mac.** `check.yml` with `os=macos` and `smoke=chat` builds the app on
+GitHub's Mac. On a tag of its own its smoke step can be a script that opens the build with a data
+folder, presses keys and photographs the window (`screencapture -x -o -l <window number>`), and
+the pictures come back with the run's evidence. Those Macs have "reduce transparency" on, so the
+window is opaque in dark too, until the script turns it off: `defaults write
+com.apple.universalaccess reduceTransparency -bool false`, as the person and with `sudo` on the
+file, then `killall cfprefsd`. In a browser check Playwright's WebKit calls itself a Mac, so the
+page there has a Mac's sizes too (`:root[data-os="macos"]`).
+
+## Older engines
+
+The app runs from macOS 13.3 on and draws in the system's own WebKit: 16.4 on the oldest of them,
+17 on macOS 14. The website and the remote page are read on iPhones as old. The browser checks drive
+none of those, and what the newest engines take for granted broke there: opening a plan ended the
+page, New chat was blank, and a chat stood at the window's left edge.
+
+- **A mix of `currentColor`** in a shadow, a gradient or `color` ends the whole page in 16.4. Mix the
+  ink's own token instead. The style gate refuses it everywhere.
+- **`round()`** of a share of a width comes to nothing before 18.2, and in 16.4 so do a share of the
+  window's height and a `round()` inside another. The plain measure stands first, and the rounded
+  one beside it inside `@supports (scrollbar-width: thin)`, which came with 18.2 (on the website
+  also `and (width: round(down, 1px, 1px))`: an older Firefox knows the one and not the other). A
+  multiple of a plain length is right in all of them. The style gate asks for this too.
+- **The label of a set** (`legend`) is as narrow as its longest word where the `fieldset` is a grid,
+  up to 17, and there no WebKit lets it float. The set stays a block and its rows stand in
+  `.g-choices`; `check-layout.mjs` asks.
+- **`field-sizing`** came with 26. A message box measures itself without it (`lib/fitTextarea.ts`).
+- **`document.fonts.check`** says yes in every WebKit to a face that is still loading, if something
+  on the page asked for it first. What measures letters waits for `document.fonts.load`.
+
+**Trying one.** An older Playwright brings its own WebKit and drives it on Windows and Linux: 1.33
+has 16.4, 1.44 has 17.4, 1.48 has 18.0, 1.50 has 18.2, 1.55 has 26.0. Install each in a folder of its
+own with `PLAYWRIGHT_BROWSERS_PATH` beside it, and open a built copy of the fixtures in it, built for
+`safari16.4` as the app itself is (`WEBKIT_TARGET` in `apps/desktop/vite.config.ts`): what the
+development server sends is too new for them. Closing the browser may never return there, and a
+picture of a whole page can leave out parts that are moved (17.4, 18.2), so picture one part. What
+they do not have is a Mac's window and its typefaces.
 
 ## Verification
 

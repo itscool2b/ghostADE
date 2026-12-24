@@ -366,11 +366,6 @@
 }
 
 /* What a link can do and may approve: a card a choice, one under another. */
-.remote-levels {
-  display: grid;
-  gap: var(--g-space-8);
-}
-
 /* Something to copy: one line, selected whole on focus, with Copy beside it. */
 .remote-copy {
   display: flex;

@@ -40,6 +40,7 @@ import { WorktreeChoice } from "../../lib/chat/worktreeChoice";
 import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { type StagingTransport, stagingApi } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
+import { fitsItself, fitTextarea } from "../../lib/fitTextarea";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { sameFolder } from "../../lib/gitWorkspace";
@@ -467,6 +468,12 @@ export function NewChat({
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
   }, []);
+  // The box grows with its words, up to 240px (new-chat.css). Where the engine cannot do that by
+  // itself, as WebKit before macOS 26, it is sized here.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The words change its height after React commits them.
+  useLayoutEffect(() => {
+    if (messageBox.current && !fitsItself()) fitTextarea(messageBox.current, 64, 240);
+  }, [message, terminalMode]);
   // In the tour an example writes itself into an empty box, and goes again with the tour if it was
   // left as it is. From the first letter you type the words are yours.
   const example = useRef<string | null>(null);

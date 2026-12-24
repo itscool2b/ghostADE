@@ -941,6 +941,64 @@ export function lintUndefined(css, file, defined) {
   return found;
 }
 
+/*
+ * What an older WebKit cannot take, kept out of every sheet. The app runs from macOS 13.3, whose
+ * WebKit is 16.4, and the website is read on iPhones as old (docs/developing-in-ghost.md, "Older
+ * engines"). Neither shows in the engines the checks run in:
+ *
+ * - a mix of `currentColor` ends the whole page there, in a shadow, in a gradient and in `color`
+ *   itself (a plan's answer had one round its key); the ink's own token is mixed instead;
+ * - `round()` of a share of a width, of the window's height or of another `round()` comes to
+ *   nothing, or to minus thirty million pixels, up to 18.1 (New chat was blank, a chat stood at the
+ *   window's edge). It stands in `@supports (scrollbar-width: thin)`, which came with 18.2, beside
+ *   a plain measure for the rest. A multiple of a plain length (the site's --pt) is rounded right.
+ */
+const MIXED_INK = /color-mix\([^;{}]*\bcurrentcolor\b/i;
+const ROUNDED = /\bround\((?!\s*[\d.]+\s*\*\s*var\(--pt\)\s*,)/i;
+const SINCE_18_2 = /^@supports[^{]*\(\s*scrollbar-width\s*:\s*thin\s*\)/i;
+
+/** The declarations of one stylesheet that an older WebKit cannot take. */
+export function lintOlder(css, file) {
+  const text = stripComments(css);
+  const blocks = blocksOf(text);
+  const found = [];
+  for (const { 0: declaration, index } of text.matchAll(
+    /(?<=[{;]\s*)-{0,2}[a-zA-Z][\w-]*\s*:\s*[^;{}]+(?=[;}])/g,
+  )) {
+    const guarded = () =>
+      blocks.some(
+        ({ open, close, prelude }) => open < index && index < close && SINCE_18_2.test(prelude),
+      );
+    const problems = [
+      ...(MIXED_INK.test(declaration)
+        ? ["a mix of currentColor ends the page in WebKit 16.4"]
+        : []),
+      ...(ROUNDED.test(declaration) && !guarded()
+        ? ["round() outside @supports (scrollbar-width: thin) is nothing before WebKit 18.2"]
+        : []),
+    ];
+    for (const problem of problems)
+      found.push({
+        file,
+        line: text.slice(0, index).split("\n").length,
+        declaration: declaration.replace(/\s+/g, " ").trim(),
+        problem,
+      });
+  }
+  return found;
+}
+
+/** The same in the app, the website and the shared styles. */
+export function lintOlderIn(root) {
+  return ["apps/desktop/src", "apps/web/app", "packages/ui/src"]
+    .map((folder) => resolve(root, folder))
+    .filter((folder) => existsSync(folder))
+    .flatMap((folder) => stylesheets(folder))
+    .flatMap((path) =>
+      lintOlder(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
+    );
+}
+
 /** Every reference to an undefined custom property in the app, the website and the shared styles. */
 export function lintUndefinedIn(root) {
   const files = ["apps/desktop/src", "apps/web/app", "packages/ui/src"]
@@ -1019,6 +1077,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${sent.length} part(s) move without \`send\` (apps/desktop/src/lib/send.ts). Chromium can leave a part it moved twice, with a dialog open in between, dead to the pointer and the keyboard: call send(part, frames, timing).`,
+      );
+      process.exitCode = 1;
+    }
+    const older = lintOlderIn(root);
+    if (older.length === 0) {
+      console.log("Nothing in the sheets breaks the oldest WebKit the app and the website run in.");
+    } else {
+      for (const { file, line, declaration, problem } of older) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, and give round() a plain measure beside it (docs/developing-in-ghost.md, "Older engines").`,
       );
       process.exitCode = 1;
     }

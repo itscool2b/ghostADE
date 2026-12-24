@@ -155,22 +155,24 @@ export function ReviewDialog({
         {choose ? (
           <fieldset className="instructions-choices">
             <legend className="instructions-lead">{choose.sentence}</legend>
-            {choose.choices.map((option) => (
-              <label key={option.id} className="g-choice">
-                <input
-                  type="radio"
-                  name={choiceName}
-                  value={option.id}
-                  checked={choice === option.id}
-                  disabled={busy}
-                  onChange={() => setChoice(option.id)}
-                />
-                <span className="g-choice-text">
-                  <strong className="g-choice-name">{option.label}</strong>
-                  {option.detail ? <span className="g-choice-line">{option.detail}</span> : null}
-                </span>
-              </label>
-            ))}
+            <div className="g-choices">
+              {choose.choices.map((option) => (
+                <label key={option.id} className="g-choice">
+                  <input
+                    type="radio"
+                    name={choiceName}
+                    value={option.id}
+                    checked={choice === option.id}
+                    disabled={busy}
+                    onChange={() => setChoice(option.id)}
+                  />
+                  <span className="g-choice-text">
+                    <strong className="g-choice-name">{option.label}</strong>
+                    {option.detail ? <span className="g-choice-line">{option.detail}</span> : null}
+                  </span>
+                </label>
+              ))}
+            </div>
           </fieldset>
         ) : null}
         {review ? (
@@ -217,24 +219,26 @@ export function ReviewDialog({
             {review.optional_removals.length > 0 ? (
               <fieldset className="instructions-removals">
                 <legend>Remove, with a backup</legend>
-                {review.optional_removals.map((key) => (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      checked={remove.includes(key)}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const on = event.currentTarget.checked;
-                        setRemove((list) =>
-                          on ? [...list, key] : list.filter((item) => item !== key),
-                        );
-                      }}
-                    />
-                    <span className="settings-mono">
-                      {(snapshot && fileByKey(snapshot, key)?.path) ?? key}
-                    </span>
-                  </label>
-                ))}
+                <div className="g-choices">
+                  {review.optional_removals.map((key) => (
+                    <label key={key}>
+                      <input
+                        type="checkbox"
+                        checked={remove.includes(key)}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const on = event.currentTarget.checked;
+                          setRemove((list) =>
+                            on ? [...list, key] : list.filter((item) => item !== key),
+                          );
+                        }}
+                      />
+                      <span className="settings-mono">
+                        {(snapshot && fileByKey(snapshot, key)?.path) ?? key}
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             ) : null}
             {review.notes.map((note) => (

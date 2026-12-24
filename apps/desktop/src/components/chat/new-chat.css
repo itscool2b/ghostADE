@@ -20,11 +20,19 @@
   margin: 0 auto;
   /*
    * Anchored, not centred: opening a disclosure grows the page downward and the card stays put.
-   * The top offset snaps to the spacing grid at each window height.
    */
-  padding: max(var(--g-space-40), round(down, 22vh, var(--g-space-4))) var(--g-space-24)
-    var(--g-space-64);
+  padding: max(var(--g-space-40), 22vh) var(--g-space-24) var(--g-space-64);
   overflow-y: auto;
+}
+
+/*
+ * The top offset snaps to the spacing grid at each window height. (Not in the oldest WebKit the app
+ * opens in, macOS 13.3's, which put the page far above the window for it.)
+ */
+@supports (scrollbar-width: thin) {
+  .new-chat {
+    padding-top: max(var(--g-space-40), round(down, 22vh, var(--g-space-4)));
+  }
 }
 
 /* ---------------------------------------------------------------------------- hero */
@@ -53,9 +61,13 @@
   view-transition-name: ghost-mark;
 }
 
-/* One line at display size, in a statement's cut and weight: "New chat" in ink, where it starts in
-   grey. */
+/*
+ * One line at display size, in a statement's cut and weight: "New chat" in ink, where it starts in
+ * grey. It is as wide as the page. As wide as its words, it was a hair too narrow for them in
+ * macOS 15's WebKit, and "New chat" stood in two lines.
+ */
 .new-chat-title {
+  align-self: stretch;
   margin: 0;
   color: var(--g-fg-1);
   font-family: var(--g-display);

@@ -1001,8 +1001,7 @@ html:has(.remote) {
 }
 
 .remote-card-form fieldset {
-  display: grid;
-  gap: 8px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;

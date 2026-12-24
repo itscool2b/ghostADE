@@ -250,6 +250,16 @@ try {
         "keeping the override is the default",
       );
       await audit("conflict-review");
+      // The set's label lies in its card. (WebKit lays it across the edge when the set is a grid.)
+      const label = await page
+        .getByText("Remove, with a backup", { exact: true })
+        .evaluate((element) => {
+          const [line, card] = [element, element.closest("fieldset")].map((one) =>
+            one.getBoundingClientRect(),
+          );
+          return [line.top - card.top, line.left - card.left].map(Math.round);
+        });
+      assert.deepEqual(label, [12, 16], "the label of what can be removed lies in its card");
       await page.getByRole("checkbox", { name: "AGENTS.override.md" }).check();
       await page.locator('[data-action="remove"]').waitFor();
       await page.getByRole("button", { name: "Apply", exact: true }).click();
