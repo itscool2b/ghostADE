@@ -1230,10 +1230,11 @@
 /*
  * A line that says something is still coming. Nearly everything is there within a frame or two, and
  * a word that stands for that long is a flash: it keeps its place and is drawn once the wait is long
- * enough to wonder about. A wait and no motion, so it is the same with reduced motion.
+ * enough to wonder about. A wait and no motion, so it is the same with reduced motion, and it wins
+ * over the way its place arrives in otherwise (a notice drifts in, a plan rises in its dock).
  */
 .g-slow {
-  animation: g-slow var(--g-dur-fast) var(--g-wait) backwards;
+  animation: g-slow var(--g-dur-fast) var(--g-wait) backwards !important;
 }
 
 @keyframes g-slow {

@@ -1375,7 +1375,8 @@ html:has(.remote) {
 
 @media (min-width: 640px) {
   .remote-dialog {
-    --sheet-from: translateY(16px) scale(0.98);
+    /* No scale: under one, WebKit draws the held answers short of the sheet's foot by the same share. */
+    --sheet-from: translateY(16px);
     --sheet-faint: 0;
     --sheet-foot: 20px;
     margin: auto;

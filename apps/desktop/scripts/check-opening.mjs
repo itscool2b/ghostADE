@@ -6,8 +6,9 @@
  * database's own lists take their place without the rows that stay moving. With nothing kept the
  * sidebar draws placeholders, but never for a list that answers at once; a wait long enough to
  * notice is named in one quiet line, never as an error; a real fault stays an error with Retry.
- * The first chat that is opened after it (`?preview=tour&late`) is whole from its first frame.
- * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit]
+ * The first chat that is opened after it (`?preview=tour&late`) is whole from its first frame, and so
+ * is every dialog and every page over the window, which hold their place from then on.
+ * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit] [--only dialogs]
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -21,7 +22,11 @@ import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: {
+    server: { type: "string" },
+    engines: { type: "string", default: "chromium,webkit" },
+    only: { type: "string" },
+  },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/opening-browser");
@@ -102,9 +107,216 @@ async function firstChatIsWhole(page, what) {
   assert.equal(slow.at(-1).says, "", what("nor once it is open"));
 }
 
+/**
+ * Keeps, from before the page's own scripts run, how the dialog or the page over the window stood in
+ * every frame as it was painted, and every way a dialog was sent to another height.
+ */
+function recorded() {
+  window.__frames = [];
+  window.__ways = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    if (this.localName === "dialog") window.__ways.push(frames.map(({ height }) => height));
+    return animate.call(this, frames, options);
+  };
+  const opened = () => document.querySelector("dialog[open], .overlay-panel");
+  let now = 0;
+  // Counted from when it was put in: a busy machine draws its first frame of it a good deal later.
+  let first = 0;
+  const came = new MutationObserver(() => {
+    if (!opened()) return;
+    first = performance.now();
+    came.disconnect();
+  });
+  came.observe(document, {
+    attributes: true,
+    attributeFilter: ["open"],
+    childList: true,
+    subtree: true,
+  });
+  const read = () => {
+    const node = opened();
+    if (!node) return;
+    const foot = node.querySelector(".g-dialog-actions, footer");
+    const edge = (part) => part.getBoundingClientRect().bottom;
+    window.__frames.push({
+      after: Math.round(now - first),
+      drawn: node.closest("[data-waits]") === null,
+      top: node.offsetTop,
+      height: node.offsetHeight,
+      // How far the held answers are from the dialog's edge.
+      gap: foot && node.localName === "dialog" ? Math.abs(Math.round(edge(node) - edge(foot))) : 0,
+      holds: node.querySelectorAll("*").length,
+      says: [...node.querySelectorAll(".g-slow")]
+        .filter((line) => getComputedStyle(line).opacity !== "0")
+        .map((line) => line.textContent.trim())
+        .join(" "),
+    });
+  };
+  // The last word before a frame is painted: the page's own ResizeObservers answer in the first round
+  // of a frame, and a part laid out deeper than theirs is asked about in the second.
+  const shallow = document.createElement("div");
+  shallow.style.cssText = "position: fixed; width: 1px; height: 0; visibility: hidden";
+  let deep = shallow;
+  for (let level = 0; level < 24; level += 1) {
+    deep.append(document.createElement("div"));
+    deep = deep.firstChild;
+  }
+  const change = (part) => {
+    part.style.width = part.style.width === "1px" ? "2px" : "1px";
+  };
+  new ResizeObserver(() => change(deep)).observe(shallow);
+  new ResizeObserver(read).observe(deep);
+  const look = (time) => {
+    now = time;
+    if (!shallow.isConnected) document.documentElement.append(shallow);
+    change(shallow);
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
+
+/**
+ * A dialog and a page over the window are drawn once, with what they open with, and hold their top
+ * from then on. An answer that takes longer is said to be coming, and the dialog's foot glides to
+ * where it needs to be, its answers with it. (Git workspace opened 184px high in the middle of the
+ * window and jumped to 622 half a second later, its title and its close button 219px higher.)
+ */
+async function dialogsHoldTheirPlace(browser, what) {
+  const fork = (page) => page.getByRole("button", { name: "Fork", exact: true }).first().click();
+  const cases = {
+    "Git workspace": { at: "preview=git" },
+    "Project tools": { at: "preview=project-tools" },
+    "Delete all Ghost data": { at: "preview=delete-data-worktrees" },
+    "a project's page": { at: "preview=project" },
+    "a project's variables": { at: "preview=project&tab=variables" },
+    Fork: { at: "preview=settled", open: fork },
+  };
+  const opened = async ({ at, open }, late, ms) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: "light",
+    });
+    const page = await context.newPage();
+    patience(page, 12000);
+    await page.addInitScript(recorded);
+    await page.goto(`${url}/?${at}&late${late}`);
+    await open?.(page);
+    await page.waitForFunction((ms) => (window.__frames.at(-1)?.after ?? 0) > ms, ms);
+    const seen = await page.evaluate(() => ({ frames: window.__frames, ways: window.__ways }));
+    return { page, context, ways: seen.ways, drawn: seen.frames.filter(({ drawn }) => drawn) };
+  };
+  await Promise.all(
+    Object.entries(cases).map(async ([name, one]) => {
+      const { context, drawn, ways } = await opened(one, "", 700);
+      for (const { after, ...frame } of drawn) {
+        const { after: _, ...first } = drawn[0];
+        assert.deepEqual(
+          frame,
+          first,
+          what(`${name} stands still, ${after} ms after it was asked for`),
+        );
+      }
+      assert.equal(drawn[0].says, "", what(`${name} says nothing of answers that come at once`));
+      assert.equal(drawn[0].gap, 0, what(`${name} has its answers on its edge`));
+      assert.deepEqual(ways, [], what(`${name} opens at its height`));
+      await context.close();
+    }),
+  );
+  await Promise.all(
+    ["Git workspace", "Delete all Ghost data", "Fork"].map(async (name) => {
+      const { context, drawn, ways, page } = await opened(cases[name], "=900", 1700);
+      const [first, last] = [drawn[0], drawn.at(-1)];
+      assert.ok(first.height < last.height, what(`${name} is drawn before a slow answer`));
+      assert.deepEqual(
+        [...new Set(drawn.map(({ top }) => top))],
+        [first.top],
+        what(`${name} holds its top`),
+      );
+      const said = drawn.find(({ says }) => says)?.after;
+      assert.ok(said >= 250, what(`${name} says that it waits once it is slow, not at ${said} ms`));
+      assert.equal(last.says, "", what(`${name} no longer says so`));
+      assert.deepEqual(
+        ways,
+        [[`${first.height}px`, `${last.height}px`]],
+        what(`${name} glides to its height, once`),
+      );
+      const heights = drawn.map(({ height }) => height);
+      assert.deepEqual(
+        heights,
+        heights.toSorted((a, b) => a - b),
+        what(`${name} only grows`),
+      );
+      assert.equal(last.gap, 0, what(`${name} has its answers on its edge in the end`));
+      assert.deepEqual(
+        await page
+          .locator("dialog[open]")
+          .evaluate((node) => [node.style.height, node.style.willChange, node.dataset.gliding]),
+        ["", "", undefined],
+        what(`${name} leaves nothing of the way behind`),
+      );
+      await context.close();
+    }),
+  );
+  // One in the middle of the window: what comes under its rows moves nothing above it, until there
+  // is no more room under it, and a step that is short for a moment does not make it dip.
+  const { context, page, drawn } = await opened(
+    { at: "preview=chat-dialogs&dialog=export" },
+    "",
+    400,
+  );
+  const [{ top, height }] = drawn;
+  assert.equal(Math.round(top + height / 2), 450, what("a dialog opens in the middle"));
+  const after = (step) =>
+    page.evaluate(
+      ([step, ms]) =>
+        new Promise((done) => {
+          const body = document.querySelector("dialog[open] .g-dialog-body");
+          const block = document.querySelector("[data-block]") ?? document.createElement("div");
+          block.setAttribute("data-block", "");
+          const set = (height) => {
+            block.style.height = `${height}px`;
+            if (!block.isConnected) body.prepend(block);
+          };
+          window.__frames.length = 0;
+          set(step[0]);
+          if (step[1] !== undefined) setTimeout(set, 30, step[1]);
+          setTimeout(() => done([...window.__frames]), ms);
+        }),
+      [step, 700],
+    );
+  const grown = await after([200]);
+  assert.deepEqual(
+    [new Set(grown.map((one) => one.top)).size, grown.at(-1).top, grown.at(-1).height],
+    [1, top, height + 200],
+    what("a dialog that grows holds its top"),
+  );
+  const short = await after([0, 200]);
+  assert.deepEqual(
+    [...new Set(short.map((one) => one.height))],
+    [height + 200],
+    what("a step that is short for a moment moves nothing"),
+  );
+  const high = (await after([500])).at(-1);
+  assert.deepEqual(
+    [high.top, high.top + high.height],
+    [900 - 16 - high.height, 900 - 16],
+    what("a dialog goes up once there is no more room under it"),
+  );
+  await page.setViewportSize({ width: 960, height: 640 });
+  const small = await after([0]);
+  assert.ok(
+    small.at(-1).top >= 16 && small.at(-1).top + small.at(-1).height <= 640 - 16,
+    what("a dialog stays inside a window that becomes smaller"),
+  );
+  await context.close();
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
   try {
+    await dialogsHoldTheirPlace(browser, (text) => `${engine}: ${text}`);
+    if (values.only === "dialogs") return;
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
         viewport: { width: 1440, height: 900 },
@@ -267,7 +479,7 @@ async function inspect(engine, launcher) {
     assert.equal(settle, "0s", "no fade with reduced motion");
     await still.close();
     console.log(
-      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault, and the first chat whole`,
+      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault, the first chat whole, and dialogs whole and in their place`,
     );
   } finally {
     await browser.close();

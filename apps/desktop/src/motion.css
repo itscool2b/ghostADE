@@ -86,9 +86,11 @@
   animation: none;
 }
 
+/* It rises and does not grow: under a scale, WebKit draws a held foot (`position: sticky`) short of
+   its edge by the same share, so the answers slid 20px down into their place as it opened. */
 @keyframes ui-dialog-in {
   from {
-    transform: translateY(var(--g-space-16)) scale(0.96);
+    transform: translateY(var(--g-space-16));
   }
 }
 

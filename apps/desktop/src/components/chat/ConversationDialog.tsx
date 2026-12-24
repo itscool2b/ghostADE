@@ -189,6 +189,7 @@ export function ConversationDialog({
     !completed &&
     (intent.type === "history" || (busy && !preview && !editable && !error));
   const slow = useLasting(busy);
+  const bare = busy && !listed && !editable && !preview;
   /** The prompt is what this step is for: the keyboard starts at its end. */
   const toItsEnd = useCallback((node: HTMLTextAreaElement | null) => {
     node?.focus();
@@ -224,11 +225,8 @@ export function ConversationDialog({
       }}
     >
       {/* Said to a reader wherever it lasts; seen where the dialog has nothing else to show. */}
-      <p
-        className={busy && !listed && !editable && !preview ? "conversation-notice" : "sr-only"}
-        role="status"
-      >
-        {slow ? "Preparing…" : null}
+      <p className={bare ? "conversation-notice g-slow" : "sr-only"} role="status">
+        {bare || slow ? "Preparing…" : null}
       </p>
       {error ? (
         <div className="conversation-notice">
