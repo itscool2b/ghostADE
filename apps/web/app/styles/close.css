@@ -107,6 +107,21 @@
   }
 }
 
+/* High contrast has no blue: a line is the horizon there, and what is under it is not to be seen. */
+@media (forced-colors: active) {
+  .close-field {
+    border-top: 1px solid;
+  }
+  .crowd {
+    clip-path: inset(-100vh -100vw 0);
+  }
+  /* The ground it puts behind each line would cut the one above it. */
+  .close-title {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
+
 /* Every installer, in white on the field. */
 .close .expand {
   margin-top: var(--sp-3);
