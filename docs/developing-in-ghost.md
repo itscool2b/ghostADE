@@ -312,6 +312,11 @@ Before a change that people can see is merged:
    What only the network knows stands last, with nothing under it. A chat's words wait the same way
    for the pictures and files that stand over them, and a sent picture's place has its shape before
    the picture is here (`ChatImage.width` and `height`).
+   In a chat a row that changes its height needs nothing for this: `VirtualRows.tsx` watches every row
+   that is mounted and places the others in the same frame, and where a row glides open or shut the 8px
+   under it glide too (`data-reveal`). At most 40 rows of a stretch glide, and the rest are there at
+   once: rows without a height would all count as in view, and a thousand of them would be mounted.
+   `check-chat.mjs` asks it of every frame (`rowsGoAlong`).
    Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
    grew past its pane its words went to the left, away from their message box. A scroller whose bar
    may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
