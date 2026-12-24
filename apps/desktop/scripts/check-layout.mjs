@@ -31,7 +31,8 @@
  *    scroll where its parts reach over its own padding, and whatever takes the focus in it moves all
  *    of it to the side. `overflow: clip` never scrolls.
  * 12. A balanced text with boxes among its words (a button, a chip, a word that comes in by itself):
- *    WebKit 18 gives it a line too many until something lays it out again, so the page jumps.
+ *    WebKit 18 gives it a line too many until something lays it out again, so the page jumps. Where
+ *    an engine draws it right (it knows `field-sizing`), --g-balance divides such a text as well.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -693,7 +694,8 @@ function probe({ strictGrid = false } = {}) {
       if (/^(inline|contents)$/.test(display) && !replaced.test(child.tagName)) return among(child);
       return display.startsWith("inline") ? [child] : [];
     });
-  for (const element of document.body.querySelectorAll("*")) {
+  const drawnRight = CSS.supports("field-sizing", "content");
+  for (const element of drawnRight ? [] : document.body.querySelectorAll("*")) {
     const { textWrap, display } = getComputedStyle(element);
     if (!/balance/.test(textWrap) || !/^(block|inline-block|list-item)$/.test(display)) continue;
     if (hidden(element)) continue;
