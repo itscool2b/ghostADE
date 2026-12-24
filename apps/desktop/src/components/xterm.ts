@@ -37,7 +37,7 @@ type XtermModules = {
 };
 let modules: Promise<XtermModules> | null = null;
 
-/** How long a terminal waits for what it draws with. After that it opens with what there is. */
+/** How long a terminal waits for what it draws with. After that it opens and measures again later. */
 const FONT_PATIENCE_MS = 1000;
 
 /** The font a terminal of `variant` draws with now, in Ghost's own stack when it is Ghost's. */
@@ -46,12 +46,17 @@ function fontOf(variant: TerminalVariant): TerminalFontOptions {
   return terminalFonts.resolve(variant, own || '"Geist Mono Variable", monospace');
 }
 
-/** The faces of `font` that are still on their way, as a promise; `null` when all are here. */
+/**
+ * The faces of `font` that are still on their way, as a promise; `null` when all are here. A
+ * WebKit says a face is here as soon as anything on the page has asked for it, so while any face
+ * is loading its word is not enough: `load` answers once these are here, at once where they are.
+ */
 function awaited({ fontSize, fontFamily }: TerminalFontOptions): Promise<unknown> | null {
   const faces = document.fonts as FontFaceSet | undefined;
   const face = `${fontSize}px ${fontFamily}`;
   try {
-    return !faces || faces.check(face) ? null : faces.load(face).catch(() => {});
+    const here = !faces || (faces.status === "loaded" && faces.check(face));
+    return here ? null : faces.load(face).catch(() => {});
   } catch {
     // A name the engine cannot read as a font: xterm falls back as it always did.
     return null;
@@ -211,6 +216,15 @@ export function createXterm(
     fitView();
   };
   const unsubscribeFont = terminalFonts.subscribe(refont);
+  // A face that took longer than the terminal waited: its cells are measured again as it comes, and
+  // what was drawn in another's letters is drawn anew. xterm measures when the family changes.
+  void awaited(font)?.then(() => {
+    if (disposed || !sameFont(font, fontOf(variant))) return;
+    term.options.fontFamily = `${font.fontFamily}, monospace`;
+    term.options.fontFamily = font.fontFamily;
+    term.clearTextureAtlas();
+    fitView();
+  });
   const fitView = () => {
     const dimensions = fitAddon.proposeDimensions();
     if (!dimensions || dimensions.cols < 2 || dimensions.rows < 1) return;

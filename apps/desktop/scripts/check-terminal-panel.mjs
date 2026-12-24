@@ -5,8 +5,9 @@
  * It checks that nothing is reviewed or reserved until the person asks; that Ctrl+` opens the
  * panel with one reviewed shell in the chat's folder and focus in it, typing reaches that shell,
  * and Ctrl+` from inside the shell hides the panel without stopping it and returns focus to the
- * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, and
- * that the line saying it starts takes no height from it; that the header menu and the command palette offer the same toggle; that New terminal
+ * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, that
+ * it is measured again where the face comes later still, and that the line saying it starts takes
+ * no height from it; that the header menu and the command palette offer the same toggle; that New terminal
  * and the shell menu add numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
  * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
@@ -283,26 +284,45 @@ async function inspect(engine, launcher) {
     );
     await audit(page, "starting", engine, scans);
 
-    // Ghost's code face comes late, as in a chat that has shown no code yet: the terminal waits for
-    // it, so its cells are the face's own and the first shell is as wide as the next.
-    const late = await context.newPage();
-    patience(late, 12000);
-    late.on("pageerror", (error) => errors.push(error.message));
-    let held = 0;
-    await late.route(/geist-mono/, async (route) => {
-      held++;
-      await new Promise((done) => setTimeout(done, 500));
-      await route.continue();
-    });
-    await late.goto(`${url}/?preview=terminal-panel&tabs=1`);
-    await shows(late, "sidebar-scan>");
-    await late.getByTestId("terminal-panel-new").click();
-    await tabs(late).nth(1).waitFor();
-    await late.waitForFunction(() => window.terminalPanelFixture.sizes().length > 1);
-    const [narrow, ...next] = await sizes(late);
-    assert.ok(held > 0, `${engine}: the face was not held back`);
-    assert.deepEqual(next, [narrow], `${engine}: measured before its face was there`);
-    await late.close();
+    // Ghost's code face comes late, as in a chat that has shown no code yet: the terminal waits a
+    // second for it, and measures again where it comes later still. So the first shell is as wide as
+    // the next, which opens with the face there.
+    for (const delay of [500, 1800]) {
+      const late = await context.newPage();
+      patience(late, 12000);
+      late.on("pageerror", (error) => errors.push(error.message));
+      let held = 0;
+      await late.route(/geist-mono/, async (route) => {
+        held++;
+        await new Promise((done) => setTimeout(done, delay));
+        await route.continue();
+      });
+      await late.goto(`${url}/?preview=terminal-panel&tabs=1`);
+      await shows(late, "sidebar-scan>");
+      // Not `fonts.check`: a WebKit says yes to a face that is still loading.
+      await late.waitForFunction(() =>
+        [...document.fonts].some(
+          (face) => /Geist Mono/.test(face.family) && face.status === "loaded",
+        ),
+      );
+      await sizes(late);
+      await late.getByTestId("terminal-panel-new").click();
+      await tabs(late).nth(1).waitFor();
+      await late.waitForFunction(
+        () =>
+          window.terminalPanelFixture.sizes().filter((size) => size.startsWith("start:")).length >
+          1,
+      );
+      const all = await sizes(late);
+      const next = all.findLastIndex((size) => size.startsWith("start:"));
+      assert.ok(held > 0, `${engine}: the face was not held back`);
+      assert.equal(
+        all[next - 1].split(":")[1],
+        all[next].split(":")[1],
+        `${engine}, ${delay} ms late: measured in another face's letters: ${all}`,
+      );
+      await late.close();
+    }
 
     // After a restart the panel offers back what the chat had open, by shell and name, and
     // starts nothing until Resume; Not now forgets it. Output from then is not kept.
