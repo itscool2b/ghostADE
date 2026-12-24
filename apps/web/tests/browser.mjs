@@ -57,6 +57,7 @@ import {
   handoffTurns,
   libraryPlays,
   libraryRests,
+  scenesAsPrinted,
   scenesRest,
   trustPlays,
   windowPlays,
@@ -688,6 +689,15 @@ async function still({ open, base, name }) {
   // The stored value is left as it was: the site keeps no appearance of its own.
   assert.equal(await page.evaluate(() => localStorage.getItem("auracode-appearance")), "dark");
   assert.deepEqual(failures, []);
+
+  // Beside the page as it was printed, every scene says the same.
+  const small = { viewport: { width: 1142, height: 900 }, reducedMotion: "reduce" };
+  const awake = await open(small);
+  const printed = await open({ ...small, javaScriptEnabled: false });
+  await Promise.all([awake, printed].map((each) => each.page.goto(base)));
+  await ready(awake.page);
+  await scenesAsPrinted(awake.page, printed.page);
+  assert.deepEqual([...awake.failures, ...printed.failures], []);
 }
 
 /** The home page on phones: the same, one thing under another, with its menu. */
@@ -1209,6 +1219,66 @@ async function sizes({ open, base, name }) {
 }
 
 /**
+ * A page that opens in its middle, at a link's part or where a reload puts the reader back, stands
+ * there from its first frame on: nothing on screen waits for a script, comes in or moves. What lies
+ * below still arrives as the reader comes to it.
+ */
+async function opensMidway({ page }, base, part) {
+  await page.addInitScript(() => {
+    window.shown = [];
+    const look = () => {
+      // The page is there to its end, and the reader has been put where they belong.
+      if (document.querySelector("#download") && window.scrollY > 100) {
+        const here = [...document.querySelectorAll("[data-reveal]")].filter((block) => {
+          const { top, bottom } = block.getBoundingClientRect();
+          return bottom > 80 && top < window.innerHeight - 10;
+        });
+        const waits = here
+          .flatMap((block) => [block, ...block.querySelectorAll(".word-in, .reel-row")])
+          .filter((one) => {
+            const { opacity, translate } = getComputedStyle(one);
+            return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
+          });
+        window.shown.push([Math.round(window.scrollY), waits.map((one) => one.className)]);
+      }
+      if (performance.now() < 5000) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const stood = async (what) => {
+    await ready(page);
+    await page.waitForTimeout(REST);
+    const shown = await page.evaluate(() => window.shown);
+    assert.ok(shown.length > 5, `${what}: ${shown.length} frames`);
+    assert.deepEqual([...new Set(shown.flatMap(([, waits]) => waits))], [], `${what}: it waits`);
+    // The page's face may still come after the jump and move what lies over the part by a line.
+    const places = [...new Set(shown.map(([place]) => place))];
+    assert.ok(places.length <= 2, `${what}: it moves: ${places}`);
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const left = [...document.querySelectorAll("[data-reveal]:not([data-revealed])")];
+        return {
+          above: left.filter((block) => block.getBoundingClientRect().bottom < 0).length,
+          below: left.some((block) => block.getBoundingClientRect().top > window.innerHeight),
+          marked: document.documentElement.hasAttribute("data-midway"),
+        };
+      }),
+      { above: 0, below: true, marked: false },
+      `${what}: only what lies below still arrives`,
+    );
+  };
+  await page.goto(`${base}/#${part}`);
+  await stood(`a link to #${part}`);
+  await page.evaluate(() => {
+    history.replaceState(history.state, "", location.pathname);
+    window.scrollBy({ top: 40, behavior: "instant" });
+  });
+  await page.waitForTimeout(REST);
+  await page.reload();
+  await stood(`a reload at #${part}`);
+}
+
+/**
  * A glide reaches the part it set out for, and the page then stands. On a page just opened the
  * blocks on the way arrive as the glide passes them, rising into place by transform. WebKit's
  * scroll anchoring followed such a block as if the layout had moved: it crept the page after it
@@ -1216,11 +1286,10 @@ async function sizes({ open, base, name }) {
  * macOS that needed a pointer in the page, so there is one.
  */
 async function glide({ open, base }) {
-  const { page, failures } = await open({
-    viewport: { width: 1440, height: 900 },
-    reducedMotion: "no-preference",
-  });
+  const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
+  const { page, failures } = await open(wide);
   await comeAlive(page, base);
+  assert.equal(await page.locator("html[data-midway]").count(), 0, "it opens at its top");
   await page.mouse.move(40, 450);
   await page.mouse.move(0, 0);
   const rested = await glideTo(page, ".library");
@@ -1228,7 +1297,10 @@ async function glide({ open, base }) {
   await bring(page, ".library");
   const listAt = await page.evaluate(() => Math.round(window.scrollY));
   assert.ok(Math.abs(listAt - rested) <= 2, `the glide lands on the list: ${rested}, ${listAt}`);
-  assert.deepEqual(failures, []);
+  const parts = ["agents", "handoff", "trust"];
+  const others = await Promise.all(parts.map(() => open(wide)));
+  await Promise.all(others.map((other, at) => opensMidway(other, base, parts[at])));
+  assert.deepEqual([...failures, ...others.flatMap((other) => other.failures)], []);
 }
 
 /** The pages beside the home page, in motion: one ghost lives on each, and one button is filled. */

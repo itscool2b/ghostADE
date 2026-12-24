@@ -105,6 +105,33 @@ async function shown(page, part, name) {
   assert.deepEqual({ chosen, seen }, { chosen: [name], seen: [name] }, `${part} shows ${name}`);
 }
 
+/** What the scene that is seen of a part says, with its spaces folded. */
+const wordsOf = async (page, part) =>
+  (await page.locator(`#${part} .ui`).allInnerTexts()).join(" ").replace(/\s+/g, " ").trim();
+
+/**
+ * Where motion is not welcome a scene says what was printed, word for word: the page with its
+ * scripts beside the same page without them, as it wakes up, with another chapter chosen, and with
+ * the first one chosen again. A page learns only after its first effects that motion is not welcome,
+ * and a scene that had gone to its beginning by then once stayed there, half of it at its end.
+ */
+export async function scenesAsPrinted(page, printed) {
+  for (const part of ["handoff", "factory"]) {
+    const [first, second] = Object.keys(TOLD[part]);
+    await bring(page, `#${part} .chapter-scenes`);
+    await page.waitForTimeout(REST);
+    for (const name of [null, second, first]) {
+      for (const each of name ? [page, printed] : []) {
+        await titleOf(each, part, name).click();
+        await shown(each, part, name);
+      }
+      const words = await wordsOf(printed, part);
+      assert.ok(words.length > 60, `${part} is printed with its words: ${words}`);
+      assert.equal(await wordsOf(page, part), words, `${part}, ${name ?? "as it wakes up"}`);
+    }
+  }
+}
+
 /** A link to a chapter goes to its part, with the chapter chosen. */
 export async function chaptersLinked(page, base) {
   for (const [id, [part, name]] of Object.entries(LINKED)) {
