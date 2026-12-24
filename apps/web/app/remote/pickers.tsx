@@ -249,7 +249,12 @@ export function ChatPickers({
           <div className="remote-dialog-actions">
             <button
               type="button"
-              className="g-button g-button-outline g-button-44"
+              // The one filled button, until there is a switch to make.
+              className={
+                handoff || changing
+                  ? "g-button remote-button remote-quiet"
+                  : "g-button g-button-primary remote-button"
+              }
               disabled={busy}
               onClick={leave}
             >
@@ -258,7 +263,7 @@ export function ChatPickers({
             {handoff || changing ? (
               <button
                 type="submit"
-                className="g-button g-button-primary g-button-44"
+                className="g-button g-button-primary remote-button"
                 disabled={locked || running || (handoff && !next?.available)}
               >
                 {busy

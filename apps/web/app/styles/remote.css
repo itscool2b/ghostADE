@@ -31,6 +31,8 @@
   --remote-paper-ink: var(--g-fg-1);
   --remote-text: 15px;
   --remote-leading: 24px;
+  /* The site's headings: the screen's one statement is as heavy as theirs. */
+  --g-weight-statement: var(--s-heavy);
   /*
    * The page is the size and place of what the phone shows (useVisibleArea in remote.tsx): with
    * a keyboard up that is the part above it, so the message box sits on the keyboard and the
@@ -111,17 +113,19 @@
 
 .remote-said {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   justify-items: center;
   width: 100%;
-  max-width: 440px;
+  max-width: 600px;
   margin: auto;
   padding-top: 24px;
 }
 
 /* The drawing of what the screen is about, in the desktop's hand, or the ghost by itself. */
 .remote-art {
-  width: min(100%, 320px);
+  width: clamp(320px, 34vw, 420px);
+  max-width: 100%;
   margin-bottom: 20px;
 }
 
@@ -136,11 +140,14 @@
 }
 
 .remote-said .g-statement {
-  font-size: clamp(var(--g-text-statement), 8.6vw, var(--g-text-statement-lg));
-  line-height: 1.12;
+  max-width: 100%;
+  font-size: clamp(var(--g-text-statement), 9.2vw, 52px);
+  line-height: 1.06;
+  letter-spacing: var(--g-tracking-statement-lg);
 }
 
 .remote-said p {
+  max-width: 440px;
   margin: 0;
   color: var(--g-fg-2);
   font-size: var(--remote-text);
@@ -151,6 +158,18 @@
 .remote-said :is(.remote-card-actions, p:has(> .g-button)) {
   justify-content: center;
   margin-top: 8px;
+}
+
+/* What there is to do, one under the other, all as wide as the widest of them. */
+.remote-stack {
+  display: grid;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 8px;
+}
+
+.remote-stack:empty {
+  display: none;
 }
 
 .remote-mark {
@@ -227,9 +246,16 @@
   overflow: hidden;
   font-size: 16px;
   line-height: 22px;
-  font-weight: var(--g-weight-medium);
+  font-weight: var(--g-weight-semibold);
+  letter-spacing: var(--g-tracking-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.remote-list-screen .remote-bar h1 {
+  font-size: 20px;
+  line-height: 24px;
+  letter-spacing: var(--g-tracking-title);
 }
 
 /* The connection, or the chat's agent and state, in a quiet line under the title. */
@@ -242,8 +268,12 @@
   color: var(--g-fg-3);
   font-size: 13px;
   line-height: 18px;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.remote-link-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .remote-link-dot {
@@ -305,16 +335,16 @@
 }
 
 .remote-list section + section {
-  margin-top: 12px;
+  margin-top: 20px;
 }
 
-/* A project's name over its chats, as the desktop's sidebar sets it. */
+/* A project's name over its chats, in ink as the desktop's sidebar sets it. */
 .remote-list h2 {
   margin: 8px 12px 4px;
-  color: var(--g-fg-3);
-  font-size: 13px;
+  color: var(--g-fg-1);
+  font-size: 14px;
   line-height: 20px;
-  font-weight: var(--g-weight-medium);
+  font-weight: var(--g-weight-semibold);
 }
 
 .remote-chats {
@@ -575,7 +605,7 @@
 
 /* What stands over the whole list: why a chat did not open, or the computer is away. */
 .remote-list > .g-notice {
-  margin: 4px 8px 12px;
+  margin: 4px 8px 20px;
 }
 
 /* On a phone a notice's words take the whole line, and what to do about it stands under them. */
@@ -844,9 +874,9 @@
 
 .remote-card-title {
   margin: 0;
-  font-size: var(--remote-text);
+  font-size: 16px;
   line-height: var(--remote-leading);
-  font-weight: var(--g-weight-medium);
+  font-weight: var(--g-weight-semibold);
   overflow-wrap: anywhere;
 }
 
@@ -855,6 +885,33 @@
   flex-wrap: wrap;
   gap: 8px;
   margin: 0;
+}
+
+/* An agent words its own answers: a long one breaks over its lines and never leaves the card. */
+.remote-card-actions .remote-button {
+  height: auto;
+  min-height: 44px;
+  padding-block: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the answers fill the card: two stand side by side, and of more the first has a line. */
+@media (max-width: 519px) {
+  .remote-card .remote-card-actions:not(.remote-card-choices) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .remote-card .remote-card-actions .remote-button {
+    padding-inline: 12px;
+  }
+
+  .remote-card .remote-card-actions > :only-child,
+  .remote-card .remote-card-actions > :first-child:not(:nth-last-child(-n + 2)),
+  .remote-card .remote-card-actions > :last-child:nth-child(2n):not(:nth-child(2)) {
+    grid-column: 1 / -1;
+  }
 }
 
 .remote-card-choices {
@@ -1140,7 +1197,8 @@
 
 /*
  * Send is the shared button as a disc, Stop the shared pill, both the message box's size. One
- * is filled: Stop while the box is empty and a turn runs, else Send (pages/remote.tsx).
+ * is filled: Stop while the box is empty and a turn runs, else Send; and neither while the agent
+ * waits on an answer, which is the filled one then (pages/remote.tsx).
  */
 .remote .remote-send {
   --g-button-h: 44px;
@@ -1239,16 +1297,17 @@
 
 .remote-dialog h2 {
   margin: 0 0 8px;
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: var(--g-weight-medium);
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  font-weight: var(--g-weight-semibold);
+  letter-spacing: var(--g-tracking-title);
 }
 
 .remote-dialog label {
   margin-top: 6px;
-  color: var(--g-fg-2);
-  font-size: 13px;
-  line-height: 18px;
+  color: var(--g-fg-1);
+  font-size: 14px;
+  line-height: 20px;
   font-weight: var(--g-weight-medium);
 }
 

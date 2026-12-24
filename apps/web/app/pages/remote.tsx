@@ -349,46 +349,36 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   if (state.phase.name === "ended") {
     const ended = state.phase;
     const back = ended.back ? state.hosts.find((host) => host.hostId === ended.back) : undefined;
+    const first = back ?? state.hosts[0];
     return (
       <Centered title="This pairing is over." drawing={<RemoteDrawing state="off" />}>
         <p role="status">{ended.reason}</p>
-        {ended.refused ? (
-          <Refused client={client} hostId={ended.refused} />
-        ) : back ? (
-          <p>
+        {/* What there is to do now, one under the other and all as wide as the widest. */}
+        <div className="remote-stack">
+          {ended.refused ? (
+            <Refused client={client} hostId={ended.refused} />
+          ) : first ? (
             <button
               type="button"
               className="g-button g-button-primary remote-button"
-              onClick={() => client.use(back.hostId)}
+              onClick={() => client.use(first.hostId)}
             >
-              Back to {back.hostName}
+              {back ? "Back to" : "Open"} {first.hostName}
             </button>
-          </p>
-        ) : state.hosts.length > 0 ? (
-          <p>
-            <button
-              type="button"
-              className="g-button g-button-primary remote-button"
-              onClick={() => client.use(state.hosts[0]?.hostId ?? "")}
-            >
-              Open {state.hosts[0]?.hostName}
-            </button>
-          </p>
-        ) : null}
-        {state.hosts
-          .filter(
-            (host) => host.hostId !== (ended.refused ?? back?.hostId ?? state.hosts[0]?.hostId),
-          )
-          .map((host) => (
-            <button
-              key={host.hostId}
-              type="button"
-              className="g-button remote-button remote-quiet"
-              onClick={() => client.use(host.hostId)}
-            >
-              Switch to {host.hostName}
-            </button>
-          ))}
+          ) : null}
+          {state.hosts
+            .filter((host) => host.hostId !== (ended.refused ?? first?.hostId))
+            .map((host) => (
+              <button
+                key={host.hostId}
+                type="button"
+                className="g-button remote-button remote-quiet"
+                onClick={() => client.use(host.hostId)}
+              >
+                Switch to {host.hostName}
+              </button>
+            ))}
+        </div>
       </Centered>
     );
   }
@@ -415,7 +405,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
 /** A computer turned this browser away: try again, or delete its key here. */
 function Refused({ client, hostId }: { readonly client: RemoteClient; readonly hostId: string }) {
   return (
-    <p className="remote-card-actions">
+    <>
       <button
         type="button"
         className="g-button g-button-primary remote-button"
@@ -430,7 +420,7 @@ function Refused({ client, hostId }: { readonly client: RemoteClient; readonly h
       >
         Forget this computer
       </button>
-    </p>
+    </>
   );
 }
 
@@ -486,7 +476,7 @@ function LinkState({ state }: { readonly state: State }) {
       ) : (
         <span className="remote-link-dot" aria-hidden="true" />
       )}
-      {link.text}
+      <span className="remote-link-words">{link.text}</span>
     </p>
   );
 }
@@ -1043,7 +1033,9 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           <h1>{summary?.title || "Untitled chat"}</h1>
           {ready ? (
             <p className="remote-link" data-tone={status?.tone ?? "idle"} role="status">
-              {[summary?.agent_name, status?.text].filter(Boolean).join(" · ")}
+              <span className="remote-link-words">
+                {[summary?.agent_name, status?.text].filter(Boolean).join(" · ")}
+              </span>
             </p>
           ) : (
             <LinkState state={state} />
@@ -1110,6 +1102,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           key={chat.id}
           disabled={!ready}
           working={running}
+          asking={summary?.needs_attention ?? false}
           stopping={stopping || summary?.status === "cancelling"}
           draft={draftFor(client, state.deviceId ?? "", chat.id)}
           images={images}
@@ -1899,6 +1892,7 @@ function Questions({
 function Composer({
   disabled,
   working,
+  asking,
   stopping,
   draft,
   images,
@@ -1907,6 +1901,8 @@ function Composer({
 }: {
   readonly disabled: boolean;
   readonly working: boolean;
+  /** The agent waits on an answer: that answer is the filled button, and Stop is a quiet one. */
+  readonly asking: boolean;
   readonly stopping: boolean;
   readonly draft: Draft;
   readonly images: boolean;
@@ -1977,7 +1973,11 @@ function Composer({
           {working && (
             <button
               type="button"
-              className={empty ? "g-button g-button-primary remote-stop" : "g-button remote-stop"}
+              className={
+                empty && !asking
+                  ? "g-button g-button-primary remote-stop"
+                  : "g-button remote-stop remote-quiet"
+              }
               aria-label="Stop"
               disabled={disabled || stopping}
               onClick={onStop}
