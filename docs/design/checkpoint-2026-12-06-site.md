@@ -1,6 +1,6 @@
 # Website: review record
 
-The record of how the website's redesign of 5 and 6 December 2026 was checked. What the site is: [visual-language.md](visual-language.md), "Website composition". Why it changed and what it no longer copies: [reference-audit.md](reference-audit.md). The desktop's Main pass has its own record, [checkpoint-2026-11-25-main.md](checkpoint-2026-11-25-main.md).
+The record of how the website's redesign of 5 and 6 December 2026 was checked. What the site is: [visual-language.md](visual-language.md), "Website composition". Why it changed and what it no longer copies: [reference-history.md](reference-history.md). The desktop's Main pass has its own record, [checkpoint-2026-11-25-main.md](checkpoint-2026-11-25-main.md).
 
 The owner, of the site on X Money's frame: "The website looks kind of dog shit. It just needs to be looked like the best looking website of all time ... Just take your vision and lock in." Offered X Money's frame improved or a redesign of Claude's own, they chose the redesign.
 

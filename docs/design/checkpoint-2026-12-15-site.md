@@ -85,7 +85,7 @@ interval at or below 16.8 ms. One frame in the opening took 50 ms.
 ## Follow-up, 16 December
 
 The owner reviewed the uncropped preview and asked for a quieter finish before shipping.
-We compared both [references](reference-audit.md) beside the preview at 1440 and 390 CSS
+We compared both [references](reference-history.md) beside the preview at 1440 and 390 CSS
 pixels. The new opening has one action. A single fold carries the wing. The photographs
 and devices rest while the line travels, the sorter turns less and the reel shows one jump.
 The closing statement and the installer rows have their own space.

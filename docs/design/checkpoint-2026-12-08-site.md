@@ -1,6 +1,6 @@
 # Website: review record, 8 December 2026
 
-The record of how the website's redesign of 8 December 2026 was checked. What the site is: [visual-language.md](visual-language.md), "Website composition". What it copies from Grok Bot's page, Venice and Wabi, and what it keeps apart: [reference-audit.md](reference-audit.md). The redesign before it has its own record, [checkpoint-2026-12-06-site.md](checkpoint-2026-12-06-site.md).
+The record of how the website's redesign of 8 December 2026 was checked. What the site is: [visual-language.md](visual-language.md), "Website composition". What it copies from Grok Bot's page, Venice and Wabi, and what it keeps apart: [reference-history.md](reference-history.md). The redesign before it has its own record, [checkpoint-2026-12-06-site.md](checkpoint-2026-12-06-site.md).
 
 The owner: "It just needs to be the best", then, of grok.com/product/bot, venice.inc and wabi.ai, "COPY THEM ALL. make the designs using juice. be hyper specific. then u make insane animations". Three builds were made that day. The first came from seven designs made in Juice, with the fifth as its base. The owner sent it back with ten notes, then "i dont like this gray and white shit. just look at the reference sites i gave", and "ony use juice when i tell u to ... make those edits yourself". The second build, made by hand, is the one most of this record is of. The owner also asked that nothing be deployed until they had seen it and asked for their changes. It went live that day on the owner's word, and they wrote back that its fields of colour were "too corny" and asked for more of the drawings. The third build answers that; its part of the record is "The third build", near the end, and wherever the parts before it say plate, flood or grain, that part says what replaced it.
 
@@ -80,7 +80,7 @@ The first CI run (macOS, 8 December) failed the browser tests in WebKit: after t
 
 ## The third build: no plates, drawings in every part
 
-The owner, of the second build once it was live: "Lots of those colors that act as the backgrounds they r too corny. Please looo at the reference sites I gave mann. Also use more of that art all around that art style of the drawing type thing." The three sites were gone through again for what stands behind their products, and none of them puts a block of colour behind anything ([reference-audit.md](reference-audit.md)). This build was made by hand, with no design tool.
+The owner, of the second build once it was live: "Lots of those colors that act as the backgrounds they r too corny. Please looo at the reference sites I gave mann. Also use more of that art all around that art style of the drawing type thing." The three sites were gone through again for what stands behind their products, and none of them puts a block of colour behind anything ([reference-history.md](reference-history.md)). This build was made by hand, with no design tool.
 
 What changed:
 

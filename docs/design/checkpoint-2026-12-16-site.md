@@ -1,6 +1,6 @@
 # Ghost website review, 16 December 2026
 
-The [reference audit](reference-audit.md) records the dark Vercel landing page. Compare both pages at the same window size. The [website guide](visual-language.md#website-composition) describes the Ghost adaptations.
+The [reference audit](reference-history.md) records the dark Vercel landing page. Compare both pages at the same window size. The [website guide](visual-language.md#website-composition) describes the Ghost adaptations.
 
 ## Review checklist
 
