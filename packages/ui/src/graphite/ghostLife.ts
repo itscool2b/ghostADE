@@ -34,6 +34,8 @@ export interface GhostMoment {
   readonly gone: boolean;
   /** Something quick is going on, so every frame counts; otherwise half of them will do. */
   readonly quick: boolean;
+  /** It is in the middle of something, a trick, a flight or a blink, and does not only look about. */
+  readonly busy: boolean;
   /**
    * How many seconds nothing about it will change by itself: until the next blink or glance, for a
    * calm ghost that has settled. 0 for one that floats, which is never quite still.
@@ -358,18 +360,18 @@ export function ghostLife(seed = 1): GhostLife {
       const shut = Math.max(blink * (1 - drowsy), Math.sin(Math.PI * drowsy)) * (1 - glad);
       const settled = (value: Spring, to: number, near: number) =>
         Math.abs(value.at - to) < near && Math.abs(value.speed) < near * 12;
-      const quick =
+      const busy =
         Boolean(trick) ||
         sparks.length > 0 ||
         flare > 0 ||
         pace > 0.05 ||
         blink > 0 ||
         cheering ||
-        looking > 0.0025 ||
         !settled(give, 0, 0.004) ||
         !settled(turn, way, 0.004) ||
         !settled(windX, wx, 2) ||
         Math.abs(glad) > 0.01;
+      const quick = busy || looking > 0.0025;
       const still =
         calm &&
         !quick &&
@@ -398,6 +400,7 @@ export function ghostLife(seed = 1): GhostLife {
         magic: magicAt(),
         gone,
         quick: gone ? sparks.length > 0 : quick,
+        busy: gone ? sparks.length > 0 : busy,
         // Gone, it is at rest until somebody has it appear.
         rest: gone
           ? sparks.length > 0

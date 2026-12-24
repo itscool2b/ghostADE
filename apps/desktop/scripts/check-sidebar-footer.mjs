@@ -1,6 +1,7 @@
 /**
  * The production sidebar footer on a synthetic page: the logo and one Settings button, with no
- * agent dock, no profile row and no status text. With remote access on, its light stands beside
+ * agent dock, no profile row and no status text. The ghost there looks at the pointer, and holds
+ * still for a moment after a press. With remote access on, its light stands beside
  * Settings, says how this computer can be reached and who is connected as that changes, opens
  * Remote access, and goes again when remote access is turned off.
  */
@@ -80,6 +81,37 @@ try {
       await settled(page);
       assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
       await sidebar.screenshot({ path: resolve(out, `${engine}-footer.png`) });
+      // What was asked for goes first: after a press the ghost holds still for 0.4 s, though the
+      // pointer went elsewhere. Only a blink it was in runs to its end.
+      const eyes = await page.evaluate(async () => {
+        const wait = (time) => new Promise((done) => setTimeout(done, time));
+        const foot = document.querySelector(".chat-sidebar-footer");
+        const moved = [];
+        new MutationObserver(() => moved.push(performance.now())).observe(
+          foot.querySelector(".g-ghost-body"),
+          { attributeFilter: ["d"] },
+        );
+        const point = (clientX) =>
+          foot.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX }));
+        point(0);
+        await wait(900);
+        const before = moved.length;
+        const at = performance.now();
+        document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        point(innerWidth);
+        await wait(1200);
+        return { before, after: moved.slice(before).map((time) => time - at) };
+      });
+      assert.ok(eyes.before > 0, "the ghost looks at the pointer");
+      assert.deepEqual(
+        eyes.after.filter((time) => time > 230 && time < 390),
+        [],
+        "and holds still after a press",
+      );
+      assert.ok(
+        eyes.after.some((time) => time >= 390),
+        "until the window has answered",
+      );
       await settings.click();
       assert.deepEqual(await calls(), ["settings"]);
       await page.setViewportSize({ width: 390, height: 700 });
@@ -141,7 +173,7 @@ try {
       assert.equal(await sidebar.locator("button, summary, a").count(), 1);
       assert.deepEqual(errors, []);
       console.log(
-        `${engine}: logo and Settings only, the Settings action, a narrow sidebar, the remote access light and accessibility passed`,
+        `${engine}: logo and Settings only, a ghost that lets a press go first, the Settings action, a narrow sidebar, the remote access light and accessibility passed`,
       );
     } finally {
       await browser.close();

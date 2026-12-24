@@ -227,6 +227,24 @@ describe("how the ghost behaves", () => {
     expect(live(ghostLife(11), 5).every(({ rest }) => rest === 0)).toBe(true);
   });
 
+  it("says when it is in the middle of something, and not only looking about", () => {
+    const life = ghostLife(11);
+    life.calm(true);
+    const moments = live(life, 20);
+    // A blink runs to its end, whoever wants quiet. Its eyes on their way can wait.
+    expect(moments.filter(({ pose }) => pose.shut > 0).every(({ busy }) => busy)).toBe(true);
+    expect(moments.some(({ quick, busy }) => quick && !busy)).toBe(true);
+    expect(moments.every(({ quick, busy }) => quick || !busy)).toBe(true);
+    life.cheer();
+    expect(life.step(FRAME).busy).toBe(true);
+    while (life.step(FRAME).busy);
+    for (const trick of ["twirl", "vanish", "appear"] as const) {
+      life[trick]();
+      expect(live(life, GHOST_TRICKS[trick] - 0.1).every(({ busy }) => busy)).toBe(true);
+      live(life, 3);
+    }
+  });
+
   it("ends in the same place whatever the frame rate, and survives a long one", () => {
     const at = (frame: number) => {
       const life = ghostLife(9);

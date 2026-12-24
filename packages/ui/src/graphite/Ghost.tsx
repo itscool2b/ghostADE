@@ -48,7 +48,10 @@ export interface GhostProps {
    * element marked `data-ghost-near`, for a ghost at the edge of someone's work.
    */
   readonly look?: boolean | "near";
-  /** It only looks and blinks, and costs nothing in between: for one that is always on screen. */
+  /**
+   * It only looks and blinks, costs nothing in between, and holds still for a moment after a press
+   * or a key, so what was asked for goes first: for one that is always on screen.
+   */
   readonly calm?: boolean;
   /** The small logo's eyes, further apart, for a ghost that stands where the small logo was. */
   readonly small?: boolean;
@@ -63,6 +66,8 @@ const MIDDLE: Pair = [560, 480];
 const EASY = 1 / 31;
 /** How long after the pointer last moved it still looks there, in ms. */
 const HELD = 4000;
+/** How long after a press or a key a calm one holds still, in ms: about what a page takes to change. */
+const MANNERS = 400;
 
 let born = 0;
 
@@ -195,6 +200,20 @@ function boxOf(element: Element) {
   return box;
 }
 
+let asked = Number.NEGATIVE_INFINITY;
+let hears = false;
+
+/** Hears when somebody presses something, once for every ghost in the window. */
+function hear() {
+  if (hears) return;
+  hears = true;
+  const note = () => {
+    asked = performance.now();
+  };
+  for (const kind of ["pointerdown", "keydown"])
+    window.addEventListener(kind, note, { capture: true, passive: true });
+}
+
 /** Moves in: draws the ghost in `node` from the frame clock until it leaves. */
 function haunt(
   node: SVGSVGElement,
@@ -209,6 +228,7 @@ function haunt(
   let watched: { target: Element | { x: number; y: number }; until: number } | undefined;
   let last = 0;
   let quick = true;
+  let busy = false;
   let onScreen = false;
   let drawn = "";
   let stood = "";
@@ -250,13 +270,20 @@ function haunt(
     path.toggleAttribute("hidden", moment.gone);
     magic(moment.magic);
   };
+  if (calm) hear();
   const frame = (time: number) => {
+    // Its eyes can wait until the page has answered a press. A blink or a trick runs to its end.
+    if (calm && !busy && performance.now() < asked + MANNERS) {
+      last = time;
+      return;
+    }
     const passed = (time - last) / 1000;
     if (!quick && passed < EASY) return;
     last = time;
     life.look(interest(performance.now()));
     const moment = life.step(passed);
     quick = moment.quick;
+    busy = moment.busy;
     draw(moment);
     // Nothing will change for a while: it leaves the clock until then, unless it is spoken to.
     if (moment.rest > 0.1) {
