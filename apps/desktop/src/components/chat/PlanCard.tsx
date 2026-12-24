@@ -377,7 +377,7 @@ export function PlanCard({
       </header>
       <div className="chat-plan-document" hidden={folded}>
         {sections.length > 1 && mode !== "editing" ? (
-          <nav className="chat-plan-sections" aria-label="Sections of the plan">
+          <nav className="chat-plan-sections" aria-label="Sections of the plan" data-glide="">
             {sections.map((name, index) => (
               <button
                 // biome-ignore lint/suspicious/noArrayIndexKey: Two sections may share a name; their order is their identity.

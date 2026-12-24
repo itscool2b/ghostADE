@@ -326,6 +326,13 @@ export function QueueList({
                     >
                       Send
                     </button>
+                  ) : row === heldHead && heldCount > 1 && onSendNow ? (
+                    <span
+                      className="g-button g-button-24 chat-queue-send chat-queue-send-room"
+                      aria-hidden="true"
+                    >
+                      Send
+                    </span>
                   ) : null}
                   <button
                     type="button"

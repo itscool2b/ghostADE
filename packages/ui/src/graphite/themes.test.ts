@@ -380,6 +380,13 @@ describe("Desktop themes", () => {
           contrastRatio(color("accent-line"), color(surface)),
           `${label}: accent-line on ${surface}`,
         ).toBeGreaterThanOrEqual(3);
+      // Status as a dot or a bar, on the page and in the chosen row of the sidebar.
+      for (const dot of ["green-line", "red-line", "warning-line"])
+        for (const ground of [color("window"), over(color("chosen"), color("window"))])
+          expect(
+            contrastRatio(color(dot), ground),
+            `${label}: ${dot} on ${ground}`,
+          ).toBeGreaterThanOrEqual(3);
       // The chosen row is read on the pane, in the sidebar and in a menu.
       for (const ground of ["glass-layer", "glass-pop", "window"])
         for (const fg of ["fg-1", "fg-2", "fg-3"])

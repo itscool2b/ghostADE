@@ -71,7 +71,7 @@
   left: 0;
   width: 2px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   content: "";
   animation: dictation-caret var(--g-dur-tick) var(--g-ease-in-out) infinite alternate;
 }

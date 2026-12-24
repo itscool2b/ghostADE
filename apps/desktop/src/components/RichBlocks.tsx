@@ -214,12 +214,48 @@ function themeKey(): string {
   return `${root.dataset.theme ?? ""}/${root.dataset.palette ?? ""}`;
 }
 
+/**
+ * The theme's colours as Mermaid takes them. It mixes tints of its own from what it is given, and
+ * reads only plain colours, so each token is laid on the block's ground and read back as one.
+ */
+function diagramColors(): (name: string) => string {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  return (name) => {
+    if (!pen) return token(name);
+    for (const color of [token("--g-surface-1"), token(name)]) {
+      pen.fillStyle = color;
+      pen.fillRect(0, 0, 1, 1);
+    }
+    const [red = 0, green = 0, blue = 0] = pen.getImageData(0, 0, 1, 1).data;
+    return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+  };
+}
+
 type Mermaid = typeof import("mermaid").default;
 let mermaid: Promise<Mermaid> | null = null;
 let diagrams = 0;
 function loadMermaid(): Promise<Mermaid> {
   mermaid ??= import("mermaid").then((module) => module.default);
   return mermaid;
+}
+
+/**
+ * Mermaid starts a state's name at the left of its box, which is never narrower than 120px. Its
+ * label is moved back by half its own width, so that is where the middle of the name belongs.
+ */
+function centerStates(drawing: Element): void {
+  for (const label of drawing.querySelectorAll(".statediagram-state > .label")) {
+    const [text, more] = label.querySelectorAll("text");
+    const half = /translate\(-([\d.]+)/.exec(label.getAttribute("transform") ?? "")?.[1];
+    if (!text || more || half === undefined) continue;
+    text.setAttribute("text-anchor", "middle");
+    for (const row of text.querySelectorAll(".text-outer-tspan")) row.setAttribute("x", half);
+  }
 }
 
 /** A Mermaid diagram in the theme's colours, with its code a click away. */
@@ -241,8 +277,18 @@ export function MermaidBlock({
     let live = true;
     loadMermaid()
       .then(async (engine) => {
-        const style = getComputedStyle(document.documentElement);
-        const color = (name: string) => style.getPropertyValue(name).trim();
+        const color = diagramColors();
+        const [ground, node, edge] = [
+          color("--g-surface-1"),
+          color("--g-chosen"),
+          color("--g-accent"),
+        ];
+        const [ink, quiet, group, line] = [
+          color("--g-fg-1"),
+          color("--g-fg-3"),
+          color("--g-surface-2"),
+          color("--g-line"),
+        ];
         engine.initialize({
           startOnLoad: false,
           securityLevel: "strict",
@@ -251,17 +297,34 @@ export function MermaidBlock({
           suppressErrorRendering: true,
           htmlLabels: false,
           flowchart: { htmlLabels: false },
+          // Flat boxes with one edge: its newer look draws a shadow and a gradient round each.
+          look: "classic",
           theme: "base",
-          fontFamily: color("--g-sans"),
+          fontFamily: getComputedStyle(document.documentElement)
+            .getPropertyValue("--g-sans")
+            .trim(),
           themeVariables: {
-            background: color("--g-surface-1"),
-            primaryColor: color("--g-surface-2"),
-            primaryTextColor: color("--g-fg-1"),
-            primaryBorderColor: color("--g-line-strong"),
-            secondaryColor: color("--g-surface-3"),
-            tertiaryColor: color("--g-surface-1"),
-            lineColor: color("--g-fg-3"),
-            textColor: color("--g-fg-1"),
+            background: ground,
+            mainBkg: node,
+            primaryColor: node,
+            primaryTextColor: ink,
+            primaryBorderColor: edge,
+            nodeBorder: edge,
+            secondaryColor: group,
+            secondaryTextColor: ink,
+            secondaryBorderColor: line,
+            tertiaryColor: ground,
+            tertiaryTextColor: ink,
+            tertiaryBorderColor: line,
+            clusterBkg: group,
+            clusterBorder: line,
+            titleColor: ink,
+            edgeLabelBackground: ground,
+            noteBkgColor: group,
+            noteTextColor: ink,
+            noteBorderColor: line,
+            lineColor: quiet,
+            textColor: ink,
             fontSize: "13px",
           },
         });
@@ -270,6 +333,7 @@ export function MermaidBlock({
         const element = parsed.documentElement;
         if (element.nodeName !== "svg" || parsed.querySelector("parsererror"))
           throw new Error("Mermaid returned something other than a drawing.");
+        centerStates(element);
         if (live) {
           setSvg(document.importNode(element, true) as unknown as SVGSVGElement);
           setProblem(null);

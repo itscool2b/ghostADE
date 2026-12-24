@@ -695,8 +695,8 @@
   min-width: 0;
   padding: var(--g-space-16);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .context-usage-tiles span {
@@ -870,15 +870,15 @@
 }
 
 .context-loaded-state[data-state="connected"] {
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
 }
 
 .context-loaded-state:is([data-state="starting"], [data-state="needs_sign_in"]) {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 .context-loaded-state[data-state="failed"] {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /* Review: the diffs' comments go to the agent as one message, or the agent is asked to review. */

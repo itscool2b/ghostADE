@@ -33,7 +33,7 @@
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
   border-radius: var(--g-radius-pill);
 }
 
@@ -47,7 +47,7 @@
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
   border-radius: var(--g-radius-pill);
 }
 

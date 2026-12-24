@@ -108,6 +108,7 @@ export function AgentUpdateBanner({
   working,
   maintenance,
   actions,
+  several = false,
   onDismiss,
 }: {
   readonly update: AgentUpdate;
@@ -115,6 +116,8 @@ export function AgentUpdateBanner({
   readonly working: number;
   readonly maintenance: Updatability;
   readonly actions: AgentUpdateActions;
+  /** Update all stands over the rows: it is the panel's one filled button. */
+  readonly several?: boolean;
   readonly onDismiss: () => void;
 }) {
   const text = useId();
@@ -211,7 +214,7 @@ export function AgentUpdateBanner({
           {inTerminal ? (
             <button
               type="button"
-              className="g-button g-button-primary g-button-24"
+              className={`g-button ${several ? "" : "g-button-primary "}g-button-24`}
               aria-describedby={text}
               onClick={() => {
                 terminalExit.current = null;
@@ -234,7 +237,7 @@ export function AgentUpdateBanner({
           ) : runnable ? (
             <button
               type="button"
-              className={`g-button ${inTerminal ? "" : "g-button-primary "}g-button-24`}
+              className={`g-button ${inTerminal || several ? "" : "g-button-primary "}g-button-24`}
               aria-describedby={text}
               onClick={start}
             >

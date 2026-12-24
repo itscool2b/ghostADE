@@ -133,7 +133,7 @@
 }
 
 .terminal-panel-tab[data-state="failed"]::after {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /* The close mark shows on the open tab and under the hand; Delete and the trash button close too. */
@@ -258,7 +258,7 @@
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
   border-radius: var(--g-radius-pill);
 }
 
@@ -303,7 +303,7 @@
   width: 6px;
   height: 6px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 /* An agent tab carries the agent's mark before its command. */

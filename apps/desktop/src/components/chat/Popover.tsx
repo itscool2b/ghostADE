@@ -104,7 +104,7 @@ export function Popover({
       ref={root}
       className={`chat-popover ${className}`}
       onToggle={(event) => {
-        if (event.currentTarget.open) growFromButton(event.currentTarget);
+        if (event.currentTarget.open) placeByButton(event.currentTarget);
         setOpen(event.currentTarget.open);
         onOpenChange?.(event.currentTarget.open);
       }}
@@ -125,11 +125,19 @@ export function Popover({
   );
 }
 
-/** The panel's origin is its button's middle, or the edge of the panel nearest to it. */
-function growFromButton(details: HTMLDetailsElement): void {
+/** What stays clear between a panel that opens down and the window's foot. */
+const ROOM_KEPT = 24;
+
+/**
+ * The panel's origin is its button's middle, or the edge of the panel nearest to it.
+ * `--popover-room` is the height left under the button, for a panel that opens down to stay in.
+ */
+function placeByButton(details: HTMLDetailsElement): void {
   const button = details.querySelector(":scope > summary")?.getBoundingClientRect();
   const panel = details.querySelector<HTMLElement>(":scope > .chat-popover-panel");
   if (!button || !panel) return;
+  const room = Math.floor(window.innerHeight - button.bottom - ROOM_KEPT);
+  panel.style.setProperty("--popover-room", `${room}px`);
   // Where the panel is laid out, not where its own arrival draws it.
   let [left, top] = [panel.offsetLeft, panel.offsetTop];
   if (panel.offsetParent) {

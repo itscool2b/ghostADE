@@ -318,8 +318,9 @@
 }
 
 /*
- * Native checkboxes and radios, drawn square; checked, they take the primary fill with the check
- * in the colour of words on it. Switches (`.g-switch`, role="switch") keep Graphite's own drawing.
+ * Native checkboxes and radios, drawn square; checked, they take the theme's mark with the check or
+ * the dot in the colour of words on it, which stands up as it is chosen and folds away again.
+ * Switches (`.g-switch`, role="switch") keep Graphite's own drawing.
  * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) wherever it stands,
  * so a page of Settings never shows the system's blue radio. A segment's radio (.g-segment) lies
  * unseen over its segment, which draws the choice, so it is left alone.
@@ -328,21 +329,25 @@
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ) {
+  display: inline-grid;
   flex: none;
+  place-items: center;
   box-sizing: border-box;
   width: 16px;
   height: 16px;
-  margin: 0;
   border: 1px solid var(--g-line-strong);
   border-radius: var(--g-radius-4);
   background-color: var(--g-surface-1);
-  background-position: center;
-  background-repeat: no-repeat;
   appearance: none;
   cursor: pointer;
   transition:
     background-color var(--g-dur-fast) var(--g-ease),
     border-color var(--g-dur-fast) var(--g-ease);
+}
+
+/* With no weight of its own, so a label can stand its mark on the middle of its first line. */
+:where(.chat-app, .g-dialog, .g-choice) :where(input[type="checkbox"], input[type="radio"]) {
+  margin: 0;
 }
 
 /* Radios repeat the shared selector's weight (the :not() included) so their own rules win. */
@@ -361,23 +366,36 @@
 
 /*
  * The check is a mask in the colour of words on the theme's mark, so it reads on it in every theme
- * and both appearances. A question's options draw their own (chat.css).
+ * and both appearances; a radio's is a dot.
  */
 :is(.chat-app, .g-dialog, .g-choice)
-  input[type="checkbox"]:not([role="switch"], .chat-question-option > *):checked::before {
+  :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
+    :where(.g-segment > *)
+  )::before {
   content: "";
-  display: block;
-  width: 100%;
-  height: 100%;
+  width: 10px;
+  height: 10px;
   background-color: var(--g-on-accent);
   -webkit-mask: var(--ui-check) center / 10px no-repeat;
   mask: var(--ui-check) center / 10px no-repeat;
+  scale: 0;
+  transition: scale var(--g-dur-base) var(--g-ease-spring);
 }
 
 :is(.chat-app, .g-dialog, .g-choice)
-  input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *)):checked {
-  box-shadow: inset 0 0 0 4px var(--g-accent);
-  background-color: var(--g-on-accent);
+  input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *))::before {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--g-radius-pill);
+  -webkit-mask: none;
+  mask: none;
+}
+
+:is(.chat-app, .g-dialog, .g-choice)
+  :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
+    :where(.g-segment > *)
+  ):checked::before {
+  scale: 1;
 }
 
 :is(.chat-app, .g-dialog, .g-choice)
@@ -428,8 +446,8 @@
   margin: 0;
   padding: 0;
   border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-card);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
@@ -727,8 +745,8 @@ details.setup-install-review[open] > summary::before {
   margin: 0 var(--g-space-8) var(--g-space-6);
   padding: var(--g-space-4) var(--g-space-6) var(--g-space-4) var(--g-space-12);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-glass-card);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -865,7 +883,7 @@ details.setup-install-review[open] > summary::before {
   width: 6px;
   height: 6px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1786,7 +1804,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-inbox-bell[data-attention="warning"] > .chat-inbox-count {
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 .chat-inbox-bell[data-attention="error"] > .chat-inbox-count {
@@ -2145,8 +2163,9 @@ details.setup-install-review[open] > summary::before {
   text-overflow: ellipsis;
 }
 
+/* The folder gives way first, to the last pixel: a title is cut only once the folder is gone. */
 .chat-header-folder {
-  flex: 0 99 auto;
+  flex: 0 9999 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--g-fg-3);
@@ -2519,7 +2538,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-banner[data-level="warning"]::before {
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 .chat-banner[data-level="error"] {
@@ -2528,7 +2547,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-banner[data-level="error"]::before {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /* ---------- Dialogs (4.6, 6.19) ---------- */
@@ -2700,7 +2719,7 @@ details.setup-install-review[open] > summary::before {
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   border-radius: var(--g-radius-pill);
 }
 
@@ -3036,10 +3055,14 @@ details.setup-install-review[open] > summary::before {
   opacity: 1;
 }
 
-/* The glass lights in the theme's mark while the words go there, with the caret beside it. */
+/* The glass and the line under it light in the theme's mark while the words go there. */
 .palette-input > svg {
   flex: none;
   transition: color var(--g-dur-fast) var(--g-ease);
+}
+
+.palette-input:has(input:focus-visible) {
+  box-shadow: inset 0 -1px var(--g-focus);
 }
 
 .palette-input:has(input:focus-visible) > svg {
@@ -3359,8 +3382,8 @@ details.setup-install-review[open] > summary::before {
   gap: 0;
   width: 360px;
   max-height: min(560px, 70vh);
-  padding: var(--g-space-8) 0;
-  /* The title stays; a long list scrolls under it. */
+  padding: var(--g-space-8) 0 0;
+  /* The title stays; a long list scrolls under it, to the panel's own edge. */
   overflow: hidden;
 }
 
@@ -3376,7 +3399,7 @@ details.setup-install-review[open] > summary::before {
 .chat-inbox-list {
   min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--g-space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -3458,8 +3481,9 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-2);
 }
 
-/* Update all: the panel's first row, with nothing beside it but its one action. */
+/* Update all: the panel's first row, its words at the left and its one action at the right. */
 .chat-inbox > .chat-popover-panel > .chat-inbox-list > .agent-update-all {
+  grid-template-columns: minmax(0, 1fr);
   box-shadow: none;
 }
 

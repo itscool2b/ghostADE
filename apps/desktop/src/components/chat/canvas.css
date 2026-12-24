@@ -250,8 +250,8 @@
   gap: var(--g-space-12);
   padding: var(--g-space-6) var(--g-space-6) var(--g-space-6) var(--g-space-12);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .canvas-words {
@@ -323,7 +323,7 @@
   width: var(--g-space-6);
   height: var(--g-space-6);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   animation: canvas-listening var(--g-dur-tick) var(--g-ease) infinite alternate;
 }
 
@@ -356,7 +356,7 @@
 }
 
 .canvas-in-message > svg {
-  color: var(--g-green);
+  color: var(--g-green-line);
 }
 
 .canvas-phrase-number {
@@ -367,7 +367,7 @@
   width: var(--g-space-20);
   height: var(--g-space-20);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   color: var(--g-bg);
   font-size: var(--g-text-meta);
   font-weight: var(--g-weight-semibold);

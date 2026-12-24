@@ -192,7 +192,10 @@ function Field({
     case "boolean":
       return (
         <div className="chat-form-field" data-field={field.id}>
-          <label className="chat-question-option">
+          <label
+            className="chat-question-option"
+            data-selected={(draft?.kind === "flag" && draft.value) || undefined}
+          >
             <input
               type="checkbox"
               checked={draft?.kind === "flag" && draft.value === true}
@@ -219,10 +222,16 @@ function Field({
           disabled={busy}
         >
           <legend className="chat-form-label">{label}</legend>
-          <div className="chat-question-options">
+          <div className="chat-question-options" data-glide="">
             {kind.options.map((option, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
-              <label className="chat-question-option" key={index}>
+              <label
+                className="chat-question-option"
+                // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
+                key={index}
+                data-selected={
+                  (draft?.kind === "choices" && draft.selected.includes(index)) || undefined
+                }
+              >
                 <input
                   type={kind.multiple ? "checkbox" : "radio"}
                   name={id}

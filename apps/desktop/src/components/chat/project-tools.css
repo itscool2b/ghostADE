@@ -29,7 +29,8 @@
 .project-tools-card {
   overflow: hidden;
   border-radius: var(--g-radius-12);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .project-tools-row {

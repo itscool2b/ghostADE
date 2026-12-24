@@ -111,6 +111,11 @@ export interface ThemeSeed {
     readonly warning: string;
     readonly onDanger: string;
   };
+  /**
+   * Status as a dot or a bar, for a page the base palette's solid colours are too light on: they are
+   * mixed for white, and a cream page's chosen row leaves them under 3:1.
+   */
+  readonly dots?: { readonly green: string; readonly red: string; readonly warning: string };
   /** The four project dots: slate, sand, sage and clay, in the theme's own hues. */
   readonly projects?: readonly [string, string, string, string];
 }
@@ -201,6 +206,7 @@ export const THEMES: readonly ThemeDefinition[] = [
       ink: "#3d2f14",
       selection: "#e4d6b8",
       window: "#ece5d6",
+      dots: { green: "#0d8541", red: "#d92b26", warning: "#ad5e00" },
       glass: { layer: [246, 241, 230], pop: [251, 248, 240] },
       code: { keyword: "#96461a", string: "#4b6418", number: "#8a3a5c" },
     },
@@ -808,6 +814,9 @@ function statusTokens(
     red: status.red,
     "red-hover": status.redHover,
     warning: status.warning,
+    "green-line": status.green,
+    "red-line": status.red,
+    "warning-line": status.warning,
     "on-danger": status.onDanger,
     "green-tint": tint(bg, status.green, quiet),
     "red-tint": tint(bg, status.red, quiet),
@@ -817,6 +826,16 @@ function statusTokens(
     "diff-del-line": line(status.red),
     "diff-del-word": word(status.red),
   };
+}
+
+/**
+ * How much of its fill the send button keeps while there is nothing to send. A colour stays itself
+ * at a quarter; ink at a quarter is a murky grey, so a button filled with ink rests lighter.
+ */
+function restingShare(fill: string, dark: boolean): number {
+  const parts = channels(fill);
+  if (Math.max(...parts) - Math.min(...parts) >= 60) return 0.26;
+  return dark ? 0.16 : 0.13;
 }
 
 /**
@@ -892,7 +911,7 @@ export function themeTokens(
     accent: primary,
     "accent-hover": hover,
     "accent-active": active,
-    "fill-accent-disabled": rgba(channels(primary), 0.26),
+    "fill-accent-disabled": rgba(channels(primary), restingShare(primary, dark)),
     "on-accent": seed.onPrimary,
     "accent-line": seed.accent,
     // As strong as it can be with the quietest text still readable on it, in all of them.
@@ -948,6 +967,13 @@ export function themeTokens(
         )
       : {}),
     ...(seed.status ? statusTokens(seed.status, seed.bg, dark) : {}),
+    ...(seed.dots
+      ? {
+          "green-line": seed.dots.green,
+          "red-line": seed.dots.red,
+          "warning-line": seed.dots.warning,
+        }
+      : {}),
     ...(seed.projects
       ? {
           "project-slate": seed.projects[0],

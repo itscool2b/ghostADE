@@ -51,6 +51,14 @@
   --g-red: #fd7772;
   --g-red-hover: #fe938e;
   /*
+   * Status as a dot or a bar. The words' own colours in dark; in light the words' are deep enough
+   * to read at 11px, and a dot of them looks brown, so these are the solid ones (3:1 on the page
+   * and on what is chosen).
+   */
+  --g-green-line: #5fd598;
+  --g-red-line: #fd7772;
+  --g-warning-line: #e7cc76;
+  /*
    * The Dashboard's AI line edits: the busiest days' squares, the quieter ones a share of it. The
    * calendar is the theme's own colour at five strengths.
    */
@@ -443,6 +451,9 @@
   --g-green: #0f6b3a;
   --g-red: #b3231f;
   --g-red-hover: #961a17;
+  --g-green-line: #0f9548;
+  --g-red-line: #e0322c;
+  --g-warning-line: #c26a00;
   --g-heat: var(--g-accent-line);
   --g-diff-hunk: #f7fafe;
   --g-selection: #bfdfff;
@@ -563,6 +574,9 @@
     --g-green: #0f6b3a;
     --g-red: #b3231f;
     --g-red-hover: #961a17;
+    --g-green-line: #0f9548;
+    --g-red-line: #e0322c;
+    --g-warning-line: #c26a00;
     --g-heat: var(--g-accent-line);
     --g-diff-hunk: #f7fafe;
     --g-selection: #bfdfff;

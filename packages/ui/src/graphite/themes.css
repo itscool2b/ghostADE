@@ -28,7 +28,7 @@
   --g-accent: #ffffff;
   --g-accent-hover: #e6e6e6;
   --g-accent-active: #d0d0d0;
-  --g-fill-accent-disabled: rgb(255 255 255 / 0.26);
+  --g-fill-accent-disabled: rgb(255 255 255 / 0.16);
   --g-on-accent: #000000;
   --g-accent-line: #e0e0e0;
   --g-chosen: rgb(224 224 224 / 0.1);
@@ -98,7 +98,7 @@
   --g-accent: #000000;
   --g-accent-hover: #2b2b2b;
   --g-accent-active: #000000;
-  --g-fill-accent-disabled: rgb(0 0 0 / 0.26);
+  --g-fill-accent-disabled: rgb(0 0 0 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #333333;
   --g-chosen: rgb(51 51 51 / 0.1);
@@ -168,7 +168,7 @@
   --g-accent: #efe6d5;
   --g-accent-hover: #ddd3c0;
   --g-accent-active: #c9bfab;
-  --g-fill-accent-disabled: rgb(239 230 213 / 0.26);
+  --g-fill-accent-disabled: rgb(239 230 213 / 0.16);
   --g-on-accent: #16130f;
   --g-accent-line: #d8b46a;
   --g-chosen: rgb(216 180 106 / 0.1);
@@ -238,7 +238,7 @@
   --g-accent: #2a241a;
   --g-accent-hover: #40382b;
   --g-accent-active: #17120b;
-  --g-fill-accent-disabled: rgb(42 36 26 / 0.26);
+  --g-fill-accent-disabled: rgb(42 36 26 / 0.13);
   --g-on-accent: #f6f1e6;
   --g-accent-line: #7a5a14;
   --g-chosen: rgb(122 90 20 / 0.1);
@@ -284,6 +284,9 @@
   --g-glass-selected: rgb(61 47 20 / 0.06);
   --g-glass-rim: rgb(61 47 20 / 0.08);
   --g-glass-rim-strong: rgb(61 47 20 / 0.14);
+  --g-green-line: #0d8541;
+  --g-red-line: #d92b26;
+  --g-warning-line: #ad5e00;
 }
 
 /* Obsidian, dark */
@@ -308,7 +311,7 @@
   --g-accent: #eef1f7;
   --g-accent-hover: #dbe0ea;
   --g-accent-active: #c6cdda;
-  --g-fill-accent-disabled: rgb(238 241 247 / 0.26);
+  --g-fill-accent-disabled: rgb(238 241 247 / 0.16);
   --g-on-accent: #0f1218;
   --g-accent-line: #8fb4ff;
   --g-chosen: rgb(143 180 255 / 0.1);
@@ -378,7 +381,7 @@
   --g-accent: #141a26;
   --g-accent-hover: #2a3345;
   --g-accent-active: #05080f;
-  --g-fill-accent-disabled: rgb(20 26 38 / 0.26);
+  --g-fill-accent-disabled: rgb(20 26 38 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #2c5bd0;
   --g-chosen: rgb(44 91 208 / 0.1);
@@ -448,7 +451,7 @@
   --g-accent: #edf2ea;
   --g-accent-hover: #dae1d6;
   --g-accent-active: #c5cec0;
-  --g-fill-accent-disabled: rgb(237 242 234 / 0.26);
+  --g-fill-accent-disabled: rgb(237 242 234 / 0.16);
   --g-on-accent: #101410;
   --g-accent-line: #a6cf8c;
   --g-chosen: rgb(166 207 140 / 0.1);
@@ -518,7 +521,7 @@
   --g-accent: #182016;
   --g-accent-hover: #2c372a;
   --g-accent-active: #070b06;
-  --g-fill-accent-disabled: rgb(24 32 22 / 0.26);
+  --g-fill-accent-disabled: rgb(24 32 22 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #3a6b28;
   --g-chosen: rgb(58 107 40 / 0.1);
@@ -588,7 +591,7 @@
   --g-accent: #f2edf7;
   --g-accent-hover: #e0d9e8;
   --g-accent-active: #ccc4d6;
-  --g-fill-accent-disabled: rgb(242 237 247 / 0.26);
+  --g-fill-accent-disabled: rgb(242 237 247 / 0.16);
   --g-on-accent: #141017;
   --g-accent-line: #c8a8ff;
   --g-chosen: rgb(200 168 255 / 0.1);
@@ -658,7 +661,7 @@
   --g-accent: #1f1726;
   --g-accent-hover: #352a40;
   --g-accent-active: #0d0812;
-  --g-fill-accent-disabled: rgb(31 23 38 / 0.26);
+  --g-fill-accent-disabled: rgb(31 23 38 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #7040c4;
   --g-chosen: rgb(112 64 196 / 0.1);
@@ -728,7 +731,7 @@
   --g-accent: #ebdbb2;
   --g-accent-hover: #fbf1c7;
   --g-accent-active: #d5c4a1;
-  --g-fill-accent-disabled: rgb(235 219 178 / 0.26);
+  --g-fill-accent-disabled: rgb(235 219 178 / 0.16);
   --g-on-accent: #282828;
   --g-accent-line: #fe8019;
   --g-chosen: rgb(254 128 25 / 0.1);
@@ -795,6 +798,9 @@
   --g-red: #fc7b6c;
   --g-red-hover: #fd968a;
   --g-warning: #fabd2f;
+  --g-green-line: #b8bb26;
+  --g-red-line: #fc7b6c;
+  --g-warning-line: #fabd2f;
   --g-on-danger: #282828;
   --g-green-tint: #363728;
   --g-red-tint: #3d302f;
@@ -830,7 +836,7 @@
   --g-accent: #3c3836;
   --g-accent-hover: #504945;
   --g-accent-active: #282828;
-  --g-fill-accent-disabled: rgb(60 56 54 / 0.26);
+  --g-fill-accent-disabled: rgb(60 56 54 / 0.13);
   --g-on-accent: #fbf1c7;
   --g-accent-line: #ad3903;
   --g-chosen: rgb(173 57 3 / 0.1);
@@ -896,6 +902,9 @@
   --g-red: #9d0006;
   --g-red-hover: #7e0005;
   --g-warning: #86570f;
+  --g-green-line: #67630c;
+  --g-red-line: #9d0006;
+  --g-warning-line: #86570f;
   --g-on-danger: #fbf1c7;
   --g-green-tint: #efe6b8;
   --g-red-tint: #f3deb8;
@@ -1072,7 +1081,7 @@
   --g-accent: #e9eef4;
   --g-accent-hover: #d6dee8;
   --g-accent-active: #c3cdd9;
-  --g-fill-accent-disabled: rgb(233 238 244 / 0.26);
+  --g-fill-accent-disabled: rgb(233 238 244 / 0.16);
   --g-on-accent: #0f1115;
   --g-accent-line: #8fb3ff;
   --g-chosen: rgb(143 179 255 / 0.1);
@@ -1142,7 +1151,7 @@
   --g-accent: #111827;
   --g-accent-hover: #1f2937;
   --g-accent-active: #030712;
-  --g-fill-accent-disabled: rgb(17 24 39 / 0.26);
+  --g-fill-accent-disabled: rgb(17 24 39 / 0.13);
   --g-on-accent: #f9fafb;
   --g-accent-line: #2557d6;
   --g-chosen: rgb(37 87 214 / 0.1);
@@ -1212,7 +1221,7 @@
   --g-accent: #ecece8;
   --g-accent-hover: #f5f5f2;
   --g-accent-active: #d9d9d4;
-  --g-fill-accent-disabled: rgb(236 236 232 / 0.26);
+  --g-fill-accent-disabled: rgb(236 236 232 / 0.16);
   --g-on-accent: #141414;
   --g-accent-line: #ecece8;
   --g-chosen: rgb(236 236 232 / 0.1);
@@ -1282,7 +1291,7 @@
   --g-accent: #000000;
   --g-accent-hover: #1f1f1f;
   --g-accent-active: #333333;
-  --g-fill-accent-disabled: rgb(0 0 0 / 0.26);
+  --g-fill-accent-disabled: rgb(0 0 0 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #000000;
   --g-chosen: rgb(0 0 0 / 0.1);
@@ -1632,7 +1641,7 @@
   --g-accent: #c6cdf0;
   --g-accent-hover: #d5daf4;
   --g-accent-active: #b3bbe6;
-  --g-fill-accent-disabled: rgb(198 205 240 / 0.26);
+  --g-fill-accent-disabled: rgb(198 205 240 / 0.16);
   --g-on-accent: #0c0c11;
   --g-accent-line: #a9b4e6;
   --g-chosen: rgb(169 180 230 / 0.1);
@@ -1702,7 +1711,7 @@
   --g-accent: #2d3561;
   --g-accent-hover: #252c52;
   --g-accent-active: #1c2243;
-  --g-fill-accent-disabled: rgb(45 53 97 / 0.26);
+  --g-fill-accent-disabled: rgb(45 53 97 / 0.13);
   --g-on-accent: #ffffff;
   --g-accent-line: #3b4a8f;
   --g-chosen: rgb(59 74 143 / 0.1);

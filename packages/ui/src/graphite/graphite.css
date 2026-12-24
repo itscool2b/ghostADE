@@ -655,15 +655,15 @@
 }
 
 .g-status-dot:where([data-tone="green"]) {
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
 }
 
 .g-status-dot:where([data-tone="amber"]) {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 .g-status-dot:where([data-tone="red"]) {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 .g-status-dot:where([data-tone="off"]) {
@@ -1297,7 +1297,7 @@
   letter-spacing: var(--g-tracking-heading);
 }
 
-/* A line that wraps never leaves a word alone on its last line (text-wrap: pretty). */
+/* A line that wraps divides evenly: never two words alone under a full one (text-wrap: balance). */
 .g-section-note {
   max-width: 600px;
   margin: 0;
@@ -1305,7 +1305,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .g-section > :is(.g-card, .g-empty, .g-notice) {
@@ -1417,7 +1417,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .g-card-row > :where(.g-button, .g-switch, .g-segmented, .g-select, .g-card-aside, .g-state) {
@@ -1614,6 +1614,7 @@
 .g-empty > :where(p) {
   max-width: 420px;
   margin: 0;
+  text-wrap: balance;
 }
 
 .g-empty > :where(.g-button, .g-actions) {
@@ -1653,6 +1654,7 @@
 
 .g-notice :where(p) {
   margin: 0;
+  text-wrap: balance;
 }
 
 .g-notice :where(strong) {
@@ -1826,11 +1828,11 @@
 }
 
 .g-meter:where([data-tone="amber"])::after {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 .g-meter:where([data-tone="red"])::after {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /*
@@ -1861,19 +1863,19 @@ progress.g-meter::-moz-progress-bar {
 }
 
 progress.g-meter:where([data-tone="amber"])::-webkit-progress-value {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 progress.g-meter:where([data-tone="amber"])::-moz-progress-bar {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 progress.g-meter:where([data-tone="red"])::-webkit-progress-value {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 progress.g-meter:where([data-tone="red"])::-moz-progress-bar {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /*

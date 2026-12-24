@@ -99,10 +99,14 @@ export function QuestionGroupForm({
                       ? "Choose one or more."
                       : "Choose one."}
                 </p>
-                <div className="chat-question-options">
+                <div className="chat-question-options" data-glide="">
                   {question.options.map((option, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's stable index.
-                    <label className="chat-question-option" key={index}>
+                    <label
+                      className="chat-question-option"
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's stable index.
+                      key={index}
+                      data-selected={draft.selected.includes(index) || undefined}
+                    >
                       <input
                         type={question.multi_select ? "checkbox" : "radio"}
                         name={inputId}
