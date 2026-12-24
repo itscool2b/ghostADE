@@ -86,13 +86,13 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 
 ### The mark
 
-`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, wider eyes for 24px and under, and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The artwork it was traced from is in [brand/](brand).
+`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, a second pair for 24px and under (a little larger and twice as far apart, so they stay two), and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The artwork it was traced from is in [brand/](brand).
 
 - The ghost is `#8cc3ff` on every ground and in every theme (`--g-ghost`). `tone="ink"` is for the few places the system draws in one colour: the menu bar and high contrast.
 - Its eyes are holes. What is behind the ghost shows through them.
 - It is a little wider than tall (1092 by 1000). `size` is its width.
 - The name is an outline too, never typed: the ghost before the words at 1.9 times their height, or over them at 2.9 times (`stacked`). These two lockups are the only ones.
-- The app's icon is the ghost on a dark tile, `#080808`. The iPhone's is on a white tile in light and the dark tile in dark.
+- The app's icon is the ghost on a dark tile, `#080808`. The iPhone's is on a white tile in light and the dark tile in dark. An icon is drawn for its size, never shrunk from a larger one: on a tile up to 48px the ghost stands on whole pixels, with eyes set for that size (`packages/ui/scripts/icon.mts`).
 - Never shade it, light it, give it an outline, another colour, a texture or a glow.
 
 ### The living ghost
@@ -355,7 +355,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Part | What it is | After |
 | --- | --- | --- |
 | Opening | a two-line statement in the middle, one ink pill, the plans you bring, and the app's window rising out of a band of the ghost's blue and standing on the page below it; the ghost twirls, goes and pops up elsewhere round it | Aside |
-| Agents (`#agents`) | ten names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of ten windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
+| Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
 | Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
@@ -366,7 +366,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Close and footer (`#download`) | one panel of the ghost's blue to the end of the page: a crowd of seven ghosts coming up over its horizon, a statement, one pill, every installer under one fold, then the footer on the same field | Jack & Jill, Aside |
 
 - **The ghost goes from part to part** (`home/Thread.tsx`): it twirls out where you were and pops up where you are, at a place each part keeps for it, never over words.
-- **Chapters** (`home/Chapters.tsx`): a group of radios whose words are all readable all the time, with a bar over the chosen one that fills in step with its scene. The next follows by itself until somebody picks one.
+- **Chapters** (`home/Chapters.tsx`): a group of radios whose words are all readable all the time, with a bar over the chosen one that fills in step with its scene. The next follows by itself until somebody picks one; from then on a bare arrow plays theirs again.
 - **The app drawn on the page** uses `--m-*` in `base.css`, which are the desktop's own tokens in Ghost light. `packages/ui/scripts/drawn-app.mts` says which, and `static.test.mjs` holds them to it. When the app's look changes, the drawing changes with it.
 - **Anchors are kept**: `#agents #all-agents #switching #handoff #factory #routes #report #remote #pairing #features #trust #faq #download`, and in the library `#worktrees #memory #secrets #queue #tasks #phone #games #tui #dictation #aloud #canvas #colorways`. A link to a part that is gone lands on what took its place.
 - **Plans** are named under the opening only where the maker says that its agent signs in with them ([the plans it names](checkpoint-2026-12-22-site.md#the-plans-it-names)).
@@ -390,7 +390,7 @@ What each one is:
 - **The 404**: the ghost is the zero, and cannot keep to its place.
 - **Terms and Privacy** take the frame and nothing else: their words are never changed here.
 
-The **admin page** ([admin.md](../admin.md)) is the same frame, wide, linked from nowhere. A chart shows one measure on one scale, its numbers fold under Table, and colour says only that something failed or asks for a look.
+The **admin page** ([admin.md](../admin.md)) is linked from nowhere. Its title, its tabs and Sign out stand in one row, and everything under them is white cards in an even grid on the neutral ground. A chart shows one measure on one scale, with its numbers in a fold under it, and colour says only that something failed or asks for a look.
 
 The **remote page** is not the site: it is the app on a phone, in the computer's own theme and appearance, made of the desktop's shared parts and drawings. A list of chats with Needs you first, a chat with the same bubble, working line, request card and message box, dialogs as sheets from the foot, one filled button to a screen. Unpaired, it is the ghost, a statement and one button.
 
