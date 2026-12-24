@@ -13,9 +13,7 @@ const TAKES = [1, 2, 3] as const;
  * frame: words, and anything that moves. Without scripts, or where motion is not welcome, the first
  * take stands, whole. Decorative.
  *
- * The website and the desktop share this markup and each styles it from its own tokens (the
- * website in base.css, the desktop in art.css). `arrives` is the website's: its script reveals a
- * drawing as it scrolls into view. The desktop draws on mount and leaves it off.
+ * It draws itself as it is mounted. The desktop's art.css styles it.
  */
 export function Boil({
   id,
@@ -23,7 +21,6 @@ export function Boil({
   wobble,
   grain,
   boil = "always",
-  arrives = true,
   className,
   children,
   over,
@@ -36,7 +33,6 @@ export function Boil({
   /** How fine the wobble is: the turbulence's base frequency, per unit. */
   grain: number;
   boil?: "always" | "hover";
-  arrives?: boolean;
   className?: string;
   children: ReactNode;
   over?: ReactNode;
@@ -49,14 +45,8 @@ export function Boil({
     width: width * 1.1,
     height: height * 1.1,
   };
-  const arrival = arrives ? { "data-reveal": "", "data-zone": "" } : {};
   return (
-    <span
-      className={className ? `boil ${className}` : "boil"}
-      data-boil={boil}
-      {...arrival}
-      aria-hidden="true"
-    >
+    <span className={className ? `boil ${className}` : "boil"} data-boil={boil} aria-hidden="true">
       {TAKES.map((take) => (
         <svg
           key={take}

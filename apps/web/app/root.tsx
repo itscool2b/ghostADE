@@ -10,6 +10,7 @@ import {
   useRouteError,
 } from "react-router";
 import "@ghost/ui/graphite.css";
+import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url";
 import "./styles/index.css";
 import { BOOT_SCRIPT, Enhancements } from "./enhance";
@@ -47,10 +48,20 @@ export function Layout({ children }: { children: ReactNode }) {
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {!tool && <link rel="manifest" href="/manifest.json" />}
-        {/* The statements are set in it, the first of them before anything else is read. */}
-        {!tool && (
-          <link rel="preload" as="font" type="font/woff2" href={serif} crossOrigin="anonymous" />
-        )}
+        {/* The two faces of the page, asked for before the stylesheet names them: the statements'
+            and everything else's. */}
+        {tool
+          ? null
+          : [serif, sans].map((face) => (
+              <link
+                key={face}
+                rel="preload"
+                as="font"
+                type="font/woff2"
+                href={face}
+                crossOrigin="anonymous"
+              />
+            ))}
         {/* Link previews: the opening of the home page in miniature (public/og.jpg, made by
             scripts/product-images.mjs); each page adds its own title, line and address (meta.ts). */}
         <meta property="og:site_name" content={SITE_NAME} />

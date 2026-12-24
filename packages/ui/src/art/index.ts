@@ -1,7 +1,7 @@
 /**
- * The art kit: drawings in the boiling hand-made line, shared by the website and the desktop
- * (owner, 8 December 2026: "use more of that art all around"; 9 December: the app takes the
- * website's art style). The markup is one; each consumer styles it from its own tokens.
+ * The art kit: drawings in the boiling hand-made line (owner, 9 December 2026: the app takes the
+ * website's art style). The desktop's empty pages are drawn with it (components/art/Drawings.tsx,
+ * art.css), and so is the remote page, which wears the computer's look.
  */
 
 export { Boil } from "./Boil";

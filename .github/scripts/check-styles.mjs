@@ -431,8 +431,8 @@ export function siteScaleProblems(property, value) {
     problems.push(`font-size ${plain}; use a --t-* size`);
   if (property === "line-height" && !/^(?:inherit|normal|var\(--l-\d\))$/.test(plain))
     problems.push(`line-height ${plain}; use the --l-* height of its size`);
-  if (property === "font-weight" && !/^(?:inherit|400|500|var\(--s-medium\))$/.test(plain))
-    problems.push(`font-weight ${plain}; the site uses 400, 500 and var(--s-medium)`);
+  if (property === "font-weight" && !/^(?:inherit|400|500)$/.test(plain))
+    problems.push(`font-weight ${plain}; the site uses 400 and 500`);
   return problems;
 }
 

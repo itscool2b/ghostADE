@@ -140,7 +140,6 @@
   position: relative;
 }
 .views {
-  --ahead: min(72cqw, (100cqh - 210px) * var(--shot-ratio, 1.6));
   position: relative;
   container-type: size;
   height: calc(100svh - var(--s-nav-h));

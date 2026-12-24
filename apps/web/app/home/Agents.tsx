@@ -123,7 +123,7 @@ export function Agents() {
             onPointerLeave={() => setHeld(false)}
           >
             {NAMES.map(({ id, label }, index) => (
-              <div className="name" key={id} data-stage={id}>
+              <div className="name" key={id}>
                 <label
                   className="name-tag"
                   onPointerEnter={(event) => {

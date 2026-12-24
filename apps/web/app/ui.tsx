@@ -1,4 +1,3 @@
-import { Boil } from "@ghost/ui/art";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
@@ -126,10 +125,6 @@ export function Page({
     </main>
   );
 }
-
-// Boil, the drawing in hand-drawn line that boils, is the art kit's (@ghost/ui/art): the desktop
-// draws with the same hand. base.css (.boil) styles it here.
-export { Boil };
 
 /** A small arrow drawn on whole pixels, for links that move you somewhere. */
 export function Arrow({ direction = "right" }: { direction?: "right" | "up-right" }) {

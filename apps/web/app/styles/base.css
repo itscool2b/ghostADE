@@ -66,9 +66,6 @@
   --s-mark: #3d8fec;
   --s-chosen: #e4f1ff;
   --s-focus: #2f7fe0;
-  --s-accent: var(--s-blue);
-  --s-art: rgb(16 42 82 / 0.07);
-  --s-art-strong: rgb(11 13 18 / 0.86);
   /* The button that acts is ink. Blue stays small. */
   --s-primary: #0b0d12;
   --s-primary-hover: #262c37;
@@ -90,7 +87,6 @@
   --s-night-line: rgb(255 255 255 / 0.12);
   --s-night-hover: rgb(255 255 255 / 0.1);
 
-  --s-medium: 450;
   /* The serif, set large; Geist, for everything that is read or pressed. */
   --s-display: var(--g-display);
   --s-display-tracking: -0.032em;
@@ -206,7 +202,6 @@
   /* Time and easing. */
   --s-stagger: 42ms;
   --s-roll: 24ms;
-  --s-boil: 540ms;
   --s-button-lift: 2px;
   --s-button-press: 0.97;
   --d-down: 100ms;
@@ -219,7 +214,6 @@
   --d-slow: 700ms;
   --d-word: 980ms;
   --d-arrive: 1100ms;
-  --d-draw: 2000ms;
   /* An arrival: quick to leave, long to land. */
   --s-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Arrive fast, land softly. */
@@ -237,58 +231,12 @@
 
   /* Layout: the page's column inside fluid gutters, a document column inside it, the bar. */
   --s-max: 1312px;
-  --s-narrow: 920px;
   --s-text: 640px;
   --s-gutter: clamp(20px, 4.5vw, 64px);
   --s-section: clamp(112px, 15vw, 232px);
-  --s-break: clamp(var(--sp-20), 8vw, var(--sp-32));
   --s-nav-h: 64px;
   --s-target: 44px;
   color-scheme: light;
-}
-
-/*
- * An agent's colour, for the small things that stand for it on white: a spot, a line, a mark. It is
- * the line of that agent's own light theme in the app; static.test.mjs holds the two equal.
- */
-[data-stage="claude-code"] {
-  --st-accent: #a1461f;
-}
-
-[data-stage="codex"] {
-  --st-accent: #2557d6;
-}
-
-[data-stage="pi"] {
-  --st-accent: #8a4f00;
-}
-
-[data-stage="antigravity"] {
-  --st-accent: #4a3ad6;
-}
-
-[data-stage="cursor"] {
-  --st-accent: #3b4a8f;
-}
-
-[data-stage="grok"] {
-  --st-accent: #000000;
-}
-
-[data-stage="opencode"] {
-  --st-accent: #0d6b35;
-}
-
-[data-stage="oh-my-pi"] {
-  --st-accent: #a3146f;
-}
-
-[data-stage="hermes"] {
-  --st-accent: #7a5512;
-}
-
-[data-stage="generic"] {
-  --st-accent: #3d8fec;
 }
 
 /* Cross-document view transitions: pages cross-fade and the bar stays put. */
@@ -797,115 +745,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   max-width: 600px;
 }
 
-/*
- * A drawing made by hand (ui.tsx, Boil): the same lines three times over, each take pushed about by
- * its own noise and shown in turn, so the line boils. As it arrives its lines
- * draw themselves, group after group (--i); then it boils while it is on screen, or only under the
- * pointer (data-boil="hover"). What must stay sharp, words and small marks, is set over it and
- * holds still. Without scripts, or where motion is not welcome, it is one still drawing.
- */
-.boil {
-  display: grid;
-  color: var(--s-art-strong);
-}
-
-.boil > svg {
-  display: block;
-  grid-area: 1 / 1;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.boil-take + .boil-take {
-  opacity: 0;
-}
-
-.boil .fill {
-  fill: currentColor;
-  stroke: none;
-}
-
-/* A spot in a drawing: a small solid shape in the colour of the agent it stands for ([data-stage]). */
-.boil .dot {
-  fill: var(--st-accent);
-  stroke: none;
-}
-
-/* A lit one: something connected, in the page's green. */
-.boil .dot.live {
-  fill: var(--s-green);
-}
-
-.boil .faded {
-  opacity: 0.36;
-}
-
-.boil-over text {
-  fill: currentColor;
-  stroke: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  /* CSS optimizers lowercase pathLength selectors, which breaks SVG invalidation on arrival. */
-  html.js .boil[data-reveal] .boil-take path:not(.dash, .fill, .dot, .punches path) {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-  }
-
-  html.js .boil[data-reveal] :is(.dash, .fill, .dot, .boil-over) {
-    opacity: 0;
-  }
-
-  html.js .boil[data-revealed] .boil-take path:not(.dash, .fill, .dot, .punches path) {
-    stroke-dashoffset: 0;
-    transition: stroke-dashoffset var(--d-arrive) var(--s-out) calc(var(--i, 0) * var(--s-stagger));
-  }
-
-  html.js .boil[data-revealed] :is(.dash, .fill, .dot, .boil-over) {
-    opacity: 1;
-    transition: opacity var(--d-arrive) var(--s-swift)
-      calc(var(--d-press) + var(--i, 0) * var(--s-stagger));
-  }
-
-  html.js .boil[data-revealed] .faded {
-    opacity: 0.36;
-  }
-
-  html.js .boil[data-boil="always"][data-revealed] .boil-take,
-  html.js [data-boil-host]:is(:hover, :focus-within) .boil[data-boil="hover"] .boil-take {
-    animation: boil var(--s-boil) steps(1) 2;
-  }
-
-  /* One clock for all three drawings. Ending the last two early flashes blank paper. */
-  .boil-take:first-of-type {
-    --first-take: 1;
-  }
-  .boil-take:nth-of-type(2) {
-    --second-take: 1;
-  }
-  .boil-take:nth-of-type(3) {
-    --third-take: 1;
-  }
-}
-
-@keyframes boil {
-  0%,
-  100% {
-    opacity: var(--first-take, 0);
-  }
-  33.333% {
-    opacity: var(--second-take, 0);
-  }
-  66.667% {
-    opacity: var(--third-take, 0);
-  }
-}
-
 /* ---------------------------------------------------------------------------- pictures */
 
 /*
@@ -918,10 +757,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   border-radius: var(--r);
 }
 
-.shot picture {
-  display: block;
-  border-radius: inherit;
-}
 .shot img {
   display: block;
   width: 100%;
@@ -929,8 +764,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   border-radius: inherit;
 }
 
-.shot::after,
-.goal-frame::after {
+.shot::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -980,12 +814,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   }
 }
 
-@keyframes draw-x {
-  from {
-    transform: scaleX(0);
-  }
-}
-
 /* Each word arrives on its own (Words.tsx). At large text sizes a single word can exceed
    the column, so let the letters wrap inside its box too. */
 .word-in {
@@ -993,12 +821,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   max-width: 100%;
   hyphens: auto;
   overflow-wrap: anywhere;
-}
-
-/* Offscreen zones, and the whole page in a hidden tab, hold their ambient loops (enhance.tsx). */
-:is([data-off], [data-hidden]) :is(.boil-take, .punches, .leaf) {
-  /* biome-ignore lint/complexity/noImportantStyles: A loop is started by a rule that outweighs this one, and that rule's shorthand sets it running again: the hold must win whatever started the loop. */
-  animation-play-state: paused !important;
 }
 
 /* The ghost stands in whatever box it is given, and never in the way of a hand. */

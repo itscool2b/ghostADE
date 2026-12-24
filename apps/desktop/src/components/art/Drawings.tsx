@@ -68,7 +68,6 @@ function Drawing({
       wobble={2.2}
       grain={0.035}
       boil={boil}
-      arrives={false}
     >
       {lines}
     </Boil>

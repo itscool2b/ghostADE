@@ -16,12 +16,10 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
 
 /**
  * The page-wide motion layer (docs/design/visual-language.md, Motion):
- * - arrivals: a block marked [data-reveal] is marked [data-revealed] once it enters (at once under
- *   reduced motion), so the artwork can start drawing. A
- *   block that takes focus arrives then too, wherever it is;
+ * - arrivals: a block marked [data-reveal] is marked [data-revealed] once it enters, or at once
+ *   under reduced motion. A block that takes focus arrives then too, wherever it is;
  * - zones: [data-zone] sections hold their ambient loops while offscreen, and the page holds them
  *   all while its tab is hidden ([data-hidden] on the root).
- * The wing is ink on the page (home/Wing.tsx). The game's jump, in 3D, draws in home/studio.ts.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -35,40 +33,6 @@ export function Enhancements() {
       target.scrollIntoView();
     }
   }, [hash]);
-  useEffect(() => {
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-model]"));
-    if (!nodes.length || reduced || matchMedia(REDUCED).matches) return;
-    if (typeof IntersectionObserver === "undefined") return;
-    const device = navigator as Navigator & {
-      deviceMemory?: number;
-      connection?: { saveData?: boolean };
-    };
-    if (device.connection?.saveData || (device.deviceMemory && device.deviceMemory <= 2)) return;
-    let gone = false;
-    let dispose: (() => void) | undefined;
-    // Its library is larger than all the other scripts together, so it comes only once the fold the
-    // scene is in, open or not, is a screen away.
-    const near = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        near.disconnect();
-        import("./home/studio")
-          .then(({ mountStudio }) => {
-            if (!gone) dispose = mountStudio(nodes);
-          })
-          .catch(() => {
-            /* Static artwork is already visible. */
-          });
-      },
-      { rootMargin: "100% 0px" },
-    );
-    for (const node of nodes) near.observe(node.closest("details") ?? node);
-    return () => {
-      near.disconnect();
-      gone = true;
-      dispose?.();
-    };
-  }, [reduced]);
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-ready", "");
@@ -129,8 +93,8 @@ export function Enhancements() {
       onScroll();
     }
 
-    // Zones with ambient motion (the drawings and punched paper) hold it while
-    // offscreen, and the whole page holds it while its tab is hidden.
+    // Zones with ambient motion (the ring of agents, a scene's loops) hold it while offscreen, and
+    // the whole page holds it while its tab is hidden.
     let zones: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined") {
       zones = new IntersectionObserver((entries) => {
