@@ -21,6 +21,8 @@
   margin-top: var(--s-section);
   background: var(--s-mark);
   color: var(--s-on-primary);
+  /* The shade under the phone ends with the field. Only the ghost may stand out of it, at the top. */
+  clip-path: inset(calc(var(--wide) * -1) 0 0);
 }
 .away ::selection {
   color: var(--s-ink);

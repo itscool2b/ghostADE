@@ -393,7 +393,7 @@ export const CHAPTERS = [
     name: "appearance",
     label: "Settings",
     title: "Set it up your way.",
-    copy: "Every setting shows what it does before you choose it.",
+    copy: "See each theme on a whole window before you choose it.",
     alt: "Settings in Bone, one of Ghost’s own colorways: a large preview over the tiles of all six, of Gruvbox and of every agent’s theme.",
     base: [...REVIEWED, "dashboard", "dashboard-row"],
     moments: [
