@@ -105,7 +105,7 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 - It is decoration: the words beside it say what is so, and screen readers pass it by. The start screen, where it stands alone, is named "Ghost".
 - It flies along one shallow arc (`ghostFlight.ts`): a short way takes less time, and it looks where it is going. One driver (`ghostFlier.ts`) stands it in a layer over the page and flies it to wherever it is wanted next.
 - `calm` is for one that is always in view: it only looks and blinks. `still` is the logo standing still.
-- All ghosts share one frame clock. They stop off screen and in a hidden window. Where the window is painted by the processor they only look and blink. Under reduced motion the ghost is the logo, and a trick is over the moment it is asked for.
+- All ghosts share one frame clock. They stop off screen and in a hidden window. Where the window is painted by the processor they only look and blink. A living ghost stands in a plain box, never directly in a flex or grid container: there each of its frames lays out the whole page. Under reduced motion the ghost is the logo, and a trick is over the moment it is asked for.
 - `GhostLine` is the ghost as one line that draws itself, for an arrival.
 
 ### Drawings
@@ -355,7 +355,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Part | What it is | After |
 | --- | --- | --- |
 | Opening | a two-line statement in the middle, one ink pill, the plans you bring, and the app's window rising out of a band of the ghost's blue and standing on the page below it; the ghost twirls, goes and pops up elsewhere round it | Aside |
-| Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
+| Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. A line says how it signs in and what its window shows, and one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
 | Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
