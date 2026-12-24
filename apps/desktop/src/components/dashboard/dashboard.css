@@ -258,8 +258,17 @@
   color: var(--g-fg-3);
 }
 
+/*
+ * The dot between the two is drawn on the space that parts them: where the line breaks there, the
+ * space goes and the dot with it, so no line ends or begins on one.
+ */
+.dashboard-card-dot {
+  background: radial-gradient(circle, currentColor 0.6px, transparent 1.1px) center;
+  word-spacing: var(--g-space-6);
+}
+
 /* On a narrow card the time goes to the next line whole. */
-.dashboard-card-time > span {
+.dashboard-card-time > span:last-child {
   white-space: nowrap;
 }
 

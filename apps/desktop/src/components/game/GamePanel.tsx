@@ -1491,7 +1491,7 @@ function Controls({
           data-testid="game-stop"
           onClick={() => api.stop(chatId).catch(onError)}
         >
-          <Square size={13} />
+          <Square size={10} fill="currentColor" strokeWidth={0} />
         </button>
       </span>
     </div>

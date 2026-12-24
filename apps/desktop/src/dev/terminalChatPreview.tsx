@@ -32,7 +32,7 @@ const screen = [
   `${esc}38;2;217;119;87m●${esc}0m The header's controls now share an 8px gap and sit centered.`,
   "",
   `${esc}2m╭──────────────────────────────────────────────────────────╮${esc}0m`,
-  `${esc}2m│${esc}0m > ${esc}2mTry "write a test for the header"${esc}0m                       ${esc}2m│${esc}0m`,
+  `${esc}2m│${esc}0m > ${esc}2mTry "write a test for the header"${esc}0m                      ${esc}2m│${esc}0m`,
   `${esc}2m╰──────────────────────────────────────────────────────────╯${esc}0m`,
   `  ${esc}2m? for shortcuts${esc}0m`,
 ].join("\r\n");

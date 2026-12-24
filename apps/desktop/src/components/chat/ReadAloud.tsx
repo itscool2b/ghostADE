@@ -44,7 +44,11 @@ export function ReadAloud({
         onFocus={() => player.prepare()}
         onClick={() => player.toggle(id, text)}
       >
-        {phase === "idle" ? <Volume2 size={16} /> : <Square size={14} />}
+        {phase === "idle" ? (
+          <Volume2 size={16} />
+        ) : (
+          <Square size={10} fill="currentColor" strokeWidth={0} />
+        )}
         <span className="sr-only" aria-live="polite">
           {phase === "speaking" ? "Reading aloud" : ""}
         </span>

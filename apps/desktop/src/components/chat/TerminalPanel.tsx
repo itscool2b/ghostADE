@@ -383,7 +383,7 @@ export function TerminalPanel({
               void panels.stopAgent(active.id);
             }}
           >
-            <Square size={14} />
+            <Square size={10} fill="currentColor" strokeWidth={0} />
           </button>
         ) : null}
         {active ? (

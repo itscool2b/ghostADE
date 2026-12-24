@@ -214,21 +214,28 @@
 }
 
 .changes-file-list > div {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
   min-height: var(--g-row);
   padding: 0 var(--g-space-4) 0 var(--g-space-8);
   border-radius: var(--g-radius-10);
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    box-shadow var(--g-dur-micro) var(--g-ease);
 }
 
-/* The file shown below: a rimmed capsule with no fill, so its red and green status letters keep
-   4.5:1 on the frosted sheet, where any lighter fill would take that away. */
-.changes-file-list > div[data-selected="true"] {
-  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
+/* The file shown below wears the wash of what is chosen, which slides to the next one (glide.ts).
+   Its red and green status letters keep 4.5:1 on it in every theme. */
+.changes-file-list > div::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  transition: background-color var(--g-dur-micro) var(--g-ease);
+}
+
+.changes-file-list > div[data-selected="true"]::before {
+  background-color: var(--g-chosen);
 }
 
 .changes-file-list button {

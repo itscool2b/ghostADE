@@ -43,8 +43,8 @@
 
 .diagnostics-panel {
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .diagnostics-alert {

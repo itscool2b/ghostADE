@@ -2618,6 +2618,12 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-16);
 }
 
+/* What a dialog says divides evenly where it wraps, as a card's line does. An agent's own text in
+   it keeps the dialog's measure. */
+.g-dialog-body :where(p, li, dd):not(.answer *) {
+  text-wrap: balance;
+}
+
 /* Action rows; a footer's own class can still lay it out differently. */
 .g-dialog :where(footer),
 .g-dialog-actions {

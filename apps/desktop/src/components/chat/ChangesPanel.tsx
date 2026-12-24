@@ -606,7 +606,7 @@ export function ChangesPanel({
                   ))}
                 </details>
               ) : null}
-              <div className="changes-file-list">
+              <div className="changes-file-list" data-glide="">
                 {snapshot?.files.map((file) => (
                   <div key={file.path} data-selected={file.path === path}>
                     <input

@@ -165,8 +165,8 @@
 
 /*
  * The page holds focus to scroll by keys. Opened by a click it shows no ring; reached by the
- * keyboard it shows a rail down its edge, as a list's focused row does. The clear outline is what
- * high contrast draws instead.
+ * keyboard the line under the head lights, as it does under the palette's search. The clear outline
+ * is what high contrast draws instead.
  */
 .overlay-page:focus:not(:focus-visible) {
   outline: none;
@@ -175,7 +175,7 @@
 .overlay-page:focus-visible {
   outline: 2px solid transparent;
   outline-offset: -2px;
-  box-shadow: inset 2px 0 0 var(--g-focus);
+  box-shadow: inset 0 2px 0 0 var(--g-focus);
 }
 
 /* A project's colour, small: a spot before its name. */

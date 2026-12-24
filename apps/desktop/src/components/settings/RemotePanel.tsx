@@ -754,8 +754,8 @@ export function RemotePanel({
           >
             <p className="settings-lead">
               Start a task from outside Ghost: a failed build, a new issue, an alert. A service
-              sends to the automation's address, and an agent gets your instruction with what was
-              sent, as data it does not obey.
+              calls the automation's address; an agent gets your instruction with what was sent, as
+              data it does not obey.
             </p>
             {automations.length ? (
               <div className="g-card settings-group">

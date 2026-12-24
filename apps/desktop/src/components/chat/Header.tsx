@@ -389,7 +389,7 @@ export function Header({
             onClick={run.running ? run.onStop : run.onRun}
           >
             {run.running ? (
-              <Square size={14} aria-hidden="true" />
+              <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />
             ) : (
               <Play size={14} aria-hidden="true" />
             )}

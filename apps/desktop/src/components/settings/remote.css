@@ -527,6 +527,11 @@ textarea.remote-secret {
 }
 
 /* How much of the plan is in use: a hairline under the account's line, the width of a phrase. */
+/* What is paid and when it renews: a line of its own under the plan. */
+.remote-account-billing {
+  display: block;
+}
+
 .remote-account-meter {
   width: 160px;
   margin-top: var(--g-space-8);

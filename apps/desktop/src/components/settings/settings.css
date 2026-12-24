@@ -43,12 +43,12 @@
 
 /*
  * A page with nothing to press (Shortcuts) leaves the pane itself as the stop a keyboard scrolls
- * by. It then shows a rail down its edge, as the Dashboard's board does.
+ * by. The pane has no line under a head to light, so its own hairline takes the colour all round,
+ * over the bar that sticks at its top.
  */
 .settings-main:focus-visible {
-  outline: 2px solid transparent;
+  outline: 2px solid var(--g-focus);
   outline-offset: -2px;
-  box-shadow: inset 2px 0 0 var(--g-focus);
 }
 
 /*
@@ -328,6 +328,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* A quiet line inside a row, under its label. */

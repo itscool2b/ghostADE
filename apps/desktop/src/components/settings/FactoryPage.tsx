@@ -211,7 +211,7 @@ export function FactoryPage({
                   key={agent.id}
                   title={agent.name}
                   setting={`agent:${agent.id}`}
-                  mark={<AgentMark agent={agent.id} size={16} />}
+                  mark={<AgentMark agent={agent.id} size={20} />}
                   detail={allowed ? undefined : "Left out: only a rule of yours puts work on it."}
                 >
                   <Switch

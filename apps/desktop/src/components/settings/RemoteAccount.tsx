@@ -228,12 +228,7 @@ function SignedIn({
           detail={
             <>
               {planName(status.plan)} · {connections(status, plan)}
-              {billing ? (
-                <>
-                  <br />
-                  {billing}
-                </>
-              ) : null}
+              {billing ? <span className="remote-account-billing">{billing}</span> : null}
               {share === null ? null : (
                 <Meter
                   className="remote-account-meter"

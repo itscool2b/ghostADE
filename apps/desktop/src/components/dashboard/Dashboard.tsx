@@ -387,7 +387,10 @@ function DashboardCard({
           <span className="dashboard-card-line">{line}</span>
           {lane === "working" ? null : (
             <span className="dashboard-card-time">
-              {" · "}
+              <span className="dashboard-card-dot">
+                {" "}
+                <span className="sr-only">·</span>{" "}
+              </span>
               <span>{ago(chat.updated_at, now)}</span>
             </span>
           )}

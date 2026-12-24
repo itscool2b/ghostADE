@@ -1515,6 +1515,12 @@
   display: none;
 }
 
+/* A row among them stands on the edges of the facts and the actions, not inside them. */
+.g-card-detail > .g-card-row {
+  min-height: 0;
+  padding: 0;
+}
+
 .g-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1655,11 +1661,11 @@
 .g-notice > :where(div) {
   flex: 1;
   min-width: 0;
+  text-wrap: balance;
 }
 
 .g-notice :where(p) {
   margin: 0;
-  text-wrap: balance;
 }
 
 .g-notice :where(strong) {
@@ -2099,6 +2105,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  text-wrap: balance;
 }
 
 /*

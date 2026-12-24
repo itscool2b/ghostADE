@@ -60,12 +60,6 @@
   --ui-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
 
-  /*
-   * A card, as the Grok Bot app draws one: a faint fill of the theme's ink, a 16px radius, no rim
-   * and no shadow. Grouped settings rows, transcript cards, the dashboard's cards and the like.
-   */
-  --ui-card-flat: var(--g-glass-card);
-
   /* A quiet disclosure chevron, as a mask so it takes any colour. */
   --ui-chevron: var(--g-chevron);
 

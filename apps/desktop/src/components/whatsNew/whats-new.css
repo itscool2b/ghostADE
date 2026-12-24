@@ -207,7 +207,7 @@
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
-/* Opened by a click the region shows no ring; reached by the keyboard, a rail down its edge. */
+/* Opened by a click the region shows no ring; reached by the keyboard, the line over it lights. */
 .whats-new-scroll:focus:not(:focus-visible) {
   outline: none;
 }
@@ -215,7 +215,7 @@
 .whats-new-scroll:focus-visible {
   outline: 2px solid transparent;
   outline-offset: -2px;
-  box-shadow: inset 2px 0 0 var(--g-focus);
+  box-shadow: inset 0 2px 0 0 var(--g-focus);
 }
 
 .whats-new-list {

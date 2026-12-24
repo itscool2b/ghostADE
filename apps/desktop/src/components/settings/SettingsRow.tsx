@@ -1,3 +1,4 @@
+import { CircleAlert } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 /*
@@ -200,10 +201,13 @@ export function Empty({
   );
 }
 
-/** Something to know before going on: quiet unless a tone says what kind. */
+/**
+ * Something to know before going on: quiet unless a tone says what kind. What failed always leads
+ * with the same mark; the other tones lead with a glyph of what they are about.
+ */
 export function Notice({
   tone,
-  icon,
+  icon = tone === "danger" ? <CircleAlert size={16} aria-hidden="true" /> : undefined,
   action,
   children,
   role,
