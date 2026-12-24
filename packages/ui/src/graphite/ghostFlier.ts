@@ -24,6 +24,8 @@ export interface FlyOptions {
   readonly loop?: boolean;
   /** The longest it may take, in ms. Default 820. */
   readonly longest?: number;
+  /** The way it faces once it is there, asked as it lands. Default right, as the logo does. */
+  readonly faces?: () => 1 | -1;
 }
 
 export interface GhostFlier {
@@ -31,6 +33,8 @@ export interface GhostFlier {
   readonly now: FlightPose;
   /** Whether it is on its way somewhere. */
   readonly flying: boolean;
+  /** How much of the time its last way takes has gone, from 0 to 1. */
+  readonly along: number;
   /** Puts it there. `wide` is how wide it is laid out; the rest of the way is scale. */
   stand(pose: FlightPose, wide?: number): void;
   /**
@@ -44,6 +48,8 @@ export interface GhostFlier {
 
 /** Sent elsewhere in the middle of a flight it does not stop first: it is already moving. */
 const onward = bezierEase(0.16, 0.42, 0.18, 1);
+/** A way that goes less far across than this is up or down, and it does not turn for it, in px. */
+const ASIDE = 24;
 
 /**
  * `body` is the ghost's own box, at the layer's top left corner; `room` is how wide the layer is,
@@ -57,6 +63,7 @@ export function ghostFlier(
 ): GhostFlier {
   let now: FlightPose = { x: 0, y: 0, size: 100 };
   let width = 0;
+  let along = 1;
   let stop: (() => void) | undefined;
 
   const stand = ({ x, y, size }: FlightPose, wide = size) => {
@@ -75,11 +82,14 @@ export function ghostFlier(
     get flying() {
       return Boolean(stop);
     },
+    get along() {
+      return along;
+    },
     stand: (pose, wide) => {
       stop?.();
       stand(pose, wide);
     },
-    fly: (to, { wide, bow, loop, longest } = {}) =>
+    fly: (to, { wide, bow, loop, longest, faces } = {}) =>
       new Promise<boolean>((there) => {
         const ease = stop ? onward : sail;
         stop?.();
@@ -90,7 +100,8 @@ export function ghostFlier(
         const laid = wide ?? Math.max(from.size, target.size);
         let start: number | undefined;
         let last = { x: from.x, y: from.y, at: 0 };
-        ghost()?.face(target.x >= from.x ? 1 : -1);
+        along = 0;
+        if (Math.abs(target.x - from.x) > ASIDE) ghost()?.face(target.x > from.x ? 1 : -1);
         body.toggleAttribute("data-flying", true);
         const leave = clock().subscribe((at) => {
           // The first frame is the start: a page that is slow to come up must not cost it the way.
@@ -98,17 +109,18 @@ export function ghostFlier(
             start = at;
             last = { ...last, at };
           }
-          const k = Math.min(1, (at - start) / time);
-          if (k === 1) {
+          along = Math.min(1, (at - start) / time);
+          if (along === 1) {
             end(true);
             stand(to());
             ghost()?.land();
             return;
           }
-          const next = flightPose(from, to(), ease(k), across, { bow, loop });
-          stand(next, laid);
+          const next = flightPose(from, to(), ease(along), across, { bow, loop });
           const passed = Math.max(1, at - last.at) / 1000;
+          // The ghost reads its own box to know how fast that is for it, so it hears first.
           ghost()?.carry((next.x - last.x) / passed, (next.y - last.y) / passed);
+          stand(next, laid);
           last = { x: next.x, y: next.y, at };
         });
         const end = (arrived: boolean) => {
@@ -116,7 +128,7 @@ export function ghostFlier(
           stop = undefined;
           body.toggleAttribute("data-flying", false);
           ghost()?.carry(0, 0);
-          ghost()?.face(1);
+          ghost()?.face(faces?.() ?? 1);
           there(arrived);
         };
         stop = () => end(false);

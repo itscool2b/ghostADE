@@ -82,6 +82,32 @@ describe("the ghost's flier", () => {
     expect(told.slice(-1)).toEqual(["land"]);
   });
 
+  it("says how far along it is, and faces the way it is asked to once it is there", async () => {
+    const { flier, told, pass } = setUp();
+    flier.stand(HOME);
+    const there = flier.fly(() => AWAY, { faces: () => -1 });
+    expect(flier.along).toBe(0);
+    pass(16 + flightTime(HOME, AWAY) / 2);
+    expect(flier.along).toBeGreaterThan(0.4);
+    expect(flier.along).toBeLessThan(0.6);
+    pass(flightTime(HOME, AWAY));
+    await there;
+    expect(flier.along).toBe(1);
+    expect(told.filter((word) => word === "right" || word === "left")).toEqual(["right", "left"]);
+  });
+
+  it("does not turn round for a way straight up or down", async () => {
+    const { flier, told, pass } = setUp();
+    flier.stand(HOME);
+    const there = flier.fly(() => ({ ...HOME, x: HOME.x - 6, y: 500 }), { faces: () => -1 });
+    pass(400);
+    expect(told).not.toContain("right");
+    expect(told).not.toContain("left");
+    pass(600);
+    await there;
+    expect(told.filter((word) => word === "right" || word === "left")).toEqual(["left"]);
+  });
+
   it("starts from its first frame, however long the page took to come up", () => {
     const { flier, pass } = setUp();
     flier.stand(HOME);

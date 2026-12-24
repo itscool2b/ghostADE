@@ -1,11 +1,12 @@
 /**
- * The tour's stops, as data. The wing flies to each in turn and a card says what it is.
+ * The tour's stops, as data. The ghost flies to each in turn and a card shows what it is, says it,
+ * and where that is safe asks you to do it on the real control.
  *
  * The rule (owner, 22 November 2026): every feature with a UI joins the tour in the same pull
  * request. To add a stop, put `data-tour="<id>"` on the real control and add its entry here, in
- * the order the tour should visit it. A profile records the stops it has seen by id, so an update
- * that adds a stop offers a short flight of only the new ones. Never rename an id: a renamed
- * stop is a new one to everybody.
+ * the order the tour should visit it, and draw its scene (components/tour/scenes). A profile records
+ * the stops it has seen by id, so an update that adds a stop offers a short flight of only the new
+ * ones. Never rename an id: a renamed stop is a new one to everybody.
  *
  * `scripts/check-tour.mjs` flies every stop and fails when a target is missing; it also fails
  * when a control of the sidebar or of the chat's header has neither a stop nor a line in
@@ -15,7 +16,7 @@
 /** Where a stop's control lives: always in the window, on the New chat page, or in an open chat. */
 export type TourPlace = "window" | "new-chat" | "chat";
 
-/** Which side of its control the wing settles on; the card sits beyond the wing. */
+/** Which side of its control the ghost stands on, where there is room; the card is beyond it. */
 export type TourSide = "right" | "left" | "above" | "below";
 
 /** The introduction stands on its own. Every other stop belongs to one optional topic. */
@@ -27,16 +28,29 @@ export const TOUR_TOPICS = [
 ] as const;
 export type TourTopic = (typeof TOUR_TOPICS)[number]["id"];
 
+/**
+ * What a stop asks you to do, on the real control. Keys stand in brackets: `[mod]` is Command on a
+ * Mac and Ctrl elsewhere. The tour goes on once it is done, and Next goes on without it. Nothing
+ * asked for here may send a message, start an agent or change what a person made: what counts as
+ * done, and what is put back after, is in components/tour/tries.ts.
+ */
+export interface TourTry {
+  readonly ask: string;
+  /** What to do after that, where it takes two steps. */
+  readonly next?: string;
+}
+
 export interface TourStop {
   /** The control's `data-tour` value and the name saved once seen: lowercase, digits, dashes. */
   readonly id: string;
   readonly topic: TourTopic;
-  /** A second stop for a feature reached through an existing button. */
+  /** The button that leads to it, where its own control is not on screen (or has no name). */
   readonly target?: string;
   readonly place: TourPlace;
   readonly side: TourSide;
   readonly title: string;
   readonly body: string;
+  readonly try?: TourTry;
   /**
    * Shown only while this experiment is on (Settings > Experiments): a profile without it is
    * neither offered the stop nor flown to it, and is offered it once it turns the experiment on.
@@ -60,6 +74,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Start a chat",
     body: "New chat opens a blank message. Choose a project there or pick a folder on this computer.",
+    try: { ask: "Press New chat." },
   },
   {
     id: "agents",
@@ -68,6 +83,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "below",
     title: "Choose an agent",
     body: "Pick the coding agent that should take the task. You can add more in Settings under Agents.",
+    try: { ask: "Open the list of agents.", next: "Pick one, or press [Esc] to keep yours." },
   },
   {
     id: "first-message",
@@ -76,6 +92,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "above",
     title: "Write your first prompt",
     body: "Try asking “Where does this project start?” Use the plus to add files or paste an image. Sending creates the chat and starts the agent.",
+    try: { ask: "Change the words if you like, then press [Enter]. Nothing is sent." },
   },
   {
     id: "search",
@@ -84,6 +101,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Find a chat or command",
     body: "Search across conversations or type the name of an action. Press Ctrl+K to open Search, or Command+K on a Mac.",
+    try: { ask: "Press [mod] [K].", next: "Press [Esc] to close it." },
   },
   {
     id: "chat-agent",
@@ -166,6 +184,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "below",
     title: "Chat or Terminal",
     body: "Switch between Ghost’s conversation and the agent’s own terminal interface. You can switch back at any time.",
+    try: { ask: "Press Terminal.", next: "Press Chat to come back." },
   },
   {
     id: "browser",
@@ -174,6 +193,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "below",
     title: "Annotate a page",
     body: "Open the browser and choose Annotate. Pick an element and add a note to send it with a screenshot and details.",
+    try: { ask: "Press the globe." },
   },
   {
     id: "browser-divider",
@@ -207,6 +227,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "below",
     title: "Open a shell",
     body: "Run commands in the chat’s folder. When the agent opens a shell, you can follow its output, type into it or stop it.",
+    try: { ask: "Press the button to open a shell." },
   },
   {
     id: "run",
@@ -329,7 +350,7 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "remote-light": "The Settings stop explains the light and who is connected.",
 };
 
-/** What the tour's card offers before a flight. */
+/** What the tour offers before a flight. */
 export interface TourOffer {
   readonly kind: "intro" | "more";
   readonly stops: readonly TourStop[];
@@ -378,7 +399,7 @@ export function offerWords(offer: TourOffer): {
   if (offer.kind === "intro")
     return {
       title: "Take a quick tour?",
-      body: "Five stops show you how to start a chat, choose an agent and find your way back.",
+      body: "Five stops, and you try each one yourself. Nothing is sent and no agent starts.",
       take: "Take the tour",
     };
   const count = offer.stops.length;

@@ -1,20 +1,23 @@
+import { GHOST_RATIO } from "@ghost/ui/graphite";
 import { describe, expect, it } from "vitest";
 import type { SetupAction, SetupSnapshot } from "../../bindings";
 import { DEFAULT_GENERAL } from "../setup";
-import {
-  FLIGHT_MS,
-  flightPose,
-  flightTime,
-  glide,
-  heading,
-  type Pose,
-  place,
-  poseTransform,
-  turn,
-  WING_RATIO,
-  WING_SIZE,
-} from "./flight";
+import { chapter, keepWalked, readWalked, type WalkStorage } from "./progress";
 import { markTourSeen } from "./seen";
+import {
+  apart,
+  around,
+  type Box,
+  GHOST_SIZE,
+  glide,
+  type Hole,
+  mistPath,
+  mixHole,
+  place,
+  type Size,
+  trailPath,
+  wide,
+} from "./stand";
 import {
   NOT_TOURED,
   offerWords,
@@ -46,6 +49,27 @@ describe("the tour's stops", () => {
       expect(`${stop.title} ${stop.body}`, stop.id).not.toMatch(/[–—]/);
       expect(stop.body.endsWith("."), stop.id).toBe(true);
     }
+  });
+  it("asks for a thing in a sentence, with keys it can draw and the second step after the first", () => {
+    const tries = TOUR_STOPS.filter((stop) => stop.try);
+    expect(tries.map((stop) => stop.id)).toEqual([
+      "new-chat",
+      "agents",
+      "first-message",
+      "search",
+      "chat-view",
+      "browser",
+      "terminal",
+    ]);
+    for (const { id, try: step } of tries)
+      for (const words of [step?.ask, step?.next]) {
+        if (words === undefined) continue;
+        expect(words, id).toMatch(/^[A-Z].*\.$/);
+        expect(words.length, id).toBeLessThanOrEqual(80);
+        expect(words, id).not.toMatch(/[–—]/);
+        for (const [, key] of words.matchAll(/\[(.+?)\]/g))
+          expect(["mod", "K", "Enter", "Esc"], id).toContain(key);
+      }
   });
   it("gives a reason for every control it leaves out, and leaves out no stop", () => {
     for (const [control, why] of Object.entries(NOT_TOURED)) {
@@ -171,104 +195,153 @@ describe("saving what the tour showed", () => {
   });
 });
 
-describe("the wing's flight", () => {
-  const window = { width: 1440, height: 900 };
-  const card = { width: 320, height: 160 };
-  const depth = WING_SIZE * WING_RATIO;
-  it("settles just off the control with its nose toward it, the card beyond", () => {
+describe("where the ghost and the card stand", () => {
+  const window: Size = { width: 1440, height: 900 };
+  const card: Size = { width: 360, height: 400 };
+  const tall = GHOST_SIZE * GHOST_RATIO;
+  const inside = (box: Box, room: Size) => {
+    expect(box.left).toBeGreaterThanOrEqual(12);
+    expect(box.top).toBeGreaterThanOrEqual(12);
+    expect(box.left + box.width).toBeLessThanOrEqual(room.width - 12);
+    expect(box.top + box.height).toBeLessThanOrEqual(room.height - 12);
+  };
+  it("puts the ghost just off the control, with the card beyond it", () => {
     const row = { left: 8, top: 208, width: 240, height: 40 };
     const right = place(row, "right", card, window);
-    expect(right.side).toBe("right");
-    expect(right.wing.angle).toBe(-90);
-    expect(right.wing.x).toBeCloseTo(248 + 8 + depth / 2);
-    expect(right.wing.y).toBe(228);
-    expect(right.card.x).toBeCloseTo(248 + 16 + depth);
-    const button = { left: 1300, top: 14, width: 28, height: 28 };
+    expect(right).toMatchObject({ side: "right", covers: 0 });
+    expect(right.ghost).toEqual({ x: 248 + 8 + GHOST_SIZE / 2, y: 228, size: GHOST_SIZE });
+    expect(right.card.x).toBe(248 + 16 + GHOST_SIZE);
+    // The card's top is a little over the ghost.
+    expect(right.card.y).toBe(188);
+    const button = { left: 700, top: 14, width: 28, height: 28 };
     const below = place(button, "below", card, window);
-    expect(below.wing.angle).toBe(0);
-    expect(below.wing.x).toBe(1314);
-    expect(below.wing.y).toBeCloseTo(42 + 8 + depth / 2);
-    // The card stays inside the window, whatever the control's place.
-    expect(below.card.x + card.width).toBeLessThanOrEqual(window.width - 12);
-    expect(place(row, "above", card, window).wing.angle).toBe(180);
+    expect(below).toMatchObject({ side: "below", covers: 0 });
+    expect(below.ghost.x).toBe(714);
+    expect(below.ghost.y).toBeCloseTo(42 + 8 + tall / 2);
+    expect(below.card).toEqual({ x: 714 - 180, y: Math.round(42 + 16 + tall) });
   });
-  it("takes the other side when the card would not fit on the side asked for", () => {
+  it("takes another side when the card would cover the control on the one asked for", () => {
     const atRightEdge = { left: 1380, top: 400, width: 40, height: 40 };
-    const placed = place(atRightEdge, "right", card, window);
-    expect(placed.side).toBe("left");
-    expect(placed.wing.angle).toBe(90);
-    expect(placed.card.x + card.width).toBeLessThan(atRightEdge.left);
+    const left = place(atRightEdge, "right", card, window);
+    expect(left).toMatchObject({ side: "left", covers: 0 });
+    expect(left.card.x + card.width).toBeLessThan(left.ghost.x);
     const atFoot = { left: 400, top: 860, width: 300, height: 30 };
     expect(place(atFoot, "below", card, window).side).toBe("above");
-    // With no room above or below it takes a free side.
-    const tall = { left: 100, top: 20, width: 100, height: 860 };
-    expect(place(tall, "below", card, window).side).toBe("right");
+    // With no room above or below it stands beside it.
+    const column = { left: 100, top: 20, width: 100, height: 860 };
+    expect(place(column, "below", card, window).side).toBe("right");
   });
-  it("keeps navigation in reach at high zoom when no side is clear", () => {
-    const zoomed = { width: 380, height: 320 };
-    const placed = place({ left: 16, top: 80, width: 340, height: 180 }, "below", card, zoomed);
-    expect(placed.card.x + card.width).toBeLessThanOrEqual(zoomed.width - 12);
-    expect(placed.card.y + card.height).toBeLessThanOrEqual(zoomed.height - 12);
+  it("keeps the ghost and the card on whole pixels inside the window at every edge", () => {
+    for (const left of [0, 216.4, 700, 1412])
+      for (const top of [0, 433.3, 872])
+        for (const side of ["right", "left", "above", "below"] as const) {
+          const placed = place({ left, top, width: 28, height: 28 }, side, card, window);
+          inside({ left: placed.card.x, top: placed.card.y, ...card }, window);
+          inside(
+            {
+              left: placed.ghost.x - GHOST_SIZE / 2,
+              top: placed.ghost.y - tall / 2,
+              width: GHOST_SIZE,
+              height: tall,
+            },
+            window,
+          );
+          expect(Number.isInteger(placed.card.x) && Number.isInteger(placed.card.y)).toBe(true);
+          expect(placed.covers).toBe(0);
+        }
   });
-  it("shortens the flight between nearby controls and caps it across a large screen", () => {
-    const home = { x: 12, y: 400 };
-    const still = flightTime(home, home);
-    const short = flightTime(home, { x: 120, y: 350 });
-    expect(still).toBeLessThan(short);
-    expect(short).toBeLessThan(FLIGHT_MS);
-    expect(flightTime(home, { x: 2600, y: 100 })).toBe(FLIGHT_MS);
+  it("leaves clear what its control opened, off the two together where nothing else is", () => {
+    // A list under its button: the card goes to a side of the button the list is not on.
+    const pill = { left: 640, top: 520, width: 120, height: 28 };
+    const list = { left: 640, top: 556, width: 260, height: 300 };
+    const beside = place(pill, "below", card, window, list);
+    expect(beside.covers).toBe(0);
+    expect(beside.side).not.toBe("below");
+    // A pane that takes the right half: the card stands over the conversation, not over the page.
+    const globe = { left: 1300, top: 10, width: 28, height: 28 };
+    const pane = { left: 720, top: 48, width: 720, height: 852 };
+    const off = place(globe, "below", card, window, pane);
+    expect(off.covers).toBe(0);
+    expect(off.card.x + card.width).toBeLessThanOrEqual(pane.left);
+    expect(around(globe, pane)).toEqual({ left: 720, top: 10, width: 720, height: 890 });
   });
-  it("keeps the card on screen beside a control at the window's foot", () => {
-    const settings = { left: 216, top: 856, width: 28, height: 28 };
-    const placed = place(settings, "right", card, window);
-    expect(placed.card.y + card.height).toBeLessThanOrEqual(window.height - 12);
-    expect(placed.card.y).toBeGreaterThanOrEqual(12);
+  it("keeps what moves the tour on in reach at high zoom, where no side is clear", () => {
+    const zoomed = { width: 400, height: 320 };
+    const low = { width: 360, height: 220 };
+    const placed = place({ left: 16, top: 80, width: 340, height: 180 }, "below", low, zoomed);
+    inside({ left: placed.card.x, top: placed.card.y, ...low }, zoomed);
+    expect(placed.covers).toBeGreaterThan(0);
+    // A card taller than the window covers more than the same one without its scene.
+    const small = { left: 16, top: 80, width: 40, height: 40 };
+    expect(place(small, "below", card, zoomed).covers).toBeGreaterThan(
+      place(small, "below", low, zoomed).covers,
+    );
   });
-  it("starts and ends each flight exactly where it was told to", () => {
-    const from: Pose = { x: 34, y: 870, angle: 0, bank: 0, size: 30 };
-    const to: Pose = { x: 900, y: 120, angle: -90, bank: 0, size: WING_SIZE };
-    expect(flightPose(from, to, 0)).toEqual(from);
-    const end = flightPose(from, to, 1);
-    expect(end.x).toBeCloseTo(to.x);
-    expect(end.y).toBeCloseTo(to.y);
-    expect(end.size).toBe(to.size);
-    expect(Math.abs(end.bank)).toBeLessThan(1e-9);
-    // Its heading ends on the resting one, whichever way round it turned.
-    expect((((end.angle - to.angle) % 360) + 360) % 360).toBeCloseTo(0);
+});
+
+describe("the light on a control", () => {
+  const window: Size = { width: 100, height: 80 };
+  const hole = (left: number, top: number, width: number, height: number, radius = 0): Hole => ({
+    left,
+    top,
+    width,
+    height,
+    radius,
   });
-  it("flies nose first along an arc and rolls through the middle", () => {
-    const from: Pose = { x: 100, y: 800, angle: 0, bank: 0, size: 30 };
-    const to: Pose = { x: 900, y: 800, angle: 0, bank: 0, size: 30 };
-    const middle = flightPose(from, to, 0.5);
-    // Travelling right, the arc bows upward and the nose points right.
-    expect(middle.y).toBeLessThan(800);
-    expect(middle.angle).toBeCloseTo(90, 0);
-    expect(middle.bank).toBeGreaterThan(0.2);
-    expect(flightPose(from, to, 0.1).bank).toBeLessThan(middle.bank);
-    // Out of range is held at the ends.
-    expect(flightPose(from, to, -1)).toEqual(from);
-    expect(flightPose(from, to, 2).x).toBeCloseTo(900);
+  /** Whether a point is under the mist: how many of the path's outlines it is in, odd or even. */
+  const misty = (path: string, x: number, y: number) =>
+    path
+      .split("M")
+      .slice(1)
+      .filter((outline) => {
+        // Square outlines, all drawn as M left top H right V foot H left V top z.
+        const [left, top, right, foot] = (outline.match(/-?[\d.]+/g) ?? []).map(Number) as [
+          number,
+          number,
+          number,
+          number,
+        ];
+        return x > left && x < right && y > top && y < foot;
+      }).length %
+      2 ===
+    1;
+  it("covers the window and leaves the control clear", () => {
+    const path = mistPath(window, hole(10, 10, 20, 10), null);
+    expect(misty(path, 5, 5)).toBe(true);
+    expect(misty(path, 20, 15)).toBe(false);
+    expect(misty(path, 50, 50)).toBe(true);
   });
-  it("slides straight between two places a few pixels apart", () => {
-    const from: Pose = { x: 100, y: 100, angle: -90, bank: 0, size: 44 };
-    const to: Pose = { x: 100, y: 112, angle: -90, bank: 0, size: 44 };
-    const middle = flightPose(from, to, 0.5);
-    expect(middle).toEqual({ x: 100, y: 106, angle: -90, bank: 0, size: 44 });
+  it("leaves a list clear too, and what the two have in common", () => {
+    const path = mistPath(window, hole(10, 10, 30, 20), hole(25, 15, 50, 40));
+    for (const [x, y] of [
+      [15, 25],
+      [30, 20],
+      [60, 50],
+    ] as const)
+      expect(misty(path, x, y), `${x} ${y}`).toBe(false);
+    expect(misty(path, 15, 50)).toBe(true);
+    // Apart they are two places of their own.
+    const two = mistPath(window, hole(10, 10, 10, 10), hole(60, 40, 10, 10));
+    expect(misty(two, 15, 15)).toBe(false);
+    expect(misty(two, 65, 45)).toBe(false);
+    expect(misty(two, 40, 30)).toBe(true);
   });
-  it("turns the short way round and reads a screen's directions", () => {
-    expect(turn(170, -170, 0.5)).toBeCloseTo(180);
-    expect(turn(0, 90, 1)).toBe(90);
-    expect(turn(-90, 180, 1)).toBeCloseTo(-180);
-    expect(heading(0, -1)).toBeCloseTo(0);
-    expect(heading(1, 0)).toBeCloseTo(90);
-    expect(heading(0, 1)).toBeCloseTo(180);
-    expect(heading(-1, 0)).toBeCloseTo(-90);
+  it("draws corners no rounder than the control is, and none on nothing", () => {
+    expect(mistPath(window, hole(10, 10, 20, 10, 40), null)).toContain("a5 5 0 0 1");
+    expect(mistPath(window, hole(10, 10, 0, 0, 8), null)).not.toContain("a");
+  });
+  it("goes from one place to another, and is no mist at all when it is wide open", () => {
+    const open = wide(window);
+    expect(open.left + open.radius).toBeLessThanOrEqual(0);
+    expect(open.left + open.width - open.radius).toBeGreaterThanOrEqual(window.width);
+    const to = hole(10, 20, 30, 40, 8);
+    expect(mixHole(open, to, 0)).toEqual(open);
+    expect(mixHole(open, to, 1)).toEqual(to);
+    expect(apart(open, open)).toBe(0);
+    expect(apart(to, hole(10, 20, 36, 40, 8))).toBe(6);
   });
   it("glides from rest to rest, quickly away and slowly in", () => {
-    expect(glide(0)).toBe(0);
-    expect(glide(1)).toBe(1);
-    expect(glide(-3)).toBe(0);
-    expect(glide(3)).toBe(1);
+    expect([glide(-3), glide(0), glide(1), glide(3)]).toEqual([0, 0, 1, 1]);
     let last = 0;
     for (let step = 1; step <= 20; step += 1) {
       const now = glide(step / 20);
@@ -276,11 +349,70 @@ describe("the wing's flight", () => {
       last = now;
     }
     expect(glide(0.3)).toBeGreaterThan(0.6);
-    expect(FLIGHT_MS).toBeGreaterThan(300);
   });
-  it("draws a pose about the wing's own centre", () => {
-    expect(poseTransform({ x: 100, y: 50, angle: -90, bank: 0.2, size: 44 })).toBe(
-      `translate3d(78.00px, ${(50 - (44 * WING_RATIO) / 2).toFixed(2)}px, 0) rotate(-90.00deg) scaleX(0.800)`,
+});
+
+describe("the ghost's trail", () => {
+  it("is as wide as it is told where the ghost is, and runs out to nothing", () => {
+    const path = trailPath(
+      [
+        { x: 100, y: 50, age: 0 },
+        { x: 80, y: 50, age: 0.5 },
+        { x: 60, y: 50, age: 1 },
+      ],
+      20,
     );
+    expect(path.startsWith("M100 60") || path.startsWith("M100 40")).toBe(true);
+    expect(path).toContain("L60 50");
+    expect(path.endsWith("z")).toBe(true);
+  });
+  it("is not there while the ghost stands still", () => {
+    expect(trailPath([], 20)).toBe("");
+    const still = [0, 0.3, 0.6, 0.9].map((age) => ({ x: 10, y: 10, age }));
+    expect(trailPath(still, 20)).toBe("");
+  });
+});
+
+describe("how far a chapter has been walked", () => {
+  const storage = (kept: Record<string, string> = {}): WalkStorage => ({
+    getItem: (key) => kept[key] ?? null,
+    setItem: (key, value) => {
+      kept[key] = value;
+    },
+  });
+  it("is kept for each profile, and only ever grows", () => {
+    const device = storage();
+    expect(readWalked("one", device)).toEqual(new Set());
+    keepWalked("one", ["projects", "new-chat"], device);
+    expect(keepWalked("one", ["new-chat", "agents"], device)).toEqual(
+      new Set(["projects", "new-chat", "agents"]),
+    );
+    expect(readWalked("one", device)).toEqual(new Set(["projects", "new-chat", "agents"]));
+    expect(readWalked("two", device)).toEqual(new Set());
+  });
+  it("takes what it cannot read or keep for nothing walked", () => {
+    expect(readWalked("one", storage({ "ghost.tour-walked.one": "{" }))).toEqual(new Set());
+    expect(readWalked("one", storage({ "ghost.tour-walked.one": '{"a":1}' }))).toEqual(new Set());
+    expect(readWalked("one", storage({ "ghost.tour-walked.one": '["a",3]' }))).toEqual(
+      new Set(["a"]),
+    );
+    const full: WalkStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("The storage is full.");
+      },
+    };
+    expect(keepWalked("one", ["agents"], full)).toEqual(new Set(["agents"]));
+  });
+  it("goes on at the first stop not walked, and begins again once all are", () => {
+    const topic = (walked: readonly string[]) => chapter("intro", TOUR_STOPS, new Set(walked));
+    expect(topic([]).stops.map((stop) => stop.id)).toEqual(intro);
+    expect(topic([])).toMatchObject({ walked: 0, from: 0 });
+    expect(topic(["projects", "new-chat", "dashboard"])).toMatchObject({ walked: 2, from: 2 });
+    // One skipped earlier is not left out.
+    expect(topic(["projects", "agents"])).toMatchObject({ walked: 2, from: 1 });
+    expect(topic(intro)).toMatchObject({ walked: 5, from: 0 });
+    // A profile without a chat has nothing of the tools to walk.
+    expect(chapter("tools", reachable(TOUR_STOPS, false), new Set()).stops).toEqual([]);
   });
 });
