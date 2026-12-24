@@ -141,9 +141,20 @@ webkit2gtk = { version = "=3.1.0", features = ["v2_38"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # The login keychain, for added agent accounts' tokens.
 apple-native-keyring-store = { version = "1.0.2", default-features = false, features = ["keychain"] }
-# "Delete data and move Ghost to the Trash" (uninstall.rs): NSFileManager's trashItemAtURL.
+# "Delete data and move Ghost to the Trash" (uninstall.rs): NSFileManager's trashItemAtURL. And
+# typed text left as typed (lib.rs): what the app registers in NSUserDefaults.
 # Already in the tree through Tauri, at this version.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSDictionary",
+  "NSError",
+  "NSFileManager",
+  "NSObject",
+  "NSString",
+  "NSURL",
+  "NSUserDefaults",
+  "NSValue",
+] }
 
 [dev-dependencies]
 # The quit, page-load and signal tests run the session manager on fake processes and scripted drivers.
