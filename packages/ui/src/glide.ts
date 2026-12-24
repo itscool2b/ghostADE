@@ -39,6 +39,21 @@ export interface GlideOffset {
 
 const HOME: GlideOffset = { x: 0, y: 0, wide: 1, tall: 1 };
 
+/**
+ * How large a part's own px are in the window, from its width there and by itself: a scene of the
+ * tour is drawn smaller than it is. `offsetWidth` is a whole number, so a pixel off is only that.
+ */
+export const glideScale = (shown: number, own: number): number =>
+  own > 0 && Math.abs(shown - own) > 1 ? shown / own : 1;
+
+/** A box measured in the window, in the px of a part shown at that scale, which a move there takes. */
+export const glideBox = (box: GlideBox, scale: number): GlideBox => ({
+  left: box.left / scale,
+  top: box.top / scale,
+  width: box.width / scale,
+  height: box.height / scale,
+});
+
 const middle = (box: GlideBox) => [box.left + box.width / 2, box.top + box.height / 2] as const;
 
 /** What puts a wash belonging to `to` where one was drawn on `from`; null when it should not slide. */
@@ -102,9 +117,11 @@ export function glideChosen(page: Document = document): () => void {
     const last = sliding.get(group);
     const share = last?.animation.effect?.getComputedTiming().progress ?? 1;
     last?.animation.cancel();
+    const box = to.getBoundingClientRect();
+    const scale = glideScale(box.width, to instanceof HTMLElement ? to.offsetWidth : 0);
     const offset = glideFrom(
-      from.getBoundingClientRect(),
-      to.getBoundingClientRect(),
+      glideBox(from.getBoundingClientRect(), scale),
+      glideBox(box, scale),
       last && last.animation.id === "glide" ? glideLeft(last.offset, share) : HOME,
     );
     if (!offset) return;
