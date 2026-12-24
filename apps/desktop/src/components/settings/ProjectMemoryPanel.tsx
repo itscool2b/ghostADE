@@ -182,13 +182,12 @@ export function ProjectMemoryPanel({
     };
   }, [refresh]);
   // An editor without a draft shows the newer version at once; a draft keeps what it started
-  // from, and the notice below offers the newer version instead.
-  useEffect(() => {
-    if (adoptsSaved(memory, saved, markdown) && saved) {
-      setMemory(saved);
-      setMarkdown(saved.markdown);
-    }
-  }, [saved, memory, markdown]);
+  // from, and the notice below offers the newer version instead. Decided as it is drawn, not in an
+  // effect after it: a letter typed in between would go under the newer version.
+  if (saved && adoptsSaved(memory, saved, markdown)) {
+    setMemory(saved);
+    setMarkdown(saved.markdown);
+  }
 
   /** Saves the draft over the newest version this page knows of. */
   const save = async () => {

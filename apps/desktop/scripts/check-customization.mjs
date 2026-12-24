@@ -116,7 +116,18 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.locator(".customize-page").waitFor();
       await capture("customize-plugins");
       const tabs = page.getByRole("navigation", { name: "Settings sections" });
-      await tabs.getByRole("button", { name: "Project memory", exact: true }).click();
+      // The page's title has the keyboard at once. A frame later it would take it from a field that
+      // was reached in between, and what is typed there would go nowhere.
+      assert.equal(
+        await tabs
+          .getByRole("button", { name: "Project memory", exact: true })
+          .evaluate(async (tab) => {
+            tab.click();
+            await null;
+            return document.activeElement?.closest("h1")?.textContent;
+          }),
+        "Project memory",
+      );
       const memory = page.getByRole("textbox", { name: "Markdown", exact: true });
       await memory.fill("# Unsaved project note\n\nKeep this draft when changing Settings pages.");
       await tabs.getByRole("button", { name: "Instructions", exact: true }).click();

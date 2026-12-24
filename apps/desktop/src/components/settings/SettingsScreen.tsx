@@ -243,6 +243,8 @@ export function SettingsScreen({
 }) {
   const [page, setPage] = useState<Page>(initialPage);
   const [visited, setVisited] = useState<ReadonlySet<Page>>(() => new Set([initialPage]));
+  /** How often a page has been opened here. */
+  const [turned, setTurned] = useState(0);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ readonly entry: SettingEntry; readonly id: number } | null>(
     null,
@@ -325,12 +327,15 @@ export function SettingsScreen({
     setPage(next);
     setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
     setFound(entry ? { entry, id: Date.now() } : null);
-    if (!entry)
-      requestAnimationFrame(() => {
-        main.current?.scrollTo({ top: 0 });
-        heading.current?.focus();
-      });
+    if (!entry) setTurned((times) => times + 1);
   };
+  // A page starts at its top with the keyboard on its title, from its first frame on: a frame later
+  // it would take the keyboard from a field somebody has reached by then.
+  useLayoutEffect(() => {
+    if (!turned) return;
+    main.current?.scrollTo({ top: 0 });
+    heading.current?.focus();
+  }, [turned]);
   // A search result opens its page with its row in view, marked a moment, and its control focused.
   useEffect(() => {
     if (!found) return;
