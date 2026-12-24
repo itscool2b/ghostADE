@@ -4734,17 +4734,36 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   }
 }
 
-.chat-picker-search {
+/*
+ * The search is the menu's own first line, as the palette's is: the glass, the words and a hairline
+ * from edge to edge, with no box inside the box. The glass lights while the words go there.
+ */
+:is(.chat-picker-search, .new-chat-agent-search) {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-8);
+  height: var(--g-row-tall);
+  margin: calc(var(--g-space-4) * -1) calc(var(--g-space-4) * -1) var(--g-space-4);
+  padding: 0 var(--g-space-12);
+  box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
 }
-.chat-picker-search > input {
+:is(.chat-picker-search, .new-chat-agent-search) > svg {
+  flex: none;
+  transition: color var(--g-dur-fast) var(--g-ease);
+}
+:is(.chat-picker-search, .new-chat-agent-search):focus-within > svg {
+  color: var(--g-accent-line);
+}
+:is(.chat-picker-search, .new-chat-agent-search) > input {
   width: 100%;
   min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background-color: transparent;
 }
 /* Narrow windows keep the level and shorten it ("X-high"), and give the model less room. */
 @media (max-width: 1100px) {
@@ -4962,9 +4981,28 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   }
 }
 
-/* The chosen row carries a white check; the fill belongs to the hand and the keyboard. */
+/*
+ * The chosen row wears the wash of what is chosen, a box of its own under its words that slides to
+ * the next one chosen (glide.ts), and a check in the theme's mark.
+ */
+.picker-choices:not([data-layout]) > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .picker-choices:not([data-layout]) > button[aria-pressed="true"] {
   color: var(--g-fg-1);
+}
+
+.picker-choices:not([data-layout]) > button[aria-pressed="true"]::before {
+  background-color: var(--g-chosen);
+}
+
+.picker-choices:not([data-layout]) > button[aria-pressed="true"] small {
+  color: var(--g-fg-2);
 }
 
 /* Inside a list the highlight and a 2px rail are the focus, not a ring (3.7). */
@@ -4973,7 +5011,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   background-color: var(--g-glass-control-hover);
 }
 
-.picker-choices:not([data-layout]) > button:focus-visible::before {
+.picker-choices:not([data-layout]) > button:focus-visible::after {
   content: "";
   position: absolute;
   top: 10px;
@@ -4981,7 +5019,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   left: 0;
   width: 2px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-1);
+  background-color: var(--g-focus);
 }
 
 .picker-choices > button:disabled {
@@ -4992,9 +5030,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   color: var(--g-fg-4);
 }
 
+/* What is set now can be read while it cannot be changed. */
+.picker-choices:not([data-layout]) > button[aria-pressed="true"]:disabled :is(strong, small) {
+  color: var(--g-fg-2);
+}
+
 .picker-choices > button > svg {
   flex: none;
-  color: var(--g-fg-1);
+  color: var(--g-accent-line);
 }
 
 /*

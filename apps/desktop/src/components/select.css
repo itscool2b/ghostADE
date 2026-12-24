@@ -1,7 +1,7 @@
 /*
  * The app's dropdown (Select.tsx): the field is the shared .g-select field drawn as a button, and
  * its list is a menu in the Grok Bot app's shape: the raised layer at radius 16, 6px in, 32px rows
- * at radius 10, the active row a step of ink and the chosen one ticked. It opens in the top layer,
+ * at radius 10, the active row a step of ink and the chosen one in its wash. It opens in the top layer,
  * so the Popover API's own box (inset, margin, border, padding) is reset here.
  */
 .ui-select {
@@ -122,11 +122,15 @@
 
 .ui-select-option > svg {
   flex: none;
-  color: var(--g-fg-1);
+  color: var(--g-accent-line);
 }
 
 .ui-select-option[data-active] {
-  background-color: var(--g-glass-control);
+  background-color: var(--g-glass-control-hover);
+}
+
+.ui-select-option[aria-selected="true"] {
+  background-color: var(--g-chosen);
 }
 
 .ui-select-option[aria-disabled="true"] {

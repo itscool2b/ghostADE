@@ -759,14 +759,6 @@ function channels(hex: string): readonly [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** The see-through colour that turns `under` into `result` when it is laid over it at `alpha`. */
-function veil(result: string, under: string, alpha: number): string {
-  const [a, b] = [channels(result), channels(under)];
-  const part = (at: 0 | 1 | 2) =>
-    Math.min(255, Math.max(0, Math.round((a[at] - b[at] * (1 - alpha)) / alpha)));
-  return rgba([part(0), part(1), part(2)], alpha);
-}
-
 /** `top` laid over `under` at `share`, as an opaque `#rrggbb`: a light tint cut from a colour. */
 function tint(under: string, top: string, share: number): string {
   const [a, b] = [channels(under), channels(top)];
@@ -833,7 +825,7 @@ function statusTokens(
  */
 const INK = {
   dark: {
-    "fill-primary-disabled": 0.13,
+    "fill-primary-disabled": 0.1,
     "glass-raised": 0.1,
     "glass-card": 0.04,
     "glass-control": 0.06,
@@ -845,7 +837,7 @@ const INK = {
     "glass-rim-strong": 0.14,
   },
   light: {
-    "fill-primary-disabled": 0.15,
+    "fill-primary-disabled": 0.1,
     "glass-card": 0.035,
     "glass-control": 0.05,
     "glass-control-hover": 0.08,
@@ -900,15 +892,18 @@ export function themeTokens(
     accent: primary,
     "accent-hover": hover,
     "accent-active": active,
+    "fill-accent-disabled": rgba(channels(primary), 0.26),
     "on-accent": seed.onPrimary,
     "accent-line": seed.accent,
     // As strong as it can be with the quietest text still readable on it, in all of them.
     chosen: rgba(channels(seed.accent), 0.1),
     "chosen-rim": dark ? rgba(channels(seed.accent), 0.55) : seed.accent,
     mist: rgba(channels(seed.window), dark ? 0.6 : 0.7),
-    // Behind a dialog. Dark keeps the base palette's; in light the window turns into the theme's
-    // own fourth step, so cream stays cream.
-    ...(dark ? {} : { scrim: veil(s4, seed.window, 0.76) }),
+    // Behind a dialog the window steps back into the theme's own paper in light, so white stays
+    // white, and into its own night in dark, so a warm theme's is warm.
+    scrim: dark
+      ? rgba(channels(tint(seed.window, "#000000", 0.5)), 0.68)
+      : rgba(seed.glass.layer, 0.74),
     volt: seed.accent,
     "volt-tint": rgba(channels(seed.accent), dark ? 0.12 : 0.08),
     focus: seed.accent,

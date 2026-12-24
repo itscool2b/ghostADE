@@ -471,18 +471,7 @@
   max-height: 340px;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--g-space-8);
-}
-.new-chat-agent-search {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-8);
-  padding: 0 var(--g-space-8) var(--g-space-8);
-  color: var(--g-fg-3);
-}
-.new-chat-agent-search > input {
-  min-width: 0;
-  width: 100%;
+  padding: var(--g-space-4);
 }
 /* A long name shortens with an ellipsis rather than pushing the row wider than the list. */
 .new-chat-agent-name {
@@ -493,6 +482,10 @@
 
 .new-chat-agent > :is(.new-chat-agent-mark, small, svg) {
   flex: none;
+}
+
+.new-chat-agent > svg {
+  color: var(--g-accent-line);
 }
 
 .new-chat-agent > small {

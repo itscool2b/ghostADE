@@ -24,8 +24,8 @@
   --g-primary: #f2f4f8;
   --g-primary-hover: #dfe3ea;
   --g-primary-active: #cad0d9;
-  /* A primary that cannot act yet, as the Grok Bot app greys one: its ink at 13% in dark, 15% in light. */
-  --g-fill-primary-disabled: rgb(219 233 255 / 0.13);
+  /* A primary that cannot act yet: a tenth of its ink, with a label that can still be read. */
+  --g-fill-primary-disabled: rgb(219 233 255 / 0.1);
   /* The ghost's own blue: the mark, in every theme and both appearances (logoPaths.ts). */
   --g-ghost: #8cc3ff;
   /*
@@ -37,6 +37,8 @@
   --g-accent: #8cc3ff;
   --g-accent-hover: #a3cfff;
   --g-accent-active: #75b4f7;
+  /* Send with nothing to send yet: the mark still, faint. */
+  --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
   --g-on-accent: #0b0d12;
   /* The same colour as a bar, a dot or a thin line, deep enough on the page to be seen (3:1). */
   --g-accent-line: #8cc3ff;
@@ -129,6 +131,14 @@
   --g-glass-pop: #181b20;
   --g-glass-raised: rgb(219 233 255 / 0.1);
   --g-glass-card: rgb(219 233 255 / 0.04);
+  /*
+   * A card, what holds a group of rows or one thing on a board: a breath of the ink on a dark pane,
+   * as white as the message box in light, and in both one hairline that draws its shape.
+   * --g-glass-card alone is the wash of a row that is under the hand or open, and the ground that a
+   * board's lane lays under its cards.
+   */
+  --g-card: var(--g-glass-card);
+  --g-shadow-card: inset 0 0 0 1px var(--g-glass-rim);
   --g-glass-control: rgb(219 233 255 / 0.06);
   --g-glass-control-hover: rgb(219 233 255 / 0.1);
   --g-glass-control-active: rgb(219 233 255 / 0.16);
@@ -419,10 +429,11 @@
   --g-primary: #0b0d12;
   --g-primary-hover: #262c37;
   --g-primary-active: #000000;
-  --g-fill-primary-disabled: rgb(18 58 114 / 0.15);
+  --g-fill-primary-disabled: rgb(18 58 114 / 0.1);
   --g-accent: #8cc3ff;
   --g-accent-hover: #7ab8fc;
   --g-accent-active: #68abf5;
+  --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
   --g-on-accent: #0b0d12;
   --g-accent-line: #146ef5;
   --g-chosen: #d6e8ff;
@@ -485,7 +496,7 @@
   --g-terminal-selection: #bfdfff;
   --g-color-scheme: light;
   --g-volt-tint: rgb(20 110 245 / 0.1);
-  --g-scrim: rgb(222 233 246 / 0.76);
+  --g-scrim: rgb(255 255 255 / 0.74);
   --g-diff-add-line: #e9f6ef;
   --g-diff-add-word: #c5e8d3;
   --g-diff-del-line: #fdeeee;
@@ -498,6 +509,8 @@
   --g-glass-pop: #ffffff;
   --g-glass-raised: #ffffff;
   --g-glass-card: rgb(24 96 190 / 0.035);
+  --g-card: var(--g-glass-pop);
+  --g-shadow-card: inset 0 0 0 1px var(--g-line);
   --g-glass-control: rgb(24 96 190 / 0.05);
   --g-glass-control-hover: rgb(24 96 190 / 0.08);
   --g-glass-control-active: rgb(24 96 190 / 0.12);
@@ -536,10 +549,11 @@
     --g-primary: #0b0d12;
     --g-primary-hover: #262c37;
     --g-primary-active: #000000;
-    --g-fill-primary-disabled: rgb(18 58 114 / 0.15);
+    --g-fill-primary-disabled: rgb(18 58 114 / 0.1);
     --g-accent: #8cc3ff;
     --g-accent-hover: #7ab8fc;
     --g-accent-active: #68abf5;
+    --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
     --g-on-accent: #0b0d12;
     --g-accent-line: #146ef5;
     --g-chosen: #d6e8ff;
@@ -602,7 +616,7 @@
     --g-terminal-selection: #bfdfff;
     --g-color-scheme: light;
     --g-volt-tint: rgb(20 110 245 / 0.1);
-    --g-scrim: rgb(222 233 246 / 0.76);
+    --g-scrim: rgb(255 255 255 / 0.74);
     --g-diff-add-line: #e9f6ef;
     --g-diff-add-word: #c5e8d3;
     --g-diff-del-line: #fdeeee;
@@ -615,6 +629,8 @@
     --g-glass-pop: #ffffff;
     --g-glass-raised: #ffffff;
     --g-glass-card: rgb(24 96 190 / 0.035);
+    --g-card: var(--g-glass-pop);
+    --g-shadow-card: inset 0 0 0 1px var(--g-line);
     --g-glass-control: rgb(24 96 190 / 0.05);
     --g-glass-control-hover: rgb(24 96 190 / 0.08);
     --g-glass-control-active: rgb(24 96 190 / 0.12);

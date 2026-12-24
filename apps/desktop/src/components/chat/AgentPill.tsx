@@ -253,6 +253,7 @@ export function AgentPill({
           {offered.length ? (
             <fieldset
               className="picker-choices chat-agent-list"
+              data-glide=""
               aria-label="Agents"
               onKeyDown={movePickerFocus}
             >

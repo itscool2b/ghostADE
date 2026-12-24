@@ -885,7 +885,7 @@ export function NewChat({
             </button>
             <button
               type="submit"
-              className={`g-button ${hasMessage ? "g-button-accent" : "g-button-primary"} new-chat-start`}
+              className="g-button g-button-accent new-chat-start"
               data-testid="new-chat-create"
               data-with-message={hasMessage ? "" : undefined}
               disabled={!canCreate || (busy && !allowBusy)}

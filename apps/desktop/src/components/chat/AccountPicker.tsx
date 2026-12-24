@@ -218,6 +218,7 @@ export function AccountPicker({
         </section>
         <fieldset
           className="picker-choices"
+          data-glide=""
           aria-label={`${agentName} accounts`}
           onKeyDown={movePickerFocus}
         >

@@ -137,7 +137,12 @@ export function AccessPicker({
           <strong>Access level</strong>
           <p>Controls the permissions used by this agent.</p>
         </header>
-        <fieldset className="picker-choices" aria-label="Access level" onKeyDown={movePickerFocus}>
+        <fieldset
+          className="picker-choices"
+          data-glide=""
+          aria-label="Access level"
+          onKeyDown={movePickerFocus}
+        >
           {choices.map((choice) => (
             <button
               key={choice.value}
@@ -212,7 +217,12 @@ export function AccessPicker({
           <strong>Working mode</strong>
           <p>Use the agent's native planning workflow.</p>
         </header>
-        <fieldset className="picker-choices" aria-label="Working mode" onKeyDown={movePickerFocus}>
+        <fieldset
+          className="picker-choices"
+          data-glide=""
+          aria-label="Working mode"
+          onKeyDown={movePickerFocus}
+        >
           {workflow?.choices?.map((choice) => (
             <button
               key={choice.value}
