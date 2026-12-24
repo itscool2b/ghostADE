@@ -52,6 +52,7 @@ import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
 import { DevicePanel } from "../mobile/DevicePanel";
+import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentPill } from "./AgentPill";
 import { BackgroundTasks } from "./BackgroundTasks";
@@ -127,6 +128,8 @@ export function ChatView({
   roleCatalog = generalApi,
   onOpenAgents,
   onRefreshAgents,
+  visited = false,
+  rehearsesView = false,
 }: {
   readonly chatId: string;
   readonly transport: Transport;
@@ -163,6 +166,10 @@ export function ChatView({
   readonly onOpenAgents?: () => void;
   /** Detects the agents again, after the agent pill installed one. */
   readonly onRefreshAgents?: () => unknown;
+  /** The tour opened this chat to look at it: its stopped agent is not started for that. */
+  readonly visited?: boolean;
+  /** The tour shows Chat or Terminal: Terminal is only shown, and starts nothing. */
+  readonly rehearsesView?: boolean;
 }) {
   const [store] = useState(() => new ChatStore(chatId, transport));
   // Reading aloud belongs to the chat it was started in: closing the chat, or opening another,
@@ -501,6 +508,13 @@ export function ChatView({
     chatInterfaces.getVersion,
   );
   const interfaceView = state.chat ? chatInterfaces.of(chatId, state.chat.agent_id) : "chat";
+  // In the tour the switch shows what Terminal is without opening the agent's own interface.
+  const [terminalShown, setTerminalShown] = useState(false);
+  const rehearsing = rehearsesView && interfaceView === "chat";
+  useEffect(() => {
+    if (!rehearsing) setTerminalShown(false);
+  }, [rehearsing]);
+  const rehearsed = rehearsing && terminalShown;
   // Chat view only (owner, 9 November 2026: not in Terminal), while the plugin is on.
   const browserUsable =
     browserStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
@@ -772,6 +786,7 @@ export function ChatView({
   const warmable =
     pageVisible &&
     active &&
+    !visited &&
     state.phase === "live" &&
     status === "stopped" &&
     handoffLoaded &&
@@ -1624,12 +1639,16 @@ export function ChatView({
             view={
               state.chat && terminalSupported(state.chat.agent_id, agents)
                 ? {
-                    current: interfaceView,
+                    current: rehearsed ? "terminal" : interfaceView,
                     unavailable:
                       status === "running" || status === "cancelling"
                         ? "Wait for the turn to finish, or stop it, before opening the terminal."
                         : null,
                     onChange: (next) => {
+                      if (rehearsing) {
+                        setTerminalShown(next === "terminal");
+                        return;
+                      }
                       chatInterfaces.set(chatId, next);
                       // Back to Chat: the agent exits by itself first, then hands the session
                       // back, so Chat continues the same session.
@@ -1654,6 +1673,7 @@ export function ChatView({
           />
           <div className="chat-work-area">
             <div className="chat-conversation">
+              {rehearsed ? <TerminalRehearsal chat={state.chat} /> : null}
               {setup && setup.state !== "succeeded" ? (
                 <section className="chat-banner" aria-label="Setup status">
                   <span>

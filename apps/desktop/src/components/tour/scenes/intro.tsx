@@ -1,5 +1,6 @@
 import { AgentMark, Ghost, Keycap } from "@ghost/ui/graphite";
 import { Folder, MessageSquare, Plus, RefreshCw, Search, SquarePen } from "lucide-react";
+import { FIRST_PROMPT } from "../../../lib/tour/stops";
 import { commandKey } from "../../chat/Keys";
 import {
   AgentName,
@@ -150,7 +151,7 @@ const firstMessage: Scene = {
   draw: ({ since }) => (
     <Sheet at={[16, 14, 328, 190]}>
       <In on={since("sent")} at={[0, 12, 312]} className="scene-mine">
-        <Said>Where does this project start?</Said>
+        <Said>{FIRST_PROMPT}</Said>
       </In>
       <In on={since("working") && !since("answer")} at={[16, 54]}>
         <Working words="Reading package.json" agent="claude-code" />
@@ -167,7 +168,7 @@ const firstMessage: Scene = {
         >
           <Ask gone={since("typing") && !since("sent")}>What should the agent do?</Ask>
           <In on={!since("sent")} from="above" at={[16, 12]}>
-            <Typed text="Where does this project start?" on={since("typing")} />
+            <Typed text={FIRST_PROMPT} on={since("typing")} />
           </In>
         </Box>
       </Carried>

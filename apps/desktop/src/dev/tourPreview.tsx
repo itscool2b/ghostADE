@@ -4,19 +4,27 @@
  *
  * `&offer` lets the screen offer the tour by itself, as the app does; `&go` opens the topic list;
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
- * chat; `&arrive` flies the wing in as setup's end does. `window.tourFixture` reports what the
- * profile has seen and which controls the tour names, for `scripts/check-tour.mjs`.
+ * chat; `&arrive` flies the ghost in as setup's end does; `&stopped` has every chat's agent stopped,
+ * so one opened by hand would start it. `window.tourFixture` reports what the profile has seen, which
+ * controls the tour names and what was really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AppInfo, ProjectFolder, ProjectSummary, WorkspaceSnapshot } from "../bindings";
+import type {
+  AgentEntry,
+  AppInfo,
+  ProjectFolder,
+  ProjectSummary,
+  WorkspaceSnapshot,
+} from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
 import {
   getAppearancePreference,
   getTextSizePreference,
   getThemePreference,
+  setAppearancePreference,
 } from "../lib/appearance";
 import { BrowserStore } from "../lib/browser";
 import { AppStore } from "../lib/chat/appStore";
@@ -38,6 +46,7 @@ import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 import { speechPlayer } from "../lib/speech";
 import { NOT_TOURED, TOUR_STOPS, TOUR_TOPICS } from "../lib/tour/stops";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
+import { worktreeChatApi } from "../lib/worktreeChat";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { createAccountsFixture } from "./accountsFixture";
 import { FixtureBrowser } from "./browserPreview";
@@ -58,6 +67,8 @@ declare global {
       readonly stops: readonly string[];
       readonly topics: readonly { id: string; stops: readonly string[] }[];
       readonly notToured: Readonly<Record<string, string>>;
+      /** What the window really did: messages sent, agents started, chats made, shells opened. */
+      readonly acts: () => Readonly<Record<"sent" | "started" | "created" | "shells", number>>;
     };
   }
 }
@@ -97,7 +108,7 @@ const chats = params.has("nochats")
         title: "Fix the checkout total",
         updated_at: Date.now() - 4 * 60_000,
         folder: "C:/Projects/storefront",
-        status: "ready",
+        status: params.has("stopped") ? "stopped" : "ready",
         agent_id: "claude",
         agent_name: "Claude Code",
       }),
@@ -175,6 +186,32 @@ const unavailable = async (): Promise<never> => {
   throw new Error("This fixture only shows the tour.");
 };
 
+const agent = (id: string, name: string, version: string): AgentEntry => ({
+  id,
+  name,
+  description: `Your installed ${name} CLI`,
+  availability: { state: "ready", version, path: `C:/Tools/${id}.exe` },
+  launch: id,
+  needs_download: false,
+  last_verified: "2026-12-20",
+  installation: null,
+  latest_release: null,
+  terminal: true,
+});
+const agents = [
+  agent("claude", "Claude Code", "2.1.355"),
+  agent("codex", "Codex", "0.162.0"),
+  agent("grok", "Grok Build", "1.4.2"),
+];
+const acts = { sent: 0, started: 0, created: 0 };
+/** Shells opened and not closed again. */
+const shells = () => {
+  const { terminalPanelFixture } = window as { terminalPanelFixture?: { calls(): string[] } };
+  const calls = terminalPanelFixture?.calls() ?? [];
+  const count = (name: string) => calls.filter((call) => call === name).length;
+  return count("reserve") - count("close");
+};
+
 // The profile's saved setup: finished, with whatever the address says it has seen of the tour.
 let revision = 1;
 let seen: string[] = (params.get("seen") ?? "").split(",").filter(Boolean);
@@ -194,6 +231,7 @@ const saved = () => ({
     // Software Factory is on, so its row in the sidebar is flown to as well.
     general: {
       ...DEFAULT_GENERAL,
+      default_agent: "claude",
       coordinated_projects: true,
       auto_delete_days: historyDemo ? 30 : 0,
     },
@@ -203,8 +241,9 @@ const setup: SetupApi = {
   snapshot: async () => saved(),
   apply: async (at, action) => {
     if (at !== revision) throw new Error("Setup changed in another view.");
-    if (action.type !== "tour_seen") throw new Error("This fixture only saves the tour.");
-    seen = [...new Set([...seen, ...action.stops])];
+    if (action.type === "appearance") setAppearancePreference(action.value);
+    else if (action.type === "tour_seen") seen = [...new Set([...seen, ...action.stops])];
+    else throw new Error("This fixture only saves the tour and the appearance.");
     revision += 1;
     return saved();
   },
@@ -242,9 +281,16 @@ function Preview() {
             },
           );
         },
-        send: unavailable,
+        agentsList: async () => agents,
+        agentsRefresh: async () => agents,
+        send: () => {
+          acts.sent += 1;
+          return unavailable();
+        },
         chatCreate: unavailable,
-        start: unavailable,
+        start: async () => {
+          acts.started += 1;
+        },
       }),
     );
     const api: WorkspaceApi = {
@@ -306,10 +352,44 @@ function Preview() {
           }
         : {}),
       move: unavailable,
-      preview: unavailable,
+      preview: async (id) => {
+        const found = projects.flatMap((entry) => entry.folders).find((entry) => entry.id === id);
+        return found ? { folder: found, busy_chats: [] } : unavailable();
+      },
       folderMatches: fixtureFolderMatches(() => snapshot),
-      createChat: unavailable,
+      createChat: async ({ folder_id, agent_id }) => {
+        const found = projects.flatMap((entry) => entry.folders);
+        const place = found.find((entry) => entry.id === folder_id);
+        const made = agents.find((entry) => entry.id === agent_id);
+        if (!place || !made) return unavailable();
+        acts.created += 1;
+        const chat = chatSummary(`tour-made-${acts.created}`, {
+          title: "A chat of your own",
+          updated_at: Date.now(),
+          folder: place.path ?? "",
+          status: "ready",
+          agent_id,
+          agent_name: made.name,
+        });
+        chats.push(chat);
+        const entry = {
+          chat,
+          project_id: place.project_id,
+          folder_id: place.id,
+          pinned: false,
+          archived: false,
+        };
+        snapshot.chats.push(entry);
+        return structuredClone(entry);
+      },
     };
+    // A chat works in the folder itself here: no worktree is reviewed or made.
+    worktreeChatApi.preview = async () => ({
+      type: "not_git_repository",
+      folder: "C:/Projects",
+      message: "This example works in the folder itself.",
+      chip: { mode: "direct", starting_branch: null, branch: null, label: "This folder" },
+    });
     worktreeRecoveryApi.list = async () => [];
     const whole = Object.assign(transport, {
       browser: new BrowserStore(browser),
@@ -403,6 +483,7 @@ export function mountTourPreview(container: HTMLElement): void {
       stops: TOUR_STOPS.filter((stop) => stop.topic === id).map((stop) => stop.id),
     })),
     notToured: NOT_TOURED,
+    acts: () => ({ ...acts, shells: shells() }),
   };
   createRoot(container).render(
     <StrictMode>

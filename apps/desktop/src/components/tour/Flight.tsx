@@ -1,0 +1,376 @@
+import { usePrefersReducedMotion } from "@ghost/ui";
+import type { GhostHandle } from "@ghost/ui/graphite";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SetupApi } from "../../lib/setup";
+import type { TourStop, TourTopic } from "../../lib/tour/stops";
+import { useTourKeys } from "./keys";
+import { StopCard, type StopView } from "./StopCard";
+import { aimAt, findControl, homePose } from "./sight";
+import type { TourStage } from "./stage";
+import {
+  drawn,
+  type Far,
+  HOLD_MS,
+  HOLD_PANE_MS,
+  opensPane,
+  type PaneKeeper,
+  watcher,
+} from "./tries";
+
+/** What a flight tells the screen, and what it asks of it. */
+export interface FlightCalls {
+  /** Whether the first prompt was sent off, in its rehearsal. */
+  readonly sent: () => boolean;
+  /** Enter on the card about the first prompt: the same as Enter in it. */
+  readonly onSend: () => void;
+  /** Puts a pane a stop opened back as it was. */
+  readonly panes: PaneKeeper;
+  /** Brings a stop's place into view (New chat, an open chat) before its control is looked for. */
+  readonly onPrepare: (stop: TourStop) => void;
+  /** A stop's card stands: whatever was set up for the one before it can go. */
+  readonly onPlaced: (stop: TourStop) => void;
+  /** Stops the tour has gone on from, or could not show. */
+  readonly onWalk: (stops: readonly string[]) => void;
+  /** It is on its way home: the window goes back to what it showed. */
+  readonly onLeave: () => void;
+  /** It is home. How it ended, and the stops it reached or passed. */
+  readonly onEnd: (outcome: "finished" | "stopped", visited: readonly string[]) => void;
+}
+
+/** How long a stop's control may take to show (a pane opening, a chat loading) before it is passed. */
+const SEEK_MS = 900;
+/** An optional button missing from an already visible chat can be passed sooner. */
+const OPTIONAL_MS = 240;
+/** How often a stop checks that its control is still where the light is. */
+const WATCH_MS = 150;
+/** A control that has been away this long is not coming back. */
+const GONE_MS = 600;
+/** How long a card takes to go (tour.css), and a frame more. */
+const OUT_MS = 140;
+/** How often the ghost looks at its control again while it waits for you. */
+const GLANCE_MS = 5_200;
+
+interface At {
+  readonly key: number;
+  readonly stop: TourStop;
+  /** How much of the way was walked, by the card before. */
+  readonly from: number;
+}
+
+/**
+ * A flight: from the sidebar's foot to one stop after another and home again. A control that never
+ * shows is passed and left out of the count, and is not tried again on the way back.
+ */
+export function Flight({
+  stage,
+  ghost,
+  stops,
+  first,
+  topic,
+  over,
+  setup,
+  panes,
+  ...calls
+}: FlightCalls & {
+  readonly stage: TourStage;
+  readonly ghost: RefObject<GhostHandle | null>;
+  readonly stops: readonly TourStop[];
+  /** Which of them it begins at: a chapter goes on where it was left. */
+  readonly first: number;
+  readonly topic?: TourTopic;
+  /** Something real began meanwhile (a chat was created): the tour makes way at once. */
+  readonly over: boolean;
+  readonly setup: SetupApi;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const latest = useRef(calls);
+  latest.current = calls;
+  const [at, setAt] = useState<At>(() => ({
+    key: 0,
+    stop: stops[first] ?? (stops[0] as TourStop),
+    from: first / stops.length,
+  }));
+  const [target, setTarget] = useState(at.stop.id);
+  const [placed, setPlaced] = useState(false);
+  const [far, setFar] = useState<Far | null>(null);
+  const [gone, setGone] = useState<{ readonly key: number; readonly view: StopView } | null>(null);
+  const [passed, setPassed] = useState<readonly string[]>([]);
+  const [leaving, setLeaving] = useState(false);
+  const card = useRef<HTMLElement>(null);
+  const direction = useRef<1 | -1>(1);
+  const visited = useRef(new Set<string>());
+  const tried = useRef(new Set<string>());
+  const watching = useRef<(() => Far) | null>(null);
+
+  // Counts and navigation use exactly the same list, even if the first or the last candidate was
+  // absent.
+  const visible = stops.filter((stop) => !passed.includes(stop.id));
+  const position = visible.indexOf(at.stop) + 1;
+  const view: StopView = {
+    stop: at.stop,
+    target,
+    position: Math.max(1, position),
+    total: Math.max(1, visible.length),
+    from: at.from,
+    far,
+  };
+
+  // The control the light is on carries `data-tour-on`, so one shown only under the hand (a
+  // project's plus) shows while its stop names it.
+  const marked = useRef<HTMLElement | null>(null);
+  const mark = useCallback((node: HTMLElement | null) => {
+    if (marked.current === node) return;
+    marked.current?.removeAttribute("data-tour-on");
+    node?.setAttribute("data-tour-on", "");
+    marked.current = node;
+  }, []);
+  useEffect(() => () => mark(null), [mark]);
+
+  const ended = useRef(false);
+  const end = (outcome: "finished" | "stopped") => {
+    if (ended.current) return;
+    ended.current = true;
+    mark(null);
+    setLeaving(true);
+    latest.current.onLeave();
+    stage.home(
+      homePose,
+      () => latest.current.onEnd(outcome, [...visited.current]),
+      // A chapter walked to its end: once round on the way.
+      outcome === "finished" && topic !== undefined,
+    );
+  };
+
+  /** There is nothing to fly to here: these count as seen and are left out. */
+  const pass = (missing: readonly TourStop[]) => {
+    if (missing.length === 0) return;
+    const ids = missing.map((stop) => stop.id);
+    for (const id of ids) visited.current.add(id);
+    latest.current.onWalk(ids);
+    setPassed((before) => [...new Set([...before, ...ids])]);
+  };
+  /** On to `stop`, the card that stands there going away. */
+  const turn = (stop: TourStop) => {
+    if (placed && !reduced) setGone({ key: at.key, view });
+    watching.current = null;
+    panes.leave(stop.id);
+    setAt({ key: at.key + 1, stop, from: placed ? view.position / view.total : at.from });
+    setPlaced(false);
+    setFar(null);
+  };
+  const move = (by: 1 | -1) => {
+    if (ended.current) return;
+    direction.current = by;
+    if (by > 0) latest.current.onWalk([at.stop.id]);
+    const next = visible[position - 1 + by];
+    if (next) turn(next);
+    else if (by > 0) end("finished");
+  };
+  const now = useRef({ end, move, pass, turn });
+  now.current = { end, move, pass, turn };
+
+  // A stop: bring its place into view, wait for its control, then fly to it. A control that never
+  // shows is passed, in the direction you were going.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop.
+  useEffect(() => {
+    if (leaving) return;
+    const { stop } = at;
+    let live = true;
+    let timer = 0;
+    mark(null);
+    stage.hold();
+    latest.current.onPrepare(stop);
+    const began = performance.now();
+    const seek = () => {
+      if (!live) return;
+      const found = findControl(stop);
+      const body = card.current;
+      if (found && body) {
+        found.node.scrollIntoView({ block: "nearest", inline: "nearest" });
+        visited.current.add(stop.id);
+        mark(found.node);
+        setTarget(found.name);
+        // What it asks is on the card before that is measured.
+        watching.current = tried.current.has(stop.id)
+          ? null
+          : watcher(stop.id, () => latest.current.sent());
+        setFar(tried.current.has(stop.id) ? "done" : (watching.current?.() ?? null));
+        stage.card = body;
+        stage.go(
+          () => aimAt(stop, body),
+          () => {
+            if (!live) return;
+            panes.arrive(stop.id);
+            latest.current.onPlaced(stop);
+            setPlaced(true);
+          },
+          () => undefined,
+        );
+        return;
+      }
+      const ready =
+        stop.place === "window" ||
+        (stop.place === "chat" && document.querySelector('[data-tour="composer"]'));
+      if (performance.now() - began < (ready ? OPTIONAL_MS : SEEK_MS)) {
+        timer = window.setTimeout(seek, 45);
+        return;
+      }
+      now.current.pass([stop]);
+      let next = visible[position - 1 + direction.current];
+      if (!next && direction.current === -1) {
+        direction.current = 1;
+        next = visible[position];
+      }
+      if (next) now.current.turn(next);
+      else now.current.end("finished");
+    };
+    // One frame first, for the place just asked for to render.
+    const frame = requestAnimationFrame(seek);
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [at.key, leaving]);
+
+  // Standing: everything keeps to its control, and what was asked is seen the moment it is done.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop that stands.
+  useEffect(() => {
+    if (!placed || leaving) return;
+    let since = 0;
+    const look = () => {
+      const found = findControl(at.stop);
+      if (found) {
+        since = 0;
+        mark(found.node);
+        setTarget(found.name);
+      } else {
+        since ||= performance.now();
+        if (performance.now() - since > GONE_MS) {
+          now.current.end("stopped");
+          return;
+        }
+      }
+      stage.look();
+      const state = watching.current?.();
+      if (state) setFar(state);
+      // Done is done, whatever is opened or closed after it.
+      if (state === "done") watching.current = null;
+    };
+    let frame = 0;
+    const soon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(look);
+    };
+    const used = (event: Event) => panes.touch(event.target);
+    const resize = () => stage.snap();
+    const timer = setInterval(look, WATCH_MS);
+    document.addEventListener("click", soon, true);
+    document.addEventListener("keyup", soon, true);
+    document.addEventListener("toggle", soon, true);
+    document.addEventListener("pointerdown", used, true);
+    document.addEventListener("keydown", used, true);
+    window.addEventListener("resize", resize);
+    return () => {
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("click", soon, true);
+      document.removeEventListener("keyup", soon, true);
+      document.removeEventListener("toggle", soon, true);
+      document.removeEventListener("pointerdown", used, true);
+      document.removeEventListener("keydown", used, true);
+      window.removeEventListener("resize", resize);
+    };
+  }, [placed, leaving, at.key]);
+
+  // What this chat has no control for (a command to run) leaves the count before you get to it. The
+  // chat has had time to show everything it has by then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop that stands.
+  useEffect(() => {
+    if (!placed || leaving || at.stop.place !== "chat") return;
+    const timer = setTimeout(() => {
+      if (!drawn('[data-testid="chat-view"][data-test-phase="live"]')) return;
+      const later = visible.slice(position);
+      now.current.pass(later.filter((stop) => stop.place === "chat" && !findControl(stop)));
+    }, SEEK_MS);
+    return () => clearTimeout(timer);
+  }, [placed, leaving, at.key]);
+
+  // The title is where a reader goes on.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop that stands.
+  useLayoutEffect(() => {
+    if (placed) card.current?.querySelector("h2")?.focus({ preventScroll: true });
+  }, [placed, at.key]);
+
+  // Done: the ghost is glad, and after a moment to look at it the tour goes on, unless you have
+  // begun something else by then.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as it is done.
+  useEffect(() => {
+    if (!placed || leaving) return;
+    if (far !== "done") {
+      if (far === null) return;
+      const glance = setInterval(() => stage.glance(1.3), GLANCE_MS);
+      return () => clearInterval(glance);
+    }
+    if (tried.current.has(at.stop.id)) return;
+    tried.current.add(at.stop.id);
+    ghost.current?.cheer();
+    const timer = setTimeout(
+      () => {
+        if (!document.querySelector("dialog[open]")) now.current.move(1);
+      },
+      opensPane(at.stop.id) ? HOLD_PANE_MS : HOLD_MS,
+    );
+    const stay = (event: Event) => {
+      if (!(event instanceof KeyboardEvent && event.repeat)) clearTimeout(timer);
+    };
+    document.addEventListener("pointerdown", stay, true);
+    document.addEventListener("keydown", stay, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", stay, true);
+      document.removeEventListener("keydown", stay, true);
+    };
+  }, [far, placed, leaving, at.key]);
+
+  useEffect(() => {
+    if (!gone) return;
+    const timer = setTimeout(() => setGone(null), OUT_MS);
+    return () => clearTimeout(timer);
+  }, [gone]);
+
+  useEffect(() => {
+    if (over) now.current.end("stopped");
+  }, [over]);
+
+  useTourKeys({
+    leave: () => end("stopped"),
+    next: (key) => {
+      if (key === "Enter" && at.stop.id === "first-message" && far === "todo" && placed)
+        latest.current.onSend();
+      else move(1);
+    },
+    back: () => {
+      if (position > 1) move(-1);
+    },
+  });
+
+  const cards = [
+    ...(gone && gone.key !== at.key ? [{ ...gone, current: false }] : []),
+    { key: at.key, view, current: true },
+  ];
+  return cards.map(({ key, view, current }) => (
+    <StopCard
+      key={key}
+      ref={current ? card : undefined}
+      view={view}
+      placed={current ? placed : true}
+      leaving={!current || leaving}
+      last={topic ? "Topics" : "Done"}
+      setup={setup}
+      onBack={() => move(-1)}
+      onNext={() => move(1)}
+      onEnd={() => end("stopped")}
+    />
+  ));
+}

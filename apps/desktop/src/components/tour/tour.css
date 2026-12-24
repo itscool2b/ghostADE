@@ -1,8 +1,9 @@
 /*
- * The tour (Tour.tsx): Ghost's wing flies from the logo at the sidebar's foot to one control after
- * another, a ring of ink marks the control and a solid card says what it is. Nothing dims the
- * window and nothing blurs or glows: the layer itself is empty and takes no clicks, so the app
- * stays live under it. See docs/design/visual-language.md.
+ * The tour (Tour.tsx): the ghost flies from the logo at the sidebar's foot to one control after
+ * another, a light glides ahead of it, and a solid card says what the control is and what to try on
+ * it. Where they all stand is written by the stage, a frame at a time (stage.ts); here is how they
+ * look and how a card comes and goes. The layer takes no clicks, so the app stays live under the
+ * thin mist. Nothing blurs or glows. See docs/design/visual-language.md.
  */
 
 /* Keep New chat mounted during a topic so staging can release files only when it really closes. */
@@ -17,63 +18,52 @@
   pointer-events: none;
 }
 
-/* While the wing is out, the sidebar's own logo is not drawn twice. */
+/* While the ghost is out, the sidebar's own logo is not drawn twice. */
 .chat-sidebar-footer[data-ghost-away] .chat-sidebar-footer-logo {
   visibility: hidden;
 }
 
-/* ------------------------------------------------------------------------- the wing */
+/* ------------------------------------------------------------------------- the light */
 
-/* Placed and turned by the flight itself (lib/tour/flight.ts), a frame at a time. */
-.tour-wing {
+/* A layer of its own: gliding, it is all that is painted again. */
+.tour-light {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 30px;
-  color: var(--g-fg-1);
-  transform-origin: 50% 50%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   will-change: transform;
 }
 
-.tour-wing-float {
-  display: block;
+.tour-mist {
+  fill: var(--g-mist);
 }
 
-/* Settled, it nudges toward what it points at, and looks at it. */
-.tour-wing[data-settled] {
-  --look-y: -0.9;
+.tour-trail {
+  fill: var(--g-ghost);
+  opacity: 0.35;
 }
 
-.tour-wing[data-settled] .tour-wing-float {
-  animation: tour-wing-hover var(--g-dur-hover) ease-in-out infinite;
-}
-
-@keyframes tour-wing-hover {
-  50% {
-    transform: translateY(-2px);
-  }
-}
-
-/* ------------------------------------------------------------------------- the ring */
-
-/* A firmer hairline of ink around the control the stop is about. No fill: the control shows. */
+/* A firm line round the control the stop is about, in the theme's mark. */
 .tour-ring {
-  position: absolute;
-  box-sizing: border-box;
-  border-radius: var(--tour-radius, var(--g-radius-10));
-  box-shadow: 0 0 0 1px var(--g-fg-1);
-  animation: tour-ring-in var(--g-dur-row) var(--g-ease-expo) calc(var(--tour-flight) * 0.35) both;
+  fill: none;
+  stroke: var(--g-accent-line);
+  stroke-width: 2px;
+  opacity: 0;
+  transition: opacity var(--g-dur-fast) var(--g-ease);
 }
 
-@keyframes tour-ring-in {
-  from {
-    opacity: 0;
-    transform: scale(1.025);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.tour-ring[data-shown] {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------------- the ghost */
+
+/* Placed and sized by its flier, which lays it out as wide as it is drawn wherever it rests. */
+.tour-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
 }
 
 /* ------------------------------------------------------------------------- the card */
@@ -84,14 +74,12 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--g-space-8);
-  width: 336px;
+  width: 360px;
   max-width: calc(100vw - var(--g-space-24));
   max-height: calc(100dvh - var(--g-space-24));
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
-  padding: var(--g-space-20);
   border-radius: var(--g-radius-16);
   background-color: var(--ui-menu-fill);
   box-shadow:
@@ -105,85 +93,96 @@
   flex-shrink: 0;
 }
 
-.tour[data-side="right"] {
-  --tour-x: -6px;
+/* The stage puts a stop's card where it stands (`translate`); it comes in from the ghost's side. */
+.tour-stop {
+  top: 0;
+  left: 0;
 }
 
-.tour[data-side="left"] {
-  --tour-x: 6px;
+.tour-stop[data-side="right"] {
+  --tour-x: -10px;
 }
 
-.tour[data-side="below"] {
-  --tour-y: -6px;
+.tour-stop[data-side="left"] {
+  --tour-x: 10px;
 }
 
-.tour[data-side="above"] {
-  --tour-y: 6px;
+.tour-stop[data-side="below"] {
+  --tour-y: -10px;
 }
 
-/* Measured before it is placed, and shown only once the wing is most of the way there. */
+.tour-stop[data-side="above"] {
+  --tour-y: 10px;
+}
+
+.tour-home {
+  --tour-y: 10px;
+  max-height: calc(100dvh - var(--g-space-96));
+}
+
+/* Measured before it is placed. */
 .tour-card:not([data-placed]) {
   visibility: hidden;
 }
 
 .tour-card[data-placed] {
-  animation: tour-card-in var(--g-dur-row) var(--g-ease-expo) calc(var(--tour-flight, 0ms) * 0.45)
-    both;
+  animation: tour-card-in var(--g-dur-row) var(--g-ease-expo) backwards;
 }
 
-.tour-offer,
-.tour-topics {
-  --tour-y: var(--g-space-8);
-  max-height: calc(100dvh - var(--g-space-96));
-}
-
-.tour-topics .g-card {
-  margin-top: var(--g-space-8);
-}
-
-.tour-topics .g-card-open {
-  min-height: var(--g-row-card);
-}
-
-.tour-topics .g-card-open:disabled {
-  background-color: transparent;
-  cursor: default;
-}
-
-.tour-topics :is(.g-card-text > svg, .g-card-open:disabled .g-card-name) {
-  color: var(--g-fg-3);
-}
-
-.tour-topics .g-card-text > svg {
-  flex: none;
-}
-
-.tour-topics .g-card-open:nth-child(2) {
-  --topic: 1;
-}
-
-.tour-topics .g-card-open:nth-child(3) {
-  --topic: 2;
-}
-
-.tour-topics .g-card-open:nth-child(4) {
-  --topic: 3;
-}
-
-.tour-topics .g-card-open {
-  animation: tour-card-in var(--g-dur-land) var(--g-ease-expo)
-    calc(var(--topic, 0) * var(--g-dur-wave) / 2) backwards;
+.tour-card[data-leaving] {
+  pointer-events: none;
+  animation: tour-card-out var(--g-dur-exit) var(--g-ease) forwards;
 }
 
 @keyframes tour-card-in {
   from {
     opacity: 0;
-    transform: translate(var(--tour-x, 0), var(--tour-y, 0));
+    transform: translate(var(--tour-x, 0), var(--tour-y, 0)) scale(0.98);
   }
+}
+
+@keyframes tour-card-out {
   to {
-    opacity: 1;
-    transform: none;
+    opacity: 0;
+    transform: scale(0.985);
   }
+}
+
+/* In a low window, or over a box in the middle of it, a card does without its scene. */
+.tour-card[data-compact] > .scene {
+  display: none;
+}
+
+/* The seam between the scene and the words is how far along the tour is. */
+.tour-seam {
+  width: 100%;
+  height: 2px;
+  border-radius: 0;
+}
+
+.tour-seam::after {
+  transition-duration: var(--g-dur-land);
+}
+
+.tour-words {
+  display: grid;
+  gap: var(--g-space-8);
+  padding: var(--g-space-16) var(--g-space-20);
+}
+
+.tour-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--g-space-8);
+}
+
+.tour-head > .tour-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tour-head > .g-button {
+  margin-right: calc(var(--g-space-6) * -1);
 }
 
 .tour-title:not(.g-statement) {
@@ -191,8 +190,8 @@
   color: var(--g-fg-1);
   font-size: var(--g-text-heading);
   line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-medium);
-  letter-spacing: var(--g-tracking-title);
+  font-weight: var(--g-weight-semibold);
+  letter-spacing: var(--g-tracking-heading);
   text-wrap: balance;
 }
 
@@ -208,48 +207,107 @@
   text-wrap: pretty;
 }
 
+/* ------------------------------------------------------------------------- what to try */
+
+.tour-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--g-space-8);
+  margin: var(--g-space-4) 0 0;
+  padding: var(--g-space-8) var(--g-space-12);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-chosen);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
+}
+
+.tour-ask {
+  min-width: 0;
+  text-wrap: pretty;
+  animation: tour-ask-in var(--g-dur-row) var(--g-ease-expo) backwards;
+}
+
+.tour-ask > .g-keycap {
+  vertical-align: 1px;
+}
+
+@keyframes tour-ask-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* An empty circle, which fills and ticks itself once it is done. */
+.tour-tick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: var(--g-space-2);
+  overflow: visible;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tour-tick > circle {
+  stroke: var(--g-accent-line);
+  transform-origin: 50% 50%;
+}
+
+.tour-tick > path {
+  stroke: var(--g-on-accent);
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.tour-step[data-done] > .tour-tick > circle {
+  fill: var(--g-accent);
+  stroke: var(--g-accent);
+  animation: tour-tick-in var(--g-dur-land) var(--g-ease-spring);
+}
+
+.tour-step[data-done] > .tour-tick > path {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset var(--g-dur-land) var(--g-ease-expo) var(--g-dur-fast);
+}
+
+@keyframes tour-tick-in {
+  from {
+    transform: scale(0.5);
+  }
+  50% {
+    transform: scale(1.14);
+  }
+}
+
+.tour-appearance {
+  justify-self: start;
+  margin-top: var(--g-space-4);
+}
+
+/* ------------------------------------------------------------------------- the foot */
+
+.tour-foot,
 .tour-actions {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--g-space-4);
   margin-top: var(--g-space-8);
 }
 
-.tour-offer .tour-actions {
-  justify-content: flex-start;
-  gap: var(--g-space-8);
-}
-
-.tour[data-phase="flight"] .tour-actions > :first-child {
-  margin-left: calc(-1 * var(--g-space-8));
+.tour-foot > .tour-count {
   margin-right: auto;
 }
 
-.tour-progress {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--g-space-12);
-  margin-top: var(--g-space-8);
-}
-
-.tour-progress .g-meter {
-  width: 100%;
-  transform-origin: left;
-  animation: tour-meter-in var(--g-dur-land) var(--g-ease-expo) calc(var(--tour-flight) * 0.6)
-    backwards;
-}
-
-@keyframes tour-meter-in {
-  from {
-    opacity: 0;
-    transform: scaleX(0.85);
-  }
-}
-
-/* Where the flight is, said quietly at the card's foot. */
+/* Where the flight is, and how far a chapter has been walked, said quietly. */
 .tour-count {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
@@ -257,23 +315,208 @@
   font-variant-numeric: tabular-nums;
 }
 
+.tour-actions {
+  gap: var(--g-space-8);
+}
+
+/* ------------------------------------------------------------------------- the chapters */
+
+.tour-topics .tour-actions {
+  justify-content: flex-end;
+}
+
+.tour-topics .g-card {
+  margin-top: var(--g-space-8);
+}
+
+.tour-topics .g-card-open {
+  min-height: var(--g-row-card);
+  animation: tour-card-in var(--g-dur-land) var(--g-ease-expo)
+    calc(var(--topic, 0) * var(--g-dur-wave) / 2) backwards;
+}
+
+.tour-topics .g-card-open:nth-child(2) {
+  --topic: 1;
+}
+
+.tour-topics .g-card-open:nth-child(3) {
+  --topic: 2;
+}
+
+.tour-topics .g-card-open:nth-child(4) {
+  --topic: 3;
+}
+
+.tour-topics .g-card-open:disabled {
+  background-color: transparent;
+  cursor: default;
+}
+
+.tour-topics .g-card-open:disabled :is(.g-card-name, .tour-walked) {
+  color: var(--g-fg-3);
+}
+
+.tour-topics .g-card-open-end {
+  gap: var(--g-space-6);
+}
+
+/* A chapter's icon in a ring that closes as the chapter is walked. */
+.tour-walked {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--g-control-lg);
+  height: var(--g-control-lg);
+  color: var(--g-fg-2);
+}
+
+.tour-walked-ring {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tour-walked-ring > circle {
+  stroke: var(--g-glass-control-hover);
+}
+
+.tour-walked-ring > circle + circle {
+  stroke: var(--g-accent-line);
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--walked));
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+
+.tour-walked-ring > path {
+  stroke: var(--g-accent-line);
+  stroke-width: 2.5;
+  stroke-dasharray: 1;
+}
+
+.tour-walked[data-fresh] circle + circle {
+  animation: tour-ring-close var(--g-dur-land) var(--g-ease-glide) var(--g-dur-row) backwards;
+}
+
+.tour-walked[data-fresh] path {
+  animation: tour-check-draw var(--g-dur-land) var(--g-ease-expo)
+    calc(var(--g-dur-row) + var(--g-dur-land)) backwards;
+}
+
+/* Its icon makes room before the check is drawn. */
+.tour-walked[data-fresh] > svg:last-child {
+  opacity: 0;
+  animation: tour-icon-out var(--g-dur-fast) var(--g-ease)
+    calc(var(--g-dur-row) + var(--g-dur-land) - var(--g-dur-fast)) backwards;
+}
+
+@keyframes tour-ring-close {
+  from {
+    stroke-dashoffset: calc(1 - var(--before));
+  }
+}
+
+@keyframes tour-check-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+}
+
+@keyframes tour-icon-out {
+  from {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------------- Terminal, only shown */
+
+/* Over the conversation, which stays as it is behind it: where it was scrolled, and what is typed. */
+.terminal-rehearsal {
+  position: absolute;
+  inset: 0;
+  animation: terminal-rehearsal-in var(--g-dur-row) var(--g-ease-expo) backwards;
+}
+
+.chat-conversation:has(> .terminal-rehearsal) > :not(.terminal-rehearsal) {
+  visibility: hidden;
+}
+
+.terminal-rehearsal-words {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--g-space-4);
+  width: 100%;
+  padding: var(--g-space-24);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  text-align: center;
+}
+
+.terminal-rehearsal-words > p {
+  margin: 0;
+}
+
+.terminal-rehearsal-words > svg {
+  margin-bottom: var(--g-space-12);
+}
+
+.terminal-rehearsal-words > svg + p {
+  color: var(--g-fg-1);
+}
+
+@keyframes terminal-rehearsal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ------------------------------------------------------------------------- less motion */
+
 @media (prefers-reduced-motion: reduce) {
-  .tour-wing[data-settled] .tour-wing-float,
-  .tour-ring,
+  .tour-card[data-placed],
+  .tour-card[data-leaving],
+  .tour-ask,
+  .tour-step[data-done] > .tour-tick > circle,
   .tour-topics .g-card-open,
-  .tour-progress .g-meter,
-  .tour-card[data-placed] {
+  .tour-walked[data-fresh] circle + circle,
+  .tour-walked[data-fresh] path,
+  .tour-walked[data-fresh] > svg:last-child,
+  .terminal-rehearsal {
     animation: none;
+  }
+
+  .tour-ring,
+  .tour-seam::after,
+  .tour-step[data-done] > .tour-tick > path {
+    transition: none;
   }
 }
 
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
-    .tour-wing[data-settled] .tour-wing-float,
-    .tour-ring,
+    .tour-card,
+    .tour-ask,
+    .tour-step[data-done] > .tour-tick > circle,
     .tour-topics .g-card-open,
-    .tour-progress .g-meter,
-    .tour-card[data-placed]
+    .tour-walked[data-fresh] *,
+    .terminal-rehearsal
   ) {
   animation: none;
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"])
+  :is(.tour-ring, .tour-step[data-done] > .tour-tick > path),
+:root:is([data-motion="reduced"], [data-motion="off"]) .tour-seam::after {
+  transition: none;
 }

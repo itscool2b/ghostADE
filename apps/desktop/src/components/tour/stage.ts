@@ -62,6 +62,8 @@ interface Turn {
 /** The share of a flight after which the light is there, and the one at which the card comes in. */
 const LIGHT = 0.7;
 const NEAR = 0.55;
+/** Before this the card of the last stop is still on its way out (tour.css), in ms. */
+const OUT_MS = 130;
 /** The share of the way home after which it turns to face the way the logo there does. */
 const HOMEWARD = 0.6;
 /** How long the trail lasts, in ms, and how wide it is for the ghost. */
@@ -94,8 +96,8 @@ export class TourStage {
   /** What the last look at the window found. */
   #aimed: Aim | null = null;
   #turn: Turn | null = null;
-  /** What waits for a share of the way. */
-  #passing: { readonly at: number; readonly run: () => void } | null = null;
+  /** What waits for a share of the way, and at the least until a moment. */
+  #passing: { readonly at: number; readonly after: number; readonly run: () => void } | null = null;
 
   // As drawn.
   #light: Light | null = null;
@@ -154,7 +156,7 @@ export class TourStage {
     }
     this.#turnTo(() => this.#aimed ?? to, LIGHT);
     this.#fly(landed);
-    this.#passing = { at: NEAR, run: enter };
+    this.#passing = { at: NEAR, after: performance.now() + OUT_MS, run: enter };
   }
 
   /** Between two stops: what was drawn stays until the next control is found. */
@@ -181,7 +183,7 @@ export class TourStage {
     void this.#flier.fly(to, { loop }).then((there) => {
       if (there) landed();
     });
-    this.#passing = { at: HOMEWARD, run: () => this.#parts.life()?.face(1) };
+    this.#passing = { at: HOMEWARD, after: 0, run: () => this.#parts.life()?.face(1) };
   }
 
   /** Something may have moved: follows it, if it has. */
@@ -293,7 +295,7 @@ export class TourStage {
 
     this.#draw(now);
     const passing = this.#passing;
-    if (passing && flier.along >= passing.at) {
+    if (passing && flier.along >= passing.at && now >= passing.after) {
       this.#passing = null;
       passing.run();
     }

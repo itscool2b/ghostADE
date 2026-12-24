@@ -130,7 +130,7 @@ export function App({
   }, [view, settingsReturn]);
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
-  // The tour: asked for from Settings, and offered by a wing that flies in when setup ends.
+  // The tour: asked for from Settings, and offered by the ghost, which flies in as setup ends.
   const [tourRequest, setTourRequest] = useState<{ id: string }>();
   const [fromSetup, setFromSetup] = useState(false);
   useEffect(

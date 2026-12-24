@@ -1288,6 +1288,7 @@ function BrowserDivider({
     <hr
       ref={handle}
       className="browser-resizer"
+      data-tour="browser-divider"
       tabIndex={0}
       aria-label="Resize the browser"
       title="Drag to resize. Double-click to split evenly."

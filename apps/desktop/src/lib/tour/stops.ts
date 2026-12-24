@@ -58,6 +58,9 @@ export interface TourStop {
   readonly experiment?: "software-factory";
 }
 
+/** What the tour writes in New chat to show how a first prompt goes. */
+export const FIRST_PROMPT = "Where does this project start?";
+
 export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "projects",
@@ -91,7 +94,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "above",
     title: "Write your first prompt",
-    body: "Try asking “Where does this project start?” Use the plus to add files or paste an image. Sending creates the chat and starts the agent.",
+    body: `Try asking “${FIRST_PROMPT}” Use the plus to add files or paste an image. Sending creates the chat and starts the agent.`,
     try: { ask: "Change the words if you like, then press [Enter]. Nothing is sent." },
   },
   {

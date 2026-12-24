@@ -1,3 +1,4 @@
+import { usePrefersReducedMotion } from "@ghost/ui";
 import { AgentMark, Ghost, type GhostHandle, PixelLoader } from "@ghost/ui/graphite";
 import {
   ArrowUp,
@@ -62,6 +63,17 @@ const emptyWorkspace = () => EMPTY_WORKSPACE;
 
 /** How fast the ghost comes up from the start screen, in pixels a second, and for how long, in ms. */
 const RISE = { speed: 420, time: 340 } as const;
+
+/** How fast an example is written into the message box, in ms a letter. */
+const LETTER_MS = 28;
+
+/** The first prompt while the tour shows it (components/tour): an example, and nothing is sent. */
+export interface PromptRehearsal {
+  /** What is written into an empty box, once the tour stands at it. */
+  readonly example: string | null;
+  /** Send was pressed, or Enter. */
+  readonly onSend: () => void;
+}
 
 /** The download consent sentence of an agent whose first start downloads its adapter. */
 export function downloadNote(agent: AgentEntry): string | null {
@@ -204,6 +216,7 @@ export function NewChat({
   folderBusy = folderBusyApi,
   loginTransport,
   attachmentsApi = stagingApi,
+  rehearsal,
 }: {
   readonly agents: readonly AgentEntry[] | null;
   readonly refreshing: boolean;
@@ -218,6 +231,8 @@ export function NewChat({
   /** The terminal an agent's sign-in runs in; previews give a synthetic one. */
   readonly loginTransport?: TerminalTransport;
   readonly attachmentsApi?: StagingTransport;
+  /** The tour stands here and shows how a first prompt goes. */
+  readonly rehearsal?: PromptRehearsal;
 }) {
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   const organization = useSyncExternalStore(
@@ -449,6 +464,30 @@ export function NewChat({
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
   }, []);
+  // In the tour an example writes itself into an empty box, and goes again with the tour if it was
+  // left as it is. From the first letter you type the words are yours.
+  const example = useRef<string | null>(null);
+  const written = rehearsal?.example ?? null;
+  const reduced = usePrefersReducedMotion();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each example.
+  useEffect(() => {
+    if (written === null || messageBox.current?.value !== "") return;
+    const write = (letters: number) => {
+      example.current = written.slice(0, letters);
+      setMessage(example.current);
+    };
+    write(reduced ? written.length : 1);
+    const timer = setInterval(() => {
+      const letters = example.current?.length ?? written.length;
+      if (letters < written.length) write(letters + 1);
+      else clearInterval(timer);
+    }, LETTER_MS);
+    return () => {
+      clearInterval(timer);
+      if (example.current !== null) setMessage("");
+      example.current = null;
+    };
+  }, [written]);
   // From the start screen the ghost is carried up here (flyGhost); either way it is set down.
   const ghost = useRef<GhostHandle>(null);
   useEffect(() => {
@@ -569,6 +608,10 @@ export function NewChat({
       data-testid="new-chat"
       onSubmit={(event) => {
         event.preventDefault();
+        if (rehearsal) {
+          rehearsal.onSend();
+          return;
+        }
         if (!canCreate || (busy && !allowBusy) || submitted.current) return;
         if (!workspace) {
           void draft.create().then((chat) => {
@@ -686,7 +729,10 @@ export function NewChat({
             value={message}
             readOnly={starting}
             onPaste={context.onPaste}
-            onChange={(event) => setMessage(event.currentTarget.value)}
+            onChange={(event) => {
+              example.current = null;
+              setMessage(event.currentTarget.value);
+            }}
             onKeyDown={(event) => {
               // Enter sends, as in a chat; Shift+Enter starts a new line.
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -888,7 +934,7 @@ export function NewChat({
               className="g-button g-button-accent new-chat-start"
               data-testid="new-chat-create"
               data-with-message={hasMessage ? "" : undefined}
-              disabled={!canCreate || (busy && !allowBusy)}
+              disabled={!rehearsal && (!canCreate || (busy && !allowBusy))}
               aria-label={startLabel}
               title={hasMessage ? `${startLabel} (Enter)` : undefined}
             >

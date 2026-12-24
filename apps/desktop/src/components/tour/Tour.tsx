@@ -1,10 +1,9 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
-import { Wing } from "@ghost/ui/graphite";
+import { GHOST_RATIO, Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { Bot, ChevronRight, FolderOpen, MessageCircle, Wrench } from "lucide-react";
 import {
   type CSSProperties,
-  type KeyboardEvent,
-  useCallback,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,27 +11,22 @@ import {
   useState,
 } from "react";
 import { OVER_BROWSER } from "../../lib/browserOcclusion";
-import {
-  type Box,
-  FLIGHT_MS,
-  flightPose,
-  flightTime,
-  glide,
-  type Point,
-  type Pose,
-  place,
-  poseTransform,
-  WING_RATIO,
-} from "../../lib/tour/flight";
+import type { SetupApi } from "../../lib/setup";
+import { takeGhost } from "../../lib/tour/handover";
+import { type Chapter, chapter } from "../../lib/tour/progress";
+import type { Pose } from "../../lib/tour/stand";
 import {
   offerWords,
   TOUR_TOPICS,
   type TourOffer,
-  type TourSide,
   type TourStop,
   type TourTopic,
 } from "../../lib/tour/stops";
-import "./wing.css";
+import { Flight, type FlightCalls } from "./Flight";
+import { useTourKeys } from "./keys";
+import { INVITATION, ScenePlayer } from "./scenes";
+import { homePose } from "./sight";
+import { TourStage } from "./stage";
 import "./tour.css";
 
 /** A first invitation, the topic chooser or a flight from the sidebar's foot. */
@@ -40,15 +34,22 @@ export type TourState =
   | {
       readonly phase: "offer";
       readonly offer: TourOffer;
-      /** Setup just ended: the wing flies in to its place before it asks. */
+      /** Setup just ended: the ghost flies in from where setup left it before it asks. */
       readonly arrive?: boolean;
     }
-  | { readonly phase: "topics" }
+  | {
+      readonly phase: "topics";
+      /** The chapter that was just walked to its end. */
+      readonly finished?: TourTopic;
+    }
   | {
       readonly phase: "flight";
       readonly stops: readonly TourStop[];
       readonly topic?: TourTopic;
-      readonly keepDraft: boolean;
+      /** Which stop it begins at: a chapter goes on where it was left. */
+      readonly first: number;
+      /** Something real began meanwhile (a chat was created): the tour makes way. */
+      readonly over?: boolean;
     };
 
 const TOPIC_ICONS = {
@@ -58,307 +59,130 @@ const TOPIC_ICONS = {
   organize: FolderOpen,
 };
 
-/** How long a stop's control may take to show (a pane opening, a chat loading) before it is passed. */
-const SEEK_MS = 900;
-/** An optional button missing from an already visible chat can be passed sooner. */
-const OPTIONAL_MS = 240;
-/** How often a settled stop checks that its control is still where the ring is. */
-const WATCH_MS = 150;
-/** The wing's width at rest, when the sidebar's own logo cannot be measured (the rail). */
-const HOME_SIZE = 30;
+/** Read out, and seen: over a browser page its picture stands in while one of these is open. */
+const over = { [OVER_BROWSER]: "" };
 
-/** The sidebar's own logo: where the wing lives between flights. */
-const HOME = ".chat-sidebar-footer-logo";
-
-function homePose(): Pose {
-  const box = document.querySelector(HOME)?.getBoundingClientRect();
-  if (box && box.width > 0)
-    return {
-      x: box.left + box.width / 2,
-      y: box.top + box.height / 2,
-      angle: 0,
-      bank: 0,
-      size: box.width,
-    };
-  return { x: 12 + HOME_SIZE / 2, y: innerHeight - 30, angle: 0, bank: 0, size: HOME_SIZE };
-}
+/** Where the ghost comes from when setup did not say: large and high, as on the start screen. */
+const aloft = (): Pose => ({ x: innerWidth / 2, y: innerHeight * 0.28, size: 96 });
 
 /**
- * The stop's control: the first element carrying its name that is actually on screen. A name set
- * on the glyph inside a menu's button (the bell, More) stands for the whole button. Where several
- * carry the name (the speaker under every answer), the first one inside the window is the stop:
- * one scrolled out of view is only taken when none is in view.
- */
-function findTarget({ id, target }: TourStop): HTMLElement | null {
-  let drawn: HTMLElement | null = null;
-  for (const node of document.querySelectorAll<HTMLElement>(`[data-tour="${target ?? id}"]`)) {
-    const control = node.closest<HTMLElement>("summary") ?? node;
-    const box = control.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) continue;
-    if (box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth)
-      return control;
-    drawn ??= control;
-  }
-  return drawn;
-}
-
-interface Shown {
-  readonly stop: string;
-  readonly card: Point;
-  readonly side: TourSide;
-  readonly duration: number;
-  readonly ring: Box & { readonly radius: number };
-}
-
-function ringOf(node: HTMLElement): Shown["ring"] {
-  const box = node.getBoundingClientRect();
-  const corner = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
-  const pad = 4;
-  return {
-    left: box.left - pad,
-    top: box.top - pad,
-    width: box.width + pad * 2,
-    height: box.height + pad * 2,
-    radius: Math.min(corner, box.height / 2) + pad,
-  };
-}
-
-/**
- * The tour: Ghost's wing lifts off from the logo at the sidebar's foot, flies to one control after
- * another and settles beside each, nose toward it, while a card says what it is. Before a flight
- * it sits on the logo and asks. Nothing dims and nothing is covered but the card's own box: the
- * window stays live under it, and the tour ends at Escape, at its last stop, or when it is told
- * to stop.
+ * The tour. The ghost lifts off from the logo at the sidebar's foot, flies to one control after
+ * another and lands beside each, looking at it; a light glides ahead of it and leaves the rest of
+ * the window in a thin mist; a card shows what the control does, and where that is safe asks you to
+ * do it on the real thing. Before a flight it sits on the logo and asks, or lets you choose a
+ * chapter. The window stays live under it all, and the tour ends at Escape, at its last stop, or
+ * when it is told to stop.
  *
- * `onPrepare` brings a stop's place into view (New chat, an open chat) before the wing looks
- * for its control; a control that never shows is passed. `onEnd` gets how the flight ended and
- * the stops it reached or passed.
+ * What moves is the stage's (stage.ts); a flight's stops are Flight.tsx; what the stops say is
+ * lib/tour/stops.ts.
  */
 export function Tour({
   state,
   available,
+  walked,
+  setup,
   onTake,
   onDecline,
-  onPrepare,
-  onEnd,
-}: {
+  ...calls
+}: FlightCalls & {
   readonly state: TourState;
+  /** The stops this window can show now. */
   readonly available: readonly TourStop[];
+  /** The stops this profile has walked. */
+  readonly walked: ReadonlySet<string>;
+  readonly setup: SetupApi;
   readonly onTake: (topic?: TourTopic) => void;
   readonly onDecline: () => void;
-  readonly onPrepare: (stop: TourStop) => void;
-  readonly onEnd: (outcome: "finished" | "stopped", visited: readonly string[]) => void;
 }) {
-  const reduced = usePrefersReducedMotion();
-  const wing = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const pose = useRef<Pose | null>(null);
-  const frame = useRef(0);
-  const titleId = useId();
-  const bodyId = useId();
-  const countId = useId();
-  const [index, setIndex] = useState(0);
-  const [shown, setShown] = useState<Shown | null>(null);
-  const [settled, setSettled] = useState(false);
-  const [home, setHome] = useState<Pose | null>(null);
-  const [leaving, setLeaving] = useState(false);
-  const direction = useRef<1 | -1>(1);
-  const visited = useRef<string[]>([]);
-  // Stops whose control never showed (a chat without a browser, a worktree without Run): the
-  // count at the card's foot leaves them out.
-  const [passed, setPassed] = useState<readonly string[]>([]);
-  // The latest callbacks, so a parent's re-render never restarts a flight.
-  const calls = useRef({ onPrepare, onEnd });
-  calls.current = { onPrepare, onEnd };
-  const reducedNow = useRef(reduced);
-  reducedNow.current = reduced;
-
-  const draw = useCallback((next: Pose) => {
-    pose.current = next;
-    const node = wing.current;
-    if (!node) return;
-    node.style.width = `${next.size.toFixed(2)}px`;
-    node.style.transform = poseTransform(next);
-  }, []);
-  const fly = useCallback(
-    (to: Pose, ms: number, done?: () => void) => {
-      cancelAnimationFrame(frame.current);
-      const from = pose.current ?? homePose();
-      if (ms <= 0 || reducedNow.current) {
-        draw(to);
-        done?.();
-        return;
-      }
-      const started = performance.now();
-      const step = (now: number) => {
-        const t = reducedNow.current ? 1 : Math.min(1, (now - started) / ms);
-        draw(flightPose(from, to, glide(t)));
-        if (t < 1) frame.current = requestAnimationFrame(step);
-        else done?.();
-      };
-      frame.current = requestAnimationFrame(step);
-    },
-    [draw],
+  const light = useRef<SVGSVGElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const ghost = useRef<GhostHandle>(null);
+  const reduced = useRef(false);
+  reduced.current = usePrefersReducedMotion();
+  const [stage, setStage] = useState<TourStage | null>(null);
+  // Setup says where it left the ghost, once.
+  const [from] = useState(() =>
+    state.phase === "offer" && state.arrive ? (takeGhost() ?? aloft()) : null,
   );
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
-  // Before the first paint the wing stands exactly on the sidebar's logo, which hides while the
-  // wing is out; arriving from setup, it starts large and high and flies down to it.
-  const arrive = state.phase === "offer" && state.arrive === true;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Placed once, when the tour mounts.
+  // Before the first paint it stands exactly on the sidebar's logo, which is away while it is out,
+  // or where setup left it.
   useLayoutEffect(() => {
-    if (arrive && !reducedNow.current) {
-      draw({ x: innerWidth * 0.5, y: innerHeight * 0.28, angle: 205, bank: 0, size: 96 });
-      fly(homePose(), FLIGHT_MS, () => setHome(homePose()));
-    } else {
-      draw(homePose());
-      setHome(homePose());
-    }
-  }, []);
-
-  const phase = state.phase;
-  const stops = state.phase === "flight" ? state.stops : null;
-  const stop = stops?.[index] ?? null;
-
-  // The control the ring is on carries `data-tour-on`, so a control shown only under the hand
-  // (a project's plus) shows while its stop names it.
-  const marked = useRef<HTMLElement | null>(null);
-  const mark = useCallback((node: HTMLElement | null) => {
-    if (marked.current === node) return;
-    marked.current?.removeAttribute("data-tour-on");
-    node?.setAttribute("data-tour-on", "");
-    marked.current = node;
-  }, []);
-  useEffect(() => () => mark(null), [mark]);
-
-  const end = useCallback(
-    (outcome: "finished" | "stopped") => {
-      mark(null);
-      setShown(null);
-      setSettled(false);
-      setLeaving(true);
-      const destination = homePose();
-      fly(destination, flightTime(pose.current ?? destination, destination), () =>
-        calls.current.onEnd(outcome, visited.current),
-      );
-    },
-    [fly, mark],
+    if (!light.current || !body.current) return;
+    const made = new TourStage({
+      light: light.current,
+      ghost: body.current,
+      life: () => ghost.current,
+      still: () => reduced.current,
+    });
+    made.stand(from ?? homePose());
+    setStage(made);
+    return () => made.dispose();
+  }, [from]);
+  return (
+    <div className="tour" data-phase={state.phase} data-testid="tour">
+      <svg ref={light} className="tour-light" aria-hidden="true" focusable="false">
+        <path className="tour-mist" fillRule="evenodd" />
+        <rect className="tour-ring" />
+        <path className="tour-trail" />
+      </svg>
+      {stage && state.phase === "offer" ? (
+        <Offer
+          stage={stage}
+          ghost={ghost}
+          offer={state.offer}
+          onTake={() => onTake()}
+          onDecline={onDecline}
+        />
+      ) : null}
+      {stage && state.phase === "topics" ? (
+        <Chooser
+          stage={stage}
+          ghost={ghost}
+          available={available}
+          walked={walked}
+          finished={state.finished}
+          onTake={onTake}
+          onDecline={onDecline}
+        />
+      ) : null}
+      {stage && state.phase === "flight" ? (
+        <Flight
+          stage={stage}
+          ghost={ghost}
+          stops={state.stops}
+          first={state.first}
+          topic={state.topic}
+          over={state.over === true}
+          setup={setup}
+          {...calls}
+        />
+      ) : null}
+      <div ref={body} className="tour-ghost" data-testid="tour-ghost" aria-hidden="true" {...over}>
+        <Ghost ref={ghost} small look />
+      </div>
+    </div>
   );
-  // Once a control has been skipped it is not retried on Back. Counts and navigation use
-  // exactly the same list, even if the first or the last candidate was absent.
-  const visible = stops?.filter((item) => !passed.includes(item.id)) ?? [];
-  const position = stop ? visible.indexOf(stop) + 1 : 0;
-  const move = (by: 1 | -1) => {
-    if (!stops) return;
-    direction.current = by;
-    const next = visible[position - 1 + by];
-    if (next) setIndex(stops.indexOf(next));
-    else if (by > 0) end("finished");
-  };
+}
 
-  /** Puts the ring, the card and the wing at `node`; `glideThere` flies, otherwise it jumps. */
-  const settle = useCallback(
-    (at: TourStop, node: HTMLElement, glideThere: boolean) => {
-      const box = node.getBoundingClientRect();
-      const size = card.current
-        ? { width: card.current.offsetWidth, height: card.current.offsetHeight }
-        : { width: 320, height: 160 };
-      const placed = place(box, at.side, size, { width: innerWidth, height: innerHeight });
-      mark(node);
-      const duration = flightTime(pose.current ?? homePose(), placed.wing);
-      setShown({ stop: at.id, card: placed.card, ring: ringOf(node), side: placed.side, duration });
-      if (glideThere) {
-        setSettled(false);
-        fly(placed.wing, duration, () => setSettled(true));
-      } else {
-        cancelAnimationFrame(frame.current);
-        draw(placed.wing);
-        setSettled(true);
-      }
-    },
-    [draw, fly, mark],
-  );
-
-  // A stop: bring its place into view, wait for its control, then fly to it. A control that
-  // never shows is passed, in the direction the person was going.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A flight advances by its index alone.
-  useEffect(() => {
-    if (phase !== "flight" || !stop || leaving) return;
+/** Brings the ghost home, keeps it on the logo there, and says where that is once it stands. */
+function useHome(stage: TourStage): Pose | null {
+  const [home, setHome] = useState<Pose | null>(null);
+  useLayoutEffect(() => {
     let live = true;
-    let seeking = 0;
-    let timer = 0;
-    mark(null);
-    setSettled(false);
-    setShown(null);
-    calls.current.onPrepare(stop);
-    const started = performance.now();
-    const seek = () => {
-      if (!live) return;
-      const node = findTarget(stop);
-      if (node) {
-        node.scrollIntoView({ block: "nearest", inline: "nearest" });
-        if (!visited.current.includes(stop.id)) visited.current.push(stop.id);
-        settle(stop, node, true);
-        return;
-      }
-      const ready =
-        stop.place === "window" ||
-        (stop.place === "chat" && document.querySelector('[data-tour="composer"]'));
-      if (performance.now() - started < (ready ? OPTIONAL_MS : SEEK_MS)) {
-        timer = window.setTimeout(seek, 45);
-        return;
-      }
-      if (!visited.current.includes(stop.id)) visited.current.push(stop.id);
-      setPassed((ids) => (ids.includes(stop.id) ? ids : [...ids, stop.id]));
-      if (direction.current === -1 && position === 1) direction.current = 1;
-      move(direction.current);
-    };
-    // One frame first, for the place just asked for to render.
-    seeking = requestAnimationFrame(seek);
+    stage.home(homePose, () => {
+      if (live) setHome(homePose());
+    });
     return () => {
       live = false;
-      cancelAnimationFrame(seeking);
-      clearTimeout(timer);
     };
-  }, [phase, index, leaving]);
-
-  // Settled: the ring and the card follow their control when the window or a pane changes.
+  }, [stage]);
+  const there = home !== null;
   useEffect(() => {
-    if (phase !== "flight" || !stop || !settled || shown?.stop !== stop.id) return;
-    const follow = (force = false) => {
-      const node = findTarget(stop);
-      if (!node) {
-        end("stopped");
-        return;
-      }
-      const ring = ringOf(node);
-      if (
-        force ||
-        Math.abs(ring.left - shown.ring.left) > 1 ||
-        Math.abs(ring.top - shown.ring.top) > 1 ||
-        Math.abs(ring.width - shown.ring.width) > 1 ||
-        Math.abs(ring.height - shown.ring.height) > 1
-      )
-        settle(stop, node, false);
-    };
-    const timer = setInterval(follow, WATCH_MS);
-    const resize = () => follow(true);
-    addEventListener("resize", resize);
-    return () => {
-      clearInterval(timer);
-      removeEventListener("resize", resize);
-    };
-  }, [phase, stop, settled, shown, settle, end]);
-
-  // Keep both the wing and the invitation attached to the real sidebar logo.
-  const asking = home !== null && phase !== "flight";
-  useEffect(() => {
-    if (!asking) return;
+    if (!there) return;
     const align = () => {
-      const destination = homePose();
-      draw(destination);
-      setHome(destination);
+      const now = homePose();
+      stage.stand(now);
+      setHome(now);
     };
     const sidebar = document.querySelector(".chat-sidebar");
     const observer = new ResizeObserver(align);
@@ -368,250 +192,208 @@ export function Tour({
       observer.disconnect();
       removeEventListener("resize", align);
     };
-  }, [asking, draw]);
+  }, [there, stage]);
+  return home;
+}
 
-  // A requested topic or stop is read out. The automatic offer never takes focus.
-  const placed = phase === "topics" && asking ? "topics" : shown?.stop;
+/** A card over the ghost at the sidebar's foot. */
+const above = (home: Pose): CSSProperties => ({
+  left: Math.max(12, home.x - home.size / 2),
+  bottom: innerHeight - (home.y - (home.size * GHOST_RATIO) / 2) + 12,
+});
+
+/** The invitation. It never takes the keyboard: nobody asked for it. */
+function Offer({
+  stage,
+  ghost,
+  offer,
+  onTake,
+  onDecline,
+}: {
+  readonly stage: TourStage;
+  readonly ghost: RefObject<GhostHandle | null>;
+  readonly offer: TourOffer;
+  readonly onTake: () => void;
+  readonly onDecline: () => void;
+}) {
+  const id = useId();
+  const home = useHome(stage);
+  const there = home !== null;
+  useTourKeys({ leave: onDecline });
   useEffect(() => {
-    if (placed) heading.current?.focus({ preventScroll: true });
-  }, [placed]);
-
-  const keys = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || leaving) return;
-    const onButton = event.target instanceof HTMLElement && event.target.closest("button") !== null;
-    if (event.key === "Escape") {
-      if (phase === "flight") end("stopped");
-      else onDecline();
-    } else if (phase !== "flight") return;
-    else if (event.key === "ArrowRight" || (event.key === "Enter" && !onButton)) move(1);
-    else if (event.key === "ArrowLeft") move(-1);
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
-  // Escape also works in the brief gap between stops. Let open controls own their own key.
-  useEffect(() => {
-    if (leaving) return;
-    const handleEscape = (event: globalThis.KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        document.querySelector("dialog[open], details[open] > summary:focus, [role=menu]") ||
-        (event.target instanceof Element &&
-          event.target.closest("input, textarea, select, [contenteditable=true], details[open]"))
-      )
-        return;
-      event.preventDefault();
-      if (phase === "flight") end("stopped");
-      else onDecline();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [phase, leaving, end, onDecline]);
-
-  const over = { [OVER_BROWSER]: "" };
-  const atHome = home
-    ? {
-        left: Math.max(12, home.x - home.size / 2),
-        bottom: innerHeight - (home.y - (home.size * WING_RATIO) / 2) + 12,
-      }
-    : undefined;
-  const words = state.phase === "offer" ? offerWords(state.offer) : null;
-  const last = position === visible.length;
+    if (there) ghost.current?.cheer();
+  }, [there, ghost]);
+  if (!home) return null;
+  const words = offerWords(offer);
   return (
-    <div
-      className="tour"
-      data-phase={phase}
-      data-side={shown?.side}
-      data-testid="tour"
-      style={shown ? ({ "--tour-flight": `${shown.duration}ms` } as CSSProperties) : undefined}
+    <section
+      className="tour-card tour-home"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
+      data-testid="tour-offer"
+      data-placed=""
+      style={above(home)}
+      {...over}
     >
-      {shown && stop && shown.stop === stop.id ? (
-        <div
-          key={`ring-${stop.id}`}
-          className="tour-ring"
-          aria-hidden="true"
-          style={
-            {
-              left: shown.ring.left,
-              top: shown.ring.top,
-              width: shown.ring.width,
-              height: shown.ring.height,
-              "--tour-radius": `${shown.ring.radius}px`,
-            } as CSSProperties
-          }
-        />
-      ) : null}
-      <div
-        ref={wing}
-        className="tour-wing"
-        data-settled={settled || asking ? "" : undefined}
-        data-testid="tour-wing"
-        aria-hidden="true"
-        {...over}
-      >
-        <span className="tour-wing-float">
-          <Wing small />
-        </span>
+      <ScenePlayer scene={INVITATION} />
+      <div className="tour-words">
+        <h2 id={`${id}-title`} className="tour-title g-statement">
+          {words.title}
+        </h2>
+        <p id={`${id}-body`} className="tour-body">
+          {words.body}
+        </p>
+        <div className="tour-actions">
+          <button type="button" className="g-button g-button-primary g-button-28" onClick={onTake}>
+            {words.take}
+          </button>
+          <button type="button" className="g-button g-button-ghost g-button-28" onClick={onDecline}>
+            Not now
+          </button>
+        </div>
       </div>
-      {words && asking && !leaving ? (
-        <section
-          className="tour-card tour-offer"
-          aria-labelledby={titleId}
-          aria-describedby={bodyId}
-          data-testid="tour-offer"
-          data-placed=""
-          style={atHome}
-          {...over}
-        >
-          <h2 id={titleId} className="tour-title g-statement">
-            {words.title}
-          </h2>
-          <p id={bodyId} className="tour-body">
-            {words.body}
-          </p>
-          <div className="tour-actions">
+    </section>
+  );
+}
+
+/** The chapters, each as far as it has been walked, and going on from there. */
+function Chooser({
+  stage,
+  ghost,
+  available,
+  walked,
+  finished,
+  onTake,
+  onDecline,
+}: {
+  readonly stage: TourStage;
+  readonly ghost: RefObject<GhostHandle | null>;
+  readonly available: readonly TourStop[];
+  readonly walked: ReadonlySet<string>;
+  readonly finished?: TourTopic;
+  readonly onTake: (topic: TourTopic) => void;
+  readonly onDecline: () => void;
+}) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const home = useHome(stage);
+  const there = home !== null;
+  const chapters = TOUR_TOPICS.map((topic) => ({
+    ...topic,
+    at: chapter(topic.id, available, walked),
+  }));
+  const all = chapters.every(({ at }) => at.stops.length > 0 && at.walked === at.stops.length);
+  useTourKeys({ leave: onDecline });
+  useEffect(() => {
+    if (there) heading.current?.focus({ preventScroll: true });
+  }, [there]);
+  // The ring closes, its check draws itself, and the ghost is glad: with the last of them, its twirl.
+  useEffect(() => {
+    if (!there || !finished) return;
+    const timer = setTimeout(() => {
+      if (all) void ghost.current?.twirl();
+      else ghost.current?.cheer();
+    }, GLAD_MS);
+    return () => clearTimeout(timer);
+  }, [there, finished, all, ghost]);
+  if (!home) return null;
+  return (
+    <section
+      className="tour-card tour-home tour-topics"
+      data-placed=""
+      data-testid="tour-topics"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
+      style={above(home)}
+      {...over}
+    >
+      <div className="tour-words">
+        <h2 ref={heading} id={`${id}-title`} tabIndex={-1} className="tour-title g-statement">
+          Explore Ghost
+        </h2>
+        <p id={`${id}-body`} className="tour-body">
+          Choose a topic or replay the tour later in Settings under General.
+        </p>
+        <div className="g-card">
+          {chapters.map(({ id: topic, title, detail, at }) => (
             <button
               type="button"
-              className="g-button g-button-primary g-button-28"
-              onClick={() => onTake()}
+              key={topic}
+              className="g-card-open"
+              disabled={at.stops.length === 0}
+              data-testid={`tour-topic-${topic}`}
+              onClick={() => onTake(topic)}
             >
-              {words.take}
-            </button>
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-28"
-              onClick={onDecline}
-            >
-              Not now
-            </button>
-          </div>
-        </section>
-      ) : null}
-      {phase === "topics" && asking ? (
-        <section
-          className="tour-card tour-topics"
-          data-placed=""
-          data-testid="tour-topics"
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby={titleId}
-          aria-describedby={bodyId}
-          onKeyDown={keys}
-          style={atHome}
-          {...over}
-        >
-          <h2 ref={heading} id={titleId} tabIndex={-1} className="tour-title g-statement">
-            Explore Ghost
-          </h2>
-          <p id={bodyId} className="tour-body">
-            Choose a topic or replay the tour later in Settings under General.
-          </p>
-          <div className="g-card">
-            {TOUR_TOPICS.map(({ id, title, detail }) => {
-              const Icon = TOPIC_ICONS[id];
-              const enabled = available.some((item) => item.topic === id);
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  className="g-card-open"
-                  disabled={!enabled}
-                  data-testid={`tour-topic-${id}`}
-                  onClick={() => onTake(id)}
-                >
-                  <span className="g-card-text">
-                    <Icon size={16} aria-hidden="true" />
-                    <span>
-                      <strong className="g-card-name">{title}</strong>
-                      <span className="g-card-line">
-                        {enabled ? detail : "Start a chat to explore these tools."}
-                      </span>
-                    </span>
+              <span className="g-card-text">
+                <Walked topic={topic} at={at} fresh={finished === topic} />
+                <span>
+                  <strong className="g-card-name">{title}</strong>
+                  <span className="g-card-line">
+                    {at.stops.length ? detail : "Start a chat to explore these tools."}
                   </span>
-                  <span className="g-card-open-end">
-                    <ChevronRight size={14} aria-hidden="true" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="tour-actions">
-            <button type="button" className="g-button g-button-primary" onClick={onDecline}>
-              Done
+                </span>
+              </span>
+              <span className="g-card-open-end">
+                {at.stops.length ? <span className="tour-count">{walkedWords(at)}</span> : null}
+                <ChevronRight size={14} aria-hidden="true" />
+              </span>
             </button>
-          </div>
-        </section>
-      ) : null}
-      {stop && stops && !leaving ? (
-        <section
-          key={`card-${stop.id}`}
-          ref={card}
-          className="tour-card"
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby={titleId}
-          aria-describedby={bodyId}
-          data-testid="tour-card"
-          data-stop={stop.id}
-          data-target={stop.target ?? stop.id}
-          data-placed={shown?.stop === stop.id ? "" : undefined}
-          style={shown?.stop === stop.id ? { left: shown.card.x, top: shown.card.y } : undefined}
-          onKeyDown={keys}
-          {...over}
-        >
-          <h2
-            id={titleId}
-            ref={heading}
-            tabIndex={-1}
-            className="tour-title"
-            aria-describedby={`${bodyId} ${countId}`}
-          >
-            {stop.title}
-          </h2>
-          <p id={bodyId} className="tour-body">
-            {stop.body}
-          </p>
-          <div className="tour-progress">
-            <progress
-              className="g-meter"
-              value={position}
-              max={visible.length}
-              aria-label="Tour progress"
-            />
-            <span className="tour-count" id={countId}>
-              {position} of {visible.length}
-            </span>
-          </div>
-          <div className="tour-actions">
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-28"
-              onClick={() => end("stopped")}
-            >
-              End tour
-            </button>
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-28"
-              disabled={position <= 1}
-              onClick={() => move(-1)}
-            >
-              Back
-            </button>
-            <button
-              type="button"
-              className="g-button g-button-primary g-button-28"
-              data-testid="tour-next"
-              onClick={() => move(1)}
-            >
-              {last ? (state.phase === "flight" && state.topic ? "Topics" : "Done") : "Next"}
-            </button>
-          </div>
-        </section>
-      ) : null}
-    </div>
+          ))}
+        </div>
+        <div className="tour-actions">
+          <button type="button" className="g-button g-button-primary" onClick={onDecline}>
+            Done
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** When the ring of a chapter just finished has closed (tour.css). */
+const GLAD_MS = 620;
+
+const walkedWords = ({ stops, walked }: Chapter): string =>
+  walked === 0
+    ? `${stops.length} ${stops.length === 1 ? "stop" : "stops"}`
+    : walked === stops.length
+      ? "Finished"
+      : `${walked} of ${stops.length}`;
+
+/**
+ * A chapter's icon in a ring that closes as it is walked. Finished, the ring is whole and a check
+ * draws itself in it; one `fresh` from its last stop does so before your eyes.
+ */
+function Walked({
+  topic,
+  at: { stops, walked },
+  fresh,
+}: {
+  readonly topic: TourTopic;
+  readonly at: Chapter;
+  readonly fresh: boolean;
+}) {
+  const Icon = TOPIC_ICONS[topic];
+  const total = Math.max(1, stops.length);
+  const done = stops.length > 0 && walked === stops.length;
+  return (
+    <span
+      className="tour-walked"
+      data-done={done ? "" : undefined}
+      data-fresh={done && fresh ? "" : undefined}
+      style={
+        { "--walked": walked / total, "--before": Math.max(0, walked - 1) / total } as CSSProperties
+      }
+      aria-hidden="true"
+    >
+      <svg className="tour-walked-ring" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="14.5" />
+        {walked > 0 ? <circle cx="16" cy="16" r="14.5" pathLength={1} /> : null}
+        {done ? <path d="M10.5 16.6 14.4 20.4 21.6 12" pathLength={1} /> : null}
+      </svg>
+      {done && !fresh ? null : <Icon size={16} />}
+    </span>
   );
 }

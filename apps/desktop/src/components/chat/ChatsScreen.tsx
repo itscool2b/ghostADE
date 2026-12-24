@@ -49,21 +49,13 @@ import { remoteApi } from "../../lib/remote";
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
-import { markTourSeen } from "../../lib/tour/seen";
-import {
-  reachable,
-  seenAfter,
-  TOUR_STOPS,
-  type TourStop,
-  type TourTopic,
-  tourOffer,
-} from "../../lib/tour/stops";
 import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { ProjectPanel } from "../project/ProjectPanel";
-import { Tour, type TourState } from "../tour/Tour";
+import { Tour } from "../tour/Tour";
+import { useTour } from "../tour/useTour";
 import {
   type AgentUpdateActions,
   AgentUpdateBanner,
@@ -88,9 +80,6 @@ import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
-
-/** How long the window is left alone before the tour is offered. */
-const TOUR_OFFER_AFTER_MS = 700;
 
 /**
  * Leaving the start screen for New chat, the start screen's ghost flies up into New chat's own: the
@@ -172,6 +161,7 @@ function updateItems(
           working={working(update.agentId)}
           maintenance={updatability.get(update.agentId) ?? null}
           actions={actions}
+          several={ready.length >= 2}
           onDismiss={() => updateNotices.dismiss(update.key)}
         />
       ),
@@ -312,7 +302,7 @@ export function ChatsScreen({
   readonly offersTour?: boolean;
   /** Open the tour topic chooser (Settings > General). */
   readonly tourRequest?: { id: string };
-  /** Setup just ended: the wing flies in to the sidebar's foot before it offers the tour. */
+  /** Setup just ended: the ghost flies in to the sidebar's foot before it offers the tour. */
   readonly tourArrive?: boolean;
 }) {
   const snapshot = useSyncExternalStore(app.subscribe, app.getSnapshot, app.getSnapshot);
@@ -414,17 +404,8 @@ export function ChatsScreen({
   const [collapsed, setCollapsed] = useState(false);
   // The ghost at the sidebar's foot is glad when an agent finishes out of sight.
   const finished = useFinishes(snapshot.chats, selected);
-  // The tour: what it is doing, the stops this profile has seen, and what the window showed
-  // before a flight, which its end puts back.
-  const [tour, setTour] = useState<TourState | null>(null);
+  /** The stops of the tour this profile has seen, once its preferences are read. */
   const [tourSeen, setTourSeen] = useState<readonly string[] | null>(null);
-  const tourBefore = useRef<{
-    selected: string | null;
-    composing: boolean;
-    collapsed: boolean;
-    archived: boolean;
-  } | null>(null);
-  const arrived = useRef(false);
   const organization = useSyncExternalStore(
     workspace?.subscribe ?? noSubscribe,
     workspace?.getSnapshot ?? emptyWorkspace,
@@ -616,72 +597,44 @@ export function ChatsScreen({
   const firstChat = organization.data
     ? organization.data.chats.find((entry) => !entry.archived)?.chat.id
     : snapshot.chats?.[0]?.id;
-  const hasChat = firstChat !== undefined;
   const opening = sidebarOpening(snapshot, organization, workspace !== undefined);
-  const available = reachable(TOUR_STOPS, hasChat, coordination);
-  const startTour = (stops: readonly TourStop[], topic?: TourTopic) => {
-    if (stops.length === 0) return;
-    tourBefore.current = { selected, composing, collapsed, archived };
-    setCollapsed(false);
-    setArchived(false);
-    setTour({ phase: "flight", stops, topic, keepDraft: composing && selected === null });
+  const touring = useTour({
+    setup,
+    profile: info.profile?.id ?? "local",
+    active,
+    opening,
+    firstChat: firstChat ?? null,
+    factory: coordination,
+    seen: tourSeen,
+    onSeen: setTourSeen,
+    view: { selected, composing, collapsed, archived },
+    show: (view) => {
+      if (view.selected !== undefined) setSelected(view.selected);
+      if (view.composing !== undefined) setComposing(view.composing);
+      if (view.collapsed !== undefined) setCollapsed(view.collapsed);
+      if (view.archived !== undefined) setArchived(view.archived);
+    },
+    terminals,
+    offers: offersTour,
+    arrives: tourArrive,
+    request: tourRequest,
+  });
+  const openNewChat = () => {
+    // A first prompt begun in the tour is shown again instead of a new one.
+    const kept = touring.keepsDraft();
+    const open = () => {
+      setSelected(null);
+      setComposing(true);
+      if (!kept) setDraft(new NewChatDraft(transport));
+    };
+    // While the tour's ghost is out, that is the one that flies.
+    if (touring.out) open();
+    else flyGhost(open);
+    if (kept)
+      setTimeout(() =>
+        document.querySelector<HTMLElement>('[data-testid="new-chat-message"]')?.focus(),
+      );
   };
-  const restoreView = useCallback(() => {
-    const before = tourBefore.current;
-    tourBefore.current = null;
-    if (before) {
-      setSelected(before.selected);
-      setComposing(before.composing);
-      setCollapsed(before.collapsed);
-      setArchived(before.archived);
-    }
-  }, []);
-  const showTopics = () => {
-    restoreView();
-    arrived.current = true;
-    setTour({ phase: "topics" });
-  };
-  /** Saves what a flight or a "Not now" means this profile has seen. */
-  const recordTour = (stops: readonly string[]) => {
-    if (stops.length === 0) return;
-    setTourSeen((seen) => [...new Set([...(seen ?? []), ...stops])]);
-    // A save that fails costs only a second offer on a later launch.
-    void markTourSeen(setup, stops).then(setTourSeen, () => undefined);
-  };
-  // Taking over the first prompt leaves that draft open when the tour ends.
-  const keepFirstPrompt = () => {
-    const before = tourBefore.current;
-    if (!before || tour?.phase !== "flight" || tour.keepDraft) return;
-    tourBefore.current = { ...before, selected: null, composing: true };
-    setTour({ ...tour, keepDraft: true });
-  };
-  // The tour is offered, never started by itself: once the window shows its own lists, to a
-  // profile that never met it, and the stops added since to one that has.
-  useEffect(() => {
-    if (!offersTour || !active || tour !== null || tourSeen === null || opening || arrived.current)
-      return;
-    const offer = tourOffer(tourSeen, hasChat, coordination);
-    if (!offer) return;
-    const arrive = tourArrive;
-    const timer = setTimeout(
-      () => {
-        arrived.current = true;
-        setTour({ phase: "offer", offer, arrive });
-      },
-      arrive ? 0 : TOUR_OFFER_AFTER_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [offersTour, active, tour, tourSeen, opening, hasChat, tourArrive, coordination]);
-  // Leaving chats does not ask twice. Restore the draft and sidebar even if a flight was interrupted.
-  useEffect(() => {
-    if (active) return;
-    restoreView();
-    setTour(null);
-  }, [active, restoreView]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a new request opens the chooser.
-  useEffect(() => {
-    if (tourRequest) showTopics();
-  }, [tourRequest]);
 
   useEffect(() => {
     if (!active) return;
@@ -758,17 +711,11 @@ export function ChatsScreen({
           members={members}
           selected={selected}
           onSelect={setSelected}
-          onNewChat={() =>
-            flyGhost(() => {
-              setSelected(null);
-              setComposing(true);
-              setDraft(new NewChatDraft(transport));
-            })
-          }
+          onNewChat={openNewChat}
         />
         <SidebarFooter
           onSettings={onSettings}
-          ghostAway={tour !== null && active}
+          ghostAway={touring.out}
           finished={finished}
           update={
             updates ? <AppUpdate api={updates} working={chatsWorking(snapshot.chats)} /> : undefined
@@ -796,7 +743,12 @@ export function ChatsScreen({
           }
         />
       </aside>
-      <main className="chat-main">
+      <main
+        className="chat-main"
+        onInputCapture={touring.used}
+        onPasteCapture={touring.used}
+        onDropCapture={touring.used}
+      >
         <div className="chat-drag" data-tauri-drag-region="" />
         <Banners
           storage={snapshot.storage}
@@ -815,15 +767,12 @@ export function ChatsScreen({
           }
         />
         {selected === null && !composing ? <LaunchArt /> : null}
-        {/* Keep the unsent first prompt and attachment selection when a topic visits another chat. */}
-        {composing && (selected === null || (tour?.phase === "flight" && tour.keepDraft)) ? (
+        {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
+        {(composing && selected === null) || touring.held ? (
           <div
             className="tour-draft"
-            hidden={selected !== null}
-            onClickCapture={keepFirstPrompt}
-            onInputCapture={keepFirstPrompt}
-            onPasteCapture={keepFirstPrompt}
-            onDropCapture={keepFirstPrompt}
+            hidden={selected !== null || !composing}
+            onClickCapture={touring.used}
           >
             <NewChat
               key={draft.key}
@@ -831,16 +780,13 @@ export function ChatsScreen({
               agents={snapshot.agents}
               refreshing={snapshot.agentsRefreshing}
               draft={draft}
+              rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
               onCreated={(chat) => {
                 app.addChat(chat);
                 if (createdChatOpens(showing.current, draft)) {
                   setSelected(chat.id);
-                  if (tourBefore.current) {
-                    tourBefore.current = null;
-                    setTour(null);
-                    recordTour(seenAfter("stopped", []));
-                  }
+                  touring.created();
                 }
                 void workspace?.refresh();
               }}
@@ -862,6 +808,8 @@ export function ChatsScreen({
               ) : null
             }
             active={active}
+            visited={touring.visiting}
+            rehearsesView={touring.rehearsesView}
             onOpenChat={(id) => {
               setSelected(id);
               void app.reloadChats();
@@ -969,12 +917,7 @@ export function ChatsScreen({
               id: "new",
               title: "New chat",
               detail: "Choose an agent and project",
-              run: () =>
-                flyGhost(() => {
-                  setSelected(null);
-                  setComposing(true);
-                  setDraft(new NewChatDraft(transport));
-                }),
+              run: openNewChat,
             },
             ...(workspace
               ? [
@@ -1081,7 +1024,7 @@ export function ChatsScreen({
               id: "tour",
               title: "Take the tour",
               detail: "Replay the introduction or choose a topic",
-              run: showTopics,
+              run: touring.showTopics,
             },
             {
               id: "diagnostics",
@@ -1092,56 +1035,7 @@ export function ChatsScreen({
           ]}
         />
       ) : null}
-      {tour && active ? (
-        <Tour
-          key={tour.phase}
-          state={tour}
-          available={available}
-          onTake={(topic) => {
-            if (topic)
-              startTour(
-                available.filter((stop) => stop.topic === topic),
-                topic,
-              );
-            else if (tour.phase === "offer") {
-              startTour(tour.offer.stops, tour.offer.kind === "intro" ? "intro" : undefined);
-            }
-          }}
-          onDecline={() => {
-            setTour(null);
-            // Closing the list acknowledges the topics it offered. New features and gated
-            // stops that become available later can still be offered separately.
-            recordTour(
-              tour.phase === "topics"
-                ? available.map((stop) => stop.id)
-                : seenAfter("declined", []),
-            );
-            restoreFocusSoon();
-          }}
-          onPrepare={(stop) => {
-            if (stop.place === "window") return;
-            if (stop.place === "new-chat") {
-              setSelected(null);
-              setComposing(true);
-              return;
-            }
-            // A stop inside a chat: the chat that was open, else the first one listed.
-            const chat = tourBefore.current?.selected ?? firstChat ?? null;
-            if (chat !== null) setSelected(chat);
-          }}
-          onEnd={(outcome, visited) => {
-            if (tour.phase === "flight" && tour.topic && outcome === "finished") {
-              recordTour(visited);
-              showTopics();
-              return;
-            }
-            recordTour(seenAfter(outcome, visited));
-            restoreView();
-            setTour(null);
-            restoreFocusSoon();
-          }}
-        />
-      ) : null}
+      {touring.tour ? <Tour {...touring.tour} /> : null}
       {projectPanel && workspace ? (
         <ProjectPanel
           key={`${info.profile?.id}:${projectPanel.project.id}`}

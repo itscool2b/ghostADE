@@ -86,9 +86,12 @@ export interface Shells {
   readonly close: (tab: string) => void;
 }
 
+/** On screen, or behind Settings, which leaves the chats where they are. */
+const there = (selector: string) =>
+  drawn(selector) ?? document.querySelector<HTMLElement>(selector);
 /** The open chat, by its id. */
-const openChat = () => drawn('[data-testid="chat-view"]')?.dataset.testChatId ?? null;
-const toggleOf = (stop: string) => drawn(`[data-tour="${stop}"][aria-expanded]`);
+const openChat = () => there('[data-testid="chat-view"]')?.dataset.testChatId ?? null;
+const toggleOf = (stop: string) => there(`[data-tour="${stop}"][aria-expanded]`);
 const isOpen = (toggle: HTMLElement) => toggle.getAttribute("aria-expanded") === "true";
 
 /**
