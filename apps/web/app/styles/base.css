@@ -271,6 +271,11 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* A link or a reload straight to a part is there at once; the glide is for links inside the page. */
+html.js:not([data-ready]) {
+  scroll-behavior: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -763,11 +768,11 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 /*
  * What comes into view arrives once (enhance.tsx marks it): a block rises a little into place, and
  * a statement comes word by word, out of focus and then sharp. Nothing waits unseen without
- * scripts, under reduced motion, or for long: the boot script takes its mark back if the page
- * never starts.
+ * scripts, under reduced motion, where a page opens in its middle (enhance.tsx), or for long: the
+ * boot script takes its mark back if the page never starts.
  */
 @media (prefers-reduced-motion: no-preference) {
-  html.js [data-reveal="rise"] {
+  html.js:not([data-midway]) [data-reveal="rise"] {
     opacity: 0;
     translate: 0 var(--sp-6);
   }
@@ -780,7 +785,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
       translate var(--d-arrive) var(--s-expo) calc(var(--i, 0) * 2 * var(--s-stagger));
   }
 
-  html.js [data-reveal="words"] .word-in {
+  html.js:not([data-midway]) [data-reveal="words"] .word-in {
     opacity: 0;
   }
 

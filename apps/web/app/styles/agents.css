@@ -103,6 +103,7 @@
   margin-top: var(--sp-6);
 }
 .about p {
+  --on: 0;
   grid-area: 1 / 1;
   max-width: 600px;
   color: var(--s-soft);
@@ -120,6 +121,7 @@
 .agents:has(.name:nth-child(7) :checked) .about :nth-child(7),
 .agents:has(.name:nth-child(8) :checked) .about :nth-child(8),
 .agents:has(.name:nth-child(9) :checked) .about :nth-child(9) {
+  --on: 1;
   visibility: visible;
 }
 
@@ -193,21 +195,27 @@
   .name {
     transition: color var(--d-fast) var(--s-swift);
   }
-  .name:has(:checked) .name-mark {
+  /* Not before the first turn: the page as it opens stands still. */
+  .roll-names[data-turned] .name:has(:checked) .name-mark {
     animation: name-hop var(--d-soft) var(--s-out);
   }
+  /* A line comes up, and the one before it is gone at once. */
   .about p {
-    animation: about-in var(--d-swap) var(--s-out);
+    opacity: var(--on);
+    translate: 0 calc((1 - var(--on)) * var(--sp-3));
+    transition:
+      opacity calc(var(--on) * var(--d-swap)) var(--s-out),
+      translate calc(var(--on) * var(--d-swap)) var(--s-out);
   }
   /* The row is moved by a script (home/reel.ts); without one it finds its own way. */
   html:not(.js) .reel-row {
     transition: transform 800ms var(--s-glide);
   }
   /* It rolls in as the reader comes to it. */
-  html.js .reel[data-reveal] .reel-row {
+  html.js:not([data-midway]) .reel[data-reveal] .reel-row {
     translate: var(--sp-52) 0;
   }
-  html.js .reel[data-revealed] .reel-row {
+  html.js .reel[data-reveal][data-revealed] .reel-row {
     translate: none;
     transition: translate var(--d-arrive) var(--s-expo);
   }
@@ -216,12 +224,6 @@
   35% {
     translate: 0 -0.16em;
     rotate: -7deg;
-  }
-}
-@keyframes about-in {
-  from {
-    opacity: 0;
-    translate: 0 var(--sp-3);
   }
 }
 

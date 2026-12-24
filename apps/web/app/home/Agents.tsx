@@ -129,6 +129,7 @@ export function Agents() {
     const radio = names.current?.querySelectorAll("input")[index];
     if (!radio) return;
     radio.checked = true;
+    names.current?.toggleAttribute("data-turned", true);
     wanted.current = index;
     setTurn(index);
     const pictures = row.current?.querySelectorAll("img");
