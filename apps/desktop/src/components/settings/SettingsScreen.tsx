@@ -337,6 +337,13 @@ export function SettingsScreen({
     main.current?.scrollTo({ top: 0 });
     heading.current?.focus();
   }, [turned]);
+  // In a low window the pages scroll: the open one's row is in view, and matches start at the first.
+  const pages = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    void page;
+    if (query) pages.current?.scrollTo({ top: 0 });
+    else pages.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [page, query]);
   // A search result opens its page with its row in view, marked a moment, and its control focused.
   // The row stays in view while the page fills in, and the keyboard goes on to its control once
   // that can be used.
@@ -528,7 +535,7 @@ export function SettingsScreen({
           />
         </div>
         {query ? (
-          <nav aria-label="Matching settings" className="settings-results">
+          <nav aria-label="Matching settings" className="settings-results" ref={pages}>
             {results.filter((entry) => offered(entry.page)).length ? (
               results
                 .filter((entry) => offered(entry.page))
@@ -554,7 +561,7 @@ export function SettingsScreen({
             )}
           </nav>
         ) : (
-          <nav aria-label="Settings sections" data-glide="">
+          <nav aria-label="Settings sections" data-glide="" ref={pages}>
             {PAGE_GROUPS.map((group, index) => (
               <Fragment key={group[0]}>
                 {index ? <hr /> : null}

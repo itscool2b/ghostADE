@@ -23,6 +23,10 @@
  * 8. Something under a Mac's three lights: macOS draws them over the page and takes every press
  *    there, so in the window's shells nothing to read or press may stand where they are, nor may a
  *    pane begin between them, with the sidebar open and folded.
+ * 9. Something below the window's foot: the window's own page never scrolls, so a pointer cannot get
+ *    to it, and whatever brings a thing into view pushes the whole window up.
+ * 10. A set's label only some engines draw: WebKit before macOS 15 makes the `legend` of a fieldset
+ *    that is a grid as narrow as its longest word. The rows have the grid (.g-choices), not the set.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -629,6 +633,31 @@ function probe({ strictGrid = false } = {}) {
     }
   }
 
+  // 9. The window's own page never scrolls. (Settings' navigation was 736px high whatever the window
+  // was, so in a low one its last pages could not be reached.)
+  if (document.documentElement.scrollHeight > view.height + 1) {
+    const past = [...document.body.querySelectorAll("*")].find((element) => {
+      if (hidden(element)) return false;
+      const { bottom } = element.getBoundingClientRect();
+      if (bottom + window.scrollY <= view.height + 1) return false;
+      for (let node = element.parentElement; node !== document.body; node = node.parentElement)
+        if (/(hidden|auto|scroll|clip)/.test(getComputedStyle(node).overflowY)) return false;
+      return true;
+    });
+    findings.push({
+      kind: "foot",
+      target: past ? path(past) : "page",
+      detail: `page is ${document.documentElement.scrollHeight}px high in a ${view.height}px window`,
+    });
+  }
+
+  // 10. The label of a set that is a grid itself. ("What it can do" stood in four lines.)
+  for (const label of document.querySelectorAll("fieldset > legend")) {
+    if (hidden(label) || getComputedStyle(label).position === "absolute") continue;
+    if (getComputedStyle(label.parentElement).display.includes("grid"))
+      findings.push({ kind: "legend", target: path(label), detail: "its set is a grid" });
+  }
+
   // 2. Padded block containers on the 4px grid.
   const blocks = new Set(["block", "flex", "grid", "flow-root", "list-item", "table"]);
   const padded = (element) => {
@@ -785,7 +814,10 @@ function probe({ strictGrid = false } = {}) {
 
   // 8. A Mac's three lights stand in the window's top left, to 78px from its edge (macOS 26). (The
   // red one lay over the button that opens the folded sidebar, and closed the window instead.)
-  const shell = document.querySelector("[data-sidebar-collapsed], .settings-shell, .setup-shell");
+  // (A page drawn alone, without its sidebar, stands where the sidebar would be.)
+  const shell = document.querySelector(
+    "[data-sidebar-collapsed], .settings-shell:has(> .settings-sidebar), .setup-shell.onboarding",
+  );
   if (shell) {
     const systems = [...document.querySelectorAll("[data-os]")].map((node) => [
       node,

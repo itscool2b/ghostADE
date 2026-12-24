@@ -554,7 +554,7 @@
   flex: 0 0 var(--ui-sidebar-width);
   flex-direction: column;
   min-width: 0;
-  padding: var(--ui-titlebar-height) var(--g-space-12) var(--g-space-16);
+  padding: var(--ui-titlebar-height) var(--g-space-12) 0;
 }
 
 .settings-ghost {
@@ -637,9 +637,22 @@
   letter-spacing: var(--g-tracking-heading);
 }
 
+/*
+ * In a low window the pages scroll by themselves under the search, out to the sidebar's edges, as
+ * the chats do in theirs. (Nothing scrolled them, so the last ones could not be reached.)
+ */
 .settings-sidebar nav {
   display: grid;
+  flex: 1 1 auto;
+  align-content: start;
   gap: var(--g-space-2);
+  min-height: 0;
+  margin: 0 calc(var(--g-space-12) * -1);
+  padding: 0 var(--g-space-12) var(--g-space-16);
+  overflow-y: auto;
+  scroll-padding-bottom: var(--g-space-16);
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
 }
 
 @media (hover: hover) {
@@ -739,6 +752,11 @@
 @media (max-width: 560px) {
   .settings-sidebar {
     flex-basis: 148px;
+    padding-inline: var(--g-space-8);
+  }
+
+  .settings-sidebar nav {
+    margin-inline: calc(var(--g-space-8) * -1);
     padding-inline: var(--g-space-8);
   }
 

@@ -73,7 +73,8 @@ Object.assign(window, {
 
 function Preview() {
   return (
-    <main className="g-root accounts-preview">
+    // A scroller of the window's height: the window's own page never scrolls.
+    <main className="g-root accounts-preview" style={{ height: "100dvh", overflow: "auto" }}>
       <h1>Agent accounts</h1>
       <section aria-labelledby="accounts-agents" className="accounts-preview-section">
         <h2 id="accounts-agents">Claude Code on the Agents page</h2>

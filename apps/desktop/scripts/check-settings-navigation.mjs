@@ -119,6 +119,7 @@ export async function checkSettingsNavigation(page, url) {
     () => document.activeElement?.closest('[data-setting="Text size"]') != null,
   );
   assert.equal(await search.inputValue(), "");
+  await everyPageInReach(page, url);
   await foundRowStays(page, url);
   await page.goto(`${url}/?preview=settings`);
   // Esc clears a search before it leaves Settings.
@@ -143,6 +144,61 @@ export async function checkSettingsNavigation(page, url) {
   await page.evaluate(() => window.dictationFixture.complete());
   await page.getByRole("status").filter({ hasText: "Heard: Testing one, two, three." }).waitFor();
   await page.getByRole("button", { name: "Test again", exact: true }).waitFor();
+}
+
+/**
+ * In a low window the list of pages scrolls by itself, and Back and the search stay where they are.
+ * (Nothing scrolled it: Experiments, Data & privacy and About stood below the window's foot, and
+ * whatever brought one of them into view pushed the whole window up.)
+ */
+async function everyPageInReach(page, url) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 960, height: 640 });
+  const list = page.locator(".settings-sidebar nav");
+  const about = page
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "About", exact: true });
+  /** How far the row's foot is above the list's own. Under 0 it cannot be seen whole. */
+  const room = (row) =>
+    row.evaluate((node) => {
+      const foot = Math.min(node.closest("nav").getBoundingClientRect().bottom, innerHeight);
+      return Math.round(foot - node.getBoundingClientRect().bottom);
+    });
+  const still = async (when) =>
+    assert.deepEqual(
+      await page.evaluate(() => [
+        document.documentElement.scrollHeight - innerHeight,
+        document.documentElement.scrollTop,
+        Math.round(document.querySelector(".settings-back").getBoundingClientRect().top),
+      ]),
+      [0, 0, 52],
+      `the window itself scrolls ${when}`,
+    );
+  await page.goto(`${url}/?preview=settings`);
+  await about.waitFor();
+  assert.ok((await room(about)) < 0, "the window is too high to ask");
+  await still("at rest");
+  await list.hover();
+  await page.mouse.wheel(0, 600);
+  await page.waitForFunction(() => document.querySelector(".settings-sidebar nav").scrollTop > 0);
+  await about.click();
+  await page.getByRole("heading", { name: "About Ghost ADE", exact: true }).waitFor();
+  await still("with its last page open");
+  // Opened at a page, the list shows that page's row.
+  await page.goto(`${url}/?preview=settings&page=about`);
+  await about.waitFor();
+  assert.ok((await room(about)) >= 0, "the open page's row is out of view");
+  await still("as it opens at its last page");
+  // What the search finds starts at the first match, which Enter opens, wherever the last list was.
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("a");
+  await list.hover();
+  await page.mouse.wheel(0, 600);
+  await page.waitForFunction(() => document.querySelector(".settings-sidebar nav").scrollTop > 0);
+  await search.press("End");
+  await page.keyboard.type("u");
+  await page.waitForFunction(() => document.querySelector(".settings-sidebar nav").scrollTop === 0);
+  await page.setViewportSize(size);
 }
 
 /**
