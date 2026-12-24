@@ -189,11 +189,6 @@ export const ALLOWLIST = [
     reason: "An agent's tile in that drawing, sized for the drawing.",
   },
   {
-    file: "components/setup/setup-map.css",
-    fragment: "height: 44px",
-    reason: "A tile in onboarding's drawn map, sized for the drawing.",
-  },
-  {
     file: "styles/chat-images.css",
     fragment: "height: 68px",
     reason: "A draft picture's thumbnail in the message box: a picture's size, not a row's.",

@@ -1,0 +1,693 @@
+/*
+ * Setup (Onboarding.tsx): one page a step on the window's own ground, no card round it. The first
+ * page is centred under its lockup; the others stand beside the picture. The ghost is one, in a layer
+ * over both, and only its perches are laid out here.
+ */
+
+.onboarding {
+  /* Where the pages may begin: under the band of the window's controls and setup's own row. */
+  --setup-top: calc(var(--ui-titlebar-height) + var(--g-space-4) + var(--g-control-lg));
+  /* What lands on a page lands one after another, this far apart. */
+  --setup-beat: calc(var(--g-dur-wave) / 2);
+}
+
+/* A page comes from the side setup is going to. */
+.setup-content {
+  --setup-from: var(--g-space-16);
+}
+
+.setup-content[data-travel="back"] {
+  --setup-from: calc(-1 * var(--g-space-16));
+}
+
+/* ------------------------------------------------------------ the row at the top */
+
+/* The lettering once it has left the heading, the four steps, and the way past them. */
+.setup-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--g-space-16);
+  height: var(--setup-top);
+  box-sizing: border-box;
+  padding: calc(var(--ui-titlebar-height) + var(--g-space-4)) var(--g-space-32) 0;
+  pointer-events: none;
+}
+
+.setup-top > * {
+  pointer-events: auto;
+}
+
+.setup-corner {
+  display: flex;
+  min-width: 0;
+}
+
+.setup-letters {
+  display: inline-flex;
+}
+
+.setup-skip {
+  justify-self: end;
+  margin-right: calc(var(--g-space-12) * -1);
+}
+
+.setup-steps ol {
+  display: flex;
+  gap: var(--g-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: grid;
+  gap: var(--g-space-6);
+  width: 92px;
+  padding: var(--g-space-4) 0 var(--g-space-2);
+  border: 0;
+  border-radius: var(--g-radius-6);
+  background: none;
+  color: var(--g-fg-3);
+  font: inherit;
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--g-dur-base) var(--g-ease);
+}
+
+.setup-step:where([data-state="done"]) {
+  color: var(--g-fg-2);
+}
+
+.setup-step:where([aria-current]) {
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
+}
+
+.setup-step:disabled {
+  cursor: default;
+}
+
+.setup-step:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
+}
+
+/* A bar a step: it fills as the step is reached and empties on the way back. */
+.setup-step-bar {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-glass-control-active);
+}
+
+.setup-step-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--g-accent-line);
+  transform: translateX(-101%);
+  transition: transform var(--g-dur-spring) var(--g-ease-glide);
+}
+
+.setup-step:where([data-state="done"], [data-state="current"]) > .setup-step-bar::after {
+  transform: none;
+}
+
+@media (hover: hover) {
+  .setup-step:where(:not(:disabled):hover) {
+    color: var(--g-fg-1);
+  }
+
+  .setup-step:where(:not(:disabled):hover) > .setup-step-bar {
+    background-color: var(--g-fg-4);
+  }
+}
+
+/* -------------------------------------------------------------- a step's page */
+
+/* The words on the left and the picture on the right, both the same height on every step, so the
+   heading and the button that goes on never move. */
+.setup-column {
+  --setup-height: clamp(456px, calc(100dvh - var(--setup-top) - var(--g-space-64)), 600px);
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: var(--g-space-64);
+  width: min(1120px, calc(100% - var(--g-space-64)));
+  height: var(--setup-height);
+  margin: max(
+      calc(var(--setup-top) + var(--g-space-16)),
+      calc((100dvh + var(--setup-top) - var(--setup-height)) / 2)
+    )
+    auto var(--g-space-24);
+}
+
+.setup-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-block: var(--g-space-24);
+}
+
+.setup-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-inline: calc(-1 * var(--g-space-8));
+  padding: var(--g-space-4) var(--g-space-8);
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+/* The stage: one quiet ground for the picture, a step darker than a mark's own plate in dark. What
+   flies in comes from behind its edge. */
+.setup-side {
+  --setup-stage: var(--g-surface-1);
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  place-items: center;
+  overflow: clip;
+  border-radius: var(--g-radius-22);
+  background-color: var(--setup-stage);
+  animation: setup-card-in var(--g-dur-land) var(--g-ease-expo) backwards;
+}
+
+:root[data-theme="light"] .setup-side {
+  --setup-stage: var(--g-surface-3);
+}
+
+.onboarding .setup-heading {
+  margin-bottom: var(--g-space-8);
+  font-weight: var(--g-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.setup-heading:focus {
+  outline: none;
+}
+
+.setup-heading > span:not([class]) {
+  display: block;
+  color: var(--g-fg-3);
+}
+
+.setup-lead {
+  margin: 0 0 var(--g-space-24);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-chat);
+  line-height: var(--g-leading-chat);
+  text-wrap: pretty;
+}
+
+.setup-content > .setup-footnote {
+  margin-top: var(--g-space-16);
+}
+
+.setup-agent-summary,
+.setup-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-12);
+}
+
+.setup-agent-summary {
+  margin-bottom: var(--g-space-16);
+}
+
+.setup-agent-summary .setup-lead {
+  margin: 0;
+}
+
+.setup-inline {
+  justify-content: flex-end;
+}
+
+.setup-refresh {
+  margin-right: calc(var(--g-space-12) * -1);
+}
+
+.setup-actions.setup-navigation {
+  flex: none;
+  flex-wrap: wrap;
+  margin-top: var(--g-space-20);
+}
+
+.setup-navigation .setup-next {
+  margin-left: auto;
+}
+
+.setup-navigation > .g-button-ghost:first-child:not(.setup-next) {
+  margin-left: calc(-1 * var(--g-space-12));
+}
+
+/* The picture says who is joined; the drawing Settings has over its list would say it twice. */
+.onboarding .agent-connect {
+  display: none;
+}
+
+/* -------------------------------------------------------------- the first page */
+
+.setup-welcome {
+  --g-text-hello: clamp(40px, min(5.2vw, 8.6vh), 72px);
+  --g-leading-hello: 1.04;
+  /* The ghost's own head room: it nods, hops and cheers under the greeting. */
+  --setup-hello-gap: 0.12em;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  width: min(880px, calc(100% - var(--g-space-64)));
+  height: auto;
+  min-height: calc(100dvh - var(--setup-top) - var(--g-space-24));
+  margin: var(--setup-top) auto var(--g-space-24);
+}
+
+.setup-welcome > .setup-content {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  text-align: center;
+}
+
+.onboarding .setup-hello {
+  display: grid;
+  justify-items: center;
+  gap: var(--setup-hello-gap);
+  margin-bottom: var(--g-space-20);
+  font-size: var(--g-text-hello);
+  line-height: var(--g-leading-hello);
+  letter-spacing: var(--g-tracking-statement-lg);
+}
+
+.setup-hello-line {
+  display: block;
+}
+
+/* The lockup, in the sheet's proportions (Onboarding.tsx); the ghost itself flies in to its perch. */
+.setup-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--setup-lockup-gap);
+}
+
+.setup-perch {
+  flex: none;
+  width: var(--setup-lockup-ghost);
+  aspect-ratio: var(--setup-lockup-shape);
+}
+
+.setup-welcome .setup-lead {
+  max-width: 54ch;
+  margin-bottom: var(--g-space-32);
+  font-size: var(--g-text-prose);
+  line-height: var(--g-leading-prose);
+  text-wrap: balance;
+}
+
+.setup-looks {
+  width: min(624px, 100%);
+}
+
+.setup-looks .appearance-modes {
+  gap: var(--g-space-16);
+}
+
+.setup-looks .g-choice-name {
+  justify-content: center;
+}
+
+.setup-welcome .setup-navigation {
+  justify-content: center;
+  margin-top: var(--g-space-32);
+}
+
+.setup-welcome .setup-next {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ the ghost */
+
+/* Its box is laid out at the layer's corner and put in its place by the flier (SetupGhost.tsx). */
+.setup-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+}
+
+.setup-ghost[data-flying] {
+  pointer-events: none;
+}
+
+.setup-ghost[data-away] {
+  visibility: hidden;
+}
+
+.setup-ghost > .drawn-ghost {
+  --drawn-in: var(--g-dur-draw);
+}
+
+/* While it draws itself there is nothing else in the window. */
+.onboarding[data-cinematic] :is(.setup-column, .setup-top) {
+  visibility: hidden;
+}
+
+.setup-skip-intro {
+  position: fixed;
+  right: var(--g-space-32);
+  bottom: var(--g-space-32);
+  z-index: 6;
+  gap: var(--g-space-8);
+  color: var(--g-fg-2);
+}
+
+/* ------------------------------------------------------------------ arriving */
+
+/* A page lands with its words first, then its rows, one by one. */
+.onboarding:not([data-cinematic])
+  .setup-panel
+  .setup-content
+  > :is(
+    .setup-heading,
+    .setup-lead,
+    .setup-agent-summary,
+    .agent-list,
+    .setup-folder,
+    .setup-project-more,
+    .setup-extras
+  ) {
+  animation: setup-open var(--g-dur-land) var(--g-ease-expo) backwards;
+}
+
+.onboarding:not([data-cinematic])
+  .setup-panel
+  .setup-content
+  > :is(.setup-lead, .setup-agent-summary) {
+  animation-delay: var(--setup-beat);
+}
+
+.onboarding:not([data-cinematic]) .setup-panel .setup-content > :is(.setup-folder, .setup-extras) {
+  animation-delay: calc(var(--setup-beat) * 2);
+}
+
+.onboarding:not([data-cinematic]) .setup-panel .setup-content > .setup-project-more {
+  animation-delay: calc(var(--setup-beat) * 3);
+}
+
+.setup-panel .agent-list > li {
+  animation: setup-open var(--g-dur-land) var(--g-ease-expo) backwards;
+  animation-delay: calc(var(--setup-beat) * (2 + var(--row, 0)));
+}
+
+.setup-panel .agent-list > li:nth-child(2) {
+  --row: 1;
+}
+
+.setup-panel .agent-list > li:nth-child(3) {
+  --row: 2;
+}
+
+.setup-panel .agent-list > li:nth-child(4) {
+  --row: 3;
+}
+
+.setup-panel .agent-list > li:nth-child(n + 5) {
+  --row: 4;
+}
+
+/* The first page: the greeting, the lettering out from behind the ghost, then all the rest. */
+.onboarding:not([data-cinematic])
+  .setup-welcome
+  .setup-content
+  > :is(.setup-lead, .setup-looks, .setup-navigation, .setup-legal),
+.onboarding:not([data-cinematic]) .setup-hello-line {
+  animation: setup-land var(--g-dur-arrive) var(--g-ease-expo) backwards;
+}
+
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-lead {
+  animation-delay: calc(var(--setup-beat) * 2);
+}
+
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-looks {
+  animation-delay: calc(var(--setup-beat) * 3);
+}
+
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-navigation {
+  animation-delay: calc(var(--setup-beat) * 5);
+}
+
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-legal {
+  animation-delay: calc(var(--setup-beat) * 6);
+}
+
+.setup-hello .setup-letters {
+  clip-path: inset(-20% -6% -20% -2%);
+}
+
+.onboarding:not([data-cinematic]) .setup-content[data-travel="forward"] .setup-hello .g-wordmark {
+  animation: setup-letters-out var(--g-dur-flight) var(--g-ease-expo) var(--g-dur-land) backwards;
+}
+
+/* Back on the first page the lettering comes down from the corner: the greeting lets it pass. */
+.onboarding:not([data-cinematic]) .setup-content[data-travel="back"] .setup-hello-line {
+  animation-delay: calc(var(--setup-beat) * 13);
+}
+
+@keyframes setup-letters-out {
+  from {
+    transform: translateX(-104%);
+  }
+}
+
+@keyframes setup-card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------- opening rows */
+
+.setup-extras .g-card-detail {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--g-space-8) var(--g-space-16) var(--g-space-12);
+  gap: var(--g-space-8);
+}
+
+.setup-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  animation: setup-fold-shut var(--g-dur-glide) var(--g-ease-glide);
+}
+
+.setup-fold[data-open] {
+  grid-template-rows: 1fr;
+  animation: setup-fold-open var(--g-dur-glide) var(--g-ease-glide);
+}
+
+.setup-fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes setup-fold-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes setup-fold-shut {
+  from {
+    grid-template-rows: 1fr;
+  }
+}
+
+/* The four assistants, two to a row. */
+.setup-column .setup-bots {
+  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
+  margin: 0;
+}
+
+.setup-bots .remote-bot-pick {
+  position: relative;
+}
+
+.setup-bot-linked {
+  flex: none;
+  margin-left: auto;
+  color: var(--g-green);
+}
+
+/* ----------------------------------------------------------------- first project */
+
+/* The place to drop a folder takes the room there is until one is chosen. */
+.setup-content[data-page="project"] {
+  display: flex;
+  flex-direction: column;
+}
+
+.setup-content[data-page="project"] > * {
+  flex: none;
+}
+
+.setup-content[data-page="project"] > .setup-folder {
+  flex: 0 1 220px;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  transition:
+    flex-basis var(--g-dur-glide) var(--g-ease-glide),
+    background-color var(--g-dur-fast) var(--g-ease),
+    border-color var(--g-dur-fast) var(--g-ease),
+    color var(--g-dur-fast) var(--g-ease);
+}
+
+/* Chosen, it closes to a row, as high as the path needs. */
+.setup-content[data-page="project"] > .setup-folder[data-chosen] {
+  flex: 0 0 72px;
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: auto;
+  text-align: left;
+}
+
+/* The name opens under it as it closes, so what follows glides up once and never jumps down. */
+.setup-content[data-page="project"] > .setup-project-form {
+  animation: setup-name-open var(--g-dur-glide) var(--g-ease-glide) backwards;
+}
+
+@keyframes setup-name-open {
+  from {
+    margin-top: calc(-1 * (var(--g-leading-ui) + var(--g-space-6) + var(--g-control-lg)));
+    opacity: 0;
+  }
+}
+
+.setup-folder[data-over] {
+  border-color: var(--g-accent-line);
+  background-color: var(--g-chosen);
+  color: var(--g-fg-1);
+}
+
+/* -------------------------------------------------------------------- leaving */
+
+/* Everything but the ghost goes: the words at once, the stage once its tiles are inside it. */
+.onboarding[data-leaving] :is(.setup-top, .setup-panel, .setup-welcome) {
+  opacity: 0;
+  transition: opacity var(--g-dur-base) var(--g-ease);
+}
+
+.onboarding[data-leaving] .setup-side {
+  background-color: transparent;
+  transition: background-color var(--g-dur-row) var(--g-ease) var(--g-dur-fast);
+}
+
+/* ------------------------------------------------------------------ smaller windows */
+
+@media (max-width: 1100px), (max-height: 700px) {
+  .setup-column {
+    gap: var(--g-space-40);
+  }
+
+  .setup-panel {
+    padding-block: var(--g-space-12);
+  }
+
+  .setup-welcome .setup-lead {
+    margin-bottom: var(--g-space-24);
+  }
+
+  .setup-welcome .setup-navigation {
+    margin-top: var(--g-space-24);
+  }
+
+  .onboarding .setup-hello {
+    margin-bottom: var(--g-space-16);
+  }
+}
+
+/* Only a zoomed window is this narrow: the picture goes under the words. */
+@media (max-width: 860px) {
+  .setup-top {
+    padding-inline: var(--g-space-16);
+  }
+
+  .setup-step {
+    width: 76px;
+  }
+
+  .setup-column:not(.setup-welcome) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: var(--g-space-24);
+    width: min(560px, calc(100% - var(--g-space-32)));
+    height: auto;
+    margin-top: calc(var(--setup-top) + var(--g-space-16));
+  }
+
+  .setup-welcome {
+    width: calc(100% - var(--g-space-32));
+  }
+
+  .setup-scroll {
+    flex: auto;
+    max-height: none;
+  }
+
+  .setup-content[data-page="project"] > .setup-folder {
+    flex-basis: 160px;
+  }
+
+  .setup-side .setup-map {
+    max-width: 380px;
+  }
+}
+
+@media (max-width: 640px) {
+  .setup-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .setup-corner {
+    display: none;
+  }
+
+  .setup-step {
+    width: 100%;
+  }
+
+  .setup-steps ol {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .setup-looks .appearance-modes {
+    gap: var(--g-space-8);
+  }
+}
+
+/* --------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding :is(.setup-content > *, .setup-hello-line, .setup-side, .setup-hello .g-wordmark),
+  .setup-panel .agent-list > li,
+  .setup-fold {
+    animation: none;
+  }
+
+  .setup-step-bar::after {
+    transition: none;
+  }
+}

@@ -1,0 +1,175 @@
+import { usePrefersReducedMotion } from "@ghost/ui";
+import {
+  type FlightPose,
+  type GhostFlier,
+  type GhostHandle,
+  type GhostMood,
+  ghostFlier,
+  perchIn,
+} from "@ghost/ui/graphite";
+import {
+  type Ref,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { GhostPlace } from "../../lib/tour/handover";
+import { DrawnGhost } from "../DrawnGhost";
+
+/**
+ * What the ghost is doing: `waiting` for the profile to say whether this is the first launch,
+ * `drawing` itself in the middle of the window, or `there`, on the page's perch.
+ */
+export type GhostStage = "waiting" | "drawing" | "there";
+
+export interface SetupGhostHandle {
+  /** Where it is this moment, in window pixels. */
+  place(): GhostPlace | null;
+}
+
+/** The furthest the way to the heading and the way to the picture bow. */
+const BOW = 110;
+
+const perchOf = (layer: HTMLElement): FlightPose | null => {
+  const node = layer.querySelector<HTMLElement>("[data-perch]");
+  return node && node.offsetWidth > 0 ? perchIn(layer, node) : null;
+};
+
+/** The middle of what the window shows, and as large as it has room for. */
+const middleOf = (layer: HTMLElement): FlightPose => ({
+  x: layer.clientWidth / 2,
+  y: layer.scrollTop + layer.clientHeight * 0.47,
+  size: Math.max(140, Math.min(220, layer.clientWidth * 0.2, layer.clientHeight * 0.3)),
+});
+
+/**
+ * Setup's one ghost. On the first launch it draws itself in the middle of the window and flies to its
+ * place in the heading; from there it goes to the middle of the picture, and it leaves the page from
+ * wherever it stands. A page only keeps an empty perch for it (`data-perch`), so it is never drawn
+ * twice and never blinks out between two pages. A later launch has it pop out of the air on its perch.
+ *
+ * Nothing waits for it: every page works from its first frame.
+ */
+export function SetupGhost({
+  layer,
+  stage,
+  perch,
+  hurried,
+  mood = "idle",
+  ghost,
+  onDrawn,
+  onThere,
+  ref,
+}: {
+  /** What it flies in: setup's scroller, so it moves along with the page. */
+  readonly layer: RefObject<HTMLElement | null>;
+  readonly stage: GhostStage;
+  /** Which perch the page has; a new one is flown to. */
+  readonly perch: string;
+  /** The opening was skipped: it is at its place at once. */
+  readonly hurried: boolean;
+  readonly mood?: GhostMood;
+  readonly ghost: RefObject<GhostHandle | null>;
+  readonly onDrawn: () => void;
+  /** It has come to its first place. */
+  readonly onThere: () => void;
+  readonly ref?: Ref<SetupGhostHandle>;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  const flier = useRef<GhostFlier | null>(null);
+  const stoodAt = useRef<string | null>(null);
+  const drew = useRef(false);
+  const reduced = usePrefersReducedMotion();
+  // Out of sight until it is drawing, or until it pops out of the air.
+  const [shown, setShown] = useState(false);
+  const visible = shown || stage === "drawing" || (stage === "there" && (reduced || drew.current));
+
+  useLayoutEffect(() => {
+    const room = layer.current;
+    if (!room || !body.current) return;
+    flier.current ??= ghostFlier(
+      body.current,
+      () => ghost.current,
+      () => room.clientWidth,
+    );
+    const it = flier.current;
+    if (stage === "waiting") return;
+    if (stage === "drawing") {
+      drew.current = true;
+      it.stand(middleOf(room));
+      return;
+    }
+    const place = () => perchOf(room) ?? it.now;
+    const from = stoodAt.current;
+    stoodAt.current = perch;
+    if (from === perch) return;
+    if (reduced || (from === null && (hurried || !drew.current))) {
+      it.stand(place());
+      onThere();
+      return;
+    }
+    void it.fly(place, { bow: BOW }).then((there) => {
+      if (there) onThere();
+    });
+  }, [layer, stage, perch, hurried, reduced, ghost, onThere]);
+
+  // A window that changes size, or a page that does, takes its perch along.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Another perch is another page to watch.
+  useEffect(() => {
+    const room = layer.current;
+    if (!room || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const it = flier.current;
+      if (!it || it.flying || stage === "waiting") return;
+      const place = stage === "drawing" ? middleOf(room) : perchOf(room);
+      if (place) it.stand(place);
+    });
+    observer.observe(room);
+    for (const node of room.querySelectorAll(".setup-column, .setup-content"))
+      observer.observe(node);
+    return () => observer.disconnect();
+  }, [layer, stage, perch]);
+
+  // Not drawn, it is conjured. Two frames in, it knows that it is on the screen.
+  useEffect(() => {
+    if (stage !== "there" || shown) return;
+    if (reduced || drew.current) {
+      setShown(true);
+      return;
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void ghost.current?.vanish(true);
+        setShown(true);
+        void ghost.current?.appear();
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stage, shown, reduced, ghost]);
+
+  useImperativeHandle(ref, () => ({
+    place: () => {
+      const room = layer.current;
+      const it = flier.current;
+      if (!room || !it || stoodAt.current === null) return null;
+      const box = room.getBoundingClientRect();
+      const { x, y, size } = it.now;
+      return { x: box.left - room.scrollLeft + x, y: box.top - room.scrollTop + y, size };
+    },
+  }));
+
+  return (
+    <div
+      ref={body}
+      className="setup-ghost"
+      data-testid="setup-ghost"
+      data-away={visible ? undefined : ""}
+      aria-hidden="true"
+    >
+      <DrawnGhost ghost={ghost} drawn={stage !== "drawing"} mood={mood} onDrawn={onDrawn} />
+    </div>
+  );
+}

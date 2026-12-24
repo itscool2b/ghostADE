@@ -50,8 +50,8 @@
 /* ----------------------------------------------------------------------- the list */
 
 /*
- * The list is the shared card (graphite.css, .g-card): a faint fill of the theme's ink at 16px and
- * no rim. The hairlines between rows are drawn over the rows, not as borders, so every row is
+ * The list is the shared card (graphite.css, .g-card): its fill, its one hairline and its 16px
+ * corners. The hairlines between rows are drawn over the rows, not as borders, so every row is
  * exactly 60px and starts on the 4px grid; they stop 16px short of each side, as the card's do.
  */
 .agent-list {
@@ -60,8 +60,8 @@
   padding: 0;
   overflow: hidden;
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
@@ -265,35 +265,9 @@
 }
 
 /*
- * Settings' heading over the agents this computer lacks. It is a section's heading (graphite.css,
- * .g-section-title) and it parts the list into two cards: what this computer has, then what it
- * lacks. One list still, so a row installed from here moves up with its state instead of being
- * drawn again; the rows carry the card's fill and its corners themselves.
+ * The line over the agents this computer lacks, set as the section's headings are (graphite.css,
+ * .g-section-title). It parts the list into two cards: what this computer has, then what it lacks.
  */
-.agent-list:has(> .agent-list-label) {
-  overflow: visible;
-  border-radius: 0;
-  background-color: transparent;
-}
-
-.agent-list:has(> .agent-list-label) > .agent-row {
-  overflow: hidden;
-  background-color: var(--ui-card-flat);
-}
-
-.agent-list:has(> .agent-list-label) > .agent-row:first-child,
-.agent-list > .agent-list-label + .agent-row {
-  border-top-left-radius: var(--g-radius-16);
-  border-top-right-radius: var(--g-radius-16);
-}
-
-.agent-list:has(> .agent-list-label) > .agent-row:has(+ .agent-list-label),
-.agent-list:has(> .agent-list-label) > .agent-row:last-child {
-  border-bottom-right-radius: var(--g-radius-16);
-  border-bottom-left-radius: var(--g-radius-16);
-}
-
-/* The line over the agents this computer lacks, set as the section's headings are. */
 .agent-list-label {
   display: flex;
   align-items: center;
@@ -318,10 +292,9 @@
   align-items: center;
   gap: var(--g-space-12);
   padding: var(--g-space-64) var(--g-space-24);
-  border: 1px solid var(--g-glass-rim-strong);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -335,6 +308,18 @@
   margin-top: var(--g-space-12);
 }
 
+/* The agents joined to Ghost stand on a ground of their own over the list, as a board's lane does. */
+.agents-joined {
+  margin-bottom: var(--g-space-32);
+  padding: 0 var(--g-space-16);
+  border-radius: var(--g-radius-16);
+  background-color: var(--g-glass-card);
+}
+
+.agents-joined > .agent-connect {
+  margin-block: 0;
+}
+
 /* A section that follows the agents stands as far off as any other. */
 .agents-page[data-embedded] + .g-section {
   margin-top: var(--g-space-40);
@@ -343,13 +328,13 @@
 /* ------------------------------------------------------------ the list and the pane */
 
 /*
- * The list beside the one agent open (owner's plan, 9 December 2026): a column of rows on the
- * shared card's fill, each a tab, and the open agent in a card beside it, its head, what its
- * actions said and its details. Where the page is too narrow for both, the agent follows the list.
+ * The list beside the one agent open (owner's plan, 9 December 2026): a card of rows, each a tab,
+ * and the open agent in a card beside it, its head, what its actions said and its details. Where
+ * the page is too narrow for both, the agent follows the list.
  */
 .agents-split {
   display: grid;
-  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   align-items: start;
   gap: var(--g-space-16);
   margin-top: var(--g-space-12);
@@ -361,13 +346,89 @@
   }
 }
 
+/*
+ * One list, so a row installed from here moves up with its state instead of being drawn again: the
+ * card is drawn a piece per row, each the whole card's fill and edge cut to its row, and the first
+ * and the last of a card keep its corners. The pieces lie under the open row's wash (z -1), which
+ * slides from row to row (glide.ts) under everybody's words.
+ */
+.agents-split > .agent-list {
+  overflow: visible;
+  isolation: isolate;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.agents-split > .agent-list > .agent-row {
+  padding: 0 var(--g-space-6) var(--g-space-2);
+}
+
+.agents-split > .agent-list > .agent-row::before {
+  content: none;
+}
+
+.agents-split > .agent-list > .agent-row::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--g-space-20) * -1) 0;
+  z-index: -2;
+  clip-path: inset(var(--g-space-20) 0);
+  border-radius: var(--g-radius-16);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
+  pointer-events: none;
+}
+
+.agents-split > .agent-list > :is(.agent-row:first-child, .agent-list-label + .agent-row) {
+  padding-top: var(--g-space-6);
+}
+
+.agents-split > .agent-list > :is(.agent-row:first-child, .agent-list-label + .agent-row)::after {
+  top: 0;
+  clip-path: inset(0 0 var(--g-space-20));
+}
+
+.agents-split > .agent-list > .agent-row:is(:last-child, :has(+ .agent-list-label)) {
+  padding-bottom: var(--g-space-6);
+}
+
+.agents-split > .agent-list > .agent-row:is(:last-child, :has(+ .agent-list-label))::after {
+  bottom: 0;
+  clip-path: inset(var(--g-space-20) 0 0);
+}
+
+/* A card of one row is the card. */
+.agents-split
+  > .agent-list
+  > :is(.agent-row:first-child, .agent-list-label + .agent-row):is(
+    :last-child,
+    :has(+ .agent-list-label)
+  )::after {
+  clip-path: none;
+}
+
 /* A row: its 24px mark, the name over one line of how it stands, and the mark of that at its end. */
 .agents-split .agent-row-toggle {
+  position: relative;
   width: 100%;
   gap: var(--g-space-12);
   min-height: calc(var(--g-control) + var(--g-space-24));
-  padding: 0 var(--g-space-16);
+  padding: 0 var(--g-space-12);
+  border-radius: var(--g-radius-10);
   transition: background-color var(--g-dur-micro) var(--g-ease);
+}
+
+.agents-split .agent-row-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--g-chosen);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--g-dur-fast) var(--g-ease);
 }
 
 @media (hover: hover) {
@@ -377,13 +438,13 @@
 }
 
 /* The open one takes the chosen fill Settings' own list does. */
-.agents-split .agent-row-toggle[aria-selected="true"] {
-  background-color: var(--g-chosen);
+.agents-split .agent-row-toggle[aria-selected="true"]::before {
+  opacity: 1;
 }
 
 .agents-split .agent-row-toggle:focus-visible {
-  background-color: var(--g-glass-control-hover);
-  box-shadow: inset 2px 0 0 var(--g-focus);
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
 }
 
 .agents-split .agent-row-toggle:active {
@@ -421,7 +482,8 @@
 .agent-pane {
   min-width: 0;
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .agent-pane:empty {
@@ -597,49 +659,20 @@
 
 /* --------------------------------------------------------- setup's compact roster */
 
-/* Open at the sides on setup's card: no card of its own, only the top and bottom hairlines, drawn
-   over the rows like the frame. */
+/* The same card with smaller rows: 52px, so a 28px action sits 12px in on the grid, a 24px mark,
+   and what opens under a row in the row's text column. */
 .agent-list[data-compact] {
-  overflow: visible;
-  border-radius: 0;
-  background-color: transparent;
-  box-shadow: none;
+  --agent-text: calc(var(--g-space-16) + var(--g-space-24) + var(--g-space-12));
 }
 
-.agent-list[data-compact]::after {
-  box-shadow:
-    inset 0 1px var(--g-line),
-    inset 0 -1px var(--g-line);
-}
-
-.agent-list[data-compact] .agent-row-main {
-  margin: 0 calc(var(--g-space-8) * -1);
-  padding-right: var(--g-space-8);
-  border-radius: var(--g-radius-10);
-}
-
-/* 52px, so a 28px action sits 12px in on the grid. */
 .agent-list[data-compact] .agent-row-toggle {
   gap: var(--g-space-12);
   min-height: calc(var(--g-control) + var(--g-space-24));
-  padding-left: var(--g-space-8);
 }
 
-.agent-list[data-compact] .agent-row[data-open] .agent-row-main {
-  border-radius: var(--g-radius-10) var(--g-radius-10) 0 0;
-}
-
-.agent-list[data-compact] .agent-detail,
-.agent-list[data-compact] .agent-row-note {
-  margin: 0 calc(var(--g-space-8) * -1);
-  padding-right: var(--g-space-8);
-  padding-left: calc(var(--g-space-8) + var(--g-space-24) + var(--g-space-12));
-}
-
-.agent-list[data-compact] .agent-detail {
-  margin-bottom: var(--g-space-8);
-  padding-bottom: var(--g-space-16);
-  border-radius: 0 0 var(--g-radius-10) var(--g-radius-10);
+.agent-list[data-compact]
+  :is(.agent-detail, .agent-row-note, .agent-row-update, .agent-row-output) {
+  padding-left: var(--agent-text);
 }
 
 .agent-list[data-compact] .agent-fact {
@@ -651,12 +684,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--g-space-12);
-  width: calc(100% + var(--g-space-16));
+  width: 100%;
   height: var(--g-row-plain);
-  margin: 0 calc(var(--g-space-8) * -1);
-  padding: 0 var(--g-space-8) 0 calc(var(--g-space-8) + var(--g-space-24) + var(--g-space-12));
+  padding: 0 var(--g-space-16) 0 var(--agent-text);
   border: 0;
-  border-radius: var(--g-radius-10);
   background: none;
   color: var(--g-fg-2);
   font: inherit;

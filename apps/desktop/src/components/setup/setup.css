@@ -1,4 +1,8 @@
-/* Setup keeps its steps in one quiet, centered panel. */
+/*
+ * What setup has in common with the rest of the app: the shell it stands in, choosing and cloning a
+ * folder, a reviewed installation, the choice of an executable and the phone's rows. Its own pages
+ * are laid out in onboarding.css.
+ */
 
 /* ------------------------------------------------------------------------ shell */
 
@@ -13,8 +17,8 @@
 }
 
 /*
- * The window's own colour or material shows around setup's card. More specific than Graphite's
- * .g-root, which would paint the page colour over it; the Agents page and the Dashboard are panes
+ * Setup stands on the window's own colour or material. More specific than Graphite's .g-root, which
+ * would paint the page colour over it; the Agents page and the Dashboard are panes
  * (shell.css) and keep their fill. A fixture page without the window's root keeps the page colour.
  */
 :root.g-root .setup-shell:not(.agents-screen) {
@@ -28,232 +32,7 @@
   height: var(--ui-titlebar-height);
 }
 
-/* The wordmark and Skip setup, just under the band that clears the window controls. */
-.setup-top {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-16);
-  padding: calc(var(--ui-titlebar-height) + var(--g-space-4)) var(--g-space-24) 0;
-  pointer-events: none;
-}
-
-.setup-top > * {
-  pointer-events: auto;
-}
-
-.setup-skip {
-  margin-right: calc(var(--g-space-12) * -1);
-}
-
-.setup-shell[data-cinematic] :is(.setup-column, .setup-top) {
-  visibility: hidden;
-}
-
-/* --------------------------------------------------------------- the card */
-
-/* Keep the wing, drawing and actions anchored as the roster and the optional tools open. */
-.setup-column {
-  /* Leave room for both rows with the assistant picker open on taller displays. */
-  --setup-height: clamp(484px, calc(100dvh - var(--g-space-128)), 640px);
-  --setup-pad: var(--g-space-32);
-  position: relative;
-  z-index: 1;
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--g-space-32);
-  width: min(1040px, calc(100% - var(--g-space-48)));
-  height: var(--setup-height);
-  margin: max(
-      calc(var(--ui-titlebar-height) + var(--g-space-48)),
-      calc((100dvh - var(--setup-height)) / 2)
-    )
-    auto var(--g-space-24);
-  padding: var(--setup-pad);
-  border-radius: var(--ui-card-radius);
-  background-color: var(--ui-card-fill);
-  box-shadow: var(--ui-card-shadow);
-}
-
-.setup-panel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.setup-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  margin-inline: calc(-1 * var(--g-space-16));
-  padding: var(--g-space-4) var(--g-space-16);
-  scrollbar-width: thin;
-  scrollbar-color: var(--g-line-strong) transparent;
-  overscroll-behavior: contain;
-}
-
-.setup-shell:not([data-cinematic]) .setup-column {
-  animation: setup-card-in var(--g-dur-land) var(--g-ease-expo) backwards;
-}
-
-.setup-shell[data-handoff] .setup-column {
-  animation-delay: var(--ui-card-in-at);
-}
-
-.setup-shell[data-cinematic]
-  :is(.setup-content, .setup-heading, .setup-lead, .setup-legal, .setup-navigation) {
-  animation-play-state: paused;
-}
-
-.setup-shell[data-handoff] .setup-progress-wing {
-  visibility: hidden;
-}
-
-@keyframes setup-card-in {
-  from {
-    opacity: 0;
-  }
-}
-
-/* Four named waypoints, the full width of the column. The labels are part of the buttons. */
-.setup-progress {
-  --leg: calc(100% / (var(--legs) + 1));
-  --wing: var(--g-row);
-  --dot: 6px;
-  position: relative;
-  flex: none;
-  margin-bottom: var(--g-space-24);
-}
-
-.setup-progress::before,
-.setup-progress-flown {
-  content: "";
-  position: absolute;
-  top: calc(var(--wing) / 2);
-  left: calc(var(--leg) / 2);
-  height: 1px;
-  pointer-events: none;
-}
-
-.setup-progress::before {
-  width: calc(100% - var(--leg));
-  background-color: var(--g-line-strong);
-}
-
-.setup-progress-flown {
-  width: calc(var(--at) * var(--leg));
-  background-color: var(--g-fg-2);
-  transition: width var(--g-dur-flight) var(--g-ease-glide);
-}
-
-.setup-progress ol {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(calc(var(--legs) + 1), minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.setup-progress-step {
-  display: grid;
-  grid-template-rows: var(--wing) auto;
-  place-items: center;
-  row-gap: var(--g-space-4);
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--g-radius-10);
-  background: none;
-  color: var(--g-fg-3);
-  font: inherit;
-  font-size: var(--g-text-meta);
-  line-height: var(--g-leading-meta);
-  cursor: pointer;
-  transition: color var(--g-dur-base) var(--g-ease);
-}
-
-.setup-progress-step:where(:hover, [aria-current]) {
-  color: var(--g-fg-1);
-}
-
-.setup-progress-step[aria-current] {
-  font-weight: var(--g-weight-medium);
-}
-
-.setup-progress-step:focus-visible {
-  outline: 2px solid var(--g-focus);
-  outline-offset: 2px;
-}
-
-.setup-progress-step:disabled {
-  cursor: default;
-}
-
-/* A waypoint: hollow ahead, filled behind, and under the wing where the flight is now. */
-.setup-progress-step > span {
-  box-sizing: border-box;
-  width: var(--dot);
-  height: var(--dot);
-  border-radius: var(--g-radius-pill);
-  background-color: var(--ui-card-fill);
-  box-shadow: inset 0 0 0 1px var(--g-fg-4);
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    box-shadow var(--g-dur-fast) var(--g-ease),
-    opacity var(--g-dur-fast) var(--g-ease);
-}
-
-.setup-progress-step:where([data-state="done"]) > span {
-  background-color: var(--g-fg-3);
-  box-shadow: none;
-}
-
-.setup-progress-step:where([data-state="current"]) > span {
-  opacity: 0;
-}
-
-@media (hover: hover) {
-  .setup-progress-step:where(:not(:disabled):hover) > span {
-    background-color: var(--g-fg-1);
-    box-shadow: none;
-  }
-}
-
-.setup-progress-wing {
-  position: absolute;
-  top: calc(var(--wing) / 2);
-  left: calc((var(--at) + 0.5) * var(--leg));
-  width: var(--wing);
-  color: var(--g-fg-1);
-  pointer-events: none;
-  translate: -50% -50%;
-  rotate: 90deg;
-  transition:
-    left var(--g-dur-flight) var(--g-ease-glide),
-    rotate var(--g-dur-row) var(--g-ease-out);
-}
-
-.setup-progress[data-facing="back"] > .setup-progress-wing {
-  rotate: -90deg;
-}
-
-/* Glide from the travel direction, then land the heading, the rows and the action. */
-.setup-content {
-  --setup-from: var(--g-space-12);
-  animation: setup-open var(--g-dur-row) var(--g-ease-glide) backwards;
-}
-
-.setup-content[data-travel="back"] {
-  --setup-from: calc(-1 * var(--g-space-12));
-}
-
+/* From the side it comes from, or up from just under its place. */
 @keyframes setup-open {
   from {
     opacity: 0;
@@ -263,31 +42,6 @@
     opacity: 1;
     transform: none;
   }
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li {
-  animation: setup-land var(--g-dur-land) var(--g-ease-expo) backwards;
-  animation-delay: calc(var(--g-dur-wave) * var(--row, 0));
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li:nth-child(2) {
-  --row: 1;
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li:nth-child(3) {
-  --row: 2;
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li:nth-child(4) {
-  --row: 3;
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li:nth-child(5) {
-  --row: 4;
-}
-
-:where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li:nth-child(n + 6) {
-  --row: 5;
 }
 
 @keyframes setup-land {
@@ -301,64 +55,6 @@
   }
 }
 
-/* The first statement stands alone, the later steps use the shared page title. */
-.setup-content .setup-heading {
-  margin-bottom: var(--g-space-8);
-  overflow-wrap: anywhere;
-}
-
-.setup-content[data-page="welcome"] {
-  display: flex;
-  flex-direction: column;
-  justify-content: safe center;
-}
-
-.setup-content[data-page="welcome"] .setup-heading {
-  font-size: var(--g-text-statement-lg);
-  line-height: var(--g-leading-statement-lg);
-  letter-spacing: var(--g-tracking-statement-lg);
-  margin-bottom: var(--g-space-16);
-}
-
-.setup-content[data-page="welcome"] .setup-lead {
-  max-width: 42ch;
-  font-size: var(--g-text-prose);
-  line-height: var(--g-leading-prose);
-}
-
-.setup-content > .setup-heading,
-.setup-content > .setup-lead,
-.setup-content > .setup-legal,
-.setup-extras .g-card-detail,
-.setup-project-form {
-  animation: setup-land var(--g-dur-land) var(--g-ease-expo) backwards;
-}
-
-.setup-content > .setup-lead {
-  animation-delay: var(--g-dur-wave);
-}
-
-.setup-content > .setup-legal {
-  animation-delay: var(--g-dur-base);
-}
-
-.setup-heading > span {
-  display: block;
-  color: var(--g-fg-3);
-}
-
-.setup-heading:focus {
-  outline: none;
-}
-
-.setup-lead {
-  margin: 0 0 var(--g-space-24);
-  color: var(--g-fg-2);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
-  text-wrap: pretty;
-}
-
 .setup-footnote {
   margin: 0;
   color: var(--g-fg-3);
@@ -367,60 +63,11 @@
   overflow-wrap: anywhere;
 }
 
-.setup-content > .setup-footnote {
-  margin-top: var(--g-space-16);
-}
-
-.setup-agent-summary,
-.setup-inline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-12);
-}
-
-.setup-agent-summary {
-  margin-bottom: var(--g-space-12);
-}
-
-.setup-agent-summary .setup-lead {
-  margin: 0;
-}
-
-.setup-inline {
-  justify-content: flex-end;
-}
-
-.setup-refresh {
-  margin-right: calc(var(--g-space-12) * -1);
-}
-
-.setup-extras .g-card-detail {
-  grid-template-columns: minmax(0, 1fr);
-  padding: var(--g-space-8) var(--g-space-16) var(--g-space-12);
-  gap: var(--g-space-8);
-}
-
 .setup-actions {
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
   margin-top: var(--g-space-32);
-}
-
-.setup-actions.setup-navigation {
-  flex: none;
-  flex-wrap: wrap;
-  margin-top: var(--g-space-20);
-  animation: setup-land var(--g-dur-land) var(--g-ease-expo) var(--g-dur-base) backwards;
-}
-
-.setup-navigation .setup-next {
-  margin-left: auto;
-}
-
-.setup-navigation > .g-button-ghost:first-child:not(.setup-next) {
-  margin-left: calc(-1 * var(--g-space-12));
 }
 
 /* The Enter keycap at the pill's end; the pill's own padding would leave it floating. */
@@ -468,7 +115,7 @@
 .setup-folder[data-chosen] {
   border-style: solid;
   border-color: var(--g-glass-rim-strong);
-  background-color: var(--g-glass-card);
+  background-color: var(--g-card);
   box-shadow: var(--g-shadow-control);
   color: var(--g-fg-1);
 }
@@ -521,6 +168,7 @@
   align-items: flex-end;
   gap: var(--g-space-8);
   margin: var(--g-space-16) 0 0;
+  animation: setup-land var(--g-dur-land) var(--g-ease-expo) backwards;
 }
 
 .setup-project-form > .setup-field {
@@ -583,119 +231,6 @@
   margin: var(--g-space-8) 0 0;
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
-}
-
-/* ------------------------------------------------------ the first-launch intro */
-
-/* Clear, like the shell: the mark plays over the window itself while setup's card is hidden. */
-.setup-intro {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  background-color: transparent;
-}
-
-.setup-intro[data-leaving] {
-  pointer-events: none;
-}
-
-.setup-intro-stage {
-  --intro-logo: clamp(96px, 14vh, 128px);
-  position: absolute;
-  top: 45%;
-  left: 50%;
-  width: 0;
-  height: 0;
-}
-
-/* The name folds away as the wing leaves for the progress line (SetupIntro.tsx). */
-.setup-intro[data-leaving] .setup-intro-word {
-  opacity: 0;
-  transform: translate(-50%, var(--g-space-8));
-}
-
-.setup-intro-mark {
-  position: absolute;
-  top: calc(var(--intro-logo) / -2);
-  left: calc(var(--intro-logo) / -2);
-  display: grid;
-  align-items: center;
-  width: var(--intro-logo);
-  height: var(--intro-logo);
-  color: var(--g-fg-1);
-}
-
-.setup-intro-word {
-  position: absolute;
-  top: calc(var(--intro-logo) * 0.21 + var(--g-space-20));
-  left: 0;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  transition:
-    opacity var(--g-dur-fast) var(--g-ease),
-    transform var(--g-dur-panel) var(--g-ease);
-}
-
-.setup-intro-word > .g-wordmark {
-  transform-origin: 50% 100%;
-}
-
-/*
- * A first launch: the wing flies up into its place from below, nose first, banked and large as if
- * it were close, and levels out; the name forms under it once it is nearly there.
- */
-.setup-intro[data-mode="live"]:not([data-leaving]) .setup-intro-mark {
-  animation: setup-wing-arrive var(--g-dur-arrive) var(--g-ease-expo) both;
-}
-
-.setup-intro[data-mode="live"] .setup-intro-word > .g-wordmark {
-  animation: setup-intro-form var(--g-dur-reveal) var(--g-ease-out) calc(var(--g-dur-arrive) * 0.55)
-    both;
-}
-
-@keyframes setup-wing-arrive {
-  from {
-    opacity: 0;
-    transform: translate(-18vw, 52vh) rotate(26deg) scale(2.2, 1.6);
-  }
-
-  38% {
-    opacity: 1;
-    transform: translate(0, -4px) rotate(-4deg) scale(1.04);
-  }
-}
-
-@keyframes setup-intro-form {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* Over the intro: a frosted pill with the Escape keycap, at the window's foot. */
-.setup-skip-intro {
-  position: fixed;
-  right: 32px;
-  bottom: 32px;
-  z-index: 31;
-  gap: var(--g-space-8);
-  background-color: var(--g-glass-pop);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
-    var(--g-shadow-pop);
-  color: var(--g-fg-2);
-}
-
-@media (hover: hover) {
-  .setup-skip-intro:hover {
-    box-shadow:
-      inset 0 0 0 1px var(--g-glass-rim-strong),
-      var(--g-shadow-pop);
-    color: var(--g-fg-1);
-  }
 }
 
 /* ---------------------------------------------------------- dialogs and rows */
@@ -1179,102 +714,10 @@ html[data-motion="off"] * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setup-content,
   .setup-project-saved,
-  .setup-shell:not([data-cinematic]) .setup-column,
-  .setup-content > :is(.setup-heading, .setup-legal, .setup-lead),
-  .setup-extras .g-card-detail,
-  .setup-project-form,
-  .setup-actions.setup-navigation,
-  .setup-intro * {
+  .setup-project-form {
     animation: none;
   }
-
-  :where(.setup-content) :where(.agent-list, .setup-bots, .setup-phone) > li {
-    animation: none;
-  }
-
-  .setup-intro-word,
-  .setup-progress-step > span,
-  .setup-progress-flown,
-  .setup-progress-wing {
-    transition: none;
-  }
-}
-
-/* The picture stays with setup at the smallest desktop size and stacks below at high zoom. */
-.setup-side {
-  display: grid;
-  min-height: 0;
-  place-items: center;
-  min-width: 0;
-  border-radius: var(--g-radius-16);
-  padding: var(--g-space-16);
-  background-color: var(--ui-card-flat);
-}
-
-.setup-column .agent-connect {
-  display: none;
-}
-
-@media (max-width: 1000px), (max-height: 700px) {
-  .setup-column {
-    --setup-pad: var(--g-space-24);
-    gap: var(--g-space-24);
-  }
-
-  .setup-progress {
-    margin-bottom: var(--g-space-16);
-  }
-
-  .setup-content[data-page="welcome"] .setup-heading {
-    font-size: var(--g-text-statement);
-    line-height: var(--g-leading-statement);
-    letter-spacing: var(--g-tracking-statement);
-  }
-}
-
-@media (max-width: 860px) {
-  .setup-top {
-    padding-inline: var(--g-space-16);
-  }
-
-  .setup-column {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    width: min(560px, calc(100% - var(--g-space-32)));
-    height: auto;
-    margin-top: calc(var(--ui-titlebar-height) + var(--g-space-48));
-  }
-
-  .setup-side {
-    padding: var(--g-space-8);
-  }
-
-  .setup-side .setup-map {
-    max-width: 320px;
-  }
-
-  .setup-scroll {
-    flex: auto;
-    max-height: 60dvh;
-  }
-}
-
-/* The four assistants, two to a row in the steps' column. */
-.setup-column .setup-bots {
-  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
-  margin: 0;
-}
-
-.setup-bots .remote-bot-pick {
-  position: relative;
-}
-
-.setup-bot-linked {
-  flex: none;
-  margin-left: auto;
-  color: var(--g-green);
 }
 
 /* The phone page: the Device pane's own rows and offer, inside the step's column. */
