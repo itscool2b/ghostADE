@@ -84,7 +84,8 @@ export function AccountAvatar({
           />
         ) : null}
       </svg>
-      <span className="chat-account-initial">{initial}</span>
+      {/* A picture, not words: drawn by the style, so the chip's own words are its label. */}
+      <span className="chat-account-initial" data-initial={initial} />
     </span>
   );
 }
@@ -142,6 +143,14 @@ export function AccountPicker({
   // A switch on its way while the agent runs: shown at once, and no second one meanwhile.
   const live = status === "starting" || status === "ready" || waits;
   const switching = pending !== null && live;
+  // What the chip says beside its face meanwhile. Its name says it too.
+  const under = busy
+    ? "Switching…"
+    : switching
+      ? pending?.waiting
+        ? "After this turn"
+        : "Starting…"
+      : null;
   /** The popover stays open while the switch runs, so its error shows where it was asked. */
   const choose = async (id: string | null, from?: Element) => {
     setBusy(true);
@@ -167,7 +176,7 @@ export function AccountPicker({
       <Popover
         label="Account"
         tour="account-switch"
-        triggerLabel={`Account: ${name}`}
+        triggerLabel={under ? `Account: ${name}. ${under}` : `Account: ${name}`}
         tip={`Account: ${name}${
           switching
             ? pending?.waiting
@@ -191,11 +200,9 @@ export function AccountPicker({
               peak={switching ? null : peak}
               warns={binding !== null && windowWarns(binding)}
             />
-            {busy ? (
-              <span className="chat-control-pending">Switching…</span>
-            ) : switching ? (
+            {under ? (
               <span className="chat-control-pending" data-testid="account-pending">
-                {pending?.waiting ? "After this turn" : "Starting…"}
+                {under}
               </span>
             ) : null}
           </>

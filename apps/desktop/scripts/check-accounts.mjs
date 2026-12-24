@@ -334,7 +334,7 @@ try {
         await page.keyboard.press("Escape");
         const waiting = page.getByTestId("composer-waiting");
         assert.equal(await waiting.getByTestId("account-pending").textContent(), "After this turn");
-        await waiting.getByLabel("Account: Work").click();
+        await waiting.getByLabel("Account: Work. After this turn", { exact: true }).click();
         await waiting.getByText("Moves to Work when this turn ends.").waitFor();
         for (const row of await waiting.getByTestId("picker-account-choice").all())
           assert.equal(await row.isDisabled(), true, "no second switch meanwhile");
