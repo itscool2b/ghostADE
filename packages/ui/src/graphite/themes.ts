@@ -98,7 +98,7 @@ export interface ThemeSeed {
    * blue, magenta, cyan, white, then the bright eight).
    */
   readonly ansi?: readonly string[];
-  /** The terminal's ground and text, when they are not the code card's. */
+  /** The terminal's ground and text, when they are not the pane's and the code card's. */
   readonly terminal?: { readonly bg: string; readonly fg: string };
   /**
    * Status: what works, what failed (and under the hand) and what waits, and the label on the
@@ -885,7 +885,8 @@ export function themeTokens(
   const codeBg = dark ? s1 : s2;
   const codeFg = mid(fg1, fg2);
   const { code } = seed;
-  const terminalBg = seed.terminal?.bg ?? codeBg;
+  // A shell is a pane like the chat above it, and as white by day.
+  const terminalBg = seed.terminal?.bg ?? seed.bg;
   const ink = channels(seed.ink ?? fg1);
   return {
     // Graphite sets the logo plate once, in dark; light keeps it.

@@ -292,6 +292,11 @@ describe("Desktop themes", () => {
     }
   });
 
+  it("has a shell as white as the chat above it by day", () => {
+    for (const { label, appearance, color } of CASES)
+      if (appearance === "light") expect(color("terminal-bg"), label).toBe(color("bg"));
+  });
+
   it("orders the dark surface and text ladders", () => {
     for (const { label, appearance, color } of CASES) {
       if (appearance !== "dark") continue;
