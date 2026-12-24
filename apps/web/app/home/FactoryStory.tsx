@@ -1,18 +1,19 @@
 import type { AgentBrandId } from "@ghost/ui";
 import { type CSSProperties, useRef } from "react";
+import type { Chapter } from "./Chapters";
 import { Glyph } from "./Glyph";
 import { SpriteMark } from "./Sprite";
-import { Story, StoryCard } from "./Story";
+import { Split } from "./Story";
 import { type Moment, part, press, Scene, Typed, usePlay } from "./scene";
 
 const GOAL = "Move billing to a new queue with no downtime.";
 const LANES = ["To do", "Doing", "Review", "Done"];
 
-/** Where a task is, moment by moment: its lane, and its place in it. */
+/** Where a task is, step by step: its lane, and its place in it. */
 type Way = readonly (readonly [lane: number, slot: number])[];
 const TASKS: readonly { title: string; agent?: AgentBrandId; way: Way }[] = [
   {
-    title: "List every producer and consumer of the old queue",
+    title: "Map the old queue",
     agent: "claude-code",
     way: [
       [0, 0],
@@ -21,7 +22,7 @@ const TASKS: readonly { title: string; agent?: AgentBrandId; way: Way }[] = [
     ],
   },
   {
-    title: "Contract tests for the new queue’s producers",
+    title: "Test both queues",
     agent: "codex",
     way: [
       [0, 1],
@@ -30,7 +31,7 @@ const TASKS: readonly { title: string; agent?: AgentBrandId; way: Way }[] = [
     ],
   },
   {
-    title: "Rewrite the queue runbook",
+    title: "Rewrite the runbook",
     agent: "grok",
     way: [
       [0, 2],
@@ -39,28 +40,37 @@ const TASKS: readonly { title: string; agent?: AgentBrandId; way: Way }[] = [
     ],
   },
   {
-    title: "Cut the consumers over behind a flag",
+    title: "Move the producers",
+    agent: "cursor",
     way: [
       [0, 3],
       [0, 0],
+      [1, 1],
+    ],
+  },
+  {
+    title: "Move the consumers",
+    way: [
+      [0, 4],
+      [0, 1],
       [0, 0],
     ],
   },
   {
-    title: "Delete the old queue’s configuration",
+    title: "Delete the old queue",
     way: [
-      [0, 4],
-      [0, 1],
+      [0, 5],
+      [0, 2],
       [0, 1],
     ],
   },
 ];
 
-const MOMENTS: readonly Moment[] = [
+const DEALT: readonly Moment[] = [
   { name: "empty", ms: 500 },
-  { name: "type", ms: 2000 },
+  { name: "type", ms: 1900 },
   ...press("start", 700),
-  { name: "sent", ms: 600, hand: null },
+  { name: "sent", ms: 500, hand: null },
   { name: "dealt", ms: 1700 },
   { name: "taken", ms: 1900 },
   { name: "moved", ms: 1500, cheer: true },
@@ -69,24 +79,29 @@ const MOMENTS: readonly Moment[] = [
 /** One goal, dealt out as tasks that go on to their lanes. */
 function BoardScene() {
   const box = useRef<HTMLDivElement>(null);
-  const play = usePlay(box, MOMENTS, { share: 0.6 });
+  const play = usePlay(box, DEALT);
   const { since } = play;
   const step = since("moved") ? 2 : since("taken") ? 1 : 0;
+  const dealt = since("dealt");
   const said = since("moved")
-    ? "One is done and one is ready for you to review."
+    ? "One is done. One is ready for you to review."
     : since("taken")
-      ? "Three agents have each taken one, on its own branch."
-      : "The coordinator split it into five tasks.";
+      ? "Three agents each took one, on a branch of its own."
+      : dealt
+        ? "Split into six tasks."
+        : since("sent")
+          ? "Reading the project."
+          : "Ready for a goal.";
   const count = (lane: number) =>
-    since("dealt") ? TASKS.filter(({ way }) => way[step]?.[0] === lane).length : 0;
+    dealt ? TASKS.filter(({ way }) => way[step]?.[0] === lane).length : 0;
   return (
     <Scene
       box={box}
       play={play}
-      className="board"
-      label="One goal typed into Software Factory becomes five tasks on a board: two to do, Codex doing one, one from Grok Build to review and one of Claude Code’s done."
+      className="sheets board"
+      label="One goal typed into Software Factory becomes six tasks on a board: two to do, two that Codex and Cursor are doing, one from Grok Build to review and one of Claude Code’s done."
     >
-      <div className="board-goal" aria-hidden="true">
+      <div className="sheet board-goal" aria-hidden="true">
         <p>
           <span className="app-hint" data-gone={since("type") ? "" : undefined}>
             What should the team work on?
@@ -97,14 +112,11 @@ function BoardScene() {
           {since("sent") ? "Pause" : "Start"}
         </span>
       </div>
-      <p className="board-said" aria-hidden="true" {...part(since("dealt"))}>
-        <span key={said}>{said}</span>
-      </p>
-      <div className="board-lanes" aria-hidden="true">
+      <div className="board-lanes" aria-hidden="true" data-step={step}>
         {LANES.map((lane, index) => (
           <p key={lane}>
             {lane}
-            <span>{count(index) || ""}</span>
+            <span>{count(index)}</span>
           </p>
         ))}
         {TASKS.map(({ title, agent, way }, index) => {
@@ -113,138 +125,256 @@ function BoardScene() {
             <div
               className="board-task"
               key={title}
-              data-dealt={since("dealt") ? "" : undefined}
-              data-done={lane === 3 ? "" : undefined}
+              data-dealt={dealt ? "" : undefined}
               style={{ "--lane": lane, "--slot": slot, "--i": index } as CSSProperties}
             >
               <p>{title}</p>
               <p className="board-who">
                 {agent && (
-                  <span data-in={since("taken") ? "" : undefined}>
-                    <SpriteMark agent={agent} size={18} />
+                  <span data-in={lane > 0 ? "" : undefined}>
+                    <SpriteMark agent={agent} size={22} />
                   </span>
                 )}
                 <span className="board-lane">{LANES[lane]}</span>
-                {lane === 3 && <Glyph name="check" />}
+                {lane === 3 && (
+                  <i className="tick" data-done="">
+                    <Glyph name="check" />
+                  </i>
+                )}
               </p>
             </div>
           );
         })}
       </div>
+      <div className="sheet board-said" aria-hidden="true">
+        <SpriteMark agent="claude-code" size={36} />
+        <p className="duo">
+          Coordinator
+          <b key={said}>{said}</b>
+        </p>
+        <span className="ui-pill" {...part(since("moved"))}>
+          Review
+        </span>
+      </div>
     </Scene>
   );
 }
 
-const ROUTES: readonly { kind: string; agent: AgentBrandId; name: string; own: boolean }[] = [
-  { kind: "Implementation", agent: "claude-code", name: "Claude Code", own: true },
-  { kind: "Design", agent: "codex", name: "Codex", own: true },
-  { kind: "Infrastructure", agent: "codex", name: "Codex", own: true },
-  { kind: "Writing", agent: "grok", name: "Grok Build", own: false },
+const MODES = ["Lowest cost", "Balanced", "Best quality"];
+const KINDS: readonly {
+  kind: string;
+  does: string;
+  agent: AgentBrandId;
+  name: string;
+  auto?: { agent: AgentBrandId; name: string };
+}[] = [
+  {
+    kind: "Implementation",
+    does: "Writes and changes the code.",
+    agent: "claude-code",
+    name: "Claude Code",
+  },
+  {
+    kind: "Design",
+    does: "Screens, styling and visual polish.",
+    agent: "codex",
+    name: "Codex",
+  },
+  {
+    kind: "Infrastructure",
+    does: "Builds, deploys, CI and environments.",
+    agent: "codex",
+    name: "Codex",
+  },
+  {
+    kind: "Writing",
+    does: "Copy, docs and marketing text.",
+    agent: "grok",
+    name: "Grok Build",
+    auto: { agent: "claude-code", name: "Claude Code" },
+  },
 ];
 const ROUTED: readonly Moment[] = [
-  ...ROUTES.map((_, index) => ({ name: `route-${index}`, ms: 480 })),
-  { name: "end", ms: 400 },
+  { name: "kinds", ms: 700 },
+  ...KINDS.map((_, index) => ({ name: `kind-${index}`, ms: 520 })),
+  { name: "all", ms: 500 },
+  ...press("best"),
+  { name: "best", ms: 1400, hand: null, cheer: true },
 ];
 
-/** What each kind of work runs on: three rules of the person's, one pick of Ghost's. */
+/** What each kind of work runs on: three rules of the person's, and one pick of the router's. */
 function RoutesScene() {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, ROUTED);
-  return (
-    <Scene
-      box={box}
-      play={play}
-      className="routing"
-      label="Implementation runs on Claude Code, design and infrastructure on Codex, each by a rule. Ghost picked Grok Build for writing."
-    >
-      {ROUTES.map(({ kind, agent, name, own }, index) => (
-        <p key={kind} aria-hidden="true">
-          <span>{kind}</span>
-          <span className="routing-who" {...part(play.since(`route-${index}`))}>
-            <SpriteMark agent={agent} size={20} />
-            {name}
-            <span className="routing-why">{own ? "Your rule" : "Ghost’s pick"}</span>
-          </span>
-        </p>
-      ))}
-    </Scene>
-  );
-}
-
-const REPORT = [
-  { done: true, text: "Rewrote the rollback steps" },
-  { done: true, text: "Checked each one against staging" },
-  { done: false, text: "The diagram needs the final topic names" },
-];
-const REPORTED: readonly Moment[] = [
-  { name: "line-0", ms: 600 },
-  { name: "line-1", ms: 600 },
-  { name: "line-2", ms: 1100 },
-  ...press("queue"),
-  { name: "queued", ms: 700, hand: null },
-];
-
-/** What a worker says when it is through, and what is still missing. */
-function ReportScene() {
-  const box = useRef<HTMLDivElement>(null);
-  const play = usePlay(box, REPORTED);
   const { since } = play;
+  const best = since("best");
   return (
     <Scene
       box={box}
       play={play}
-      className="report"
-      label="Grok Build reports on the runbook: the steps are written and checked, the diagram is still missing. It is queued for later."
+      className="sheets routing"
+      label="Implementation runs on Claude Code, design and infrastructure on Codex, each by a rule. The router picks Grok Build for writing, and Claude Code once it is set to best quality."
     >
-      <div className="report-card" aria-hidden="true">
-        <p className="report-head">
-          <SpriteMark agent="grok" size={22} />
-          Rewrite the queue runbook
+      <div className="sheet" aria-hidden="true">
+        <p className="sheet-head">Who does what</p>
+        <div className="rows">
+          {KINDS.map(({ kind, does, agent, name, auto }, index) => {
+            const who = best && auto ? auto : { agent, name };
+            return (
+              <p key={kind}>
+                <span className="duo">
+                  <b>{kind}</b>
+                  {does}
+                </span>
+                <span
+                  className="routing-who"
+                  key={who.name}
+                  {...part(since(`kind-${index}`))}
+                  data-swapped={best && auto ? "" : undefined}
+                >
+                  <span className="duo">
+                    <b>{who.name}</b>
+                    {auto ? "Router’s pick" : "Your rule"}
+                  </span>
+                  <SpriteMark agent={who.agent} size={36} />
+                </span>
+              </p>
+            );
+          })}
+        </div>
+      </div>
+      <div className="sheet routing-mode" aria-hidden="true">
+        <p className="duo">
+          <b>Router</b>
         </p>
-        {REPORT.map(({ done, text }, index) => (
-          <p key={text} className="report-line" {...part(since(`line-${index}`))}>
-            <i data-done={done ? "" : undefined}>{done && <Glyph name="check" />}</i>
-            {text}
-          </p>
-        ))}
-        <p className="report-actions">
-          <span className="ui-pill">Ask for a revision</span>
-          <span
-            className="ui-pill"
-            data-hand="queue"
-            data-chosen={since("queued") ? "" : undefined}
-          >
-            {since("queued") ? "Queued for later" : "Queue for later"}
-          </span>
+        <p className="modes" style={{ "--at": best ? 2 : 1 } as CSSProperties}>
+          <i />
+          {MODES.map((mode, at) => (
+            <span
+              key={mode}
+              data-hand={at === 2 ? "best" : undefined}
+              data-chosen={at === (best ? 2 : 1) ? "" : undefined}
+            >
+              {mode}
+            </span>
+          ))}
         </p>
       </div>
     </Scene>
   );
 }
 
+const REPORT = [
+  { line: "Rewrote the rollback steps", how: "Six steps, each with its command" },
+  { line: "Checked them against staging", how: "All six ran" },
+];
+const ANSWER = "The names are in the tests. Add them.";
+const REPORTED: readonly Moment[] = [
+  { name: "report", ms: 600 },
+  { name: "line-0", ms: 450 },
+  { name: "line-1", ms: 450 },
+  { name: "missing", ms: 1300 },
+  { name: "type", ms: 1700 },
+  ...press("revise", 600),
+  { name: "revised", ms: 1500, hand: null },
+  { name: "finished", ms: 1200, cheer: true },
+];
+
+/** What a worker says when it is through, what is still missing, and one line that sends it back. */
+function ReportScene() {
+  const box = useRef<HTMLDivElement>(null);
+  const play = usePlay(box, REPORTED);
+  const { since, during } = play;
+  const finished = since("finished");
+  return (
+    <Scene
+      box={box}
+      play={play}
+      className="sheets report"
+      label="Grok Build reports on the runbook. The steps are written and checked, and the diagram is missing the topic names. One line asks for them, and it finishes the diagram."
+    >
+      <div className="sheet" aria-hidden="true">
+        <p className="sheet-head">
+          <SpriteMark agent="grok" size={28} />
+          Rewrite the runbook
+          <span key={`${since("revised")}${finished}`}>
+            {finished ? "Ready to review" : since("revised") ? "Working" : "Reported"}
+          </span>
+        </p>
+        <ul className="rows">
+          {REPORT.map(({ line, how }, index) => (
+            <li key={line} {...part(since(`line-${index}`))}>
+              <i className="tick" data-done="">
+                <Glyph name="check" />
+              </i>
+              <span className="duo">
+                <b>{line}</b>
+                {how}
+              </span>
+              <span className="state">Done</span>
+            </li>
+          ))}
+          <li {...part(since("missing"))} data-missing={finished ? undefined : ""}>
+            <i className="tick" data-done={finished ? "" : undefined}>
+              <Glyph name="check" />
+            </i>
+            <span className="duo">
+              <b>Draw the new topics</b>
+              Their final names are still open
+            </span>
+            <span className="state" key={String(finished)}>
+              {finished ? "Done" : "Missing"}
+            </span>
+          </li>
+        </ul>
+      </div>
+      <div className="sheet report-reply" aria-hidden="true">
+        <p className="app-field">
+          <span className="app-hint" data-gone={during("type", "revised") ? "" : undefined}>
+            Message the coordinator
+          </span>
+          <Typed on={during("type", "revised")}>{ANSWER}</Typed>
+        </p>
+        <span className="ui-pill">Queue</span>
+        <span className="app-send" data-hand="revise">
+          <Glyph name="up" />
+        </span>
+      </div>
+    </Scene>
+  );
+}
+
+const CHAPTERS: readonly Chapter[] = [
+  {
+    name: "goal",
+    title: "One goal becomes tasks.",
+    text: "Each agent works on its own branch, and the board says where every task is.",
+    scene: <BoardScene />,
+  },
+  {
+    name: "routes",
+    id: "routes",
+    title: "Match each task to an agent.",
+    text: "Choose an agent and model for each kind of work, or let Ghost balance cost and quality.",
+    scene: <RoutesScene />,
+  },
+  {
+    name: "report",
+    id: "report",
+    title: "Read what’s left.",
+    text: "Every worker reports what it did and what is missing. Ask for a revision or queue it for later.",
+    scene: <ReportScene />,
+  },
+];
+
 export function FactoryStory() {
   return (
-    <Story
+    <Split
       id="factory"
       title="Put your agents to work together."
       lead="Give Software Factory one goal. A coordinator splits it into tasks, and you decide what’s ready. It’s an experiment: turn it on in Settings under Experiments."
-      perch="left"
-      stage={<BoardScene />}
-    >
-      <StoryCard
-        id="routes"
-        title="Match each task to an agent."
-        text="Choose an agent and model for each kind of work, or let Ghost balance cost and quality."
-      >
-        <RoutesScene />
-      </StoryCard>
-      <StoryCard
-        id="report"
-        title="Read what’s left."
-        text="Every worker reports what it did and what is missing. Ask for a revision or queue it for later."
-      >
-        <ReportScene />
-      </StoryCard>
-    </Story>
+      chapters={CHAPTERS}
+      mirrored
+    />
   );
 }

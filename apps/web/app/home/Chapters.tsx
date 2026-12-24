@@ -76,6 +76,8 @@ export const useChapter = (): ChapterState | null => useContext(Current);
 
 interface Place {
   readonly at: number;
+  /** The one before it. */
+  readonly left: number | null;
   readonly turns: readonly number[];
   readonly held: boolean;
 }
@@ -83,6 +85,7 @@ type Move = { readonly to?: number; readonly held?: boolean };
 
 const moved = (place: Place, { to, held }: Move): Place => ({
   at: to ?? place.at,
+  left: to === undefined || to === place.at ? place.left : place.at,
   turns: to === undefined ? place.turns : place.turns.map((n, at) => (at === to ? n + 1 : n)),
   held: place.held || held === true,
 });
@@ -91,6 +94,7 @@ const Part = createContext<{
   readonly id: string;
   readonly chapters: readonly Chapter[];
   readonly states: readonly ChapterState[];
+  readonly left: number | null;
   readonly pick: (at: number) => void;
   readonly hold: () => void;
   readonly bars: { readonly current: (HTMLElement | null)[] };
@@ -115,8 +119,9 @@ export function Chapters({
 }) {
   const box = useRef<HTMLElement>(null);
   const bars = useRef<(HTMLElement | null)[]>([]);
-  const [{ at, turns, held }, move] = useReducer(moved, {
+  const [{ at, left, turns, held }, move] = useReducer(moved, {
     at: 0,
+    left: null,
     turns: chapters.map(() => 0),
     held: false,
   });
@@ -175,8 +180,8 @@ export function Chapters({
     [chapters, at, turns, held, hold],
   );
   const part = useMemo(
-    () => ({ id, chapters, states, pick, hold, bars }),
-    [id, chapters, states, pick, hold],
+    () => ({ id, chapters, states, left, pick, hold, bars }),
+    [id, chapters, states, left, pick, hold],
   );
   return (
     <section
@@ -237,13 +242,23 @@ export function ChapterList({ className = "" }: { className?: string }) {
   );
 }
 
-/** Every chapter's scene, one over the other in one place, of which the chosen one is seen. */
+/**
+ * Every chapter's scene, one over the other in one place, of which the chosen one is seen. With
+ * scripts it is marked `data-on` and the one before it `data-left`, for a stylesheet that has one
+ * slide over the other.
+ */
 export function ChapterScenes({ className = "" }: { className?: string }) {
-  const { chapters, states } = usePart();
+  const { chapters, states, left } = usePart();
   return (
     <div className={`chapter-scenes ${className}`.trim()}>
       {chapters.map(({ name, scene }, index) => (
-        <div className="chapter-scene" data-scene={name} key={name}>
+        <div
+          className="chapter-scene"
+          data-scene={name}
+          data-on={states[index]?.on ? "" : undefined}
+          data-left={index === left ? "" : undefined}
+          key={name}
+        >
           <Current value={states[index] ?? null}>{scene}</Current>
         </div>
       ))}

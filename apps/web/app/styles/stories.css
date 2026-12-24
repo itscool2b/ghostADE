@@ -18,6 +18,9 @@
 .chapter-anchor:focus {
   outline: none;
 }
+.chapter-list {
+  display: grid;
+}
 .chapter {
   position: relative;
   padding-bottom: var(--sp-5);
@@ -78,15 +81,17 @@
 .chapter-scene {
   grid-area: 1 / 1;
   min-width: 0;
-}
-.chapter-scene:not(:first-child),
-.chapters:has(.chapter:not(:first-child) > :checked) .chapter-scene:first-child {
   visibility: hidden;
 }
-.chapters:has(.chapter:nth-child(2) > :checked) .chapter-scene:nth-child(2),
-.chapters:has(.chapter:nth-child(3) > :checked) .chapter-scene:nth-child(3),
-.chapters:has(.chapter:nth-child(4) > :checked) .chapter-scene:nth-child(4) {
+:where(.chapters:has(.chapter:nth-child(1) > :checked)) .chapter-scene:nth-child(1),
+:where(.chapters:has(.chapter:nth-child(2) > :checked)) .chapter-scene:nth-child(2),
+:where(.chapters:has(.chapter:nth-child(3) > :checked)) .chapter-scene:nth-child(3) {
   visibility: visible;
+}
+@supports not selector(:has(a)) {
+  .chapter-scene:first-child {
+    visibility: visible;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .chapter:hover {
@@ -199,6 +204,56 @@
 }
 .split-mirrored > .split-copy {
   order: 2;
+}
+/* The ghost sits on the stage's rim, its hem over the edge. */
+.split-perch {
+  position: absolute;
+  z-index: 3;
+  right: var(--sp-12);
+  bottom: calc(100% - var(--sp-5));
+  width: 84px;
+}
+.split-mirrored .split-perch {
+  right: auto;
+  left: var(--sp-12);
+}
+@media (max-width: 1023px) {
+  /* The words, the stage, and what it can show under it. */
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-10);
+  }
+  .split-copy {
+    display: contents;
+  }
+  .split-stage {
+    order: 1;
+  }
+  .split .chapter-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-6);
+    order: 2;
+  }
+}
+@media (max-width: 767px) {
+  .split {
+    gap: var(--sp-8);
+  }
+  .split-stage {
+    --stage-pad: var(--sp-3);
+    min-height: 620px;
+  }
+  .split .chapter-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .split-perch {
+    right: var(--sp-6);
+    width: 64px;
+  }
+  .split-mirrored .split-perch {
+    left: var(--sp-6);
+  }
 }
 
 .story {

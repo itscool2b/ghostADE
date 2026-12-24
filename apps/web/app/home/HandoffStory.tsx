@@ -1,12 +1,13 @@
 import type { AgentBrandId } from "@ghost/ui";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type Chapter, useChapter } from "./Chapters";
 import { Glyph } from "./Glyph";
 import { SpriteMark } from "./Sprite";
-import { Story, StoryCard } from "./Story";
+import { Split } from "./Story";
 import { type Moment, part, press, Scene, Typed, usePlay } from "./scene";
 
-/** The agents in the menu: the one that is answering, then those that could take over. */
-const MENU: readonly { agent: AgentBrandId; name: string }[] = [
+/** The agents that could take the next turn: the one that is answering comes first. */
+const DOCK: readonly { agent: AgentBrandId; name: string }[] = [
   { agent: "claude-code", name: "Claude Code" },
   { agent: "codex", name: "Codex" },
   { agent: "cursor", name: "Cursor" },
@@ -16,25 +17,25 @@ const MENU: readonly { agent: AgentBrandId; name: string }[] = [
 
 const NEXT = "Now cover refunds, and run the tests.";
 
-const MOMENTS: readonly Moment[] = [
-  { name: "stand", ms: 900 },
+const HANDED: readonly Moment[] = [
+  { name: "stand", ms: 1100 },
   ...press("codex", 900),
-  { name: "chosen", ms: 1500 },
-  { name: "type", ms: 1700, hand: null },
+  { name: "chosen", ms: 1300 },
+  { name: "type", ms: 1600, hand: null },
   { name: "send", ms: 800 },
-  { name: "read", ms: 1000 },
-  { name: "test", ms: 1400 },
-  { name: "answer", ms: 1200, cheer: true },
+  { name: "read", ms: 900 },
+  { name: "test", ms: 1200 },
+  { name: "answer", ms: 900, cheer: true },
 ];
 
 /**
- * What a part says of the agent that takes the next turn, once for each agent in the menu. The
+ * What a part says of the agent that takes the next turn, once for each agent in the dock. The
  * stylesheet shows the one whose radio is pressed, so choosing works without scripts too.
  */
 function Next({ children }: { children: (name: string, agent: AgentBrandId) => ReactNode }) {
   return (
     <span className="next">
-      {MENU.map(({ agent, name }) => (
+      {DOCK.map(({ agent, name }) => (
         <span key={agent} data-is={agent}>
           {children(name, agent)}
         </span>
@@ -43,15 +44,19 @@ function Next({ children }: { children: (name: string, agent: AgentBrandId) => R
   );
 }
 
-/** A chat that Claude Code has answered, and the menu that says who takes its next turn. */
-function HandoffScene() {
+/** A chat that Claude Code has answered, and the dock that says who takes its next turn. */
+function NextScene() {
   const box = useRef<HTMLDivElement>(null);
-  const play = usePlay(box, MOMENTS, { share: 0.75 });
+  const play = usePlay(box, HANDED);
   const { since, during, started, beat } = play;
+  const chapter = useChapter();
   /** Someone chose for themselves: the scene goes on with theirs. */
   const [picked, setPicked] = useState(false);
   const chosen = since("chosen");
+  const turn = chapter?.turn;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Each time it is on the stage again.
+  useEffect(() => setPicked(false), [turn]);
   // Played by itself, the chat begins with the agent it has and the hand picks Codex.
   // biome-ignore lint/correctness/useExhaustiveDependencies: A replay goes back to the first one.
   useEffect(() => {
@@ -73,10 +78,10 @@ function HandoffScene() {
           play.replay();
         },
       }}
-      className="handoff"
+      className="sheets handoff"
       label="A chat in Ghost. Claude Code added store credit to a checkout. Another agent is chosen for the next turn, gets a handoff with the message, covers refunds and runs the tests."
     >
-      <div className="app-pane handoff-pane" aria-hidden="true">
+      <div className="sheet handoff-chat" aria-hidden="true">
         <p className="app-title">
           <span>Pay with store credit</span>
           <span className="app-where">storefront</span>
@@ -84,7 +89,7 @@ function HandoffScene() {
         <div className="app-turn">
           <p className="app-asked">Let people pay with store credit.</p>
           <p className="app-step">
-            <SpriteMark agent="claude-code" size={18} />
+            <SpriteMark agent="claude-code" size={20} />
             <span>Edited src/checkout.ts and 2 more</span>
             <span className="app-step-meta">
               <b data-tone="good">+84</b> <b data-tone="bad">−12</b>
@@ -101,7 +106,7 @@ function HandoffScene() {
           </p>
           <div className="app-work">
             <p className="app-step handoff-only" {...part(since("read"))}>
-              <Next>{(_, agent) => <SpriteMark agent={agent} size={18} />}</Next>
+              <Next>{(_, agent) => <SpriteMark agent={agent} size={20} />}</Next>
               <span>Read the handoff: 1 decision, 3 changed files</span>
             </p>
             <p className="app-step" {...part(since("test"))}>
@@ -121,7 +126,7 @@ function HandoffScene() {
             <Next>
               {(name, agent) => (
                 <>
-                  <SpriteMark agent={agent} size={16} />
+                  <SpriteMark agent={agent} size={18} />
                   Next message includes a handoff to {name}
                 </>
               )}
@@ -143,7 +148,7 @@ function HandoffScene() {
               <Next>
                 {(name, agent) => (
                   <>
-                    <SpriteMark agent={agent} size={16} />
+                    <SpriteMark agent={agent} size={18} />
                     {name}
                   </>
                 )}
@@ -156,9 +161,9 @@ function HandoffScene() {
           </p>
         </div>
       </div>
-      <div className="handoff-menu" role="radiogroup" aria-label="Who takes the next turn">
-        {MENU.map(({ agent, name }, index) => (
-          <label key={agent} data-hand={agent} style={{ "--i": index } as CSSProperties}>
+      <div className="sheet dock" role="radiogroup" aria-label="Who takes the next turn">
+        {DOCK.map(({ agent, name }) => (
+          <label key={agent} data-hand={agent}>
             <input
               className="sr-only"
               type="radio"
@@ -167,12 +172,12 @@ function HandoffScene() {
               defaultChecked={agent === "codex"}
               onChange={() => {
                 setPicked(true);
+                chapter?.hold();
                 play.playFrom("chosen");
               }}
             />
-            <SpriteMark agent={agent} size={28} />
+            <SpriteMark agent={agent} size={36} />
             <span>{name}</span>
-            <Glyph name="check" />
           </label>
         ))}
       </div>
@@ -181,53 +186,89 @@ function HandoffScene() {
 }
 
 const PLAN = [
-  "Keep credit in its own ledger",
-  "Use it before the card",
-  "Give it back on a refund",
+  { step: "Keep credit in its own ledger", where: "src/ledger.ts" },
+  { step: "Use it before the card", where: "src/checkout.ts" },
+  { step: "Give it back on a refund", where: "src/refunds.ts" },
 ];
 const PLANNED: readonly Moment[] = [
-  { name: "one", ms: 600 },
-  { name: "two", ms: 500 },
-  { name: "three", ms: 900 },
+  { name: "plan", ms: 500 },
+  { name: "step-0", ms: 420 },
+  { name: "step-1", ms: 420 },
+  { name: "step-2", ms: 1000 },
   ...press("accept"),
-  { name: "accepted", ms: 700, hand: null },
-  { name: "build", ms: 900 },
+  { name: "accepted", ms: 900, hand: null },
+  { name: "built-0", ms: 800 },
+  { name: "built-1", ms: 800 },
+  { name: "built-2", ms: 900, cheer: true },
+];
+const ROLES: readonly { role: string; agent: AgentBrandId; name: string }[] = [
+  { role: "Plan with", agent: "codex", name: "Codex" },
+  { role: "Build with", agent: "claude-code", name: "Claude Code" },
 ];
 
-/** A plan one agent wrote, accepted and built by another. */
+/** A plan one agent wrote, accepted, and built by another step by step. */
 function PlanScene() {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, PLANNED);
   const { since } = play;
+  const accepted = since("accepted");
+  const built = PLAN.filter((_, at) => since(`built-${at}`)).length;
   return (
     <Scene
       box={box}
       play={play}
-      className="planned"
-      label="A plan Codex wrote, accepted and built with Claude Code."
+      className="sheets planned"
+      label="Codex writes a plan with three steps. It is accepted, and Claude Code builds them one after another."
     >
-      <div className="plan-sheet" aria-hidden="true">
-        <p className="plan-head">
-          <SpriteMark agent="codex" size={22} />
-          Plan
+      <div className="sheet" aria-hidden="true">
+        <p className="sheet-head">
+          <SpriteMark agent="codex" size={28} />
+          Codex’s plan
+          <span>storefront</span>
         </p>
-        <ol>
-          {PLAN.map((line, index) => (
-            <li key={line} {...part(since(["one", "two", "three"][index] ?? "one"))}>
-              {line}
+        <ol className="rows">
+          {PLAN.map(({ step, where }, at) => (
+            <li key={step} {...part(since(`step-${at}`))}>
+              <i className="tick" data-done={since(`built-${at}`) ? "" : undefined}>
+                <b>{at + 1}</b>
+                <Glyph name="check" />
+              </i>
+              <span className="duo">
+                <b>{step}</b>
+                <span className="mono">{where}</span>
+              </span>
             </li>
           ))}
         </ol>
-        <p className="ui-pill ui-pill-ink" data-hand="accept">
-          Accept and build with Claude Code
+        <p className="planned-end">
+          <span className="ui-pill" data-gone={accepted ? "" : undefined}>
+            Request changes
+          </span>
+          <span
+            className="ui-pill ui-pill-ink"
+            data-hand="accept"
+            data-gone={accepted ? "" : undefined}
+          >
+            Accept and build with Claude Code
+          </span>
+          <span className="planned-built" {...part(accepted)}>
+            <span className="ui-meter">
+              <i style={{ scale: `${0.06 + (built / PLAN.length) * 0.94} 1` }} />
+            </span>
+            {built} of {PLAN.length} built
+          </span>
         </p>
       </div>
-      <div className="plan-build" aria-hidden="true" {...part(since("accepted"))}>
-        <SpriteMark agent="claude-code" size={22} />
-        <span>Building</span>
-        <span className="ui-meter">
-          <i style={{ scale: `${since("build") ? 1 : 0.12} 1` }} />
-        </span>
+      <div className="sheet roles" aria-hidden="true">
+        {ROLES.map(({ role, agent, name }, at) => (
+          <p key={role} data-chosen={accepted === (at === 1) ? "" : undefined}>
+            <SpriteMark agent={agent} size={36} />
+            <span className="duo">
+              {role}
+              <b>{name}</b>
+            </span>
+          </p>
+        ))}
       </div>
     </Scene>
   );
@@ -235,71 +276,102 @@ function PlanScene() {
 
 const LIMITED: readonly Moment[] = [
   { name: "near", ms: 900 },
-  { name: "full", ms: 1500 },
-  ...press("other"),
-  { name: "switched", ms: 1100, hand: null },
-  { name: "goes-on", ms: 900 },
+  { name: "full", ms: 1100 },
+  { name: "asked", ms: 1000 },
+  ...press("personal"),
+  { name: "moved", ms: 1300, hand: null },
+  { name: "goes-on", ms: 1200, cheer: true },
 ];
 
-/** An account at its limit makes way for the other, and the chat goes on. */
+/** An account at its limit makes way for the other, and the message it stopped goes on. */
 function LimitScene() {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, LIMITED);
   const { since } = play;
-  const switched = since("switched");
+  const moved = since("moved");
   const accounts = [
-    { name: "Work", used: since("full") ? 1 : 0.93, on: !switched, hand: undefined },
-    { name: "Personal", used: 0.12, on: switched, hand: "other" },
+    { name: "Work", used: since("full") ? 1 : 0.93, on: !moved },
+    { name: "Personal", used: 0.12, on: moved },
   ];
   return (
     <Scene
       box={box}
       play={play}
-      className="limit"
-      label="A Claude account reaches its limit. The other one is chosen, and the chat goes on."
+      className="sheets limit"
+      label="Claude Code reaches the usage limit of one account. Continue on Personal is pressed, and the message that was waiting goes on."
     >
-      <div className="limit-accounts" aria-hidden="true">
-        {accounts.map(({ name, used, on, hand }) => (
-          <p key={name} data-chosen={on ? "" : undefined} data-hand={hand}>
-            <SpriteMark agent="claude-code" size={22} />
-            <span>{name}</span>
-            <span className="limit-used">{Math.round(used * 100)}%</span>
-            <span className="ui-meter" data-full={used === 1 ? "" : undefined}>
-              <i style={{ scale: `${used} 1` }} />
+      <div className="sheet" aria-hidden="true">
+        <p className="sheet-head">
+          <SpriteMark agent="claude-code" size={28} />
+          Claude Code
+          <span>2 accounts</span>
+        </p>
+        <div className="limit-accounts">
+          {accounts.map(({ name, used, on }) => (
+            <p key={name} data-chosen={on ? "" : undefined}>
+              <b>{name}</b>
+              <span>{Math.round(used * 100)}% used</span>
+              <span className="ui-meter" data-full={used === 1 ? "" : undefined}>
+                <i style={{ scale: `${used} 1` }} />
+              </span>
+            </p>
+          ))}
+        </div>
+        <div className="limit-card" {...part(since("asked"))}>
+          <p>You’ve reached your usage limit.</p>
+          <p>Resets at 4:00 PM. Continue on another account and pick up where it stopped.</p>
+          <p className="limit-ways">
+            <span className="ui-pill ui-pill-ink" data-hand="personal">
+              {moved ? "Continued on Personal" : "Continue on Personal"}
             </span>
+            <span className="ui-pill">Continue with Codex</span>
           </p>
-        ))}
+        </div>
       </div>
-      <p className="limit-said" aria-hidden="true" {...part(since("goes-on"))}>
-        <Glyph name="check" />
-        Picking up where Claude Code stopped
-      </p>
+      <div className="sheet limit-held" aria-hidden="true">
+        <i className="tick" data-done={since("goes-on") ? "" : undefined}>
+          <Glyph name={since("goes-on") ? "check" : "pause"} />
+        </i>
+        <p className="duo">
+          <b>{NEXT}</b>
+          <span key={`${since("full")}${moved}`}>
+            {moved ? "Going on where it stopped" : since("full") ? "Waiting" : "Working"}
+          </span>
+        </p>
+      </div>
     </Scene>
   );
 }
 
+const CHAPTERS: readonly Chapter[] = [
+  {
+    name: "next",
+    title: "Hand over the next turn.",
+    text: "Preview the handoff before it goes with your next message.",
+    scene: <NextScene />,
+  },
+  {
+    name: "plan",
+    id: "switching",
+    title: "Plan with Codex. Build with Claude.",
+    text: "Read the plan, ask for changes and accept it. The other agent builds it.",
+    scene: <PlanScene />,
+  },
+  {
+    name: "limit",
+    title: "Reached a usage limit?",
+    text: "Switch accounts and pick up where Claude Code stopped.",
+    scene: <LimitScene />,
+  },
+];
+
 export function HandoffStory() {
   return (
-    <Story
+    <Split
       id="handoff"
       title="Switch agents without starting over."
       lead="Choose who takes the next turn. Your messages, commands and edits go with you."
-      perch="right"
-      stage={<HandoffScene />}
-    >
-      <StoryCard
-        id="switching"
-        title="Plan with Codex. Build with Claude."
-        text="Preview the handoff before it goes with your next message."
-      >
-        <PlanScene />
-      </StoryCard>
-      <StoryCard
-        title="Reached a usage limit?"
-        text="Switch accounts and pick up where Claude Code stopped."
-      >
-        <LimitScene />
-      </StoryCard>
-    </Story>
+      chapters={CHAPTERS}
+    />
   );
 }

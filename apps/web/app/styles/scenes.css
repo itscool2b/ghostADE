@@ -109,9 +109,7 @@
   min-width: 0;
   border-radius: 16px;
   background: var(--m-raised);
-  box-shadow:
-    0 0 0 1px var(--m-ring),
-    0 12px 24px -16px rgb(var(--m-k) / 0.16);
+  box-shadow: 0 0 0 1px var(--m-ring);
 }
 .sheets .ui-pill {
   height: 40px;
@@ -605,7 +603,7 @@
   width: calc((100% - 8px) / 3);
   border-radius: 18px;
   background: var(--m-raised);
-  box-shadow: 0 1px 3px rgb(var(--m-k) / 0.16);
+  box-shadow: var(--m-control);
   translate: calc(var(--at) * 100%) 0;
 }
 .rows > li > .state {
