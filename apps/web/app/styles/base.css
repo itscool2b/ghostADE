@@ -63,42 +63,56 @@
   --s-tracking: -0.014em;
 
   /*
-   * The app drawn on the page, in Ghost light. static.test.mjs holds each of these equal to the
-   * desktop's token; the paper is the desktop's own mix, 11% of the accent line over the pane.
+   * The app drawn on the page, in Ghost light: each the desktop's own token, which static.test.mjs
+   * holds them to (packages/ui/scripts/drawn-app.mts). theme-colors.css has them for every other
+   * theme, and for the dark.
    */
   --m-k: 11 13 18;
   --m-ink: #0b0d12;
   --m-on-ink: #ffffff;
+  --m-fg-2: #434b58;
+  --m-fg-3: #5b6472;
   --m-window: #ffffff;
   --m-surface: #ffffff;
   --m-raised: #ffffff;
-  --m-code: #f7fafe;
   --m-line: #e0e8f1;
   --m-line-faint: #eef3f9;
+  --m-ring: rgb(16 42 82 / 0.07);
   --m-rim: rgb(18 58 114 / 0.08);
   --m-rim-strong: rgb(18 58 114 / 0.14);
-  --m-ring: rgb(16 42 82 / 0.07);
-  --m-fg-2: #434b58;
-  --m-fg-3: #5b6472;
   --m-fill: rgb(24 96 190 / 0.05);
   --m-fill-hover: rgb(24 96 190 / 0.08);
   --m-card: rgb(24 96 190 / 0.035);
   --m-selected: #e4f1ff;
   --m-accent: #8cc3ff;
+  --m-on-accent: #0b0d12;
   --m-mark: #3d8fec;
   --m-blue: #1a65c4;
-  --m-paper: #eaf3fd;
-  --m-paper-ink: #0b0d12;
   --m-green: #0f6b3a;
   --m-red: #b3231f;
-  --m-add-bg: rgb(15 107 58 / 0.08);
-  --m-del-bg: rgb(179 35 31 / 0.08);
   --m-amber: #8a4a00;
   --m-amber-bg: #fdf3e6;
+  --m-add-bg: #e9f6ef;
+  --m-del-bg: #fdeeee;
+  --m-code: #f7fafe;
+  --m-code-fg: #1f2530;
+  --m-keyword: #1a5fb8;
+  --m-string: #0d6b50;
+  --m-number: #6f3bab;
+  --m-function: #0b0d12;
+  --m-type: #1a5fb8;
+  --m-attr: #0b0d12;
+  --m-comment: #5b6472;
+  --m-terminal: #ffffff;
+  --m-terminal-fg: #1f2530;
+  --m-terminal-green: #0f6b3a;
+  --m-terminal-blue: #1a5fb8;
+  --m-terminal-yellow: #7a5200;
   --m-control: 0 1px 3px rgb(16 42 82 / 0.14);
   --m-pop:
     0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
     0 4px 8px -4px rgb(16 42 82 / 0.08);
+  --m-paper: #eaf3fd;
   /* A window over the page: the ring of the app's own layers, and the shade under it. */
   --m-float:
     0 0 0 1px rgb(16 42 82 / 0.07), 0 32px 64px -24px rgb(16 42 82 / 0.2),

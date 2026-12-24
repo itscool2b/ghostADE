@@ -123,6 +123,7 @@
 }
 .app-title {
   display: flex;
+  flex: none;
   gap: 8px;
   align-items: center;
   height: 44px;
@@ -271,6 +272,7 @@
   margin-left: 6px;
 }
 .app-agent {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -286,8 +288,157 @@
   background: var(--m-accent);
 }
 .ui .app-send .glyph {
-  color: var(--m-ink);
+  color: var(--m-on-accent);
   stroke-width: 1.5;
+}
+
+/*
+ * The app at rest with a chat, its changes and a terminal, in any theme and either appearance
+ * (home/AppLook.tsx). What the shared parts paint with is the theme's too.
+ */
+.look {
+  --g-fg-1: var(--m-ink);
+  --g-fg-2: var(--m-fg-2);
+  --g-surface-3: var(--m-fill);
+  --g-glass-rim: var(--m-rim);
+}
+.look-app {
+  grid-template-columns: 216px repeat(2, minmax(0, 1fr));
+  gap: var(--edge);
+  height: 100%;
+  border-radius: 0;
+  background: var(--m-window);
+  box-shadow: none;
+}
+.look-app .app-new {
+  background: var(--m-raised);
+}
+.look-app .app-chat[data-open] {
+  background: var(--m-selected);
+}
+.look-app .app-asked {
+  margin-bottom: 14px;
+}
+.look-app .app-ghost {
+  bottom: 18px;
+}
+.look-app .app-turn {
+  padding-top: 4px;
+}
+.look-app .app-answer {
+  margin-top: 14px;
+}
+.look-code,
+.look-diff,
+.look-terminal {
+  margin: 0;
+  overflow: hidden;
+  color: var(--m-code-fg);
+  font-family: var(--g-mono);
+  font-size: 12.5px;
+  font-variant-ligatures: none;
+  line-height: 20px;
+}
+.look-code {
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--m-code);
+  box-shadow: inset 0 0 0 1px var(--m-rim);
+}
+.look-line {
+  display: block;
+  white-space: pre;
+}
+.look-app [data-c] {
+  font-weight: 500;
+}
+.look-app span[data-c] {
+  font-weight: 400;
+}
+.look-app [data-c="k"] {
+  color: var(--m-keyword);
+}
+.look-app [data-c="s"] {
+  color: var(--m-string);
+}
+.look-app [data-c="n"] {
+  color: var(--m-number);
+}
+.look-app [data-c="f"] {
+  color: var(--m-function);
+}
+.look-app [data-c="t"] {
+  color: var(--m-type);
+}
+.look-app [data-c="a"] {
+  color: var(--m-attr);
+}
+.look-app [data-c="c"] {
+  color: var(--m-comment);
+}
+.look-app [data-c="g"] {
+  color: var(--m-terminal-green);
+}
+.look-app [data-c="p"] {
+  color: var(--m-terminal-blue);
+}
+.look-app [data-c="y"] {
+  color: var(--m-terminal-yellow);
+}
+.look-changes .app-title {
+  gap: 4px;
+  padding: 0 12px;
+}
+.look-tab {
+  padding: 4px 11px;
+  border-radius: 14px;
+  color: var(--m-fg-3);
+}
+.look-tab[data-on] {
+  background: var(--m-selected);
+  color: var(--m-ink);
+}
+.look-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--m-line-faint);
+}
+.look-diff {
+  padding: 8px 0 12px;
+}
+.look-diff .look-line {
+  padding: 1px 16px;
+}
+.look-diff i {
+  display: inline-block;
+  width: 34px;
+  color: var(--m-fg-3);
+  font-style: normal;
+}
+.look-diff [data-kind="add"] {
+  background: var(--m-add-bg);
+}
+.look-diff [data-kind="del"] {
+  background: var(--m-del-bg);
+}
+.look-terminal {
+  flex: 1;
+  padding: 14px 16px;
+  border-top: 1px solid var(--m-line);
+  background: var(--m-terminal);
+  color: var(--m-terminal-fg);
+  line-height: 23px;
+}
+.look-terminal i {
+  display: inline-block;
+  width: 8px;
+  height: 15px;
+  background: var(--m-mark);
+  vertical-align: -3px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -426,6 +577,12 @@
   .app {
     grid-template-columns: 212px minmax(0, 1fr);
   }
+  .look-app {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .look-app :is(.app-side, .app-tools-text) {
+    display: none;
+  }
 }
 @media (max-width: 767px) {
   .app {
@@ -445,6 +602,13 @@
     width: calc(100% - 24px);
   }
   .app-tools-text {
+    display: none;
+  }
+  .look-app {
+    height: 100%;
+    border-radius: 0;
+  }
+  .look-changes {
     display: none;
   }
 }

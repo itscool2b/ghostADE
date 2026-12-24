@@ -1,5 +1,12 @@
 import { AGENT_BRAND_IDS, AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
-import { agentCode, agentLogo, LOGO_VIEWBOX, LogoSymbol, logoSide } from "@ghost/ui/graphite";
+import {
+  agentCode,
+  agentLogo,
+  LOGO_PATH,
+  LOGO_VIEWBOX,
+  LogoSymbol,
+  logoSide,
+} from "@ghost/ui/graphite";
 
 /** A tile whose size follows the type it stands in, one em wide. */
 export function AgentTile({ agent }: { agent: AgentBrandId }) {
@@ -61,6 +68,9 @@ export function AgentSprite() {
           const logo = agentLogo(agent);
           return logo ? <LogoSymbol key={agent} logo={logo} id={symbolId(agent)} /> : null;
         })}
+        <symbol id="ghost-mark" viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}>
+          <path fillRule="evenodd" d={LOGO_PATH} />
+        </symbol>
         <symbol id="skyhop-player" viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}>
           <path
             d="M522 13C437 12 170 180 46 276C-42 352 33 462 122 393Q241 298 288 365Q352 457 399 382Q416 348 443 389Q517 471 599 389Q629 348 649 383Q703 456 762 363Q812 301 925 391C1016 462 1085 348 999 278C870 172 604 11 522 13Z"

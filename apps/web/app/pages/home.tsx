@@ -9,9 +9,11 @@ import { Shipped } from "../home/Shipped";
 import { AgentSprite } from "../home/Sprite";
 import { Statement } from "../home/Statement";
 import { Stories } from "../home/Stories";
+import { Themes } from "../home/Themes";
 import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
+import "../styles/theme-colors.css";
 
 const description =
   "Run Claude Code, Codex, Grok Build and every other coding agent you use side by side in one desktop app for Windows, macOS and Linux. Free and MIT licensed.";
@@ -67,6 +69,7 @@ export default function Home() {
       <Stories />
       <Statement />
       <Features />
+      <Themes />
       <Shipped />
       <Explore />
       <Faq />

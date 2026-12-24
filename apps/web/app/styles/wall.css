@@ -1,0 +1,307 @@
+/*
+ * The wall of themes (home/Themes.tsx): sixteen tiles, each half in its theme's light and half in
+ * its dark, and between their two rows the app itself. The window is laid out open; with scripts the
+ * rows stand together until the reader is there, and then they part.
+ */
+@property --split {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+.themes {
+  position: relative;
+  padding-top: var(--s-section);
+}
+.themes-head {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: end;
+  gap: var(--sp-6) var(--sp-8);
+}
+.themes-say {
+  display: grid;
+  justify-items: start;
+  justify-self: end;
+  gap: var(--sp-5);
+  max-width: 400px;
+}
+.themes-perch {
+  width: 92px;
+}
+.wall {
+  --pane: 540px;
+  --gap: var(--sp-5);
+  --tile: 84px;
+  --away: calc((var(--pane) + var(--gap)) / 2);
+  display: grid;
+  margin-top: clamp(var(--sp-10), 4.6vw, var(--sp-16));
+}
+.wall > * {
+  grid-area: 1 / 1;
+}
+.wall-tiles {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: auto var(--pane) auto;
+  gap: var(--gap) var(--sp-3);
+}
+.theme {
+  --toward: 1;
+  grid-row: 1;
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  color: var(--s-faint);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.theme:nth-child(n + 9) {
+  --toward: -1;
+  grid-row: 3;
+}
+.theme-tile {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: var(--tile);
+  overflow: clip;
+  border-radius: var(--r-card);
+}
+/* The hairline lies over the two grounds, so a white half has an edge on the page. */
+.theme-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--s-rim);
+}
+.theme-half {
+  position: relative;
+  overflow: clip;
+  background: var(--m-window);
+  color: var(--m-mark);
+}
+[data-wears="aura"] > .theme-half {
+  color: var(--s-ghost);
+}
+.theme-half svg {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: calc(var(--tile) * 0.52);
+  max-width: none;
+  fill: currentColor;
+  translate: -50% -50%;
+}
+.theme-half[data-look="dark"] svg {
+  left: 0;
+}
+.theme:is(:hover, :has(:checked)) {
+  color: var(--s-ink);
+}
+.theme:has(:checked) .theme-tile {
+  box-shadow:
+    0 0 0 3px var(--s-bg),
+    0 0 0 5px var(--s-mark);
+}
+.theme:has(:focus-visible) .theme-tile {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 7px;
+}
+
+.wall-stage,
+.wall-ground {
+  align-self: center;
+  height: var(--pane);
+  border-radius: var(--r-stage);
+}
+.wall-ground {
+  box-shadow: var(--m-float);
+}
+.wall-stage {
+  position: relative;
+  z-index: 1;
+  overflow: clip;
+  clip-path: inset(0 round var(--r-stage));
+  cursor: ew-resize;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wearing,
+.look {
+  position: absolute;
+  inset: 0;
+}
+.look[data-look="dark"] {
+  clip-path: inset(0 0 0 var(--split));
+}
+/* As wide as the window and pushed along by its own width, so its left edge is where they meet. */
+.wall-seam {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  translate: var(--split) 0;
+}
+.wall-seam::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  width: 2px;
+  background: var(--s-bg);
+  box-shadow: 0 0 0 1px var(--s-rim);
+}
+.wall-knob {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--s-target);
+  height: var(--s-target);
+  border-radius: 50%;
+  background: var(--s-bg);
+  color: var(--s-ink);
+  box-shadow:
+    0 0 0 1px var(--s-rim),
+    var(--m-control);
+  translate: -50% -50%;
+}
+.wall-range:focus-visible ~ .wall-seam .wall-knob {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 3px;
+}
+/* Without scripts nothing can push it. */
+@media (scripting: none) {
+  .wall-stage {
+    cursor: auto;
+  }
+  .wall-knob,
+  .wall-range {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme {
+    transition:
+      translate var(--d-arrive) var(--s-glide),
+      color var(--d-fast) var(--s-swift);
+  }
+  .theme-tile {
+    transition:
+      translate var(--d-base) var(--s-spring),
+      scale var(--d-press) var(--s-press),
+      box-shadow var(--d-fast) var(--s-swift);
+  }
+  .theme-half svg {
+    transition: scale var(--d-base) var(--s-spring);
+  }
+  .theme:active .theme-tile {
+    scale: 0.96;
+  }
+  @media (hover: hover) {
+    .theme:hover .theme-tile {
+      translate: 0 -3px;
+    }
+    .theme:hover .theme-half svg {
+      scale: 1.12;
+    }
+  }
+  .wall-stage {
+    transition: clip-path var(--d-arrive) var(--s-glide);
+  }
+  .wall-ground {
+    transition: opacity var(--d-slow) var(--s-swift) 700ms;
+  }
+  html.js .wall:not([data-open]) .theme {
+    translate: 0 calc(var(--away) * var(--toward));
+  }
+  html.js .wall:not([data-open]) .wall-stage {
+    clip-path: inset(50% 0 round var(--r-stage));
+  }
+  html.js .wall:not([data-open]) .wall-ground {
+    opacity: 0;
+  }
+  /* The window opens in daylight; then the night is drawn across, as far as the middle. */
+  .wall[data-open] .wall-stage:not([data-held]) {
+    animation: wall-night 1400ms var(--s-draw) 620ms backwards;
+  }
+  /* Every ghost hops as the wall parts, one after another. */
+  .wall[data-open] .theme-half svg {
+    animation: wall-hop var(--d-slow) var(--s-out) calc(var(--i) * 46ms + 120ms) backwards;
+  }
+  .wearing[data-arriving] {
+    animation: wall-turn 900ms var(--s-glide) both;
+  }
+  .wall-knob {
+    transition: scale var(--d-press) var(--s-press);
+  }
+  .wall-stage:active .wall-knob {
+    scale: 0.92;
+  }
+}
+@keyframes wall-night {
+  from {
+    --split: 100%;
+  }
+}
+@keyframes wall-hop {
+  40% {
+    transform: translateY(-16%);
+  }
+}
+/* The window takes on another theme from the tile that was pressed. */
+@keyframes wall-turn {
+  from {
+    clip-path: circle(0 at var(--x) var(--y));
+  }
+  to {
+    clip-path: circle(var(--far) at var(--x) var(--y));
+  }
+}
+
+@media (max-width: 1023px) {
+  .themes-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .themes-say {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    justify-self: stretch;
+    max-width: none;
+  }
+  .themes-say .perch {
+    order: 1;
+  }
+  .wall {
+    --tile: 56px;
+    --gap: var(--sp-4);
+  }
+}
+@media (max-width: 767px) {
+  .wall {
+    --pane: 512px;
+  }
+  .wall-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto auto var(--pane) auto auto;
+    gap: var(--gap) var(--sp-2);
+  }
+  .theme:nth-child(n + 5) {
+    grid-row: 2;
+  }
+  .theme:nth-child(n + 9) {
+    grid-row: 4;
+  }
+  .theme:nth-child(n + 13) {
+    grid-row: 5;
+  }
+  .themes-perch {
+    width: 64px;
+  }
+}

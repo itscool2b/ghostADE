@@ -396,6 +396,7 @@ const SITE_SCALED = new Set([
   "home.css",
   "pages.css",
   "stories.css",
+  "wall.css",
   "window.css",
 ]);
 /** The sheets held to the palettes and to nothing that blurs or glows. */

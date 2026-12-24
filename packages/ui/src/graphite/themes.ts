@@ -141,7 +141,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "void",
     name: "Void",
     family: "ghost",
-    blurb: "True black and pure white, with no colour at all.",
+    blurb: "True black and pure white, with no color at all.",
     // True black and pure white, with no warmth and no colour: the starkest Ghost.
     dark: {
       bg: "#080808",
@@ -314,7 +314,7 @@ export const THEMES: readonly ThemeDefinition[] = [
     id: "gruvbox",
     name: "Gruvbox",
     family: "classic",
-    blurb: "Retro groove: warm cream and brown, with Gruvbox's faded colour everywhere.",
+    blurb: "Retro groove: warm cream and brown, with Gruvbox's faded color everywhere.",
     // Gruvbox by Pavel Pertsev (morhetz/gruvbox, MIT), medium contrast, worn whole: its grounds,
     // its ink, its orange for what marks the place, and its colours in code, the terminal, status,
     // diffs and project dots. The terminal's sixteen are Gruvbox's exactly. Where a canonical
