@@ -60,7 +60,14 @@ const middle = (page, id) =>
 export async function roster(page, wanted) {
   const group = page.getByRole("radiogroup", { name: "Agents Ghost runs" });
   assert.equal(await group.getByRole("radio").count(), AGENTS.length);
-  if (wanted) assert.equal(await chosen(page), wanted);
+  // A tap comes to the page as a click a moment after the finger has left the glass.
+  if (wanted)
+    await until(
+      page,
+      (id) => document.querySelector(".name input:checked").value === id,
+      wanted,
+      `${wanted} is the one in turn`,
+    );
   const id = wanted ?? (await chosen(page));
   assert.deepEqual(
     await page

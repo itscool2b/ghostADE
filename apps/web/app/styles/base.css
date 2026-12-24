@@ -325,7 +325,8 @@ svg {
   max-width: 100%;
 }
 
-::selection {
+/* Below the root and never on it: Chromium would style the whole page anew at every change of page. */
+:where(:root) ::selection {
   background-color: var(--s-selection);
 }
 
