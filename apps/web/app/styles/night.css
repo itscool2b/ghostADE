@@ -1,9 +1,10 @@
 /*
- * What stays on the reader's computer (home/Night.tsx): the statement, and three stages side by
- * side, on the same ground and to the same margins. What plays on them is in night-scenes.css.
+ * What stays on the reader's computer (home/Night.tsx), as Aside says it: a statement in the middle
+ * and three pictures side by side. The three are one set. Each is the same sheet, as wide and as
+ * tall as the others, to the same margin on every side, in the same three rows, and each has one
+ * thing of its own in it. What plays on them is in night-scenes.css.
  */
 .night {
-  position: relative;
   margin-top: var(--s-section);
 }
 .night-head {
@@ -17,33 +18,98 @@
   text-wrap: balance;
 }
 .night-cards {
+  --row: 80px;
+  --edge: var(--sp-6);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-4);
-  margin-top: clamp(var(--sp-10), 5vw, var(--sp-16));
+  gap: var(--sp-10) var(--sp-5);
+  margin-top: clamp(var(--sp-16), 6vw, var(--sp-20));
 }
 .night-card {
-  --stage: 380px;
+  /* How tall the picture is, which the button for once more is set by. */
+  --stage: calc(3 * var(--row) + 2 * var(--edge));
+  position: relative;
 }
 .night-art {
-  position: relative;
   height: var(--stage);
-  overflow: clip;
   border-radius: var(--r-stage);
   background: var(--s-stage);
 }
 .night-art > .scene {
-  padding: var(--sp-6);
+  padding: var(--edge);
+}
+.night-card > h3 {
+  margin-top: var(--sp-6);
+  padding-right: var(--sp-12);
+  color: var(--s-ink);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
+.night-card > p {
+  max-width: 400px;
+  margin-top: var(--sp-1);
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+/* Once more, on the line of the title and not on the picture. */
+.night-card .replay {
+  top: calc(var(--stage) + var(--sp-5));
+  right: 0;
+  bottom: auto;
 }
 
-@media (max-width: 1023px) {
+@media (min-width: 1280px) {
   .night-cards {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-10);
+    --row: 88px;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 1119px) {
+  .night-cards {
+    --edge: var(--sp-4);
+    column-gap: var(--sp-4);
+  }
+}
+/* One under another, each beside its words. */
+@media (max-width: 1023px) {
+  .night-cards {
+    --edge: var(--sp-6);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-6);
+  }
   .night-card {
-    --stage: 330px;
+    display: grid;
+    grid-template-columns: 344px minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: var(--sp-10);
+  }
+  .night-art {
+    grid-row: 1 / -1;
+  }
+  .night-card > :is(h3, p, .replay) {
+    grid-column: 2;
+  }
+  .night-card > h3 {
+    grid-row: 2;
+    margin-top: 0;
+  }
+  .night-card > p {
+    grid-row: 3;
+  }
+}
+/* On a phone, over them. */
+@media (max-width: 719px) {
+  .night-cards {
+    --edge: var(--sp-5);
+    gap: var(--sp-12);
+  }
+  .night-card {
+    display: block;
+  }
+  .night-card > h3 {
+    margin-top: var(--sp-5);
   }
 }

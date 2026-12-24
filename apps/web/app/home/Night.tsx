@@ -1,46 +1,88 @@
 import type { AgentBrandId } from "@ghost/ui";
-import { Ghost } from "@ghost/ui/graphite";
-import { type CSSProperties, type ReactNode, useRef } from "react";
-import { Glyph } from "./Glyph";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Glyph, type GlyphName } from "./Glyph";
+import { Sitter } from "./Sitter";
 import { SpriteMark } from "./Sprite";
-import { type Moment, part, press, Scene, usePlay } from "./scene";
-import { Perch } from "./Thread";
+import { type Moment, press, Scene, usePlay } from "./scene";
 
-const KEYS: readonly Moment[] = [
-  { name: "shut", ms: 900 },
-  { name: "claude-code", ms: 800 },
-  { name: "codex", ms: 800 },
-  { name: "cursor", ms: 800 },
-  { name: "kept", ms: 300 },
-];
+/** What a scene is told: whether it is its turn, and whom to tell that it has ended. */
+interface Turn {
+  readonly ready: boolean;
+  readonly over: () => void;
+}
+
+/** Plays when it is this drawing's turn, and says so once it has ended. */
+function useTurn(moments: readonly Moment[], { ready, over }: Turn) {
+  const box = useRef<HTMLDivElement>(null);
+  const play = usePlay(box, moments, { ready });
+  const ended = play.started && play.done;
+  useEffect(() => {
+    if (ended) over();
+  }, [ended, over]);
+  return { box, play };
+}
+
+/** What stands at the head of a row, where an agent's row has its maker's mark. */
+function Tile({ glyph }: { glyph: GlyphName }) {
+  return (
+    <span className="night-tile">
+      <Glyph name={glyph} />
+    </span>
+  );
+}
+
+/**
+ * Lines on a belt that moves down by one whenever `at` goes up. It begins and ends on the same
+ * picture, so from the end it goes back to the beginning at once and nobody sees it.
+ */
+function Belt({ at, children }: { at: number; children: readonly ReactNode[] }) {
+  return (
+    <span className="belt" data-at={at} style={{ "--at": at } as CSSProperties}>
+      {children.map((line, place) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a line is its place on the belt
+        <span key={place}>{line}</span>
+      ))}
+    </span>
+  );
+}
+
 const HOLDERS: readonly { agent: AgentBrandId; name: string }[] = [
   { agent: "claude-code", name: "Claude Code" },
   { agent: "codex", name: "Codex" },
   { agent: "cursor", name: "Cursor" },
 ];
+const KEYS: readonly Moment[] = [
+  { name: "awake", ms: 1100 },
+  { name: "shut", ms: 700 },
+  ...HOLDERS.map(({ agent }) => ({ name: agent, ms: 760 })),
+];
 
-/** Three agents take out their keys, and the ghost on top of them has its eyes shut. */
-function KeysScene() {
-  const box = useRef<HTMLDivElement>(null);
-  const play = usePlay(box, KEYS);
+/** Three agents take out their keys, and the ghost on top of them shuts its eyes first. */
+function KeysScene(turn: Turn) {
+  const { box, play } = useTurn(KEYS, turn);
   return (
     <Scene
       box={box}
       play={play}
       className="keys"
-      label="Claude Code, Codex and Cursor each keep a key of their own. A ghost sits on top of them with its eyes shut."
+      label="Claude Code, Codex and Cursor each keep a key of their own. The ghost on top of them does not look."
     >
-      <div className="keys-pile" aria-hidden="true">
-        <span className="keys-ghost">
-          <Ghost mood={play.since("shut") ? "asleep" : "idle"} small />
-        </span>
+      <Sitter className="keys-ghost" mood={play.since("shut") ? "asleep" : "idle"} small />
+      <div className="night-sheet" aria-hidden="true">
         {HOLDERS.map(({ agent, name }) => (
-          <p key={agent} data-kept={play.since(agent) ? "" : undefined}>
-            <SpriteMark agent={agent} size={22} />
-            {name}
+          <p className="night-row" key={agent} data-kept={play.since(agent) ? "" : undefined}>
+            <SpriteMark agent={agent} size={32} />
+            <span className="night-name">{name}</span>
             <span className="keys-dots">
-              {Array.from({ length: 8 }, (_, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: eight dots are eight dots
+              {Array.from({ length: 7 }, (_, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: seven dots are seven dots
                 <i key={at} style={{ "--i": at } as CSSProperties} />
               ))}
             </span>
@@ -52,161 +94,187 @@ function KeysScene() {
   );
 }
 
+const TESTS = "pnpm test checkout";
+const FORCED = "git push --force";
 const ASKED: readonly Moment[] = [
-  { name: "ask", ms: 900 },
-  ...press("deny"),
-  { name: "denied", ms: 1200 },
+  { name: "ask", ms: 700 },
   ...press("allow"),
-  { name: "allowed", ms: 900 },
+  { name: "ran", ms: 1900 },
+  ...press("deny"),
+  { name: "denied", ms: 900 },
 ];
-const REQUESTS = ["git push --force", "pnpm test checkout", "pnpm publish"] as const;
 
-/** Two requests, one turned down and one let through, and a third that waits. */
-function GateScene() {
-  const box = useRef<HTMLDivElement>(null);
-  const play = usePlay(box, ASKED);
-  const at = play.since("allowed") ? 2 : play.since("denied") ? 1 : 0;
+/** What became of a request. */
+function Said({ command, ran = false }: { command: string; ran?: boolean }) {
+  return (
+    <span className="night-row gate-said" data-ran={ran ? "" : undefined}>
+      <Tile glyph={ran ? "check" : "close"} />
+      <span className="night-lines">
+        <span className="mono">{command}</span>
+        <span>{ran ? "Allowed once. 12 passed." : "Denied. Nothing ran."}</span>
+      </span>
+    </span>
+  );
+}
+
+/** An agent asks before it runs a command: one is let through, one is turned down, the next waits. */
+function GateScene(turn: Turn) {
+  const { box, play } = useTurn(ASKED, turn);
+  const at = play.since("denied") ? 2 : play.since("ran") ? 1 : 0;
   return (
     <Scene
       box={box}
       play={play}
       className="gate"
-      label="Claude Code asks before it runs a command. A forced push is denied, a test run is allowed once, and the next request waits."
+      label="Claude Code asks before it runs a command. A test run is allowed once, a forced push is denied, and the next request waits for an answer."
     >
-      <div className="gate-in" aria-hidden="true">
-        <div className="answer-ask">
-          <p>Claude Code wants to run</p>
-          <p className="mono gate-command">
-            <span key={at}>{REQUESTS[at]}</span>
-          </p>
-          <p className="answer-actions">
-            <span className="ui-pill" data-hand="deny">
-              Deny
+      <div className="night-sheet" aria-hidden="true">
+        <p className="night-row">
+          <SpriteMark agent="claude-code" size={32} />
+          <span className="night-lines">
+            <span className="night-name">Claude Code wants to run</span>
+            <span className="mono gate-command">
+              <Belt at={at}>{[TESTS, FORCED, TESTS]}</Belt>
             </span>
-            <span className="ui-pill ui-pill-ink" data-hand="allow">
-              Allow once
-            </span>
-          </p>
-        </div>
-        <p className="gate-said" {...part(at > 0)}>
-          <Glyph name="close" />
-          <span className="mono">{REQUESTS[0]}</span>
-          <span>Denied. Nothing ran.</span>
+          </span>
         </p>
-        <p className="gate-said" data-ran="" {...part(at > 1)}>
-          <Glyph name="check" />
-          <span className="mono">{REQUESTS[1]}</span>
-          <span>12 passed</span>
+        <p className="gate-answers">
+          <span className="ui-pill" data-hand="deny">
+            Deny
+          </span>
+          <span className="ui-pill ui-pill-ink" data-hand="allow">
+            Allow once
+          </span>
+        </p>
+        <p className="gate-over">
+          <Belt at={at}>
+            {[
+              <Said key="before" command={FORCED} />,
+              <Said key="ran" command={TESTS} ran />,
+              <Said key="denied" command={FORCED} />,
+            ]}
+          </Belt>
         </p>
       </div>
     </Scene>
   );
 }
 
-const SAID = [
-  "Ship it when the tests pass.",
-  "Allow this command once.",
-  "Show me the diff before you push.",
-  "Both tests pass. The pull request is open.",
-] as const;
+/** What is said on the phone, one after another. The first three come round again at the end. */
+const SAID = ["Ship it.", "Looks good.", "Run tests.", "Allow it."] as const;
+const PASSES: readonly Moment[] = SAID.map((text, at) => ({ name: text, ms: at ? 1750 : 600 }));
 /** The same length in letters that say nothing: a mark for every mark, spaces too. */
 const sealed = (text: string) =>
   Array.from(text, (letter, at) => {
     const marks = "k7Qx2mVb9dTfR4wZs8HnL3cYpJ6uGa5E";
     return marks[(letter.charCodeAt(0) * 7 + at * 11) % marks.length];
   }).join("");
+const LANE: readonly string[] = [...SAID, ...SAID.slice(0, 3)];
 
-function Lines({ of }: { of: readonly string[] }) {
+/** What is said on the phone goes down to the computer. In the relay between them it cannot be read. */
+function RelayScene(turn: Turn) {
+  const { box, play } = useTurn(PASSES, turn);
   return (
-    <div className="sealed-lines">
-      {of.map((text, at) => (
-        <p key={text} style={{ "--i": at } as CSSProperties}>
-          <span>{text}</span>
-          <span>{text}</span>
+    <Scene
+      box={box}
+      play={play}
+      className="relay"
+      label="Messages pass from a phone to a computer. Inside the relay between them they are unreadable."
+    >
+      <div className="night-sheet" aria-hidden="true">
+        <p className="night-row">
+          <Tile glyph="phone" />
+          <span className="night-name">Phone</span>
         </p>
-      ))}
-    </div>
-  );
-}
-
-/** What is said on the phone goes by on its way to the computer. In the relay it cannot be read. */
-function SealedScene() {
-  return (
-    <div className="ui scene sealed">
-      <p className="sr-only">
-        Messages pass from a phone to a computer. Inside the relay between them they are unreadable.
-      </p>
-      <div className="sealed-way" aria-hidden="true">
-        <Lines of={SAID} />
-        <div className="sealed-relay">
-          <Lines of={SAID.map(sealed)} />
-        </div>
+        <p className="night-row relay-between">
+          <Tile glyph="lock" />
+          <span className="night-name">Relay</span>
+          <span className="relay-lane mono">
+            <Belt at={play.beat}>{LANE.map(sealed)}</Belt>
+          </span>
+        </p>
+        <p className="night-row">
+          <Tile glyph="screen" />
+          <span className="night-name">Computer</span>
+        </p>
+        <p className="relay-lane mono">
+          <Belt at={play.beat}>{LANE}</Belt>
+        </p>
       </div>
-      <p className="sealed-names" aria-hidden="true">
-        <span>
-          <Glyph name="phone" />
-          Phone
-        </span>
-        <span>
-          <Glyph name="lock" />
-          Relay
-        </span>
-        <span>
-          <Glyph name="screen" />
-          Computer
-        </span>
-      </p>
-    </div>
+    </Scene>
   );
 }
 
-const CARDS: readonly { id: string; title: string; text: string; scene: ReactNode }[] = [
+const CARDS: readonly {
+  id: string;
+  title: string;
+  text: string;
+  scene: (turn: Turn) => ReactNode;
+}[] = [
   {
     id: "signins",
     title: "Your sign-ins stay yours",
     text: "Each agent keeps its own keys. Ghost never reads, stores or proxies them.",
-    scene: <KeysScene />,
+    scene: (turn) => <KeysScene {...turn} />,
   },
   {
     id: "approval",
     title: "You choose what to allow",
-    text: "Unless you grant full access, Ghost asks before running a command. Answer on your computer or a paired phone.",
-    scene: <GateScene />,
+    text: "Unless you grant full access, Ghost asks before it runs a command, on your computer or a paired phone.",
+    scene: (turn) => <GateScene {...turn} />,
   },
   {
     id: "relay",
     title: "Encrypted from your phone",
-    text: "The relay carries the session but can’t read it.",
-    scene: <SealedScene />,
+    text: "The relay between your phone and your computer carries the session but can’t read it.",
+    scene: (turn) => <RelayScene {...turn} />,
   },
 ];
 
-/** What stays at home, what is asked first and what cannot be read: three solid stages. */
+const ROW = "(min-width: 1024px)";
+const onRow = (changed: () => void) => {
+  const media = window.matchMedia(ROW);
+  media.addEventListener("change", changed);
+  return () => media.removeEventListener("change", changed);
+};
+
+/**
+ * What stays at home, what is asked first and what cannot be read: three sheets of one size, on one
+ * ground, to the same margins and the same three rows. Side by side they play one after another.
+ */
 export function Night() {
+  const row = useSyncExternalStore(
+    onRow,
+    () => window.matchMedia(ROW).matches,
+    () => true,
+  );
+  const [turn, setTurn] = useState(0);
   return (
     <section className="night" id="trust" aria-labelledby="trust-title" data-zone="">
-      <div className="night-in">
-        <div className="wrap">
-          <div className="night-head">
-            <Perch className="head-perch" />
-            <h2 className="title" id="trust-title">
-              <span className="title-line">Your chats stay</span>{" "}
-              <span className="title-line">on your computer.</span>
-            </h2>
-            <p className="lead">
-              Ghost doesn’t upload your work. Your agents still send what they need to their own
-              services.
-            </p>
-          </div>
-          <div className="night-cards">
-            {CARDS.map(({ id, title, text, scene }) => (
-              <article className="night-card" key={id} aria-labelledby={`trust-${id}`}>
-                <div className="night-art">{scene}</div>
-                <h3 id={`trust-${id}`}>{title}</h3>
-                <p>{text}</p>
-              </article>
-            ))}
-          </div>
+      <div className="wrap">
+        <div className="night-head">
+          <h2 className="title" id="trust-title">
+            <span className="title-line">Your chats stay</span>{" "}
+            <span className="title-line">on your computer.</span>
+          </h2>
+          <p className="lead">
+            Ghost doesn’t upload your work. Your agents still send what they need to their own
+            services.
+          </p>
+        </div>
+        <div className="night-cards">
+          {CARDS.map(({ id, title, text, scene }, at) => (
+            <article className="night-card" key={id} aria-labelledby={`trust-${id}`}>
+              <div className="night-art">
+                {scene({
+                  ready: !row || turn >= at,
+                  over: () => setTurn((was) => Math.max(was, at + 1)),
+                })}
+              </div>
+              <h3 id={`trust-${id}`}>{title}</h3>
+              <p>{text}</p>
+            </article>
+          ))}
         </div>
       </div>
     </section>

@@ -88,37 +88,178 @@
   display: contents;
 }
 
+/* ------------------------------------------------------------------- the sheets of a stage */
+
+/*
+ * Every scene of the two stories is white sheets on the stage's one ground, with the same margin
+ * round them and between them: a large one for what happens, and a low one under it for who does it
+ * or what it leads to. They stand where they stand from chapter to chapter; what is on them changes.
+ */
+.sheets {
+  --pad: 24px;
+  display: grid;
+  grid-template: minmax(0, 1fr) 88px / minmax(0, 1fr);
+  gap: 16px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.sheet {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--m-raised);
+  box-shadow:
+    0 0 0 1px var(--m-ring),
+    0 12px 24px -16px rgb(var(--m-k) / 0.16);
+}
+.sheets .ui-pill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 68px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--m-line);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: var(--s-heavy);
+}
+.sheet-head > span:last-child:not(.g-agent-mark) {
+  margin-left: auto;
+  color: var(--m-fg-2);
+  font-size: 14px;
+  font-weight: 400;
+}
+/* A row says what it is, and a little about it under that. */
+.duo {
+  min-width: 0;
+  color: var(--m-fg-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+.duo > b {
+  display: block;
+  color: var(--m-ink);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.duo > .mono {
+  font-size: 13px;
+}
+.rows {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  margin: 0;
+  padding: 0 var(--pad);
+  list-style: none;
+}
+.rows > * {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.rows > * + * {
+  border-top: 1px solid var(--m-line);
+}
+.rows > * > :last-child:not(.duo) {
+  margin-left: auto;
+}
+.tick {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--m-line);
+  color: var(--m-ink);
+  font-size: 14px;
+  font-style: normal;
+}
+.tick > * {
+  grid-area: 1 / 1;
+}
+.tick > b {
+  font-weight: 500;
+}
+.tick::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--m-mark);
+  scale: 0;
+}
+.tick[data-done]::before {
+  scale: 1;
+}
+.ui .tick .glyph {
+  position: relative;
+  color: var(--m-raised);
+  stroke-width: 2;
+  opacity: 0;
+}
+.ui .tick[data-done] .glyph {
+  opacity: 1;
+}
+
 /* ----------------------------------------------------------------------------- the handoff */
 
-.handoff {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  align-items: center;
-  gap: 28px;
-  height: 660px;
-  padding: 48px 72px 48px 72px;
+.handoff-chat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.scene .app-pane {
-  height: 100%;
-  border-radius: 16px;
-  box-shadow: var(--m-float);
+.handoff-chat .app-title {
+  height: 48px;
+  padding: 0 var(--pad);
+  font-size: 15px;
+  font-weight: var(--s-heavy);
 }
-.handoff-pane .app-turn {
-  padding-top: 6px;
+.handoff-chat .app-where {
+  font-size: 14px;
 }
-.handoff-pane .app-asked {
-  margin-bottom: 14px;
+.handoff-chat :is(.app-turn, .app-box) {
+  width: calc(100% - 2 * var(--pad));
 }
-.handoff-pane .app-turn > .app-answer {
-  margin-top: 10px;
+.handoff-chat .app-turn {
+  padding-top: 2px;
+}
+.handoff-chat .app-turn .app-asked {
+  margin-bottom: 12px;
+  padding: 8px 14px;
+  font-size: 15px;
+}
+.handoff-chat .app-turn .app-answer {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.handoff-chat .app-work {
+  gap: 6px;
+}
+.handoff-chat .app-step {
+  font-size: 14px;
+}
+.handoff-chat .app-step > .glyph {
+  width: 20px;
 }
 .handoff-line {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 20px 0 16px;
-  color: var(--m-fg-3);
-  font-size: 12px;
+  margin: 14px 0 12px;
+  color: var(--m-fg-2);
+  font-size: 13px;
+  line-height: 18px;
 }
 .handoff-line::before,
 .handoff-line::after {
@@ -127,40 +268,40 @@
   height: 1px;
   background: var(--m-line);
 }
-.handoff .app-box {
+.handoff-chat .app-box {
   position: relative;
+  z-index: 1;
+  margin-bottom: 20px;
+  background: none;
 }
-.handoff .app-box::before {
+.handoff-chat .app-box::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--m-raised);
 }
-.handoff .app-box > * {
+.handoff-chat .app-box > * {
   position: relative;
 }
 /* It comes up from behind the message box and goes back down with the message. */
-.handoff .handoff-strip {
+.handoff-chat .handoff-strip {
   position: absolute;
   z-index: -1;
-  inset: auto 14px calc(100% - 16px);
+  inset: auto 12px calc(100% - 16px);
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 56px;
+  height: 58px;
   box-sizing: border-box;
-  padding: 0 14px 18px;
+  padding: 0 16px 18px;
   border-radius: 14px 14px 0 0;
   background: var(--m-selected);
   color: var(--m-ink);
-  font-size: 12.5px;
+  font-size: 13.5px;
+  white-space: nowrap;
   opacity: 0;
   translate: 0 44px;
-}
-.handoff .app-box {
-  z-index: 1;
-  background: none;
 }
 .handoff-strip[data-in] {
   opacity: 1;
@@ -175,7 +316,8 @@
   color: var(--m-blue);
   font-weight: 500;
 }
-.handoff .app-agent {
+.handoff-chat .app-agent {
+  color: var(--m-ink);
   font-weight: 500;
 }
 /* Chosen again, the agent that has the chat keeps it: nothing is handed over. */
@@ -183,212 +325,200 @@
   visibility: hidden;
 }
 
-.handoff-menu {
+/* The agents to pick from, each a tile over its name. */
+.dock {
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   padding: 8px;
-  border-radius: 20px;
-  background: var(--m-raised);
-  box-shadow: var(--m-float);
 }
-.handoff-menu label {
+.dock label {
   position: relative;
   display: grid;
-  grid-template-columns: 28px 1fr 16px;
-  align-items: center;
-  gap: 12px;
-  height: 52px;
-  padding: 0 14px 0 12px;
-  border-radius: 12px;
-  font-size: 15px;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
-.handoff-menu label:hover {
+.dock label:hover {
   background: var(--m-fill);
 }
-.handoff-menu label:has(:checked) {
+.dock label:has(:checked) {
   background: var(--m-selected);
 }
-.handoff-menu label:has(:focus-visible) {
+.dock label:has(:focus-visible) {
   outline: 2px solid var(--s-focus);
   outline-offset: 1px;
-}
-.handoff-menu .glyph {
-  opacity: 0;
-  color: var(--m-ink);
-}
-.handoff-menu label:has(:checked) .glyph {
-  opacity: 1;
 }
 
 /* -------------------------------------------------------------------------------- the plan */
 
-.card-stage > .scene {
+.planned > .sheet:first-of-type,
+.limit > .sheet:first-of-type,
+.routing > .sheet:first-of-type,
+.report > .sheet:first-of-type {
   display: grid;
-  grid-template-columns: minmax(0, max-content);
-  place-content: center;
-  gap: 14px;
-  padding: 24px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.plan-sheet,
-.report-card,
-.limit-accounts {
-  box-sizing: border-box;
-  width: 380px;
-  max-width: 100%;
-  padding: 18px 20px 20px;
-  border-radius: 16px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-}
-.plan-head,
-.report-head {
+.planned-end {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  font-weight: 500;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 80px;
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--m-line);
 }
-.plan-sheet ol {
-  margin: 12px 0 16px;
-  padding: 0 0 0 20px;
-  color: var(--m-fg-2);
-  font-size: 13.5px;
-  line-height: 26px;
+.planned-end > [data-gone] {
+  opacity: 0;
 }
-.plan-sheet ol ::marker {
-  color: var(--m-fg-3);
-}
-.plan-sheet .ui-pill {
-  width: 100%;
-}
-.plan-build {
-  display: grid;
-  grid-template-columns: 22px auto 1fr;
+.planned-built {
+  position: absolute;
+  inset: 0 var(--pad);
+  display: flex;
   align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 18px;
-  border-radius: 23px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
+  gap: 20px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.planned-built > .ui-meter {
+  flex: 1;
+}
+.sheet .ui-meter {
+  height: 8px;
+  border-radius: 4px;
+}
+.roles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+}
+.roles > p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-radius: 10px;
+}
+.roles > p[data-chosen] {
+  background: var(--m-selected);
 }
 
 /* ------------------------------------------------------------------------------- the limit */
 
 .limit-accounts {
   display: grid;
-  gap: 6px;
-  padding: 8px;
+  align-content: center;
+  gap: 4px;
+  padding: 0 10px;
 }
-.limit-accounts p {
+.limit-accounts > p {
   display: grid;
-  grid-template-columns: 22px 1fr auto;
-  align-items: center;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
   gap: 8px 12px;
-  padding: 14px 16px 16px;
-  border-radius: 11px;
+  padding: 14px 14px 16px;
+  border-radius: 10px;
+  color: var(--m-fg-2);
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.limit-accounts p[data-chosen] {
-  background: var(--m-selected);
+.limit-accounts b {
+  color: var(--m-ink);
+  font-size: 16px;
   font-weight: 500;
+}
+.limit-accounts > p[data-chosen] {
+  background: var(--m-selected);
 }
 .limit-accounts .ui-meter {
   grid-column: 1 / -1;
 }
-.limit-used {
+.limit-card {
+  padding: 18px var(--pad) 22px;
+  border-top: 1px solid var(--m-line);
   color: var(--m-fg-2);
-  font-variant-numeric: tabular-nums;
 }
-.limit-said,
-.pair-said {
+.limit-card > p:first-child {
+  color: var(--m-ink);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: var(--s-heavy);
+}
+.limit-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.limit-held,
+.board-said {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--m-fg-2);
-}
-.ui :is(.limit-said, .pair-said, .told-back) .glyph {
-  color: var(--m-green);
+  gap: 16px;
+  padding: 0 var(--pad);
 }
 
 /* ------------------------------------------------------------------------------- the board */
 
 .board {
-  --lane-gap: 14px;
-  --row: 92px;
-  overflow: clip;
-  height: 660px;
-  padding: 56px 64px 0;
+  --lane-gap: 12px;
+  --row: 100px;
+  grid-template-rows: 72px minmax(0, 1fr) 88px;
 }
 .board-goal {
-  position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 68px;
-  padding: 0 18px 0 24px;
-  border-radius: 34px;
-  background: var(--m-raised);
-  box-shadow: var(--m-float);
-  font-size: 18px;
-  line-height: 26px;
+  padding: 0 16px 0 var(--pad);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
 }
 .board-goal p {
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 26px;
+  height: 24px;
 }
 .board-goal .app-hint {
   position: absolute;
+  font-weight: 400;
 }
 /* The goal stays to be read, over the tasks it became. */
-.board .app-typed {
+.board .app-typed[data-on] {
   opacity: 1;
-}
-.board-goal .ui-pill {
-  height: 40px;
-  padding: 0 22px;
-  border-radius: 20px;
-  font-size: 14px;
-}
-.board-said {
-  margin: 18px 0 24px;
-  min-height: 20px;
-  color: var(--m-fg-2);
-  font-size: 14px;
-  text-align: center;
 }
 .board-lanes {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
   gap: var(--lane-gap);
-  height: 516px;
-  overflow: clip;
 }
-/* A lane has no end: its ground goes over into the stage's. */
 .board-lanes > p {
   display: flex;
   gap: 8px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: var(--s-step);
-  font-weight: 500;
+  padding: 4px 4px 0;
+  font-weight: var(--s-heavy);
 }
 .board-lanes > p > span {
-  color: var(--m-fg-3);
+  color: var(--m-fg-2);
   font-weight: 400;
 }
 .board-task {
   --wide: calc((100% - 3 * var(--lane-gap)) / 4);
-  isolation: isolate;
+  --fall: var(--row);
   position: absolute;
-  top: 44px;
+  top: 38px;
   left: 0;
   display: flex;
   flex-direction: column;
@@ -396,109 +526,115 @@
   box-sizing: border-box;
   width: var(--wide);
   height: calc(var(--row) - 8px);
-  padding: 0 8px;
-  translate: calc(var(--lane) * (100% + var(--lane-gap))) calc(var(--slot) * var(--row));
-}
-.board-task::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 8px;
+  padding: 12px;
   border-radius: 12px;
   background: var(--m-raised);
   box-shadow: var(--m-pop);
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 500;
+  translate: calc(var(--lane) * (100% + var(--lane-gap))) calc(var(--slot) * var(--fall));
+}
+/* All of them in one lane lie over one another, each with its first line to be read. */
+.board-lanes[data-step="0"] > .board-task {
+  --fall: 44px;
 }
 .board-task > p {
-  padding: 12px 14px 0;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .board-task .board-who {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 18px;
-  padding: 0 14px 12px;
+  height: 22px;
 }
 .board-lane {
   display: none;
-  color: var(--m-fg-3);
-  font-size: 12px;
+  color: var(--m-fg-2);
+  font-size: 13px;
+  font-weight: 400;
 }
-.board-who .glyph {
+.board-who .tick {
+  width: 22px;
+  height: 22px;
   margin-left: auto;
 }
-.ui .board-who .glyph {
-  color: var(--m-green);
+.board-said .ui-pill {
+  margin-left: auto;
 }
 
 /* ------------------------------------------------------------------- routes and the report */
 
-.card-stage > .routing {
-  place-content: center stretch;
-  gap: 0;
-  padding: 24px clamp(20px, 7%, 56px);
+.routing-who {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  text-align: right;
 }
-.routing > p:not(.sr-only) {
+.routing-mode {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 58px;
-  border-bottom: 1px solid var(--m-line);
+  gap: 16px;
+  padding: 0 20px 0 var(--pad);
+}
+/* A track and a capsule in it, as solid as they are in the app. */
+.modes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 44px;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: 22px;
+  background: var(--s-stage);
+}
+.modes > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.modes > i {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / 3);
+  border-radius: 18px;
+  background: var(--m-raised);
+  box-shadow: 0 1px 3px rgb(var(--m-k) / 0.16);
+  translate: calc(var(--at) * 100%) 0;
+}
+.rows > li > .state {
+  flex: none;
+  color: var(--m-fg-2);
   font-size: 14px;
 }
-.routing > p:last-of-type {
-  border-bottom: 0;
-}
-.routing-who {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.rows > li[data-missing] > .state {
+  color: var(--m-amber);
   font-weight: 500;
 }
-.routing-why {
-  width: 78px;
-  color: var(--m-fg-3);
-  font-size: 12px;
-  font-weight: 400;
-  text-align: right;
+.rows > li[data-missing] > .tick {
+  box-shadow: inset 0 0 0 2px var(--m-amber);
 }
-.report-line {
+.report-reply {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--m-fg-2);
-  font-size: 13.5px;
-  line-height: 30px;
+  padding: 0 20px 0 var(--pad);
 }
-.report-head {
-  margin-bottom: 10px;
-}
-.report-line i {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--m-amber);
-}
-.report-line i[data-done] {
-  background: var(--s-green-bg);
-  box-shadow: none;
-}
-.ui .report-line .glyph {
-  width: 12px;
-  color: var(--m-green);
-}
-.report-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-.report-actions .ui-pill {
+.report-reply .app-field {
   flex: 1;
-  padding: 0 8px;
+  min-width: 0;
+  font-size: 15px;
+}
+.report-reply .app-send {
+  width: 40px;
+  height: 40px;
+  margin-left: 0;
 }
 
 /* ------------------------------------------------------------------------------ the answer */
@@ -730,194 +866,9 @@ button.ui-pill,
   color: var(--m-ink);
 }
 
-/* ----------------------------------------------------------------------------- in the dark */
-
-/* Three keys, each its agent's own, and a ghost on top of them that does not look. */
-.keys {
-  display: grid;
-  place-items: end center;
-}
-.keys-pile {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  width: min(100%, 360px);
-}
-.keys-ghost {
-  position: relative;
-  z-index: 1;
-  width: 74px;
-  margin: 0 0 -17px 34px;
-}
-.keys-pile > p {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 64px;
-  padding: 0 20px 0 18px;
-  border-radius: 18px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-  font-size: 15px;
-}
-.keys-dots {
-  display: flex;
-  gap: 5px;
-  margin-left: auto;
-}
-.keys-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--m-fg-2);
-}
-.ui .keys-pile .glyph {
-  width: 18px;
-  height: 18px;
-  color: var(--m-mark);
-}
-
-/* The next request, and what became of the two before it. */
-.gate {
-  display: grid;
-  place-items: end center;
-}
-.gate-in {
-  display: grid;
-  gap: 8px;
-  width: min(100%, 360px);
-}
-.gate .answer-ask {
-  gap: 12px;
-  margin-bottom: 8px;
-  padding: 18px;
-}
-.gate-command {
-  overflow: hidden;
-}
-.gate-command > span {
-  display: block;
-}
-.gate-said {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: 14px;
-  background: var(--m-surface);
-  box-shadow: 0 0 0 1px var(--m-ring);
-}
-.gate-said > span:last-child {
-  margin-left: auto;
-  color: var(--m-fg-3);
-}
-.ui .gate-said .glyph {
-  color: var(--m-red);
-}
-.ui .gate-said[data-ran] .glyph {
-  color: var(--m-green);
-}
-
-/*
- * The same lines twice, at the same places: plain, and over them, in the relay's window, sealed.
- * Set in the mono so that every letter lies over its own.
- */
-.sealed {
-  display: grid;
-  align-content: end;
-  gap: 18px;
-}
-.sealed-way {
-  --relay: 34%;
-  position: relative;
-  container-type: inline-size;
-  height: 252px;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
-  mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
-}
-.sealed-lines {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  align-content: space-evenly;
-  color: var(--m-ink);
-  font-family: var(--g-mono);
-  font-size: 15px;
-  font-variant-ligatures: none;
-  line-height: 24px;
-}
-.sealed-lines p {
-  display: flex;
-  width: max-content;
-  white-space: pre;
-}
-.sealed-lines span {
-  padding-right: 72px;
-}
-.sealed-relay {
-  position: absolute;
-  inset: 0 var(--relay);
-  overflow: hidden;
-  border-radius: 20px;
-  background: var(--m-raised);
-  box-shadow: 0 0 0 1px var(--m-rim-strong);
-}
-.sealed-relay .sealed-lines {
-  right: auto;
-  left: -34cqw;
-  width: 100cqw;
-  color: var(--m-mark);
-}
-.sealed-names {
-  display: grid;
-  grid-template-columns: 34fr 32fr 34fr;
-  color: var(--m-fg-3);
-}
-.sealed-names > span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.sealed-names > span:first-child {
-  justify-content: flex-start;
-}
-.sealed-names > span:last-child {
-  justify-content: flex-end;
-}
-
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
-  .sealed-lines p {
-    animation: sealed-by calc(26s + var(--i) * 5s) linear calc(var(--i) * -9s) infinite;
-  }
-  :is([data-off], [data-hidden]) .sealed-lines p {
-    animation-play-state: paused;
-  }
-  .keys[data-started] .keys-dots i {
-    transition:
-      opacity var(--d-fast) var(--s-swift) calc(var(--i) * 44ms),
-      scale var(--d-press) var(--s-spring) calc(var(--i) * 44ms);
-  }
-  .keys[data-started] p:not([data-kept]) .keys-dots i {
-    opacity: 0;
-    scale: 0;
-  }
-  .keys-pile .glyph {
-    transition:
-      rotate var(--d-slow) var(--s-spring),
-      opacity var(--d-fast) var(--s-swift);
-  }
-  .keys[data-started] p:not([data-kept]) .glyph {
-    opacity: 0.35;
-    rotate: -90deg;
-  }
-  .gate[data-started] .gate-command > span {
-    animation: gate-next var(--d-soft) var(--s-expo) backwards;
-  }
   .hand {
     transition:
       translate 640ms var(--s-glide),
@@ -934,13 +885,44 @@ button.ui-pill,
     scale: 0.97;
   }
   .ui-pill,
-  .handoff-menu label {
+  .app-send {
     transition:
       scale var(--d-press) var(--s-press),
-      background-color var(--d-fast) var(--s-swift);
+      opacity var(--d-fast) var(--s-swift),
+      background-color var(--d-fast) var(--s-swift),
+      color var(--d-fast) var(--s-swift);
   }
-  .handoff-menu .glyph {
-    transition: opacity var(--d-fast) var(--s-swift);
+  /* What is on the sheets of a scene that was just chosen comes to them; the sheets stay. */
+  .chapter-scene[data-on] :is(.sheet, .board-lanes) > :not(.board-task) {
+    animation: come var(--d-soft) var(--s-expo) backwards;
+  }
+  .dock label,
+  .roles > p,
+  .limit-accounts > p {
+    transition: background-color var(--d-base) var(--s-swift);
+  }
+  .dock .g-agent-mark {
+    transition: scale var(--d-slow) var(--s-spring);
+  }
+  .dock :checked + .g-agent-mark {
+    scale: 1.12;
+  }
+  .tick::before {
+    transition: scale var(--d-soft) var(--s-spring);
+  }
+  .tick .glyph {
+    transition: opacity var(--d-fast) var(--s-swift) 120ms;
+  }
+  .modes > i {
+    transition: translate var(--d-rail) var(--s-glide);
+  }
+  /* Words that take the place of others: those are gone, and these come. */
+  .sheet-head > span:last-child,
+  .rows > li > .state,
+  .board-said b,
+  .limit-held .duo > span,
+  .routing-who[data-swapped] {
+    animation: come var(--d-soft) var(--s-expo) backwards;
   }
   .handoff-strip {
     transition:
@@ -957,7 +939,7 @@ button.ui-pill,
   html.js .board:not([data-started]) .board-task,
   .board .board-task:not([data-dealt]) {
     opacity: 0;
-    translate: calc(1.5 * (100% + var(--lane-gap))) -90px;
+    translate: calc(1.5 * (100% + var(--lane-gap))) -110px;
     scale: 0.86;
   }
   .board-task {
@@ -981,10 +963,6 @@ button.ui-pill,
   html.js .board:not([data-started]) .app-hint {
     opacity: 1;
   }
-  .board-said > span {
-    display: inline-block;
-    animation: note-in var(--d-soft) var(--s-expo);
-  }
   .answer-ask {
     transition:
       opacity var(--d-base) var(--s-swift),
@@ -996,6 +974,12 @@ button.ui-pill,
   }
   .pair-code[data-scan] i {
     animation: pair-scan 1200ms var(--s-swift) both;
+  }
+}
+@keyframes come {
+  from {
+    opacity: 0;
+    translate: 0 10px;
   }
 }
 @keyframes pair-scan {
@@ -1015,124 +999,30 @@ button.ui-pill,
 /* ------------------------------------------------------------------------- narrower windows */
 
 @media (max-width: 1179px) {
-  .handoff {
-    grid-template-columns: minmax(0, 1fr) 232px;
-    gap: 20px;
-    padding-inline: 32px;
-  }
-  .board {
-    padding-inline: 28px;
-  }
   .answer .answer-pane {
     right: 22%;
     left: 4%;
   }
 }
 @media (max-width: 899px) {
-  .handoff {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    height: 780px;
-    padding: 20px;
-  }
-  .handoff-menu {
-    grid-template-columns: repeat(5, auto);
-  }
-  .handoff-menu label {
-    grid-template-columns: 24px 1fr;
-    gap: 10px;
-    white-space: nowrap;
-  }
-  .handoff-menu label svg:not(.glyph) {
-    width: 24px;
-    height: 24px;
-  }
-  .handoff-menu .glyph {
-    display: none;
-  }
-  .board {
-    --row: 112px;
-    height: 700px;
-  }
-  .board-lanes {
-    height: 556px;
-  }
   .answer .answer-pane {
     right: 14%;
   }
 }
 @media (max-width: 767px) {
-  .handoff {
-    height: 760px;
-    padding: 12px 12px 16px;
-  }
-  .handoff-menu {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 4px;
-    padding: 6px;
-  }
-  .handoff-menu label {
-    grid-column: span 2;
-    justify-content: center;
-    padding: 0 8px;
-  }
-  .handoff-menu label:first-child,
-  .handoff-menu label:nth-child(2) {
-    grid-column: span 3;
-  }
-  .handoff-menu label {
-    height: 46px;
-    font-size: 14px;
-  }
-  .handoff-strip-end,
-  .handoff-strip > span:last-child {
-    display: none;
-  }
-  .scene .app-turn .app-asked,
-  .scene .app-turn .app-answer {
-    font-size: 14px;
-    line-height: 21px;
-  }
-
   /* On a phone the lanes stand in one: a task says which it is in. */
-  .board {
-    height: auto;
-    padding: 24px 14px 20px;
-  }
-  .board-goal {
-    height: auto;
-    min-height: 92px;
-    padding: 14px 14px 14px 18px;
-    border-radius: 22px;
-    font-size: 16px;
-    line-height: 24px;
-  }
-  .board-goal p {
-    height: 48px;
-  }
-  .board-goal .app-typed {
-    white-space: normal;
-  }
   .board-lanes > p {
     display: none;
   }
   .board-lanes {
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    height: auto;
-    overflow: visible;
   }
   .board-task {
     position: relative;
     top: auto;
     width: auto;
-    height: 88px;
-    padding: 0;
     translate: none;
-  }
-  .board-task::before {
-    inset: 0;
   }
   .board-lane {
     display: inline;
@@ -1160,60 +1050,5 @@ button.ui-pill,
     bottom: -60px;
     height: 536px;
     translate: 50% 0;
-  }
-  .plan-sheet,
-  .report-card,
-  .limit-accounts {
-    width: 310px;
-  }
-  /* The rows end over the button that plays them again, and leave out why. */
-  .card-stage > .routing {
-    align-content: start;
-    padding-top: 16px;
-  }
-  .routing > p:not(.sr-only) {
-    height: 54px;
-  }
-  .routing-why {
-    display: none;
-  }
-}
-/* The smallest phones: the same card, with less room round it and in it. */
-@media (max-width: 374px) {
-  .card-stage > .scene {
-    gap: 10px;
-    padding: 12px;
-  }
-  .plan-sheet,
-  .report-card {
-    padding: 14px;
-  }
-  .plan-sheet ol,
-  .report-line {
-    font-size: 12.5px;
-    line-height: 24px;
-  }
-  .plan-sheet .ui-pill,
-  .report-actions .ui-pill {
-    font-size: 12px;
-  }
-  .plan-sheet .ui-pill,
-  .report-actions .ui-pill {
-    padding: 0 4px;
-  }
-  .report-actions {
-    gap: 6px;
-  }
-}
-/* From the phone on the left to the computer on the right. */
-@keyframes sealed-by {
-  from {
-    transform: translateX(-50%);
-  }
-}
-@keyframes gate-next {
-  from {
-    opacity: 0;
-    transform: translateY(100%);
   }
 }

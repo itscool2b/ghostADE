@@ -1,1 +1,207 @@
-/* What plays on the privacy part's stages (home/Night.tsx), at the desktop's own measures. */
+/*
+ * What plays on the privacy part's stages (home/Night.tsx), at the desktop's own measures: three
+ * sheets of three rows. A row begins with a tile and what it is; its secret is at its other end.
+ */
+.night-sheet {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(3, var(--row));
+  height: 100%;
+  overflow: clip;
+  border-radius: 16px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+}
+.night-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: var(--row);
+  padding: 0 20px 0 18px;
+}
+.night-sheet > * + * {
+  border-top: 1px solid var(--m-line);
+}
+.night-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: var(--s-stage);
+}
+.ui .night-tile .glyph {
+  width: 18px;
+  height: 18px;
+  color: var(--m-ink);
+}
+.night-name {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.night-lines {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.night-lines .night-name {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* One line under another, let down by one at a time. What is let go of is clipped by its window. */
+.belt {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  translate: 0 calc(var(--at) * var(--line));
+}
+.belt > * {
+  display: block;
+  flex: none;
+  height: var(--line);
+}
+
+/* Three keys, each its agent's own, and a ghost on top of them that does not look. */
+.keys-ghost {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% - var(--edge) - 11px);
+  left: calc(var(--edge) + 14px);
+  width: 76px;
+}
+.keys-dots {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+.keys-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--m-ink);
+}
+.ui .keys .glyph,
+.ui.keys .glyph {
+  width: 20px;
+  height: 20px;
+  color: var(--m-mark);
+}
+
+/* The next request, and under it what became of the one before. */
+.gate-command {
+  --line: 22px;
+  position: relative;
+  height: 22px;
+  overflow: clip;
+}
+.gate-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px 12px;
+}
+.night-sheet > .gate-answers {
+  border-top: 0;
+}
+.gate-answers .ui-pill {
+  height: 40px;
+  border-radius: 20px;
+  font-size: 15px;
+}
+.gate-over {
+  --line: var(--row);
+  position: relative;
+  overflow: clip;
+}
+.gate-said .night-tile {
+  background: var(--m-red);
+}
+.gate-said[data-ran] .night-tile {
+  background: var(--m-green);
+}
+.ui .gate-said .glyph {
+  color: var(--m-on-ink);
+  stroke-width: 1.75;
+}
+.gate-said .night-lines > .mono {
+  font-weight: 500;
+}
+.gate-said .night-lines > :last-child {
+  color: var(--m-fg-2);
+}
+
+/*
+ * The same belt twice, at the same place: in plain letters down the whole sheet, and over it, where
+ * the relay is, sealed. Set in the mono so that every letter lies over its own.
+ */
+.relay-lane {
+  --line: var(--row);
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  width: 132px;
+  height: 100%;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: var(--row);
+  text-align: right;
+  white-space: pre;
+}
+.night-sheet > .relay-lane {
+  border-top: 0;
+}
+.relay-between {
+  position: relative;
+  z-index: 1;
+  overflow: clip;
+  background: var(--s-stage);
+}
+.ui .relay-between .night-tile {
+  background: var(--m-mark);
+}
+.ui .relay-between .glyph {
+  color: var(--m-on-ink);
+}
+.relay-between .relay-lane {
+  bottom: calc(-1 * var(--row));
+  color: var(--m-blue);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* It is slow to leave and slow to land. From its end to its beginning it goes unseen. */
+  .belt:not([data-at="0"]) {
+    transition: translate 850ms var(--s-draw);
+  }
+  .keys[data-started] .keys-dots i {
+    transition:
+      opacity var(--d-fast) var(--s-swift) calc(var(--i) * 40ms),
+      scale var(--d-press) var(--s-spring) calc(var(--i) * 40ms);
+  }
+  .keys[data-started] .night-row:not([data-kept]) .keys-dots i {
+    opacity: 0;
+    scale: 0;
+  }
+  .keys .night-row > .glyph {
+    transition:
+      rotate var(--d-slow) var(--s-spring),
+      scale var(--d-soft) var(--s-spring),
+      opacity var(--d-fast) var(--s-swift);
+  }
+  .keys[data-started] .night-row:not([data-kept]) > .glyph {
+    opacity: 0;
+    rotate: -90deg;
+    scale: 0.6;
+  }
+}

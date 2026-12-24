@@ -1,11 +1,13 @@
-import { type SyntheticEvent, useRef } from "react";
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
+import { useEffect, useRef, useState } from "react";
 import { AGENT_NAMES } from "../agents";
+import { useReducedMotion } from "../motion";
 import { FREE_FOR_NOW } from "../remote-access";
 import { Arrow, Disclosure } from "../ui";
 import { keepSummary } from "./disclosures";
+import { Sitter } from "./Sitter";
 import { AGENTS, SpriteMark } from "./Sprite";
 import { PLANS } from "./Subscriptions";
-import { hop, Perch, watch } from "./Thread";
 
 const list = (names: readonly string[], last: "and" | "or") =>
   `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1) ?? ""}`;
@@ -16,7 +18,14 @@ const plans = list(
 
 type Question = { question: string; answer: string; agents?: boolean };
 
-const groups: readonly { title: string; questions: Question[] }[] = [
+interface Group {
+  title: string;
+  questions: Question[];
+  /** Where there is more to read about it. */
+  link?: { text: string; href: string };
+}
+
+const groups: readonly Group[] = [
   {
     title: "Getting started",
     questions: [
@@ -64,6 +73,7 @@ const groups: readonly { title: string; questions: Question[] }[] = [
   },
   {
     title: "Privacy and security",
+    link: { text: "Read the privacy notice", href: "/privacy" },
     questions: [
       {
         question: "Does Ghost see my agent logins?",
@@ -84,67 +94,100 @@ const groups: readonly { title: string; questions: Question[] }[] = [
   },
 ];
 
-/** How long the questions are still moving once one has opened and another closed, in ms. */
-const SETTLES = 500;
-/** How long the ghost reads the answer, in seconds. */
+/** How wide a window has room for the ghost beside an answer (faq.css). */
+const BESIDE = "(min-width: 900px)";
+/** How long after a question has opened the ghost comes to it, in ms, and how long it reads, in seconds. */
+const COMES = 180;
 const READS = 1.8;
 
+/** The ghost beside the answer that was asked for. It pops up on the line under it, and reads. */
+function Reader({ open }: { open: boolean }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const ghost = useRef<GhostHandle>(null);
+  useEffect(() => {
+    if (!open) return;
+    void ghost.current?.vanish(true);
+    const timer = setTimeout(() => {
+      const answer = box.current?.closest("details")?.querySelector(".faq-answer > p");
+      void ghost.current?.appear();
+      if (answer) ghost.current?.watch(answer, READS);
+    }, COMES);
+    return () => clearTimeout(timer);
+  }, [open]);
+  return (
+    <span className="faq-reader" ref={box} aria-hidden="true">
+      <Ghost ref={ghost} look />
+    </span>
+  );
+}
+
 export function Faq() {
-  const list = useRef<HTMLDivElement>(null);
-  /** The ghost goes to the question that was opened, wherever that comes to stand, and reads. */
-  const read = (event: SyntheticEvent<HTMLDetailsElement>) => {
-    const item = event.currentTarget;
-    const box = list.current;
-    const perch = box?.querySelector("[data-perch]");
-    if (!item.open || !box || !perch) return;
-    const until = performance.now() + SETTLES;
-    const beside = () => {
-      if (!item.open) return;
-      box.style.setProperty("--at", `${item.offsetTop}px`);
-      if (performance.now() < until) requestAnimationFrame(beside);
-    };
-    beside();
-    hop(perch);
-    watch(item, READS);
+  const reduced = useReducedMotion();
+  /** The question somebody pressed, the one the ghost is at, and all it has been to. */
+  const pressed = useRef<string>(undefined);
+  const [at, setAt] = useState<string>();
+  const [seen, setSeen] = useState<readonly string[]>([]);
+  const turned = (question: string, open: boolean) => {
+    if (!open) {
+      // Another one that opened has the ghost by then, so it does not go back to the title first.
+      setTimeout(() => setAt((was) => (was === question ? undefined : was)), 60);
+      return;
+    }
+    if (pressed.current !== question || reduced || !window.matchMedia(BESIDE).matches) return;
+    pressed.current = undefined;
+    setSeen((was) => (was.includes(question) ? was : [...was, question]));
+    setAt(question);
   };
   return (
     <section className="wrap faq" id="faq" aria-labelledby="faq-title">
-      <div className="faq-heading">
+      <div className="line-head faq-head">
         <h2 id="faq-title" className="title">
           Frequently asked questions
         </h2>
-        <a className="text-link" href="/privacy">
-          Read the privacy notice <Arrow />
-        </a>
+        <Sitter className="line-ghost faq-ghost" away={at !== undefined} />
       </div>
-      <div className="faq-list" ref={list}>
-        <Perch className="faq-ghost" />
-        {groups.map(({ title, questions }, groupIndex) => (
+      <div className="faq-list">
+        {groups.map(({ title, questions, link }, groupIndex) => (
           <div className="faq-group" key={title}>
-            <h3 className="heading">{title}</h3>
-            {questions.map((item, index) => (
-              <Disclosure
-                className="faq-item"
-                name="faq"
-                key={item.question}
-                open={groupIndex === 0 && index === 0}
-                summary={<span className="faq-question">{item.question}</span>}
-                onActivate={keepSummary}
-                onToggle={read}
-              >
-                <div className="faq-answer">
-                  <p>{item.answer}</p>
-                  {/* The answer names every agent; the marks beside it are decorative. */}
-                  {item.agents ? (
-                    <span className="faq-agents" aria-hidden="true">
-                      {AGENTS.map((agent) => (
-                        <SpriteMark key={agent} agent={agent} size={22} />
-                      ))}
-                    </span>
-                  ) : null}
-                </div>
-              </Disclosure>
-            ))}
+            <h3>{title}</h3>
+            <div className="faq-items">
+              {questions.map((item, index) => (
+                <Disclosure
+                  className="faq-item"
+                  name="faq"
+                  key={item.question}
+                  open={groupIndex === 0 && index === 0}
+                  summary={
+                    <>
+                      <span className="faq-question">{item.question}</span>
+                      {seen.includes(item.question) ? <Reader open={at === item.question} /> : null}
+                    </>
+                  }
+                  onActivate={(summary) => {
+                    pressed.current = item.question;
+                    keepSummary(summary);
+                  }}
+                  onToggle={(event) => turned(item.question, event.currentTarget.open)}
+                >
+                  <div className="faq-answer">
+                    <p>{item.answer}</p>
+                    {/* The answer names every agent; the marks beside it are decorative. */}
+                    {item.agents ? (
+                      <span className="faq-agents" aria-hidden="true">
+                        {AGENTS.map((agent) => (
+                          <SpriteMark key={agent} agent={agent} size={24} />
+                        ))}
+                      </span>
+                    ) : null}
+                  </div>
+                </Disclosure>
+              ))}
+            </div>
+            {link ? (
+              <a className="text-link" href={link.href}>
+                {link.text} <Arrow />
+              </a>
+            ) : null}
           </div>
         ))}
       </div>

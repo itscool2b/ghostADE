@@ -1,62 +1,65 @@
 /*
- * The questions (home/Faq.tsx). The ghost stands beside the one that is open, and goes along when
- * another is.
+ * The questions (home/Faq.tsx), as Aside lists them: a statement at the left over plain rows, each
+ * as tall as the next, with a line between. What a few of them are about stands beside them. The
+ * ghost sits at the end of the statement's line, until a question is opened: then it is there.
  */
 .faq {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  column-gap: var(--sp-5);
-  align-items: start;
+  --rule: 1px solid var(--s-line);
   margin-top: var(--s-section);
 }
-.faq-heading {
-  grid-column: 1 / span 5;
-  position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-10));
-}
-.faq-heading .title {
-  max-width: 10ch;
-  margin-bottom: var(--sp-6);
-}
 .faq-list {
-  /* The ghost's lane beside the questions, and how far down it is: the first question. */
-  --lane: 132px;
-  --at: calc(var(--l-6) * var(--t-6) + var(--sp-5) + 1px);
-  position: relative;
-  grid-column: 6 / -1;
+  border-bottom: var(--rule);
+}
+.faq-group {
   display: grid;
-  gap: var(--sp-16);
-  padding-left: var(--lane);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-rows: auto 1fr;
+  column-gap: var(--sp-5);
+  border-top: var(--rule);
 }
-.faq-ghost {
-  position: absolute;
-  top: calc(-1 * var(--sp-2));
-  left: 0;
-  width: 88px;
-  translate: 0 var(--at);
+.faq-items {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
-.faq-group h3 {
-  padding-bottom: var(--sp-5);
-  border-bottom: 1px solid var(--s-line);
+.faq-group > h3 {
+  padding: var(--sp-4) 0;
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-4);
+  font-weight: 400;
+}
+.faq-group > .text-link {
+  justify-self: start;
+  align-self: start;
 }
 .faq-item {
-  border-bottom: 1px solid var(--s-line);
+  position: relative;
+}
+.faq-item + .faq-item {
+  border-top: var(--rule);
 }
 .faq-item > summary {
-  gap: var(--sp-4);
-  padding: var(--sp-5) 0;
-  color: var(--s-soft);
+  gap: var(--sp-6);
+  padding: var(--sp-4) 0;
+  color: var(--s-ink);
   font-size: var(--t-4);
   line-height: var(--l-4);
+  font-weight: 500;
   letter-spacing: var(--s-tracking);
 }
-.faq-item > summary:hover,
-.faq-item[open] > summary {
+.faq-item > summary:hover .faq-question {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.24em;
+}
+.faq-item .disclosure-icon {
   color: var(--s-ink);
 }
-.faq-answer > p {
-  max-width: var(--s-text);
+.faq-answer {
+  max-width: 580px;
   padding-bottom: var(--sp-6);
+}
+.faq-answer > p {
   color: var(--s-soft);
   font-size: var(--t-0);
   line-height: var(--l-0);
@@ -66,34 +69,50 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  padding-bottom: var(--sp-6);
+  padding-top: var(--sp-4);
+}
+/* On the line under the answer, at the other end of it. It folds away with the answer. */
+.faq-reader {
+  position: absolute;
+  right: 0;
+  bottom: calc(-1 * var(--sp-1));
+  z-index: 1;
+  width: 64px;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+}
+.faq-reader > .g-ghost {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.faq-item:not([open]) .faq-reader {
+  display: none;
+  scale: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .faq-item:not([open]) .faq-reader {
+    transition:
+      scale var(--d-fast) var(--s-swift),
+      display var(--d-fast) allow-discrete;
+  }
 }
 
-@media (max-width: 1023px) {
-  .faq {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--sp-12);
+@media (max-width: 899px) {
+  .faq-reader {
+    display: none;
   }
-  .faq-heading {
-    grid-column: 1;
-    position: static;
+}
+/* What a few of them are about stands over them. */
+@media (max-width: 767px) {
+  .faq-group {
+    display: block;
   }
-  .faq-heading .title {
-    max-width: none;
+  .faq-group + .faq-group {
+    margin-top: var(--sp-12);
   }
-  .faq-list {
-    --lane: 0px;
-    grid-column: 1;
-    gap: var(--sp-12);
-  }
-  /* No room beside the questions: it stands at their head, at the end of the line. */
-  .faq-ghost {
-    top: auto;
-    right: var(--sp-5);
-    bottom: 100%;
-    left: auto;
-    width: 76px;
-    margin-bottom: var(--sp-3);
-    translate: none;
+  .faq-group > h3 {
+    border-bottom: var(--rule);
   }
 }
