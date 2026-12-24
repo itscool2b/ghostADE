@@ -5,7 +5,7 @@
  */
 .setup-map {
   position: relative;
-  width: min(100%, 520px);
+  width: min(100%, 400px);
   aspect-ratio: 1;
   margin: 0;
 }

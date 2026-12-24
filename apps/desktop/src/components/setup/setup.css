@@ -217,6 +217,13 @@
   margin-top: var(--g-space-20);
 }
 
+/* Beside the picture its two actions keep to one line: the last is only words, and its empty side may
+   stand in the notice's own. */
+.setup-panel .setup-error .g-actions {
+  gap: var(--g-space-4);
+  margin-right: calc(var(--g-space-12) * -1);
+}
+
 .setup-path {
   color: var(--g-fg-3);
   font-family: var(--g-mono);

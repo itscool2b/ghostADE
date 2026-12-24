@@ -336,7 +336,7 @@ try {
             getComputedStyle(document.querySelector(".new-look-window[data-appearance=dark]"))
               .clipPath,
         ),
-        /^circle\(214px/,
+        /^circle\(194px/,
       );
       await page.screenshot({ path: resolve(out, `${engine}-still.png`) });
       await page.getByTestId("whats-new-done").click();

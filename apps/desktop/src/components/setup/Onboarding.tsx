@@ -584,7 +584,7 @@ export function Onboarding({
     <button
       type={adding ? "submit" : "button"}
       form={adding ? "setup-project-form" : undefined}
-      className={`g-button g-button-36 setup-next ${phoneAction ? "g-button-ghost" : "g-button-primary"}`}
+      className={`g-button setup-next ${phoneAction ? "g-button-ghost" : "g-button-primary"}`}
       disabled={busy || !saved || (adding && !name.trim())}
       onClick={adding ? undefined : advance}
     >
@@ -624,7 +624,7 @@ export function Onboarding({
         <span className="setup-corner">
           {step === "welcome" ? null : (
             <span className="setup-letters" data-letters="">
-              <Wordmark mark={false} size={17} />
+              <Wordmark mark={false} size={15} />
             </span>
           )}
         </span>
@@ -757,7 +757,7 @@ export function Onboarding({
                                     disabled={busy}
                                     onClick={() => setLinking(bot.id)}
                                   >
-                                    <BotMark bot={bot.id} size={36} />
+                                    <BotMark bot={bot.id} size={28} />
                                     <span>
                                       <strong>{bot.name}</strong>
                                       {linked || bot.maker !== bot.name ? (

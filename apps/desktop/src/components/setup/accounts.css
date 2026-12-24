@@ -3,6 +3,10 @@
  * hairline, the main account first (the name 14/20 fg-1, what it is 12/16 fg-3, Use or Remove at
  * the right edge), then Add account and its one line, on the 4px grid.
  */
+.agent-accounts {
+  container: accounts / inline-size;
+}
+
 .agent-accounts-title {
   margin: 0;
   padding: var(--g-space-12) 0 var(--g-space-8);
@@ -187,14 +191,14 @@
 }
 
 /* No room for the three beside each other: the share goes under its bar, as in the message box. */
-@container agents (width < 420px) {
+@container accounts (width < 420px) {
   .agent-accounts .account-usage {
     grid-template-columns: minmax(80px, max-content) minmax(48px, 1fr);
   }
 
   .agent-accounts .account-usage-value {
     grid-column: 1 / -1;
-    margin-top: calc(var(--g-space-2) * -1);
+    margin: calc(var(--g-space-2) * -1) 0 var(--g-space-4);
     white-space: normal;
   }
 }

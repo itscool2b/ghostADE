@@ -39,11 +39,11 @@ const perchOf = (layer: HTMLElement): FlightPose | null => {
   return node && node.offsetWidth > 0 ? perchIn(layer, node) : null;
 };
 
-/** The middle of what the window shows, and as large as it has room for. */
+/** The middle of what the window shows, a little larger than its place in the greeting. */
 const middleOf = (layer: HTMLElement): FlightPose => ({
   x: layer.clientWidth / 2,
   y: layer.scrollTop + layer.clientHeight * 0.47,
-  size: Math.max(140, Math.min(220, layer.clientWidth * 0.2, layer.clientHeight * 0.3)),
+  size: Math.max(84, Math.min(120, layer.clientWidth * 0.1, layer.clientHeight * 0.15)),
 });
 
 /**

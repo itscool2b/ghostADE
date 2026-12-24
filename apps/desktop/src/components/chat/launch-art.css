@@ -21,9 +21,9 @@
   --drawn-after: var(--g-dur-flight);
 }
 
-/* A quarter of the pane's width, never past a third of its height. */
+/* Small in a quiet room: an eighth of the pane's width, never past a fifth of its height. */
 .launch-art-ghost {
-  width: min(26cqw, 240px, 38cqh);
+  width: min(13cqw, 120px, 19cqh);
   view-transition-name: ghost-mark;
 }
 
@@ -35,4 +35,10 @@
 ::view-transition-group(ghost-mark) {
   animation-duration: var(--g-dur-flight);
   animation-timing-function: var(--g-ease-glide);
+}
+
+/* And quick: it may leave in the middle of a twirl, when the two are not the same shape. */
+::view-transition-old(ghost-mark),
+::view-transition-new(ghost-mark) {
+  animation-duration: var(--g-dur-fast);
 }

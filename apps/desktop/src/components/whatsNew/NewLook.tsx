@@ -13,7 +13,7 @@ import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
 import "./new-look.css";
 
 /** Where the night comes from, in the drawn window's px: under the ghost that brings it. */
-const NIGHT = { x: 322, y: -30 };
+const NIGHT = { x: 292, y: -26 };
 
 /**
  * The picture of Ghost's look at the head of the card that brings it, the website's opening in
@@ -48,7 +48,7 @@ export function NewLookPicture({ turned }: { readonly turned: boolean }) {
   );
 }
 
-/** A chat of the app at its own sizes, in Ghost's own colours whatever theme the page wears. */
+/** A chat of the app, a step under its own sizes, in Ghost's own colours whatever the page wears. */
 function DrawnWindow({ appearance }: { readonly appearance: "light" | "dark" }) {
   return (
     <span
@@ -58,15 +58,15 @@ function DrawnWindow({ appearance }: { readonly appearance: "light" | "dark" }) 
     >
       <span className="new-look-side">
         <span className="new-look-create">
-          <SquarePen size={14} />
+          <SquarePen size={12} />
           New chat
         </span>
         <span className="new-look-row">
-          <Search size={14} />
+          <Search size={12} />
           Search
         </span>
         <span className="new-look-row">
-          <FolderOpen size={14} />
+          <FolderOpen size={12} />
           storefront
         </span>
         <span className="new-look-row" data-chat="" data-on="">
@@ -80,16 +80,16 @@ function DrawnWindow({ appearance }: { readonly appearance: "light" | "dark" }) 
         <span className="new-look-said">Why is the total a cent off?</span>
         <span className="new-look-answer">Each line was rounded before tax.</span>
         <span className="new-look-step">
-          <FilePen size={14} />
+          <FilePen size={12} />
           Edited <span>checkout.ts</span>
           <span data-part="add">+4</span>
           <span data-part="del">-2</span>
         </span>
         <span className="new-look-box">
-          <AgentMark agent="claude-code" size={16} />
+          <AgentMark agent="claude-code" size={14} />
           Message Claude Code
           <span className="new-look-send">
-            <ArrowUp size={14} strokeWidth={2.25} />
+            <ArrowUp size={12} strokeWidth={2.25} />
           </span>
         </span>
       </span>

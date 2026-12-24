@@ -30,40 +30,40 @@
 /* ---------------------------------------------------------------------------- hero */
 
 /*
- * The ghost, alive, over one line in two tones, and the card 32px under them (owner, 26 November
- * 2026: "wayyyy sexier, wayyyy sleeker"). No sentence under the line: the box's own words say what
- * to do.
+ * The ghost, alive, over one line in two tones, and the card 24px under them (owner, 26 November
+ * 2026: "wayyyy sexier, wayyyy sleeker"; 24 December 2026: "i hate hwo eveything is so big"). No
+ * sentence under the line: the box's own words say what to do.
  */
 .new-chat-hero {
   --new-chat-word-step: calc(var(--g-dur-flight) / 12);
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: var(--g-space-32);
+  margin-bottom: var(--g-space-24);
   text-align: center;
 }
 
 /*
- * 56px across. Leaving the start screen it flies here from the middle of the pane, where the webview
+ * 44px across. Leaving the start screen it flies here from the middle of the pane, where the webview
  * can carry it: the two ghosts share one view-transition name (ChatsScreen.tsx).
  */
 .new-chat-ghost {
-  width: 56px;
-  margin-bottom: var(--g-space-16);
+  width: 44px;
+  margin-bottom: var(--g-space-12);
   view-transition-name: ghost-mark;
 }
 
-/* One line at display size: "New chat" in ink, where it starts in grey. */
-/* The line that opens the screen is a statement (.g-statement's own type). */
+/* One line at display size, in a statement's cut and weight: "New chat" in ink, where it starts in
+   grey. */
 .new-chat-title {
   margin: 0;
   color: var(--g-fg-1);
   font-family: var(--g-display);
-  font-size: var(--g-text-statement);
-  line-height: var(--g-leading-statement);
+  font-size: var(--g-text-display);
+  line-height: var(--g-leading-display);
   font-weight: var(--g-weight-statement);
   font-variation-settings: var(--g-cut-statement);
-  letter-spacing: var(--g-tracking-statement);
+  letter-spacing: var(--g-tracking-display);
   text-wrap: balance;
 }
 

@@ -66,7 +66,7 @@
 .setup-step {
   display: grid;
   gap: var(--g-space-6);
-  width: 92px;
+  width: 76px;
   padding: var(--g-space-4) 0 var(--g-space-2);
   border: 0;
   border-radius: var(--g-radius-6);
@@ -133,22 +133,21 @@
 
 /* -------------------------------------------------------------- a step's page */
 
-/* The words on the left and the picture on the right, both the same height on every step, so the
-   heading and the button that goes on never move. */
+/* The words on the left, no wider than their rows need, and the picture on the right. Both are the
+   same height on every step, so the heading and the button that goes on never move. */
 .setup-column {
-  --setup-height: clamp(456px, calc(100dvh - var(--setup-top) - var(--g-space-64)), 600px);
+  --setup-height: clamp(456px, calc(100dvh - var(--setup-top) - var(--g-space-64)), 520px);
   position: relative;
   z-index: 1;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: var(--g-space-64);
-  width: min(1120px, calc(100% - var(--g-space-64)));
+  grid-template-columns: minmax(0, 400px) minmax(0, 440px);
+  gap: var(--g-space-48);
+  justify-content: center;
+  width: min(888px, calc(100% - var(--g-space-64)));
   height: var(--setup-height);
-  margin: max(
-      calc(var(--setup-top) + var(--g-space-16)),
-      calc((100dvh + var(--setup-top) - var(--setup-height)) / 2)
-    )
+  /* In the middle of the window, and always clear of the row at its top. */
+  margin: max(calc(var(--setup-top) + var(--g-space-16)), calc((100dvh - var(--setup-height)) / 2))
     auto var(--g-space-24);
 }
 
@@ -157,15 +156,16 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding-block: var(--g-space-24);
+  padding-block: var(--g-space-12);
 }
 
 .setup-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  margin-inline: calc(-1 * var(--g-space-8));
-  padding: var(--g-space-4) var(--g-space-8);
+  /* Room at its sides for the pill of Refresh, whose words end where the column does, and its ring. */
+  margin-inline: calc(-1 * var(--g-space-16));
+  padding: var(--g-space-4) var(--g-space-16);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
   overscroll-behavior: contain;
@@ -180,7 +180,7 @@
   min-height: 0;
   place-items: center;
   overflow: clip;
-  border-radius: var(--g-radius-22);
+  border-radius: var(--g-radius-18);
   background-color: var(--setup-stage);
   animation: setup-card-in var(--g-dur-land) var(--g-ease-expo) backwards;
 }
@@ -190,8 +190,10 @@
 }
 
 .onboarding .setup-heading {
-  margin-bottom: var(--g-space-8);
-  font-weight: var(--g-weight-semibold);
+  margin-bottom: var(--g-space-4);
+  font-size: var(--g-text-display);
+  line-height: var(--g-leading-display);
+  letter-spacing: var(--g-tracking-display);
   overflow-wrap: anywhere;
 }
 
@@ -205,10 +207,10 @@
 }
 
 .setup-lead {
-  margin: 0 0 var(--g-space-24);
+  margin: 0 0 var(--g-space-20);
   color: var(--g-fg-2);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
   text-wrap: pretty;
 }
 
@@ -264,18 +266,23 @@
 
 /* -------------------------------------------------------------- the first page */
 
+/* The largest thing in it is the name, and it is one size in every window: a calm group in the middle
+   and room round it, on a laptop as on a wall. */
 .setup-welcome {
-  --g-text-hello: clamp(40px, min(5.2vw, 8.6vh), 72px);
-  --g-leading-hello: 1.04;
+  --g-text-hello: 34px;
+  --g-leading-hello: 36px;
   /* The ghost's own head room: it nods, hops and cheers under the greeting, never into it. */
   --setup-hello-gap: 0.22em;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  width: min(880px, calc(100% - var(--g-space-64)));
+  box-sizing: border-box;
+  width: min(560px, calc(100% - var(--g-space-64)));
   height: auto;
-  min-height: calc(100dvh - var(--setup-top) - var(--g-space-24));
-  margin: var(--setup-top) auto var(--g-space-24);
+  min-height: calc(100dvh - 2 * var(--setup-top));
+  /* The room under it is the height above already; a second one would only make a full page scroll. */
+  margin: var(--setup-top) auto 0;
+  padding-block: var(--g-space-16);
 }
 
 .setup-welcome > .setup-content {
@@ -289,7 +296,7 @@
   display: grid;
   justify-items: center;
   gap: var(--setup-hello-gap);
-  margin-bottom: var(--g-space-20);
+  margin-bottom: var(--g-space-16);
   font-size: var(--g-text-hello);
   line-height: var(--g-leading-hello);
   letter-spacing: var(--g-tracking-statement-lg);
@@ -313,19 +320,13 @@
 }
 
 .setup-welcome .setup-lead {
-  max-width: 54ch;
-  margin-bottom: var(--g-space-32);
-  font-size: var(--g-text-prose);
-  line-height: var(--g-leading-prose);
+  max-width: 400px;
+  margin-bottom: var(--g-space-24);
   text-wrap: balance;
 }
 
 .setup-looks {
-  width: min(624px, 100%);
-}
-
-.setup-looks .appearance-modes {
-  gap: var(--g-space-16);
+  width: min(496px, 100%);
 }
 
 .setup-looks .g-choice-name {
@@ -334,7 +335,7 @@
 
 .setup-welcome .setup-navigation {
   justify-content: center;
-  margin-top: var(--g-space-32);
+  margin-top: var(--g-space-24);
 }
 
 .setup-welcome .setup-next {
@@ -444,20 +445,21 @@
   animation: setup-land var(--g-dur-arrive) var(--g-ease-expo) backwards;
 }
 
+/* The words under the greeting let the ghost pass over their place first. */
 .onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-lead {
-  animation-delay: calc(var(--setup-beat) * 2);
+  animation-delay: calc(var(--setup-beat) * 4);
 }
 
 .onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-looks {
-  animation-delay: calc(var(--setup-beat) * 3);
-}
-
-.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-navigation {
   animation-delay: calc(var(--setup-beat) * 5);
 }
 
-.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-legal {
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-navigation {
   animation-delay: calc(var(--setup-beat) * 6);
+}
+
+.onboarding:not([data-cinematic]) .setup-welcome .setup-content > .setup-legal {
+  animation-delay: calc(var(--setup-beat) * 7);
 }
 
 .setup-hello .setup-letters {
@@ -527,8 +529,9 @@
   margin: 0;
 }
 
-.setup-bots .remote-bot-pick {
-  position: relative;
+/* As high as its neighbour, whether or not its maker is named. */
+.setup-bots > li {
+  display: grid;
 }
 
 .setup-bot-linked {
@@ -550,7 +553,7 @@
 }
 
 .setup-content[data-page="project"] > .setup-folder {
-  flex: 0 1 220px;
+  flex: 0 1 180px;
   flex-direction: column;
   justify-content: center;
   text-align: center;
@@ -628,36 +631,10 @@ body:has(> .ghost-left) .chat-sidebar-footer-logo {
 
 /* ------------------------------------------------------------------ smaller windows */
 
-@media (max-width: 1100px), (max-height: 700px) {
-  .setup-column {
-    gap: var(--g-space-40);
-  }
-
-  .setup-panel {
-    padding-block: var(--g-space-12);
-  }
-
-  .setup-welcome .setup-lead {
-    margin-bottom: var(--g-space-24);
-  }
-
-  .setup-welcome .setup-navigation {
-    margin-top: var(--g-space-24);
-  }
-
-  .onboarding .setup-hello {
-    margin-bottom: var(--g-space-16);
-  }
-}
-
 /* Only a zoomed window is this narrow: the picture goes under the words. */
 @media (max-width: 860px) {
   .setup-top {
     padding-inline: var(--g-space-16);
-  }
-
-  .setup-step {
-    width: 76px;
   }
 
   .setup-column:not(.setup-welcome) {

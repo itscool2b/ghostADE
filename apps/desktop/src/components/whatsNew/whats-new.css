@@ -22,7 +22,7 @@
   max-height: none;
   margin: 0;
   /* Room above the card for the ghost behind it. */
-  padding: var(--g-space-80) var(--g-space-24) var(--g-space-24);
+  padding: var(--g-space-64) var(--g-space-24) var(--g-space-16);
   border: 0;
   background: transparent;
   color: var(--g-fg-1);
@@ -49,7 +49,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(560px, 100%);
+  width: min(480px, 100%);
   max-height: min(720px, 100%);
 }
 
@@ -60,7 +60,7 @@
   box-sizing: border-box;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-20);
+  border-radius: var(--g-radius-18);
   background-color: var(--g-glass-pop);
   box-shadow:
     var(--g-shadow-pop),
@@ -80,9 +80,9 @@
  */
 .whats-new-ghost {
   position: absolute;
-  right: 92px;
-  bottom: calc(100% - 42px);
-  width: 112px;
+  right: 76px;
+  bottom: calc(100% - 33px);
+  width: 88px;
   animation: whats-new-up var(--g-dur-arrive) var(--g-ease-bounce) var(--g-dur-land) backwards;
 }
 
@@ -93,8 +93,8 @@
 .whats-new-close {
   position: absolute;
   z-index: 1;
-  top: var(--g-space-12);
-  right: var(--g-space-12);
+  top: var(--g-space-8);
+  right: var(--g-space-8);
 }
 
 /* On the picture's blue the cross is ink, in both appearances. */
@@ -114,26 +114,26 @@
   flex: none;
   flex-direction: column;
   align-items: center;
-  padding: var(--g-space-40) var(--g-space-40) var(--g-space-24);
+  padding: var(--g-space-32) var(--g-space-32) var(--g-space-16);
   text-align: center;
 }
 
 /* Under the picture it needs no room of its own. */
 .new-look + .whats-new-hero {
-  padding-top: var(--g-space-24);
+  padding-top: var(--g-space-16);
 }
 
-/* One line at display size: "What's new" in ink, the version it is in grey. */
-/* The card opens on a statement (.g-statement's own type). */
+/* One line at display size, in a statement's cut and weight: "What's new" in ink, the version it is
+   in grey. */
 .whats-new-title {
   margin: 0;
   color: var(--g-fg-1);
   font-family: var(--g-display);
-  font-size: var(--g-text-statement);
-  line-height: var(--g-leading-statement);
+  font-size: var(--g-text-display);
+  line-height: var(--g-leading-display);
   font-weight: var(--g-weight-statement);
   font-variation-settings: var(--g-cut-statement);
-  letter-spacing: var(--g-tracking-statement);
+  letter-spacing: var(--g-tracking-display);
   text-wrap: balance;
 }
 
@@ -154,10 +154,10 @@
 }
 
 .whats-new-summary {
-  margin: var(--g-space-8) 0 0;
+  margin: var(--g-space-4) 0 0;
   color: var(--g-fg-3);
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -170,9 +170,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--g-space-16);
-  margin: 0 var(--g-space-24) var(--g-space-24);
-  padding: var(--g-space-12) var(--g-space-12) var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-16);
+  margin: 0 var(--g-space-12) var(--g-space-16);
+  padding: var(--g-space-8) var(--g-space-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-chosen);
 }
 
@@ -200,8 +200,8 @@
 .whats-new-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 var(--g-space-40) var(--g-space-8);
-  border-top: 1px solid var(--g-line-faint);
+  padding: 0 var(--g-space-24) var(--g-space-4);
+  border-top: 1px solid var(--g-glass-rim);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -226,8 +226,8 @@
 
 /* Each change rises into place after the line above it, one after another. */
 .whats-new-change {
-  padding: var(--g-space-16) 0;
-  border-bottom: 1px solid var(--g-line-faint);
+  padding: var(--g-space-12) 0;
+  border-bottom: 1px solid var(--g-glass-rim);
   animation: whats-new-row var(--g-dur-land) var(--g-ease-expo)
     calc(
       var(--g-dur-panel) +
@@ -244,8 +244,8 @@
 }
 
 /*
- * A change reads as its opening statement in ink at the chat's size, then what it explains in grey
- * a step smaller under it: a title line to scan, the rest to read.
+ * A change reads as its opening statement in ink, then what it explains in grey under it: a title
+ * line to scan, the rest to read, both at the interface's size as a card's rows are.
  */
 .whats-new-change p {
   margin: 0;
@@ -257,17 +257,15 @@
 
 .whats-new-statement {
   display: block;
-  margin-bottom: var(--g-space-4);
+  margin-bottom: var(--g-space-2);
   color: var(--g-fg-1);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
   font-weight: var(--g-weight-medium);
   text-wrap: balance;
 }
 
 .whats-new-more {
   margin: 0;
-  padding: var(--g-space-4) 0 var(--g-space-16);
+  padding: var(--g-space-4) 0 var(--g-space-12);
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -280,8 +278,8 @@
   flex: none;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-16) var(--g-space-24) var(--g-space-20);
-  border-top: 1px solid var(--g-line-faint);
+  padding: var(--g-space-12);
+  border-top: 1px solid var(--g-glass-rim);
 }
 
 .whats-new-changelog {

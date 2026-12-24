@@ -125,9 +125,7 @@ export function CloneBody({
       .finally(() => setPicking(false));
   };
   const dialog = layout === "dialog";
-  const primary = dialog
-    ? "g-button g-button-primary"
-    : "g-button g-button-primary g-button-36 setup-next";
+  const primary = dialog ? "g-button g-button-primary" : "g-button g-button-primary setup-next";
   // What it says and, under it, what can be done: at a dialog's end, or at the foot of setup's page
   // as on every other step, the way back on the left and the one filled button on the right.
   const laidOut = (said: ReactNode, actions?: ReactNode) =>
@@ -183,7 +181,7 @@ export function CloneBody({
           </>,
           <button
             type="button"
-            className={dialog ? "g-button" : "g-button g-button-36"}
+            className="g-button"
             disabled={stopping}
             onClick={() => controller.cancel()}
           >
