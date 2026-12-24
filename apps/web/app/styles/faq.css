@@ -1,7 +1,6 @@
 /*
- * The two quiet parts: what shipped (home/Shipped.tsx), a list with dates, and the questions
- * (home/Faq.tsx). In the first the ghost stands on the list's own line; in the second it stands
- * beside the question that is open, and goes along when another is.
+ * The questions (home/Faq.tsx). The ghost stands beside the one that is open, and goes along when
+ * another is.
  */
 .faq {
   display: grid;

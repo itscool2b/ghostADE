@@ -2,10 +2,10 @@
  * Takes the website's pictures of the app again, from the app itself (studio.mjs):
  *
  * - film: the film on the home page, public/product/film and app/film.json (film.mjs).
- * - agents: three views of the app for each agent, in that agent's own theme (home/Agents.tsx),
- *   public/product/agents: a finished chat, the chat over its terminal in the dark, and the chat
- *   beside its changes. For any agent that speaks ACP it is Ghost's own theme, with Settings' list
- *   of agents first.
+ * - agents: the app at work with each agent, in that agent's own theme and always in light
+ *   (home/Agents.tsx), public/product/agents. Each shows something else: a finished chat, a plan,
+ *   a question, the terminal. For any agent that speaks ACP it is Ghost's own theme and Settings'
+ *   list of agents. Each is taken at the two widths the page picks from.
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
  *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
  *   page's opening in miniature: the lockup, the statement with its ghost, and under them the
@@ -33,6 +33,7 @@ import {
   keep,
   launch,
   open,
+  photographer,
   preview,
   rename,
   rest,
@@ -54,18 +55,24 @@ const product = values.out ? resolve(values.out) : resolve(web, "public/product"
 /** The window the agents are photographed in: its letters are large on the page, its sidebar is there. */
 const WINDOW = { width: 900, height: 640 };
 
-/** An agent, the preview that connects the chat to it (home/Sprite.tsx names the ids) and its theme. */
+/** Pixels to a point they are taken at: a screen at 150%, and at 200% and more. */
+const SHARP = [1.5, 2];
+
+/**
+ * An agent (home/Sprite.tsx names the ids), its theme, the preview that connects a chat to it, and
+ * what is done there before the picture.
+ */
 const AGENTS = [
-  ["claude-code", "claude", "claude"],
-  ["codex", "codex", "codex"],
-  ["cursor", "cursor", "cursor"],
-  ["grok", "grok-stream", "grok"],
-  ["opencode", "opencode", "opencode"],
-  ["antigravity", "agy-stream", "antigravity"],
-  ["pi", "pi", "pi"],
-  ["oh-my-pi", "omp", "oh_my_pi"],
-  ["hermes", "hermes", "hermes"],
-  ["generic", "", "aura"],
+  ["claude-code", "claude", "settled&connection=claude"],
+  ["codex", "codex", "plan&connection=codex"],
+  ["cursor", "cursor", "rich-answer&connection=cursor", diagram],
+  ["grok", "grok", "permission&connection=grok-stream"],
+  ["opencode", "opencode", "terminal-panel&agent=1&tabs=0&height=220&connection=opencode", dev],
+  ["antigravity", "antigravity", "tasks&connection=agy-stream"],
+  ["pi", "pi", "tool-details&connection=pi", compacted],
+  ["oh-my-pi", "oh_my_pi", "queue-working&connection=omp"],
+  ["hermes", "hermes", "settled&connection=hermes"],
+  ["generic", "aura", "settings&page=agents"],
 ];
 
 const { url, stop } =
@@ -86,42 +93,28 @@ try {
   stop();
 }
 
-/** Three views of the app for each agent. */
+/** The app at work with each agent. */
 async function agents() {
-  const views = AGENTS.flatMap(([agent, connection, palette]) => {
-    const chat = connection ? `&connection=${connection}` : "";
-    const view = (name, appearance, query, stage, options) => ({
-      name: `${agent}-${name}`,
-      appearance,
-      palette,
-      query: `${query}&theme=${appearance}&palette=${palette}`,
-      stage,
-      options,
-    });
-    return [
-      agent === "generic"
-        ? view("chat", "light", "preview=settings&page=agents", null, { composer: false })
-        : view("chat", "light", `preview=settled${chat}`),
-      view("terminal", "dark", `preview=terminal-panel&agent=1&tabs=0&height=220${chat}`, dev),
-      view("changes", "light", `preview=settled${chat}`, changes),
-    ];
-  });
+  const todo = [...AGENTS];
   const take = async () => {
-    for (let view = views.shift(); view; view = views.shift()) {
-      const page = await sitting(browser, WINDOW, view.appearance);
-      await open(page, `${url}/?${view.query}`, view.options);
-      await view.stage?.(page);
+    for (let next = todo.shift(); next; next = todo.shift()) {
+      const [agent, palette, query, stage] = next;
+      const page = await sitting(browser, WINDOW, "light");
+      await open(page, `${url}/?preview=${query}&theme=light&palette=${palette}`, {
+        composer: agent !== "generic",
+      });
+      await stage?.(page);
       await rename(page);
       await rest(page);
       // Ghost's own theme is the base palette, which the root leaves unnamed.
-      const worn =
-        view.palette === "aura" ? ":not([data-palette])" : `[data-palette="${view.palette}"]`;
-      await page
-        .locator(`html${worn}[data-theme="${view.appearance}"]`)
-        .waitFor({ state: "attached" });
-      const file = resolve(product, "agents", `${view.name}.webp`);
-      const bytes = await keep(file, await page.screenshot());
-      console.log(`agents/${view.name}.webp: ${bytes} bytes`);
+      const worn = palette === "aura" ? ":not([data-palette])" : `[data-palette="${palette}"]`;
+      await page.locator(`html${worn}[data-theme="light"]`).waitFor({ state: "attached" });
+      const at = await photographer(page);
+      for (const density of SHARP) {
+        const name = `${agent}-${WINDOW.width * density}.webp`;
+        const bytes = await keep(resolve(product, "agents", name), await at(density));
+        console.log(`agents/${name}: ${bytes} bytes`);
+      }
       await page.context().close();
     }
   };
@@ -132,14 +125,24 @@ async function agents() {
 async function dev(page) {
   await page.locator(".terminal-panel-tab", { hasText: "pnpm dev" }).first().click();
   // Up a little from the end, where the code's own heading comes out whole from under the question.
-  await page.getByTestId("transcript").evaluate((transcript) => {
-    transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - 28;
-  });
-  await page.waitForTimeout(600);
+  await scrollTo(page, 28);
 }
-async function changes(page) {
-  await page.getByRole("button", { name: "Changes", exact: true }).click();
-  await page.getByRole("table", { name: "File line changes" }).waitFor();
+/** The answer's code and its sum, with the diagram under them. */
+async function diagram(page) {
+  await scrollTo(page, 262);
+}
+/** The fixture's line about the context names Claude Code, whichever agent it stands for. */
+async function compacted(page) {
+  await page.getByText("compacted the conversation").evaluate((line) => {
+    line.textContent = line.textContent?.replace("Claude Code", "Pi") ?? "";
+  });
+}
+/** The transcript, this far up from its end. */
+async function scrollTo(page, up) {
+  await page.getByTestId("transcript").evaluate((transcript, left) => {
+    transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - left;
+  }, up);
+  await page.waitForTimeout(600);
 }
 
 /**

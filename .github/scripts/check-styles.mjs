@@ -47,8 +47,8 @@
  *   code set in a line, passes);
  * - a weight that is not 400, 500 or the statements' own, var(--s-heavy).
  *
- * Those, and mock.css and scenes.css (the app drawn on the page, at the desktop's own measures),
- * fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
+ * Those, and mock.css, scenes.css, phone.css and night-scenes.css (the app drawn on the page, at the
+ * desktop's own measures), fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
  * channels at an alpha passes), and everywhere on what blurs or glows: a blur or drop-shadow
  * filter, a backdrop filter, a soft shadow. One motion is allowed (owner, 8 December 2026, after
  * Venice): what arrives may sharpen out of a blur, so a blur filter inside @keyframes passes.
@@ -389,16 +389,23 @@ const SITE_SCALED = new Set([
   "base.css",
   "chrome.css",
   "close.css",
+  "faq.css",
   "film.css",
+  "footer.css",
   "home.css",
-  "lists.css",
   "night.css",
   "pages.css",
   "stories.css",
   "window.css",
 ]);
 /** The sheets held to the palettes and to nothing that blurs or glows. */
-const SITE_SHEETS = [...SITE_SCALED, "mock.css", "scenes.css"].sort();
+const SITE_SHEETS = [
+  ...SITE_SCALED,
+  "mock.css",
+  "night-scenes.css",
+  "phone.css",
+  "scenes.css",
+].sort();
 /** Where the site's palettes are defined: raw colours belong here and nowhere else. */
 const SITE_TOKEN_FILE = "base.css";
 /** A palette's channels at an alpha: rgb(var(--s-k) / 0.5). */

@@ -24,9 +24,9 @@ const NAMES = ORDER.flatMap((id) => AGENT_OPTIONS.filter((option) => option.id =
  * Three photographs of the app in each agent's theme (scripts/product-images.mjs), back to front.
  * They are taken at two pixels to a point of a window this large and shown smaller than that.
  */
-const VIEWS = ["changes", "terminal", "chat"] as const;
+const VIEWS = ["chat"] as const;
 const WINDOW = { width: 900, height: 640 };
-const pictureOf = (agent: AgentBrandId, view: string) => `/product/agents/${agent}-${view}.webp`;
+const pictureOf = (agent: AgentBrandId, _view: string) => `/product/agents/${agent}-1800.webp`;
 
 /** What is true of each: how it signs in, and that the app wears its colours. */
 function note(agent: AgentBrandId, name: string): string {

@@ -1,7 +1,6 @@
 /*
- * What stays on the reader's computer (home/Night.tsx): the statement, and three stages, each a step
- * deeper than the one before it: the lighter blue, the ghost's own, and the strong one, on which the
- * words that pass are white.
+ * What stays on the reader's computer (home/Night.tsx): the statement, and three stages side by
+ * side, on the same ground and to the same margins. What plays on them is in night-scenes.css.
  */
 .night {
   position: relative;
@@ -31,13 +30,10 @@
   height: var(--stage);
   overflow: clip;
   border-radius: var(--r-stage);
-  background: var(--s-step);
+  background: var(--s-stage);
 }
-.night-card:nth-child(2) .night-art {
-  background: var(--s-block);
-}
-.night-card:nth-child(3) .night-art {
-  background: var(--s-mark);
+.night-art > .scene {
+  padding: var(--sp-6);
 }
 
 @media (max-width: 1023px) {

@@ -213,84 +213,6 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   transform: rotate(-45deg) translateY(-2.5px);
 }
 
-.site-footer {
-  position: relative;
-  padding-block: var(--s-section) var(--sp-10);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
-}
-.footer-links {
-  display: flex;
-  gap: var(--sp-6);
-  padding-top: var(--sp-12);
-}
-.footer-links .footer-top {
-  flex: none;
-  width: var(--s-target);
-  height: var(--s-target);
-  padding: 0;
-  rotate: -90deg;
-}
-.footer-top .arrow {
-  width: var(--sp-4);
-  height: var(--sp-4);
-}
-.footer-cols {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-10) var(--sp-6);
-}
-.footer-heading {
-  color: var(--s-faint);
-}
-.footer-cols ul {
-  list-style: none;
-  margin-top: var(--sp-3);
-  padding: 0;
-}
-.footer-cols a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--sp-8);
-  gap: var(--sp-1);
-  background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
-  transition: background-size var(--d-swap) var(--s-out);
-}
-.footer-cols a:is(:hover, :focus-visible) {
-  background-size: 100% 1px;
-}
-/* The lockup at the size of the page, in the owner's sheet's proportions. */
-.footer-signature {
-  --name: min(12.3vw, 185px);
-  display: flex;
-  align-items: center;
-  gap: calc(var(--name) * 0.375);
-  width: fit-content;
-  margin: var(--sp-24) auto var(--sp-20);
-}
-.footer-ghost {
-  flex: none;
-  width: calc(var(--name) * 1.9);
-}
-.footer-name {
-  --t-9: var(--name);
-  display: flex;
-  color: var(--s-ink);
-  font-size: var(--t-9);
-}
-.footer-legal {
-  border-top: 1px solid var(--s-line);
-  padding-top: var(--sp-6);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-6);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  color: var(--s-faint);
-}
-
 /* Between a phone and a desk the bar has room for the word, not for the system's name. */
 @media (max-width: 1023px) {
   .nav-cta-for {
@@ -370,25 +292,7 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
     margin-top: var(--sp-6);
   }
 }
-@media (max-width: 639px) {
-  .footer-cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .footer-links {
-    position: relative;
-    display: block;
-  }
-  .footer-links .footer-top {
-    position: absolute;
-    top: var(--sp-10);
-    right: 0;
-  }
-  .footer-signature {
-    margin-block: var(--sp-16) var(--sp-12);
-  }
-}
 @media (pointer: coarse) {
-  .footer-cols a,
   .nav-panel a {
     min-height: var(--s-target);
   }

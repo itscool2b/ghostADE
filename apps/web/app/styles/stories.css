@@ -81,7 +81,7 @@
 .stage {
   position: relative;
   border-radius: var(--r-stage);
-  background: var(--s-block);
+  background: var(--s-stage);
 }
 /* The ghost sits on the stage's rim, its hem over the edge. */
 .stage-perch {
@@ -116,7 +116,7 @@
   height: 340px;
   overflow: clip;
   border-radius: var(--r-stage);
-  background: var(--s-step);
+  background: var(--s-stage);
 }
 /* What a picture says under it, here and in the parts after the stories. */
 :is(.story-card, .night-card, .games-stage) > h3 {

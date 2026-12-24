@@ -74,6 +74,32 @@ export async function sitting(browser, { width, height }, appearance) {
   return context.newPage();
 }
 
+/**
+ * Photographs a page that stands still at any number of pixels to a point: the page is drawn anew
+ * for each, as it would be on such a screen, so no picture is ever another one made smaller.
+ */
+export async function photographer(page) {
+  const session = await page.context().newCDPSession(page);
+  const { width, height } = page.viewportSize();
+  return async (density) => {
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: density,
+      mobile: false,
+    });
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    await page.waitForTimeout(320);
+    const { data } = await session.send("Page.captureScreenshot", {
+      format: "png",
+      clip: { x: 0, y: 0, width, height, scale: 1 },
+    });
+    return Buffer.from(data, "base64");
+  };
+}
+
 /** Opens a preview, and waits until it has joined and its fonts are in. */
 export async function open(page, address, { composer = true } = {}) {
   await page.goto(address);

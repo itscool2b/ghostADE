@@ -1,8 +1,9 @@
 /*
  * onghost.dev. See docs/design/visual-language.md, Website composition.
- * The page is white with solid blocks of the ghost's own blue, and its statements are ink. Its
+ * The page is white, its statements are ink, and its blue is the ghost's own, solid and seldom. Its
  * colours are the desktop's own light theme (packages/ui, tokens.css), so the page and the app it
- * shows are one thing. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r*
+ * shows are one thing. A field of blue is rare: the opening, the phone and the close have one.
+ * Everything else the app does is shown on the page itself or on one neutral ground, --s-stage. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r*
  * corners and --d-* duration; --m-* is the app where it is drawn on the page. A colour is solid:
  * no part of the page stands on a tint, nothing is dark, the ghost is always the flat logo,
  * nothing glows, and nothing rests blurred.
@@ -27,8 +28,12 @@
   --g-sans:
     "Timeless Sans", "Stand-in", "Geist Variable", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
-  /* The page, and the two solid blues a part stands on: the ghost's own, and a lighter step. */
+  /*
+   * The page, the one ground a drawing of the app stands on, the field of the ghost's own blue (for
+   * three parts only, and never beside another), and its lighter step for what is small.
+   */
   --s-bg: #ffffff;
+  --s-stage: #eef1f6;
   --s-block: #8cc3ff;
   --s-step: #d6e8ff;
   --s-raised: #ffffff;
@@ -220,7 +225,7 @@
   --s-max: 1312px;
   --s-text: 640px;
   --s-gutter: clamp(20px, 4.5vw, 64px);
-  --s-section: clamp(112px, 15vw, 232px);
+  --s-section: clamp(96px, 11vw, 176px);
   --s-nav-h: 64px;
   --s-target: 44px;
   color-scheme: light;
