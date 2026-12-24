@@ -115,7 +115,7 @@ export async function agentsShown(page) {
 /**
  * The turn goes round by itself. A hand on a name takes it and holds it, one that moves over the
  * windows puts it off, and a press keeps it. So does a press on a window beside the one in the
- * middle, pulling the row along, or a swipe. The row is only ever moved: nothing in it changes how
+ * middle, pulling the row along, a swipe, or an arrow key. The row is only ever moved: nothing in it changes how
  * solid it is.
  */
 export async function agentsTurn(page) {
@@ -194,6 +194,10 @@ export async function agentsTurn(page) {
   await roster(page, "claude-code");
   assert.equal(await place(), before, "nor does a swipe move it");
   await page.mouse.move(0, 0);
+  await radio(page, "claude-code").press("ArrowRight");
+  await page.waitForTimeout(4000);
+  await roster(page, "codex");
+  await page.evaluate(() => document.activeElement.blur());
   await settled(page);
 }
 
