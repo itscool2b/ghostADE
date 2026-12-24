@@ -156,6 +156,7 @@ describe("Instructions fixture", () => {
     expect(fileByKey(after, "project:AGENTS.md")?.text).toContain("# Claude Code");
     await expect(fixture.api.apply(review.id)).rejects.toThrow(/changed after it was displayed/);
     expect(fixture.calls()).toEqual([
+      "for:folder:app",
       "review:universal:combine",
       "snapshot",
       "apply",
