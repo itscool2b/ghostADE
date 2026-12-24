@@ -230,7 +230,13 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     let os = os::OsInfo::detect();
     let plan = glass::plan(os.os, os.version, launch.no_glass);
     let webview_data = launch.webview_data_dir(booted.data_dir.as_deref());
-    let glass = match create_window(app, &plan, launch.is_smoke(), webview_data.as_deref()) {
+    let glass = match create_window(
+        app,
+        &plan,
+        os.version,
+        launch.is_smoke(),
+        webview_data.as_deref(),
+    ) {
         Ok(glass) => glass,
         Err(error) => {
             tracing::error!(%error, "Ghost could not create its window");
@@ -350,10 +356,11 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
 fn create_window(
     app: &tauri::App,
     plan: &GlassPlan,
+    version: Option<os::OsVersion>,
     smoke: bool,
     webview_data: Option<&std::path::Path>,
 ) -> Result<GlassEffect, Box<dyn std::error::Error>> {
-    let error = match window::create_main(app, plan, smoke, webview_data) {
+    let error = match window::create_main(app, plan, version, smoke, webview_data) {
         Ok(_) => return Ok(plan.effect),
         Err(error) => error,
     };
@@ -361,7 +368,7 @@ fn create_window(
     match plan.opaque_fallback(webview_runtime.is_ok()) {
         Some(opaque) => {
             tracing::error!(%error, "could not create the window with glass; retrying opaque");
-            window::create_main(app, &opaque, smoke, webview_data)?;
+            window::create_main(app, &opaque, version, smoke, webview_data)?;
             Ok(opaque.effect)
         }
         None => {

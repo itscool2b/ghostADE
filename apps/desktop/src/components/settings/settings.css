@@ -563,8 +563,9 @@
   pointer-events: none;
 }
 
+/* Clear of the window's three lights, which end at 78px. */
 .settings-shell[data-os="macos"] .settings-ghost {
-  left: 84px;
+  left: 98px;
 }
 
 /*

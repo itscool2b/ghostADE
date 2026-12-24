@@ -20,7 +20,8 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
 use crate::error::{AppError, AppErrorCode};
-use crate::glass::GlassPlan;
+use crate::glass::{GlassPlan, LIQUID_GLASS_MACOS};
+use crate::os::OsVersion;
 use crate::state::AppState;
 #[cfg(any(windows, test))]
 use crate::sync::lock;
@@ -167,10 +168,11 @@ impl ShowOnce {
 pub fn create_main(
     app: &tauri::App,
     plan: &GlassPlan,
+    version: Option<OsVersion>,
     keep_running_hidden: bool,
     webview_data: Option<&Path>,
 ) -> Result<WebviewWindow, Box<dyn std::error::Error>> {
-    let config = app
+    let mut config = app
         .config()
         .app
         .windows
@@ -178,6 +180,9 @@ pub fn create_main(
         .find(|window| window.label == MAIN_WINDOW)
         .cloned()
         .ok_or("tauri.conf.json has no window labelled \"main\"")?;
+    if let Some(lights) = &mut config.traffic_light_position {
+        lights.y += lights_lower(version);
+    }
 
     // In development the page comes from the Vite dev server; in a build it is served by Tauri.
     let dev_url = if tauri::is_dev() {
@@ -265,6 +270,18 @@ pub fn create_main(
         );
     }
     Ok(window)
+}
+
+/// How much lower than `tauri.conf.json` says a Mac's lights go, to stand in the middle of the
+/// page's 52px band (`--ui-titlebar-height`). AppKit adds the metrics of its own title bar to the
+/// number, and macOS 26 made that bar 32px high with lights of 14px: the number that suits the
+/// systems before it leaves them 4px too high. A binary that is told 16 has the metrics of before.
+fn lights_lower(version: Option<OsVersion>) -> f64 {
+    if version.is_some_and(|version| version.major >= LIQUID_GLASS_MACOS) {
+        4.0
+    } else {
+        0.0
+    }
 }
 
 /// What the page reads to learn it is painted on the CPU (`paintsOnCpu` in `src/lib/paint.ts`).
@@ -639,6 +656,14 @@ mod tests {
         assert_eq!(super::main_title("Ghost", false), "Ghost");
         assert_eq!(super::main_title("Ghost", true), super::DEVELOPMENT_TITLE);
         assert_ne!(super::DEVELOPMENT_TITLE, "Ghost");
+    }
+
+    #[test]
+    fn a_macs_lights_stand_in_the_middle_of_the_band_on_every_version() {
+        let lower = |major| super::lights_lower(Some(super::OsVersion::new(major, 0, 0)));
+        assert_eq!([lower(13), lower(15), lower(16)], [0.0; 3]);
+        assert_eq!([lower(26), lower(27)], [4.0; 2]);
+        assert_eq!(super::lights_lower(None), 0.0);
     }
 
     /// Windows shrinks or blurs a size the program's icon has no drawing for.
