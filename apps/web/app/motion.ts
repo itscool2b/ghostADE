@@ -148,17 +148,21 @@ export function useBeats(
     if (waits || begins) setBeat(0);
     if (begins) setStarted(true);
   }, [reduced, started, near, ready, waits]);
-  const runs = started && beat < end && visible && near && ready;
+  // The preference is known only once the page has scripts, after a scene that `waits` has gone to
+  // its beginning. So it decides here, and not where the beats are kept.
+  const at = reduced ? end : beat;
+  const plays = started && !reduced;
+  const runs = plays && beat < end && visible && near && ready;
   useEffect(() => {
     if (!runs) return;
     const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
     return () => clearTimeout(timer);
   }, [runs, beat, times]);
-  const from = (at: number) => {
+  const from = (next: number) => {
     // A step taken by hand where motion is not welcome is the finished picture at once.
     if (reduced) return;
     setStarted(true);
-    setBeat(at);
+    setBeat(next);
   };
-  return { beat, started, done: beat >= end, runs, replay: () => from(0), from };
+  return { beat: at, started: plays, done: at >= end, runs, replay: () => from(0), from };
 }
