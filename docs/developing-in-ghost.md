@@ -330,8 +330,9 @@ What on the site follows the app:
   the page does and compares the result with the whole window, dot for dot. What is said of each
   chapter is in `home/film-story.ts`.
 - **The agents' pictures** (`--only agents`): the app with each agent, in that agent's own theme,
-  in light, each at something else. A new agent, a new theme or a new look of the chat takes them
-  again.
+  in light, each at something else. They are chats of one invented workspace
+  (`apps/desktop/src/dev/agentWindowsPreview.tsx`). A new agent, a new theme or a new look of the
+  chat takes them again.
 - **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
   `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
 - **The app drawn on the page**: the window in the opening, the handoff, Software Factory, the
@@ -351,7 +352,8 @@ What on the site follows the app:
 Every picture is the app itself on public fixtures, never a private session: in light, saved
 without loss, at each density a screen needs, and never enlarged. The scripts start the desktop's
 preview by themselves, or take `--server <address>` of one that runs; `--out <folder>` writes to
-another folder to look at first. `apps/web/scripts/studio.mjs` is what they share, and the
+another folder to look at first. `apps/web/scripts/studio.mjs` is what they share,
+`opening.mjs` draws the opening for the cards and the README, and the
 [website's README](../apps/web/README.md) says how the pages are built and checked. The Worker
 carries every public file inside itself, so there is a ceiling on them
 ([its README](../apps/web-worker/README.md)).

@@ -44,10 +44,11 @@ SHA-256 ETags and the resolved header rules. Cargo tracks the build directory so
 header changes invalidate the manifest. Missing prerender output or unsupported header syntax
 fails the Wasm build. Native workspace tests require no frontend output and use synthetic assets.
 
-The only deployment modules are `build/index.js` and `build/index_bg.wasm`. JavaScript is generated
-platform glue. A local build from the current website source measured 20,473 bytes and 985,588
-bytes respectively, about 1 MB total. Rebuild and measure the final integrated source before upload.
-The build rejects more than 1,024 public files or 16 MiB of public content. Cloudflare's current
+The only deployment modules are `build/index.js`, the generated platform glue, and
+`build/index_bg.wasm`. The Wasm module holds every public file, so it is about as large as they are
+together: some 11 MB in about 210 files at the end of December 2026, most of it pictures of the app.
+Rebuild and measure the final integrated source before upload. The build rejects more than 1,024
+public files or 16 MiB of public content. Cloudflare's current
 [Worker size limit](https://developers.cloudflare.com/workers/platform/limits/) is 64 MiB uncompressed.
 
 ## Response contract

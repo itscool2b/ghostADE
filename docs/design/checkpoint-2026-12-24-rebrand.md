@@ -37,3 +37,17 @@ The Terms, the Privacy Policy and the verified notices were not touched.
 - **A film can show what the app never did.** The shade under an open note was photographed into the page beneath it, and dark arcs stood in the corners of light pictures. So the script lays every part over the last as the page does and compares each moment with the whole window, dot for dot. A step that differs fails.
 - **An unknown token inside `clamp()` drops the whole declaration** without a word, and a button lost its margin that way. The style gate names a token nothing defines.
 - **What is chosen could not be as blue as wanted.** On the open chat's row the small grey words under the wash fall below 4.5:1 above 13% in Ghost's dark and 10% in the other themes, so there the wash stops, and the edge says the rest.
+- **At 16 pixels the ghost had one eye.** Every icon was one large drawing made smaller, and the two eyes ran into one grey mark in a tab, a taskbar and the tray. Each size has a drawing of its own now, on whole pixels (`packages/ui/scripts/icon.mts`), and a test fails when a file is not what the script draws.
+- **The chat covered the notifications.** The sidebar had become a layer of its own, so what opens from its foot over the chat was cut off at its edge and could not be pressed there. The layer is the list's now, and every menu and popover was opened before and after to look for another.
+- **The site promised an agent the app cannot run.** It and the README said "any agent that speaks ACP", but the app has a fixed list of nine. The sentence is gone.
+
+## How it was looked at
+
+On one Windows 11 computer, in development builds, with nothing published.
+
+- **The website**: every part and every page, in Chromium and in Playwright's WebKit, from 320 to 2560 pixels wide: with a pointer, by keyboard, by link, without JavaScript, under reduced motion and in print. What moves was filmed five times slower and read frame by frame.
+- **The app**, in its browser fixtures (`?preview=`), which run the production components on invented data: both engines, both appearances, several themes. The browser checks in `apps/desktop/scripts` ran beside a copy from before the rebrand, so that a new fault could be told from an old one.
+- **Smoothness.** The app's production build, with the processor slowed four times, was measured before and after: the same within noise, but for Settings, which is busy some 970 ms as it opens where it was 800 (the ghost beside its list). The site's film kept more than 99% of its frames on time under the same brake.
+- **Tests.** 1,418 of the desktop and 314 of the shared parts passed on the way (commit a83eed5c). The last full run is in the pull request.
+
+Not covered by any of this, and to be looked at in a native build: the window's material, caption and tray on Windows and macOS, and the installer; whether Annotate hands the page the keyboard in WebView2 itself; a real iPhone; Safari on a Mac (Playwright's WebKit on Windows paints a variable font at one weight, so weights were judged in Chromium alone); and the site's Worker with its headers.
