@@ -58,7 +58,13 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         await page.getByTestId("prompt-text").innerText(),
         "Review the attached screen.",
       );
-      await page.getByRole("button", { name: "View Brief.pdf", exact: true }).click();
+      // The file stands at the top of the chat. The line that repeats the prompt goes as the prompt
+      // itself comes into view, and the log settles into its room: a press right after the jump
+      // came down on the file and up beside it, since WebKit hears of a scroll a frame late.
+      const brief = page.getByRole("button", { name: "View Brief.pdf", exact: true });
+      await brief.scrollIntoViewIfNeeded();
+      await page.getByTestId("sticky-prompt").waitFor({ state: "detached" });
+      await brief.click();
       await page
         .getByRole("dialog", { name: "Brief.pdf" })
         .getByText("Make the controls easy to reach on a narrow screen.")
