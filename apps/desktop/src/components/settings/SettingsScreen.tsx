@@ -35,7 +35,6 @@ import {
 } from "react";
 import type { AppInfo, InstructionsTarget } from "../../bindings";
 import type { AccountApi } from "../../lib/account";
-import { bringIntoView } from "../../lib/bringIntoView";
 import type { BrowserStore } from "../../lib/browser";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
@@ -45,6 +44,7 @@ import { type DictationApi, dictationApi } from "../../lib/dictation";
 import type { GameStore } from "../../lib/game";
 import { GLOBAL, type InstructionsApi, instructionsApi } from "../../lib/instructions";
 import { revealDataDir } from "../../lib/ipc";
+import { keepInView } from "../../lib/keepInView";
 import { COPYRIGHT, OPERATOR, PRIVACY_URL, TERMS_URL } from "../../lib/legal";
 import type { MobileStore } from "../../lib/mobile";
 import { type ProfileApi, profileApi } from "../../lib/profiles";
@@ -350,7 +350,7 @@ export function SettingsScreen({
     let marked: HTMLElement | null = null;
     let clear = 0;
     let given = false;
-    const release = bringIntoView(
+    const release = keepInView(
       scroller,
       pane,
       () =>

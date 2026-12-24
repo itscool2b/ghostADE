@@ -14,9 +14,10 @@ const MOVES = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
  * A row that is not there yet is brought as it comes. It lets go as soon as somebody moves.
  *
  * `brought` hears of every look with the row it found, so the caller can mark it and give it the
- * keyboard. Returns what lets go of it at once.
+ * keyboard. Returns what lets go of it at once. What a press opens on a page that is whole needs
+ * less: `bringIntoView` in hooks.ts.
  */
-export function bringIntoView(
+export function keepInView(
   scroller: HTMLElement,
   page: HTMLElement,
   find: () => HTMLElement | null,
