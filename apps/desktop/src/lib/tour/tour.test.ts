@@ -1,4 +1,4 @@
-import { GHOST_RATIO } from "@ghost/ui/graphite";
+import { flightPose, GHOST_RATIO } from "@ghost/ui/graphite";
 import { describe, expect, it } from "vitest";
 import type { SetupAction, SetupSnapshot } from "../../bindings";
 import { DEFAULT_GENERAL } from "../setup";
@@ -8,11 +8,13 @@ import {
   apart,
   around,
   type Box,
+  bowUnder,
   GHOST_SIZE,
   glide,
   type Hole,
   mistPath,
   mixHole,
+  type Pose,
   place,
   type Size,
   trailPath,
@@ -341,6 +343,31 @@ describe("where the ghost and the card stand", () => {
     expect(place(small, "below", card, zoomed).covers).toBeGreaterThan(
       place(small, "below", low, zoomed).covers,
     );
+  });
+});
+
+describe("the ghost's way across the window", () => {
+  const at = (x: number, y: number) => ({ x, y, size: GHOST_SIZE });
+  const highest = (from: Pose, to: Pose) => {
+    const bow = bowUnder(from, to);
+    let top = Number.POSITIVE_INFINITY;
+    for (let k = 0; k <= 1; k += 0.02)
+      top = Math.min(
+        top,
+        flightPose(from, to, k, 1280, { bow }).y - (GHOST_SIZE * GHOST_RATIO) / 2,
+      );
+    return top;
+  };
+  it("stays under the window's top along the chat's header, either way", () => {
+    expect(highest(at(1080, 75), at(600, 75))).toBeGreaterThanOrEqual(0);
+    expect(highest(at(600, 75), at(1080, 75))).toBeGreaterThanOrEqual(0);
+    // Without that the same way would leave it.
+    expect(flightPose(at(1080, 75), at(600, 75), 0.5, 1280).y).toBeLessThan(18);
+    expect(highest(at(300, 30), at(1200, 90))).toBeGreaterThanOrEqual(0);
+  });
+  it("bows as every flight does where there is room", () => {
+    expect(bowUnder(at(300, 600), at(900, 500))).toBe(160);
+    expect(bowUnder(at(300, 700), at(320, 60))).toBe(160);
   });
 });
 

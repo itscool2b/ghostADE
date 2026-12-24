@@ -15,7 +15,12 @@ let drawn = false;
  *
  * Its eyes are cut through to the pane, so it is right in every theme and both appearances.
  */
-export function LaunchArt() {
+export function LaunchArt({
+  quiet = false,
+}: {
+  /** The tour's ghost is out: one twirls at a time. */
+  readonly quiet?: boolean;
+}) {
   const ghost = useRef<GhostHandle>(null);
   const [whole, setWhole] = useState(drawn);
   return (
@@ -24,7 +29,7 @@ export function LaunchArt() {
         className="launch-art-ghost"
         ghost={ghost}
         drawn={whole}
-        twirls
+        twirls={!quiet}
         onDrawn={() => {
           drawn = true;
           setWhole(true);

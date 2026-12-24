@@ -267,6 +267,30 @@ export function place(
   return least as unknown as Placement;
 }
 
+/* ------------------------------------------------------------------------------ flying */
+
+/** The furthest an arc bows from the straight way (ghostFlight.ts), in px. */
+const BOW = 160;
+
+/**
+ * How far the ghost's arc may bow on its way: a flight across the window bows up, and one along the
+ * chat's header no further than leaves all of the ghost under the window's top.
+ */
+export function bowUnder(from: Pose, to: Pose): number {
+  const dx = Math.abs(to.x - from.x);
+  const dy = Math.abs(to.y - from.y);
+  if (dx <= dy) return BOW;
+  const up = dx / Math.hypot(dx, dy);
+  let most = BOW;
+  for (let step = 1; step < 10; step += 1) {
+    const t = step / 10;
+    const half = (mix(from.size, to.size, t) * GHOST_RATIO) / 2;
+    const over = mix(from.y, to.y, t) - half - RING;
+    most = Math.min(most, over / (2 * t * (1 - t) * up));
+  }
+  return Math.max(0, most);
+}
+
 /* ------------------------------------------------------------------------------ the light */
 
 /** The hole that leaves no mist at all: the window and its corners. */

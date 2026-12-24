@@ -13,6 +13,7 @@ import { frameClock, type GhostFlier, type GhostHandle, ghostFlier } from "@ghos
 import { OVER_BROWSER } from "../../lib/browserOcclusion";
 import {
   apart,
+  bowUnder,
   glide,
   type Hole,
   mistPath,
@@ -54,7 +55,8 @@ interface Light {
 
 /** The light goes somewhere else while the ghost flies there, and is there by a share of the way. */
 interface Turn {
-  readonly from: Light;
+  /** Where it was, or nothing: then it closes in from all round the window. */
+  readonly from: Light | null;
   readonly to: () => Light;
   readonly by: number;
 }
@@ -62,6 +64,8 @@ interface Turn {
 /** The share of a flight after which the light is there, and the one at which the card comes in. */
 const LIGHT = 0.7;
 const NEAR = 0.55;
+/** How much of its way in from all round the window the light has made when its ring shows. */
+const CLOSED = 0.94;
 /** Before this the card of the last stop is still on its way out (tour.css), in ms. */
 const OUT_MS = 130;
 /** The share of the way home after which it turns to face the way the logo there does. */
@@ -101,6 +105,8 @@ export class TourStage {
 
   // As drawn.
   #light: Light | null = null;
+  /** The ring round the control shows: not while the light is still wide open. */
+  #ringed = false;
   #corner: Point | null = null;
   #wake: { readonly x: number; readonly y: number; readonly at: number }[] = [];
 
@@ -229,7 +235,8 @@ export class TourStage {
   /** To its place beside the control, wherever that is by then; there it turns to it and looks. */
   #fly(landed?: () => void): void {
     const to = () => (this.#aimed as Aim).ghost;
-    void this.#flier.fly(to, { faces: () => this.#toward() }).then((there) => {
+    const bow = bowUnder(this.#flier.now, to());
+    void this.#flier.fly(to, { bow, faces: () => this.#toward() }).then((there) => {
       if (!there) return;
       this.glance(2.4);
       landed?.();
@@ -247,9 +254,10 @@ export class TourStage {
     if (slow()) {
       this.#turn = null;
       this.#light = to();
+      this.#ringed = true;
       return;
     }
-    this.#turn = { from: this.#light ?? { ring: wide(room()), lit: null }, to, by };
+    this.#turn = { from: this.#light, to, by };
   }
 
   readonly #frame = (now: number): void => {
@@ -309,11 +317,13 @@ export class TourStage {
     const share = Math.min(1, along / by);
     const at = glide(share);
     const target = to();
+    const { ring, lit } = from ?? { ring: wide(room()), lit: null };
+    this.#ringed = from !== null || at > CLOSED;
     this.#light = {
-      ring: mixHole(from.ring, target.ring, at),
+      ring: mixHole(ring, target.ring, at),
       lit:
-        share < 1 && (from.lit || target.lit)
-          ? mixHole(from.lit ?? from.ring, target.lit ?? target.ring, at)
+        share < 1 && (lit || target.lit)
+          ? mixHole(lit ?? ring, target.lit ?? target.ring, at)
           : target.lit,
     };
     if (share < 1) return;
@@ -361,6 +371,7 @@ export class TourStage {
     this.#passing = null;
     this.#wake = [];
     this.#light = { ring: aim.ring, lit: aim.lit };
+    this.#ringed = true;
     if (this.#corner) this.#corner = aim.card;
     this.#flier.stand(aim.ghost);
     this.#parts.life()?.face(this.#toward());
@@ -394,7 +405,10 @@ export class TourStage {
       set("rx", Math.max(0, Math.min(radius, width / 2, height / 2)));
     }
     // On its way home it is about no control any more.
-    this.#edge.toggleAttribute("data-shown", shown !== null && this.#aimed !== null);
+    this.#edge.toggleAttribute(
+      "data-shown",
+      shown !== null && this.#aimed !== null && this.#ringed,
+    );
     // A browser page is a view of its own over the window: under the mist its picture stands in
     // for it, and where the page is what the light is on it shows itself.
     this.#parts.light.toggleAttribute(OVER_BROWSER, shown !== null && !this.#aimed?.live);

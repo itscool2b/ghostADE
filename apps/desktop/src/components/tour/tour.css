@@ -43,7 +43,8 @@
   opacity: 0.35;
 }
 
-/* A firm line round the control the stop is about, in the theme's mark. */
+/* A firm line round the control the stop is about, in the theme's mark. It comes in as the light
+ * has closed on that, so no frame crosses the window with it. */
 .tour-ring {
   fill: none;
   stroke: var(--g-accent-line);
@@ -452,6 +453,7 @@
 /* Where a program in a terminal begins to write, and clear of the card under the switch. */
 .terminal-rehearsal-words {
   display: grid;
+  align-self: start;
   justify-items: start;
   gap: var(--g-space-4);
   width: fit-content;

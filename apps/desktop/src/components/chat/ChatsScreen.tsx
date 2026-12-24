@@ -712,6 +712,7 @@ export function ChatsScreen({
           selected={selected}
           onSelect={setSelected}
           onNewChat={openNewChat}
+          composing={composing && selected === null}
         />
         <SidebarFooter
           onSettings={onSettings}
@@ -766,7 +767,7 @@ export function ChatsScreen({
               : null
           }
         />
-        {selected === null && !composing ? <LaunchArt /> : null}
+        {selected === null && !composing ? <LaunchArt quiet={touring.out} /> : null}
         {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
         {(composing && selected === null) || touring.held ? (
           <div
