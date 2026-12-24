@@ -205,7 +205,9 @@ export function AnswerScreen() {
           <Tile agent="claude-code" state={asks ? "asks" : runs ? "works" : "idle"} />
           <p className="r-duo">
             <b>Make the sidebar easier to scan</b>
-            <span>Claude Code · {asks ? "Needs you" : runs ? "Working" : "Idle"}</span>
+            <span data-now={asks ? "" : undefined}>
+              Claude Code · {asks ? "Needs you" : runs ? "Working" : "Idle"}
+            </span>
           </p>
           <Sign name="more" />
           <Sign name="tune" />
@@ -295,7 +297,7 @@ export function AnswerScreen() {
               <Sign name="send" />
             </span>
           ) : (
-            <span className="r-pill r-pill-ink">
+            <span className={asks ? "r-pill" : "r-pill r-pill-ink"}>
               <Sign name="stop" />
               Stop
             </span>
