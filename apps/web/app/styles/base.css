@@ -807,3 +807,26 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   hyphens: auto;
   overflow-wrap: anywhere;
 }
+
+/*
+ * High contrast lays a ground of its own under every line of words, which in type set this tight cuts
+ * the tails off the line above; it takes a button's ground, which is all the shape it has; and a
+ * maker's mark is drawn on its tile, and is not to be seen without it.
+ */
+@media (forced-colors: active) {
+  .title,
+  .page-title,
+  .heading,
+  .hero-title {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+
+  .btn {
+    border: 1px solid ButtonBorder;
+  }
+
+  .g-agent-mark {
+    forced-color-adjust: none;
+  }
+}
