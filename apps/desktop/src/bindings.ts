@@ -234,6 +234,11 @@ export const commands = {
 	setupSnapshot: () => typedError<SetupSnapshot, AppError>(__TAURI_INVOKE("setup_snapshot")),
 	setupApply: (revision: number, action: SetupAction) => typedError<SetupSnapshot, AppError>(__TAURI_INVOKE("setup_apply", { revision, action })),
 	/**
+	 *  The page has finished turning to the look a `setup_apply` gave it. On glass the window waits for
+	 *  this before it turns light under the page (`appearance::choose`).
+	 */
+	lookSettled: () => __TAURI_INVOKE<void>("look_settled"),
+	/**
 	 *  One section per agent. `refresh` is the explicit Refresh: agents are probed again and every
 	 *  listing reruns. Otherwise a listing is reused until its agent's installed version changes.
 	 */
@@ -5186,8 +5191,8 @@ export type TextSizePreference = "compact" | "comfortable";
  *  default (owner, 25 November 2026, when it was called Main; Claude Code's was from 4 November):
  *  a profile that never chose one, or a file from a newer build that names a theme this build
  *  lacks, reads as it ([`fill_defaults`]). Ghost is saved as `aura`, the name this palette had
- *  first, so files written by earlier builds still read. A saved choice is kept, except the one
- *  move [`meet_main`] makes. The order is the one Settings shows, and
+ *  first, so files written by earlier builds still read. A saved choice is kept, except in the
+ *  moves [`meet_look`] makes. The order is the one Settings shows, and
  *  `packages/ui/src/graphite/themes.ts` lists the same names in it.
  */
 export type ThemePreference = "aura" | "void" | "bone" | "obsidian" | "moss" | "orchid" | "gruvbox" | "claude" | "codex" | "grok" | "pi" | "antigravity" | "cursor" | "opencode" | "oh_my_pi" | "hermes";
@@ -5448,6 +5453,11 @@ export type WhatsNewStatus = {
 	 *  this card existed.
 	 */
 	seen: WhatsNewSeen | null,
+	/**
+	 *  The theme an update took this profile off because it was the default and the default
+	 *  changed; the card says so and offers it back. None once a theme has been chosen.
+	 */
+	moved_from: ThemePreference | null,
 };
 
 export type WorkspaceChat = {

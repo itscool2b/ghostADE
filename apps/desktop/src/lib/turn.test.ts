@@ -37,7 +37,9 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
   vi.resetModules();
   const heard = new Map<string, (event: object) => void>();
   const shots: (() => void)[] = [];
-  const skipTransition = vi.fn();
+  const ends: (() => void)[] = [];
+  // A turn that is cut short is over at once.
+  const skipTransition = vi.fn(() => ends.shift()?.());
   const root = {
     dataset: { theme: "dark", glass } as Record<string, string>,
     animate: vi.fn(),
@@ -57,7 +59,6 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     visibilityState: "visible",
     activeElement: null,
     startViewTransition: (update: () => void) => {
-      let done = () => {};
       const ready = new Promise<void>((resolve) => {
         shots.push(() => {
           update();
@@ -65,9 +66,9 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
         });
       });
       const finished = new Promise<void>((resolve) => {
-        done = resolve;
+        ends.push(resolve);
       });
-      return { ready, finished, skipTransition, done: () => done() };
+      return { ready, finished, skipTransition };
     },
   });
   const module = await import("./turn");
@@ -78,7 +79,18 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     skipTransition,
     press: () => heard.get("pointerdown")?.({ clientX: 300, clientY: 400 }),
     shoot: () => shots.shift()?.(),
+    finish: () => ends.shift()?.(),
   };
+}
+
+/** Whether `promise` has settled by the time everything already due has run. */
+async function settled(promise: Promise<void>): Promise<boolean> {
+  let done = false;
+  void promise.then(() => {
+    done = true;
+  });
+  await new Promise((later) => setTimeout(later, 0));
+  return done;
 }
 
 describe("the window turning", () => {
@@ -139,5 +151,45 @@ describe("the window turning", () => {
     turn(look("dark"), change);
     expect(skipTransition).toHaveBeenCalledTimes(1);
     expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the window shows the look: at once, or as the turn to it ends", async () => {
+    const { turn, press, shoot, finish, root } = await page();
+    expect(await settled(turn(look("light"), () => {}))).toBe(true);
+    press();
+    const turned = turn(look("light"), () => {
+      root.dataset.theme = "light";
+    });
+    // The save's answer paints the look again while the window still turns to it.
+    const waiting = turn(look("light"), () => {
+      root.dataset.theme = "light";
+    });
+    shoot();
+    const again = turn(look("light"), () => {});
+    expect(await settled(turned)).toBe(false);
+    expect(await settled(waiting)).toBe(false);
+    expect(await settled(again)).toBe(false);
+    finish();
+    expect(await settled(turned)).toBe(true);
+    expect(await settled(waiting)).toBe(true);
+    expect(await settled(again)).toBe(true);
+    // The next turn is its own.
+    expect(root.dataset.turn).toBeUndefined();
+    press();
+    expect(await settled(turn(look("dark"), () => {}))).toBe(false);
+  });
+
+  it("has nobody wait for a turn that a second choice cut short", async () => {
+    const { turn, press, shoot, root } = await page();
+    press();
+    const first = turn(look("light"), () => {
+      root.dataset.theme = "light";
+    });
+    shoot();
+    const second = turn(look("dark"), () => {
+      root.dataset.theme = "dark";
+    });
+    expect(await settled(first)).toBe(true);
+    expect(await settled(second)).toBe(true);
   });
 });

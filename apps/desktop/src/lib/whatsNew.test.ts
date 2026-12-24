@@ -27,6 +27,7 @@ const data = (...pulls: number[]): WhatsNewData => ({
 const status = (seen: WhatsNewStatus["seen"], current = "0.18.0"): WhatsNewStatus => ({
   current,
   seen,
+  moved_from: null,
 });
 
 describe("what the card shows", () => {

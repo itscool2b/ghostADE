@@ -194,26 +194,36 @@ export function setAppearancePreference(preference: AppearancePreference): void 
   controller?.set(preference);
 }
 
-/** Paints an appearance and a theme together: the window turns to them from the press (turn.ts). */
-export function setLook(appearance: AppearancePreference, next: ThemePreference): void {
+/**
+ * Paints an appearance and a theme together: the window turns to them from the press, and this
+ * settles once it has (turn.ts).
+ */
+export function setLook(appearance: AppearancePreference, next: ThemePreference): Promise<void> {
   initializeAppearance();
-  turn({ appearance: resolve(appearance), theme: next }, () => {
+  return turn({ appearance: resolve(appearance), theme: next }, () => {
     setAppearancePreference(appearance);
     setThemePreference(next);
   });
 }
 
-/** Ignore a slower snapshot response from before the user's latest saved preference. */
+/**
+ * Ignore a slower snapshot response from before the user's latest saved preference. Settles once
+ * the window shows the look.
+ */
 export function applySetupAppearance(preferences: {
   readonly appearance: AppearancePreference;
   readonly theme?: ThemePreference;
   readonly text_size?: TextSizePreference;
   readonly revision: number;
-}): void {
-  if (preferences.revision < appliedRevision) return;
+}): Promise<void> {
+  if (preferences.revision < appliedRevision) return Promise.resolve();
   appliedRevision = preferences.revision;
-  setLook(preferences.appearance, isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME);
+  const turned = setLook(
+    preferences.appearance,
+    isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME,
+  );
   setTextSizePreference(preferences.text_size === "compact" ? "compact" : DEFAULT_TEXT_SIZE);
+  return turned;
 }
 
 /** Previews keep the chosen theme across reloads, as they keep the appearance. */

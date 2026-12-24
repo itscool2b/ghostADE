@@ -90,6 +90,17 @@
   background-color: var(--g-window);
 }
 
+/*
+ * Opening, and opening again (another profile), the page paints no ground of its own until it knows
+ * its look (App.tsx): the window's stands there, which the shell has already painted in the
+ * profile's theme (window.rs), so neither a black nor a white frame comes first. A dark page would
+ * have the engine lay its own near black under it instead, so until then it is a light one.
+ */
+:root.g-root[data-opening] {
+  color-scheme: light !important;
+  background-color: transparent;
+}
+
 :root.g-root:is(
   [data-glass="liquid_glass"],
   [data-glass="vibrancy"],

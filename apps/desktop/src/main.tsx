@@ -35,6 +35,9 @@ import { WorkspaceStore, workspaceApi } from "./lib/workspace";
     preview ?? (/Mac/.test(agent) ? "macos" : /Windows/.test(agent) ? "windows" : "linux");
 }
 initializeAppearance();
+// Only the app inside its window waits for the profile's look (ui-tokens.css): App ends it there.
+if (!inTauri() || (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")))
+  delete document.documentElement.dataset.opening;
 watchPresses();
 glideChosen();
 installProfileEvents();

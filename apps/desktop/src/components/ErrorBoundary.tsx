@@ -29,6 +29,8 @@ export class ErrorBoundary extends Component<{ readonly children: ReactNode }, S
 
   override componentDidCatch(error: unknown): void {
     console.error("Ghost: the interface failed to render", error);
+    // The error screen stands on the window's own colour, however early the app failed.
+    delete document.documentElement.dataset.opening;
     // The app may have crashed before reporting its first paint: show the window now rather than
     // after the shell's fallback delay. Idempotent in the shell.
     if (inTauri()) {

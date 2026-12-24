@@ -20,7 +20,7 @@ const CURRENT = "0.17.0";
 
 /** What the record says for `kind`: everything but the newest `fresh` changes, or none. */
 function status(kind: string): WhatsNewStatus {
-  if (kind === "first") return { current: CURRENT, seen: null };
+  if (kind === "first") return { current: CURRENT, seen: null, moved_from: null };
   const fresh = { one: 1, skipped: 20, none: 0 }[kind] ?? 3;
   const newest = new Set(built.changes.slice(0, fresh).map((change) => change.pull));
   return {
@@ -29,6 +29,7 @@ function status(kind: string): WhatsNewStatus {
       version: kind === "skipped" ? "0.12.0" : "0.16.1",
       changes: built.known.filter((pull) => !newest.has(pull)),
     },
+    moved_from: null,
   };
 }
 

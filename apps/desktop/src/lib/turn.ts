@@ -41,6 +41,8 @@ let press: { readonly at: number; readonly point: Point | null } | null = null;
 /** What the turn on its way will do once the webview has its picture of the old look. */
 let waiting: (() => void) | null = null;
 let running: ViewTransition | null = null;
+/** Settles once the window shows the last look it was given: at once, or as its turn ends. */
+let shown: Promise<void> = Promise.resolve();
 
 /** Remembers the last press: where the pointer came down, or that it was a key. */
 export function watchPresses(page: Window = window): void {
@@ -73,18 +75,21 @@ function hand(): Point | null {
 const milliseconds = (value: string) =>
   Number.parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000) || 0;
 
-/** Paints a look by calling `change`, turning the window to it where that is welcome. */
-export function turn(to: Look, change: () => void): void {
+/**
+ * Paints a look by calling `change`, turning the window to it where that is welcome. Settles once
+ * the window shows it whole; painting the same look again settles with the turn that is on its way.
+ */
+export function turn(to: Look, change: () => void): Promise<void> {
   // The last look asked for before the page changes is the one this turn uncovers.
   if (waiting) {
     waiting = change;
-    return;
+    return shown;
   }
   const root = typeof document === "undefined" ? null : document.documentElement;
   const start = typeof document === "undefined" ? undefined : document.startViewTransition;
   if (!root || typeof start !== "function" || document.visibilityState !== "visible") {
     change();
-    return;
+    return shown;
   }
   const { theme: appearance = "", palette: theme = "aura", glass = "none", paint } = root.dataset;
   const kind = turnKind({ appearance, theme }, to, glass !== "none");
@@ -95,7 +100,7 @@ export function turn(to: Look, change: () => void): void {
   if (!kind || !from || !style || duration === 0 || running) {
     if (kind) running?.skipTransition();
     change();
-    return;
+    return shown;
   }
   const easing = style.getPropertyValue("--g-ease").trim();
   waiting = change;
@@ -133,5 +138,6 @@ export function turn(to: Look, change: () => void): void {
     running = null;
     delete root.dataset.turn;
   };
-  transition.finished.then(over, over);
+  shown = transition.finished.then(over, over);
+  return shown;
 }

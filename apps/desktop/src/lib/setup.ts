@@ -11,18 +11,29 @@ import { applySetupAppearance } from "./appearance";
 import { applyStepsPreference } from "./chat/stepsPreference";
 import { DEFAULT_FACTORY } from "./factory";
 import { agentsList, settle } from "./ipc";
+import { afterPaint } from "./ready";
 
-async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>) {
+async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>, chosen = false) {
   const snapshot = await settle(result);
-  applySetupAppearance(snapshot.preferences);
+  const turned = applySetupAppearance(snapshot.preferences);
+  if (chosen) void turned.then(() => afterPaint()).then(windowMayFollow);
   applyStepsPreference(snapshot.preferences);
   return snapshot;
 }
 
+/**
+ * On glass the window waits for its page before it turns light under it (Rust's `appearance::choose`),
+ * and follows by itself soon after if it never hears.
+ */
+const windowMayFollow = () => commands.lookSettled().catch(() => undefined);
+
 export const setupApi = {
   snapshot: () => withAppearance(commands.setupSnapshot()),
   apply: (revision: number, action: SetupAction) =>
-    withAppearance(commands.setupApply(revision, action)),
+    withAppearance(
+      commands.setupApply(revision, action),
+      action.type === "appearance" || action.type === "theme",
+    ),
 };
 export type SetupApi = typeof setupApi;
 export { setMotionPreference };

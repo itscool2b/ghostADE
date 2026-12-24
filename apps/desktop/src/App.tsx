@@ -1,6 +1,6 @@
 import type { AgentBrandId, OrbState } from "@ghost/ui";
 import { MotionConfig } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppInfo, InstructionsTarget, StressConfig } from "./bindings";
 import { ChatsScreen } from "./components/chat/ChatsScreen";
 import { Dashboard } from "./components/dashboard/Dashboard";
@@ -209,11 +209,14 @@ export function App({
   }, []);
 
   // The material behind the window; with none, CSS paints the opaque base (see styles.css). Left
-  // unset while loading, so the page never fades from one to the other.
+  // unset while loading, so the page never fades from one to the other: until then it paints no
+  // ground at all (ui-tokens.css), and it takes its own with its first content, never a frame later.
   const glass =
     boot.status === "ready" ? boot.info.glass : boot.status === "loading" ? null : "none";
-  useEffect(() => {
-    if (glass !== null) document.documentElement.dataset.glass = glass;
+  useLayoutEffect(() => {
+    if (glass === null) return;
+    document.documentElement.dataset.glass = glass;
+    delete document.documentElement.dataset.opening;
   }, [glass]);
 
   // What's new: after an update the window opens on what changed since the version the person had
