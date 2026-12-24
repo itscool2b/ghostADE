@@ -151,7 +151,7 @@ try {
         )
         .waitFor();
       await page
-        .getByText("If the page gives you a code, paste it below and press Enter.", { exact: true })
+        .getByText("If the page gives you a code, paste it above and press Enter.", { exact: true })
         .waitFor();
       await page.screenshot({ path: resolve(out, `${engine}-waiting.png`) });
       await page.locator('dialog[data-outcome="passed"]').waitFor({ timeout: 15_000 });

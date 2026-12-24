@@ -54,17 +54,22 @@ export function WorkspaceRemovalDialog({
   const [loaded, setLoaded] = useState(false);
   const slow = useLasting(busy);
   const generation = useRef(0);
+  // By what it names: whoever opens this writes the target anew with every render of theirs, and
+  // each review counts against Rust's limit.
+  const kind = target?.kind;
+  const id = target?.id;
   useEffect(() => {
     const current = ++generation.current;
     setBusy(true);
     setDoing("read");
-    const work = target
-      ? api.review(target, "remove").then((value) => {
-          if (generation.current === current) setReview(value);
-        })
-      : api.list().then((value) => {
-          if (generation.current === current) setItems(value);
-        });
+    const work =
+      kind !== undefined && id !== undefined
+        ? api.review({ kind, id }, "remove").then((value) => {
+            if (generation.current === current) setReview(value);
+          })
+        : api.list().then((value) => {
+            if (generation.current === current) setItems(value);
+          });
     void work
       .catch((reason) => {
         if (generation.current === current) setError(errorMessage(reason));
@@ -78,7 +83,7 @@ export function WorkspaceRemovalDialog({
     return () => {
       generation.current++;
     };
-  }, [api, target]);
+  }, [api, kind, id]);
   const restore = async (item: RemovedWorkspace) => {
     setBusy(true);
     setDoing("read");

@@ -127,6 +127,12 @@ export function ConversationDialog({
       ++request.current;
     };
   }, [api, chatId, intent, revision]);
+  /** From the list: it is busy in the same frame, so the list stands until the step is read. */
+  const take = (step: ConversationIntent) => {
+    setBusy(true);
+    setError(null);
+    setIntent(step);
+  };
   const editPreview = async () => {
     if (!editable) return;
     const current = ++request.current;
@@ -254,7 +260,7 @@ export function ConversationDialog({
                 type="button"
                 className="g-button"
                 disabled={busy}
-                onClick={() => setIntent({ type: "continue_here" })}
+                onClick={() => take({ type: "continue_here" })}
               >
                 Review and continue here
               </button>
@@ -279,7 +285,7 @@ export function ConversationDialog({
                       type="button"
                       className="g-button g-button-28"
                       disabled={busy || turn.status === "running"}
-                      onClick={() => setIntent({ type, turn_id: turn.turn_id })}
+                      onClick={() => take({ type, turn_id: turn.turn_id })}
                     >
                       {type === "retry" ? "Retry" : type === "edit" ? "Edit" : "Fork here"}
                     </button>

@@ -596,6 +596,14 @@ export class TerminalPanels {
       const tab = this.#tabs.get(id);
       if (!tab) return null;
       const choice = review.shells.find((item) => item.id === shell) ?? review.shells[0];
+      // The menu offers last time's shells until Rust answers: one that is gone is said to be.
+      if (choice && shell !== undefined && choice.id !== shell) {
+        const gone = this.panel(chatId).shells.find((item) => item.id === shell)?.label;
+        this.#setPanel(chatId, {
+          ...this.panel(chatId),
+          notice: `${gone ?? "That shell"} was not found. ${choice.label} opened instead.`,
+        });
+      }
       this.#offer(chatId, review.shells);
       if (!choice) {
         this.#setTab(id, {

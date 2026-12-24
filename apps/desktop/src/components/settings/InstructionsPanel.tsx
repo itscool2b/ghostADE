@@ -94,7 +94,8 @@ export function InstructionsPanel({
     | { readonly kind: "review"; readonly text: string };
 }) {
   // The scope that was chosen, and the one that is drawn: what the page shows stays until the
-  // chosen one's files are read, instead of emptying for a frame.
+  // chosen one's files are read, instead of emptying for a frame. Until then it can be read but not
+  // used (`switching`): a change reviewed here would be written into the other scope's files.
   const [asked, setAsked] = useState<InstructionsTarget>(initialTarget);
   const latest = useRef(asked);
   latest.current = asked;
@@ -148,6 +149,7 @@ export function InstructionsPanel({
   const drafts = useRef(new Map<string, { text: string; revision: string | null }>());
   const [, setDraftVersion] = useState(0);
   const key = targetKey(target);
+  const switching = targetKey(asked) !== key;
   useEffect(() => {
     setAsked(initialTarget);
   }, [initialTarget]);
@@ -171,6 +173,8 @@ export function InstructionsPanel({
       if (quiet) return;
       setSelected(null);
       setStatus(null);
+      setPending(null);
+      setConfirm(null);
     },
     [api, asked],
   );
@@ -398,7 +402,9 @@ export function InstructionsPanel({
             title="Applies to"
             mark={<FolderOpen size={18} />}
             detail={
-              snapshot?.folder ? (
+              switching ? (
+                <span className="g-slow">Reading instruction files…</span>
+              ) : snapshot?.folder ? (
                 <span className="settings-mono">{snapshot.folder}</span>
               ) : (
                 "Each agent's own file in your user folder."
@@ -429,6 +435,7 @@ export function InstructionsPanel({
                 <button
                   className="g-button g-button-outline g-button-28"
                   type="button"
+                  inert={switching}
                   onClick={() => resolveDrift(agent)}
                 >
                   Resolve
@@ -468,6 +475,7 @@ export function InstructionsPanel({
           <Section
             title="Text"
             id="instructions-text"
+            inert={switching}
             note="Agents read it when a session starts. Running chats keep what they started with."
           >
             {file ? (
@@ -568,7 +576,7 @@ export function InstructionsPanel({
             ) : null}
           </Section>
 
-          <Section title="Agents" id="instructions-agents">
+          <Section title="Agents" id="instructions-agents" inert={switching}>
             <ul className="g-card settings-group instructions-agents">
               {shown.map((agent) => (
                 <AgentRow
@@ -612,6 +620,7 @@ export function InstructionsPanel({
             <fieldset
               className="instructions-mode-options"
               disabled={!snapshot || pending !== null}
+              inert={switching}
               data-testid="instructions-mode"
             >
               <legend className="sr-only">How instructions are shared</legend>

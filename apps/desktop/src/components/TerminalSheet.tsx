@@ -9,7 +9,7 @@ import {
   type TerminalTransport,
   terminalTransport,
 } from "../lib/terminal";
-import { DialogBody, DialogClose, dialogClassName } from "./chat/Modal";
+import { DialogBody, DialogClose, dialogClassName, usePlace } from "./chat/Modal";
 import { openXterm } from "./xterm";
 import "@xterm/xterm/css/xterm.css";
 import "./TerminalSheet.css";
@@ -206,12 +206,22 @@ export function TerminalSheet({
   const title = useId();
   const description = useId();
   const watching = purpose === "sign-in" && signedIn !== undefined;
+  /** It waits for its Start to be pressed. One that starts by itself is under way as it opens. */
+  const asks = state.state === "idle" && !autoStart && round === 0;
+  const shown: SheetState = state.state === "idle" && !asks ? { state: "starting" } : state;
+  // On the way to another height the well keeps the one it arrives at, to the fraction of a pixel,
+  // and the terminal its rows.
+  const place = usePlace(dialog, true, () => {
+    const well = container.current;
+    well?.style.setProperty("--well", getComputedStyle(well).height);
+  });
 
   useEffect(() => {
     const sheet = dialog.current;
     sheet?.showModal();
+    place.settle();
     return () => sheet?.close();
-  }, []);
+  }, [place]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `round` starts a new terminal.
   useEffect(() => {
@@ -381,7 +391,7 @@ export function TerminalSheet({
         : "Checking what the command left…"
       : verdict
         ? verdict.message
-        : statusText(purpose, state, watching);
+        : statusText(purpose, shown, watching);
   // A check decides the outcome when there is one: npm can exit cleanly and still leave an agent
   // Ghost cannot start, and a sign-in can end without having signed anyone in.
   const outcome: SheetOutcome | undefined =
@@ -406,7 +416,8 @@ export function TerminalSheet({
       ref={dialog}
       className={dialogClassName("lg", "terminal-sheet g-dialog-stepped")}
       data-purpose={purpose}
-      data-state={state.state}
+      data-state={shown.state}
+      data-asks={asks ? "" : undefined}
       data-outcome={outcome}
       aria-labelledby={title}
       aria-describedby={description}
@@ -424,14 +435,20 @@ export function TerminalSheet({
         </div>
         <DialogClose label={`Close ${purpose} terminal`} onClick={close} />
       </header>
-      <DialogBody>
+      <DialogBody onRows={place.changed}>
         {review}
         <div className="terminal-sheet__status" role="status">
           {status}
         </div>
-        {purpose === "sign-in" && state.state === "running" ? (
+        <section
+          ref={container}
+          className="terminal-sheet__viewport"
+          aria-label={`${agentName} ${purpose} terminal`}
+        />
+        {/* What comes and goes stands under the terminal, which keeps its place. */}
+        {purpose === "sign-in" && !asks && !ended ? (
           <p className="terminal-sheet__note">
-            If the page gives you a code, paste it below and press Enter.
+            If the page gives you a code, paste it above and press Enter.
           </p>
         ) : null}
         {state.state === "finished" && state.truncated ? (
@@ -439,11 +456,6 @@ export function TerminalSheet({
             Some output could not be drained before the terminal closed.
           </p>
         ) : null}
-        <section
-          ref={container}
-          className="terminal-sheet__viewport"
-          aria-label={`${agentName} ${purpose} terminal`}
-        />
         {link ? (
           <p className="terminal-sheet__link">
             <a href={link} target="_blank" rel="noreferrer noopener">
@@ -514,7 +526,7 @@ export function TerminalSheet({
                 {outcome === "failed" ? "Close" : "Done"}
               </button>
             )
-          ) : state.state !== "idle" ? (
+          ) : !asks ? (
             // Under way: nothing is left to start, and the one thing to do here is stop it.
             <button type="button" className="g-button" onClick={close}>
               {purpose === "customize" ? "Close" : "Cancel"}

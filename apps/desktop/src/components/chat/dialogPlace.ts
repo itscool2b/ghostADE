@@ -25,7 +25,14 @@ export class DialogPlace {
   #top = 0;
   #way: Animation | null = null;
 
-  constructor(private readonly dialog: RefObject<HTMLDialogElement | null>) {}
+  /**
+   * `stands` is told whenever the dialog stands at its height, before it is sent there: a part that
+   * shares that height (a terminal's well) keeps the size it arrives at.
+   */
+  constructor(
+    private readonly dialog: RefObject<HTMLDialogElement | null>,
+    private readonly stands: () => void = () => {},
+  ) {}
 
   /** As it is shown, and whenever the window has another size: where its style puts it. */
   readonly settle = (): void => {
@@ -56,6 +63,7 @@ export class DialogPlace {
         node.style.marginTop = `${lowest}px`;
       }
     }
+    this.stands();
     const timing = roomTiming();
     if (!timing || Math.abs(height - from.height) < STEP) return;
     const { duration, easing } = timing.way;

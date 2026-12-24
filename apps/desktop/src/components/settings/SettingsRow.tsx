@@ -18,6 +18,7 @@ export function Section({
   action,
   id,
   setting,
+  inert,
   children,
 }: {
   readonly title: string;
@@ -26,6 +27,8 @@ export function Section({
   readonly id?: string;
   /** The name Settings' search finds this section by, when it is one of its results. */
   readonly setting?: string;
+  /** What it shows is another choice's until the new one is read: nothing in it can be pressed. */
+  readonly inert?: boolean;
   readonly children: ReactNode;
 }) {
   const own = useId();
@@ -35,6 +38,7 @@ export function Section({
       className="g-section settings-section"
       aria-labelledby={heading}
       data-setting={setting}
+      inert={inert}
     >
       <div className="g-section-head">
         <h2 className="g-section-title" id={heading}>

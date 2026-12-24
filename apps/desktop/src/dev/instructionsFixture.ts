@@ -12,7 +12,7 @@ import type {
   InstructionsReviewFile,
   InstructionsSnapshot,
 } from "../bindings";
-import type { InstructionsApi } from "../lib/instructions";
+import { type InstructionsApi, targetKey } from "../lib/instructions";
 
 export type InstructionsScenario =
   | "universal"
@@ -601,7 +601,8 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
       }
       return snapshot;
     },
-    review: async (_target, change) => {
+    review: async (target, change) => {
+      calls.push(`for:${targetKey(target)}`);
       calls.push(
         `review:${change.type}${change.type === "universal" ? `:${change.content.type}` : ""}`,
       );

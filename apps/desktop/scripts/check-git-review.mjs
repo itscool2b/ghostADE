@@ -368,7 +368,48 @@ async function fromRowMenu(page, name) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+/**
+ * Opened again while the agent works, it stands there as it was last read. Stopping the agent before
+ * the new answer reads once more, and nothing can be pressed on the old one.
+ */
+async function readsAfterStop(page, url) {
+  await page.goto(`${url}/?preview=git&changes&live&late=700`);
+  const review = page.getByRole("button", { name: "Review commit", exact: true });
+  await review.waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Open Git workspace", exact: true }).click();
+  await review.waitFor();
+  const reads = await page.evaluate(() => {
+    window.__pressed = [];
+    const look = () => {
+      const button = [...document.querySelectorAll("dialog button")].find(
+        (one) => one.textContent === "Review commit",
+      );
+      window.__pressed.push([window.gitFixture.reads(), button ? !button.disabled : false]);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+    return window.gitFixture.reads();
+  });
+  await page.getByRole("button", { name: "Stop session", exact: true }).click();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("dialog button")].some(
+      (one) => one.textContent === "Review commit" && !one.disabled,
+    ),
+  );
+  assert.ok(
+    (await page.evaluate(() => window.gitFixture.reads())) > reads,
+    "the repository is read again once the agent has stopped",
+  );
+  const early = await page.evaluate(
+    (reads) => window.__pressed.filter(([at, live]) => live && at <= reads).length,
+    reads,
+  );
+  assert.equal(early, 0, "nothing can be pressed on what was read before the agent stopped");
+}
+
 async function commitAndPush(page, url, out, engine) {
+  await readsAfterStop(page, url);
   await page.goto(`${url}/?preview=git&changes&live`);
   const form = page.getByRole("form", { name: "Commit changes" });
   await form.waitFor();

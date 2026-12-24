@@ -67,6 +67,11 @@ try {
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Remove project", exact: true }).waitFor();
       assert.deepEqual(await calls(), ["review:remove"]);
+      // The app draws the dialog again with every chat's news: that asks nothing of Rust, which
+      // refuses more after a number of reviews.
+      for (let times = 0; times < 3; times++)
+        await page.evaluate(() => window.workspaceRemovalFixture.again());
+      assert.deepEqual(await calls(), ["review:remove"]);
       assert.deepEqual(await dialog.locator(".workspace-removal-facts > li").allTextContents(), [
         "Saved project has 2 saved chats.",
         "Files on disk are unchanged.",

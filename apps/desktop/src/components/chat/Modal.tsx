@@ -32,9 +32,16 @@ export function showDialog(node: HTMLDialogElement): void {
   node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)")?.focus();
 }
 
-/** Where a dialog stands while it is open (dialogPlace.ts), once it is drawn. */
-export function usePlace(dialog: RefObject<HTMLDialogElement | null>, drawn = true): DialogPlace {
-  const [place] = useState(() => new DialogPlace(dialog));
+/**
+ * Where a dialog stands while it is open (dialogPlace.ts), once it is drawn. `stands` is the first
+ * render's: it reads what it needs from refs.
+ */
+export function usePlace(
+  dialog: RefObject<HTMLDialogElement | null>,
+  drawn = true,
+  stands?: () => void,
+): DialogPlace {
+  const [place] = useState(() => new DialogPlace(dialog, stands));
   useLayoutEffect(() => {
     if (!drawn) return;
     place.settle();

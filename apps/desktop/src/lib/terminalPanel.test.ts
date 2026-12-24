@@ -182,6 +182,16 @@ describe("the docked terminal panels", () => {
     // The next time Ghost starts.
     expect(rig({ memory: store }).panels.panel("chat").shells).toEqual(now);
   });
+  it("says so when a shell the menu offered is gone, and opens the first there is", async () => {
+    const { store, shells } = memory();
+    shells.now = [{ id: "git_bash", label: "Git Bash" }];
+    const { panels, tab } = rig({ memory: store });
+    const id = await panels.newTab("chat", "git_bash");
+    expect(tab(id)?.title).toBe("PowerShell");
+    expect(panels.panel("chat").notice).toBe("Git Bash was not found. PowerShell opened instead.");
+    await panels.newTab("chat", "command_prompt");
+    expect(panels.panel("chat").notice).toBeNull();
+  });
   it("remembers a chat's open terminals from the person's actions, never from a shell's exit", async () => {
     const { store, kept } = memory();
     const { panels, runtimes } = rig({ memory: store });

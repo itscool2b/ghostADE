@@ -64,7 +64,7 @@
 }
 
 .terminal-sheet__note {
-  margin: 0 0 var(--g-space-12);
+  margin: var(--g-space-12) 0 0;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -93,8 +93,8 @@
   background-color: var(--g-terminal-bg);
 }
 
-/* Before Start the well waits small; it opens to full height once the process runs. */
-.terminal-sheet[data-state="idle"] .terminal-sheet__viewport {
+/* Before Start the well waits small; it opens to full height once Start is pressed. */
+.terminal-sheet[data-asks] .terminal-sheet__viewport {
   height: 144px;
   min-height: 0;
 }
@@ -119,8 +119,15 @@
 }
 
 /* The small well before Start keeps its size. */
-.terminal-sheet[data-state="idle"] > .g-dialog-body > .terminal-sheet__viewport {
+.terminal-sheet[data-asks] > .g-dialog-body > .terminal-sheet__viewport {
   flex-shrink: 0;
+}
+
+/* While the sheet's foot glides, the well has the size it arrives at (TerminalSheet.tsx). */
+.terminal-sheet[data-gliding] > .g-dialog-body > .terminal-sheet__viewport {
+  flex: none;
+  height: var(--well);
+  min-height: 0;
 }
 
 .terminal-sheet__link {

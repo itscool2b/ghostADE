@@ -56,10 +56,16 @@ const api: WorkspaceRemovalApi = {
     return null;
   },
 };
-Object.assign(window, { workspaceRemovalFixture: { calls: () => [...calls] } });
+/** Draws whoever opened the dialog again, as another chat's news does in the app. */
+let again = () => {};
+Object.assign(window, {
+  workspaceRemovalFixture: { calls: () => [...calls], again: () => again() },
+});
 const answers = late(api);
 function Fixture() {
   const [open, setOpen] = useState(true);
+  const [, draw] = useState(0);
+  again = () => draw((times) => times + 1);
   return (
     <main className="g-root" style={{ minHeight: "100vh", padding: 30 }}>
       <h1>Workspace removal fixture</h1>

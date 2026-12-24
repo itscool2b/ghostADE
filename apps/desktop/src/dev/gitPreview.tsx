@@ -70,6 +70,7 @@ let preview: WorktreeActionPreview | null = null;
 let sequence = 0;
 let currentFolder = conflicted ? "C:/auracode/worktrees/owned-one" : workspace.root;
 let initialized = !params.has("non-git");
+let reads = 0;
 let relocationTarget = "";
 const makeWorktree = (): ManagedWorktree => ({
   id: "worktree-one",
@@ -85,6 +86,7 @@ const makeWorktree = (): ManagedWorktree => ({
 });
 const api: GitWorkspaceApi = {
   inspect: async () => {
+    reads += 1;
     if (!initialized)
       throw new Error(
         "This folder is not a Git working tree. Initialize it explicitly before creating isolation.",
@@ -401,7 +403,9 @@ const folderBusy: Pick<FolderBusyApi, "stop"> = {
     return { stopped: chatIds, kept: [], stopping: [] };
   },
 };
-Object.assign(window, { gitFixture: { calls: () => [...calls], sent: () => sent } });
+Object.assign(window, {
+  gitFixture: { calls: () => [...calls], sent: () => sent, reads: () => reads },
+});
 const answers = { api: late(api), projectTools: late(projectTools) };
 function Preview() {
   const [live, setLive] = useState(params.has("live"));

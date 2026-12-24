@@ -1,5 +1,5 @@
 import { GitBranch, RefreshCw } from "lucide-react";
-import { type RefCallback, useEffect, useRef, useState } from "react";
+import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   CommitPreview,
   CommitResult,
@@ -227,7 +227,9 @@ export function GitDialog({
   const [revision, setRevision] = useState(0);
   const alive = useRef(false);
   const acting = useRef(false);
+  // The newest of the reads and actions, whose answer counts, and the read that has none yet.
   const request = useRef(0);
+  const reading = useRef<number | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -235,25 +237,33 @@ export function GitDialog({
       request.current++;
     };
   }, []);
-  useEffect(() => {
+  // Read as it opens, after each action and whenever the agent starts or ends: what it did in
+  // between is not in the last answer. Before the frame, so nothing old can be pressed meanwhile.
+  useLayoutEffect(() => {
     void revision;
+    void live;
     const current = ++request.current;
+    reading.current = current;
     setLoading(true);
     void Promise.allSettled([api.inspect(chatId), api.list(chatId)]).then(([inspection, owned]) => {
       if (!alive.current || current !== request.current) return;
+      reading.current = null;
       if (inspection.status === "fulfilled") setWorkspace(inspection.value);
       else {
         setWorkspace(null);
         setError((current) => current ?? errorMessage(inspection.reason));
       }
       if (owned.status === "fulfilled") setWorktrees(owned.value);
-      else setError((current) => current ?? errorMessage(owned.reason));
+      else {
+        setWorktrees([]);
+        setError((current) => current ?? errorMessage(owned.reason));
+      }
       if (inspection.status === "fulfilled" && owned.status === "fulfilled")
         lastRead.set(api, chatId, { workspace: inspection.value, worktrees: owned.value });
       else lastRead.forget(api, chatId);
       setLoading(false);
     });
-  }, [api, chatId, revision]);
+  }, [api, chatId, revision, live]);
   const run = async (action: () => Promise<void>) => {
     if (acting.current) return;
     acting.current = true;
@@ -271,7 +281,9 @@ export function GitDialog({
       acting.current = false;
       if (alive.current) {
         setBusy(false);
-        setLoading(false);
+        // It took the place of a read, and none has begun since: that is asked for again.
+        if (reading.current !== null && reading.current !== request.current)
+          setRevision((value) => value + 1);
       }
     }
   };

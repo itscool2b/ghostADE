@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { choose } from "./choose.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -202,6 +203,39 @@ try {
       await copies.click();
       await page.getByText(/are copied into each new worktree chat/).waitFor();
       assert.equal(await copies.isChecked(), true, "and on again");
+
+      // Another scope: what stands there until its files are read is the last one's, and takes
+      // nothing. (A change reviewed in that moment was written into the other project's file.)
+      await page.goto(`${url}/?preview=instructions&late=900`);
+      const written = page.getByLabel("Text of AGENTS.md");
+      await written.fill("For the first project.");
+      await choose(page.getByRole("combobox", { name: "Applies to" }), { label: "Website" });
+      const taken = (control) =>
+        control.click({ trial: true, timeout: 250 }).then(
+          () => true,
+          () => false,
+        );
+      assert.deepEqual(
+        await Promise.all([
+          taken(review),
+          taken(written),
+          taken(page.getByRole("radio", { name: "Agent-specific files" })),
+        ]),
+        [false, false, false],
+        "nothing can be used while another scope is read",
+      );
+      await page.getByText("Reading instruction files…", { exact: true }).waitFor();
+      await page.waitForFunction(() => !document.querySelector(".instructions [inert]"));
+      assert.equal(await review.isDisabled(), true, "the draft stays with its own scope");
+      await written.fill("For the website.");
+      await review.click();
+      await dialog("Save AGENTS.md").waitFor();
+      assert.deepEqual(
+        (await calls()).filter((call) => call.startsWith("for:")).at(-1),
+        "for:folder:site",
+        "a review is for the scope that is chosen",
+      );
+      await page.keyboard.press("Escape");
 
       // Per agent: files as tabs; an untracked file joins new worktree chats or is committed alone.
       await open("instructions-per-agent");
