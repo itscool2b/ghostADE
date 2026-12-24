@@ -239,7 +239,7 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | `.g-state` | a flat dot and a few words: green works, amber waits, red failed, grey is off or not yet |
 | `.g-chip` | a quiet pill of words beside a name |
 | `.g-empty` | a dashed slot where rows will be: a drawing, what the list holds, and the one action that fills it |
-| `.g-notice` | something to know before going on, said once as one tinted block; what failed leads with the same mark everywhere; no stripe down its side |
+| `.g-notice` | something to know before going on, said once as one tinted block; what failed, what warns and what is done each lead with their one mark, and what to do about it ends the line; no stripe down its side |
 | `.g-fold` | fine print under one line until it is wanted |
 | `.g-tabs`, `.g-segmented` | a row of choices, the chosen one a flat pill; tabs have no track and may hold a count |
 | `.g-choice`, `-picture` | a choice among a few, each a card with its name and one line, or its picture |
@@ -359,7 +359,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. A line says how it signs in and what its window shows, and one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
-| Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
+| Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last two words are blue | Attio Offsite |
 | The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels on one card, with its eight chapters and their words under it, or beside it where the window is low | |
 | The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a short sentence, each with its own link; all twelve fit one window with their heading | Aside |
 | Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
@@ -419,7 +419,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
 - **Loops** are few, share one clock, and stop when hidden or off screen. Nothing loops beside text that is being read.
-- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. A page opened in its middle stands there at once, and only what lies below still arrives.
+- **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. What is on screen as the scripts come goes on standing, at the top of the page or in its middle, and only what lies below still arrives.
 - **Smooth is measured**: `node apps/desktop/scripts/measure-smooth.mjs` counts late frames in the app's busiest moments on a production build. It is run by hand on a quiet machine.
 
 Reduced motion, from the system or from Settings > Appearance, removes movement and duration, and every state stays clear without it. The website honours the system's setting while it changes. Preserve visible focus, native dialogs, accessible names, announced errors, contrast, zoom to 200% and reflow. High contrast draws the ghost in its own ink.

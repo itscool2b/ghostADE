@@ -123,13 +123,14 @@ app, and a real clone and a real agent sign-in through the built app. No real ag
 in development checks.
 
 `node apps/desktop/scripts/check-setup.mjs` runs the production components in Chromium and WebKit
-(`--engines` for one of them) against synthetic command responses. It walks the four steps by
-pointer and by keyboard, at the size Ghost opens in and at its smallest, and audits each in light
-and in dark: the look chosen, saved behind the hand and taken back when it cannot be; passive
-detection and the roster; a project whose save fails and one cloned by keyboard; an assistant linked
-and a phone offered; resuming, also at the retired motion step; Skip, completion and setup run
-again. With motion it holds the drawing of the first launch over a page that already works, one
-ghost on every page's place for it, and where that ghost is left for the tour.
+(`--engines` for one of them, `--only` for some of its parts) against synthetic command responses.
+It walks the four steps by pointer and by keyboard, at the size Ghost opens in and at its smallest,
+and audits each in light and in dark: the look chosen, saved behind the hand and taken back when it
+cannot be; passive detection and the roster; a project whose save fails and one cloned by keyboard;
+an assistant linked and a phone offered; resuming, also at the retired motion step; Skip, completion
+and setup run again. With motion it holds the drawing of the first launch over a page that already
+works, one ghost on every page's place for it, and one in every frame after setup closes, until the
+tour has taken it over or it is home.
 `check-setup-actions.mjs` covers installs and the clone dialog (the command before start, a refused
 address, cancel, finish, failure and retry, a taken name). Core unit tests verify the actual storage
 and real clones against a local bare repository. Screenshots are written to `target/setup-browser/`
