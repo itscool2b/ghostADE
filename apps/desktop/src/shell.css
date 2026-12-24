@@ -1952,8 +1952,25 @@ details.setup-install-review[open] > summary::before {
 
 /* ---------- Collapsed rail ---------- */
 
+/* One column in the middle of the rail, however wide it is: 32px for the rows, 28px for the button. */
+.chat-app[data-sidebar-collapsed="true"] .chat-sidebar {
+  padding-inline: calc((var(--ui-rail-width) - 32px) / 2);
+}
+
 .chat-app[data-sidebar-collapsed="true"] .chat-sidebar-toggle {
-  right: 22px;
+  right: calc((var(--ui-rail-width) - 28px) / 2);
+}
+
+/*
+ * A Mac's lights fill the band of so narrow a sidebar, and a press meant for a button behind them
+ * would close the window: there the button is the first of the column, under them.
+ */
+:root[data-os="macos"] .chat-app[data-sidebar-collapsed="true"] .chat-sidebar {
+  padding-top: calc(var(--ui-titlebar-height) + 32px);
+}
+
+:root[data-os="macos"] .chat-app[data-sidebar-collapsed="true"] .chat-sidebar-toggle {
+  top: var(--ui-titlebar-height);
 }
 
 .chat-app[data-sidebar-collapsed="true"] .chat-nav-action {

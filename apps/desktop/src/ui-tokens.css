@@ -76,6 +76,14 @@
 }
 
 /*
+ * A Mac's window has its three lights in the band, up to 78px from the edge (71 before macOS 26).
+ * The rail is as wide as they are, so none stands on the pane's corner.
+ */
+:root[data-os="macos"] {
+  --ui-rail-width: 92px;
+}
+
+/*
  * The window: opaque, it is the --g-window colour; on a material it is clear, and the body's tint
  * (styles.css) keeps text readable over whatever the desktop shows. More specific than Graphite's
  * .g-root, which would otherwise paint over the glass.

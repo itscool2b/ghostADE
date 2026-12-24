@@ -20,6 +20,9 @@
  * 7. A height only some engines give: a part of a column that is as high as its content and has a
  *    percentage for its basis (`flex: 1` is `1 1 0%`). WebKitGTK reads it as no height, so on Linux
  *    the list is squashed to its padding, which no engine here shows. `flex: 1 1 auto` is safe.
+ * 8. Something under a Mac's three lights: macOS draws them over the page and takes every press
+ *    there, so in the window's shells nothing to read or press may stand where they are, nor may a
+ *    pane begin between them, with the sidebar open and folded.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -778,6 +781,50 @@ function probe({ strictGrid = false } = {}) {
         target: path(element),
         detail: `${Math.round(height)}px high, ${Math.round(without)}px where 0% is no height`,
       });
+  }
+
+  // 8. A Mac's three lights stand in the window's top left, to 78px from its edge (macOS 26). (The
+  // red one lay over the button that opens the folded sidebar, and closed the window instead.)
+  const shell = document.querySelector("[data-sidebar-collapsed], .settings-shell, .setup-shell");
+  if (shell) {
+    const systems = [...document.querySelectorAll("[data-os]")].map((node) => [
+      node,
+      node.dataset.os,
+    ]);
+    const folded = shell.dataset.sidebarCollapsed;
+    const lit = (box) =>
+      box !== null && box.right > 14 && box.left < 82 && box.bottom > 15 && box.top < 37;
+    const ground = (x) => {
+      let node = document.elementFromPoint(x, 26);
+      while (node && !filled(getComputedStyle(node).backgroundColor)) node = node.parentElement;
+      return node;
+    };
+    const look = (how) => {
+      const wrong = new Set();
+      for (const { element } of interactive)
+        if (!hidden(element) && lit(visibleBox(element))) wrong.add(element);
+      const words = document.createTreeWalker(shell, NodeFilter.SHOW_TEXT);
+      for (let text = words.nextNode(); text; text = words.nextNode())
+        if (text.data.trim() && !hidden(text.parentElement) && lit(visibleBox(text.parentElement)))
+          wrong.add(text.parentElement);
+      for (const element of wrong)
+        findings.push({ kind: "lights", target: path(element), detail: `under them, ${how}` });
+      const [first, last] = [ground(18), ground(78)];
+      if (first !== last && last)
+        findings.push({
+          kind: "lights",
+          target: path(last),
+          detail: `begins between them, ${how}`,
+        });
+    };
+    for (const [node] of systems) node.dataset.os = "macos";
+    look("as it is");
+    if (folded === "false") {
+      shell.dataset.sidebarCollapsed = "true";
+      look("with the sidebar folded");
+      shell.dataset.sidebarCollapsed = folded;
+    }
+    for (const [node, system] of systems) node.dataset.os = system;
   }
 
   // 5. Text contrast against the opaque surface behind it.
