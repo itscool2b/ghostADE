@@ -387,7 +387,7 @@ test("every picture on the home page waits until it is near and says what it sho
   const home = pictures(await pageHtml(""));
   const all = home.filter((picture) => !picture.includes('class="g-agent-mark-logo"'));
   assert.deepEqual(all.map(source), [
-    ...AGENTS.map((agent) => `/product/agents/${agent}-1350.webp`),
+    ...AGENTS.map((agent) => `/product/agents/${agent}-1200.webp`),
     ...CHAPTERS.map(({ name }) => `/product/film/still-${name}-2.webp`),
   ]);
   for (const picture of all) {
@@ -456,10 +456,16 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
   const reel = JSON.parse(await readFile(new URL("../app/film.json", import.meta.url), "utf8"));
   const home = await pageHtml("");
   const wanted = new Map();
-  // Each agent's window is a picture for a plain screen and one for a sharp one.
-  for (const agent of AGENTS)
-    for (const width of [1350, 1800])
-      wanted.set(`agents/${agent}-${width}.webp`, { width, height: (width * 640) / 900 });
+  // Each agent's window is there for screens of 100, 150, 200 and 300 percent, and an upright one for
+  // a phone's.
+  const wide = [600, 900, 1200, 1800];
+  const tall = [720, 1080];
+  for (const agent of AGENTS) {
+    for (const width of wide)
+      wanted.set(`agents/${agent}-${width}.webp`, { width, height: (width * 640) / 960 });
+    for (const width of tall)
+      wanted.set(`agents/${agent}-tall-${width}.webp`, { width, height: (width * 720) / 576 });
+  }
   assert.deepEqual(reel.densities, [2, 3]);
   for (const density of reel.densities)
     for (const [part, { box }] of Object.entries(reel.parts))
@@ -484,12 +490,18 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
     ...moments.flatMap(({ show = [] }) => show.map((part) => [part].flat()[0])),
   ]);
   assert.deepEqual([...new Set(told)].sort(), Object.keys(reel.parts).sort());
-  // A picture is offered at both, for the browser to take what its screen can show.
+  // A picture is offered at every one of them, for the browser to take what its screen can show.
+  const offered = (file, widths) =>
+    widths.map((width) => `${file}${width}.webp ${width}w`).join(", ");
   for (const agent of AGENTS) {
-    const picture = pictures(home).find((one) => one.includes(`/agents/${agent}-1350.webp"`));
-    const file = `/product/agents/${agent}`;
-    assert.ok(picture.includes(`srcSet="${file}-1350.webp 1350w, ${file}-1800.webp 1800w"`), agent);
-    assert.match(picture, / sizes="[^"]+" width="900" height="640"/, agent);
+    const file = `/product/agents/${agent}-`;
+    const picture = pictures(home).find((one) => one.includes(`"${file}1200.webp"`));
+    assert.ok(picture.includes(`srcSet="${offered(file, wide)}"`), agent);
+    assert.match(picture, / sizes="[^"]+" width="960" height="640"/, agent);
+    const phone = new RegExp(
+      `<source media="[^"]+" srcSet="${offered(`${file}tall-`, tall)}"[^>]*>`,
+    );
+    assert.match(phone.exec(home)?.[0] ?? "", / sizes="[^"]+" width="576" height="720"/, agent);
   }
   for (const { name } of CHAPTERS) {
     const still = pictures(home).find((picture) => picture.includes(`/film/still-${name}-`));

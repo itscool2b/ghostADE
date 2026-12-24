@@ -71,7 +71,10 @@ export function reel(
     return Math.max(1, Math.ceil(free / (step() || 1)));
   };
   /** Every window in the place it has when the row's places begin at `from`. */
+  let laid = Number.NaN;
   const lay = (from: number) => {
+    if (from === laid) return;
+    laid = from;
     for (const [index, each] of windows.entries()) {
       const round = (from + windowAt(index - from) - index) / count;
       each.style.translate = round ? `calc(var(--step) * ${round * count}) 0` : "none";
@@ -83,7 +86,20 @@ export function reel(
   };
   /** Where the row is, in px. */
   const now = () => new DOMMatrixReadOnly(getComputedStyle(row).transform).m41;
+  /** As many windows at each side of the one in the middle as there are. */
+  const spread = (middle: number) => lay(Math.round(middle) - Math.floor(count / 2));
+  let frame = 0;
+  /**
+   * On a way so long, or a screen so wide, that nine windows do not fill it from end to end, those
+   * that have left at one side come round to the other while the row is moving.
+   */
+  const along = () => {
+    spread(-now() / (step() || 1));
+    frame = requestAnimationFrame(along);
+  };
   const halt = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
     if (flight) flight.onfinish = null;
     flight?.cancel();
     flight = undefined;
@@ -96,6 +112,10 @@ export function reel(
     );
     flight.onfinish = () => {
       flight = undefined;
+      if (frame) {
+        halt();
+        spread(at);
+      }
       const then = next;
       next = undefined;
       if (then) go(then.to, then);
@@ -116,14 +136,17 @@ export function reel(
     const ahead = windowAt(to - from);
     const steps = ahead * 2 > count ? ahead - count : ahead;
     if (on.calm() || !row.animate) {
-      lay(to - beside() - 1);
+      spread(to);
       rest(to);
       return;
     }
-    lay(Math.min(from, from + steps) - beside());
+    const wide = beside();
+    const all = Math.abs(steps) + 2 * wide + 1 <= count;
+    if (all) lay(Math.min(from, from + steps) - wide);
     rest(from + steps);
     const ms = (itself ? OWN_MS : STEP_MS) + (Math.abs(steps) - 1) * MORE_MS;
     slide(-from * step(), ms, itself ? CAMERA : GLIDE);
+    if (!all) along();
   };
 
   /** Where the hand took hold, where the row was then, and where the hand was of late. */
@@ -152,14 +175,15 @@ export function reel(
       hold.x = event.clientX;
       next = undefined;
       halt();
-      lay(Math.round(-hold.from / step()) - Math.floor(count / 2));
       dragging = true;
       room.setPointerCapture(hold.id);
       room.toggleAttribute("data-dragged", true);
       on.held(true);
     }
     hold.moves = [...recent(hold.moves, event.timeStamp), [event.timeStamp, event.clientX]];
-    row.style.transform = `translateX(${hold.from + event.clientX - hold.x}px)`;
+    const place = hold.from + event.clientX - hold.x;
+    spread(-place / step());
+    row.style.transform = `translateX(${place}px)`;
   };
   const drop = (event: PointerEvent) => {
     if (!hold || event.pointerId !== hold.id) return;
@@ -224,7 +248,7 @@ export function reel(
     on.picked(asked);
   };
 
-  lay(at - Math.floor(count / 2));
+  spread(at);
   rest(at);
   room.addEventListener("wheel", sweep, { passive: false });
   room.addEventListener("pointerdown", take);
@@ -238,10 +262,8 @@ export function reel(
       const then = next;
       next = undefined;
       halt();
-      if (then) {
-        lay(then.to - Math.floor(count / 2));
-        rest(then.to);
-      }
+      if (then) rest(then.to);
+      spread(at);
     },
     leave: () => {
       halt();

@@ -70,14 +70,20 @@ const AGENTS: readonly Shown[] = [
   },
 ];
 
-/** The app with each agent, in that agent's theme (scripts/product-images.mjs), at two densities. */
-const WINDOW = { width: 900, height: 640 };
-const pictureOf = (agent: AgentBrandId, width: number) => `/product/agents/${agent}-${width}.webp`;
+/**
+ * The app with each agent, in that agent's theme (scripts/product-images.mjs): in a wide window, whose
+ * pictures have as many pixels as screens of 100, 150, 200 and 300 percent give it here, and in an
+ * upright one for a phone.
+ */
+const WIDE = { name: "", pixels: [600, 900, 1200, 1800], size: { width: 960, height: 640 } };
+const TALL = { name: "tall-", pixels: [720, 1080], size: { width: 576, height: 720 } };
+const picturesOf = (agent: AgentBrandId, { name, pixels }: typeof WIDE) =>
+  pixels.map((wide) => `/product/agents/${agent}-${name}${wide}.webp ${wide}w`).join(", ");
 
-/** What is true of each: how it signs in, and what its window shows. */
-function note({ id, line }: Shown): string {
-  const plan = PLANS.find((each) => each.agent === id)?.name;
-  return `${AGENT_BRANDS[id].name} signs in ${plan ? `with your ${plan} plan` : "its own way"}. ${line}`;
+/** How each signs in. */
+function entry(agent: AgentBrandId): string {
+  const plan = PLANS.find((each) => each.agent === agent)?.name;
+  return `${AGENT_BRANDS[agent].name} signs in ${plan ? `with your ${plan} plan` : "its own way"}.`;
 }
 
 /** How long a name stands before the next one takes its turn, in ms. */
@@ -284,9 +290,9 @@ export function Agents() {
           </div>
         </div>
         <div className="about" data-reveal="rise">
-          {AGENTS.map((each) => (
-            <p id={`agent-${each.id}`} key={each.id}>
-              {note(each)}
+          {AGENTS.map(({ id, line }) => (
+            <p id={`agent-${id}`} key={id}>
+              <b>{entry(id)}</b> {line}
             </p>
           ))}
         </div>
@@ -302,16 +308,24 @@ export function Agents() {
         <div className="reel-row" ref={row}>
           {AGENTS.map(({ id, seen }) => (
             <label className="reel-window" key={id} htmlFor={`pick-${id}`}>
-              <img
-                src={pictureOf(id, 1350)}
-                srcSet={`${pictureOf(id, 1350)} 1350w, ${pictureOf(id, 1800)} 1800w`}
-                sizes="min(900px, 84vw, 78.7vh)"
-                {...WINDOW}
-                alt={seen}
-                loading="lazy"
-                decoding="sync"
-                draggable={false}
-              />
+              <picture>
+                <source
+                  media="(max-width: 599px)"
+                  srcSet={picturesOf(id, TALL)}
+                  sizes="min(84vw, 62vh)"
+                  {...TALL.size}
+                />
+                <img
+                  src={`/product/agents/${id}-1200.webp`}
+                  srcSet={picturesOf(id, WIDE)}
+                  sizes="min(84vw, clamp(420px, 78vh, 600px))"
+                  {...WIDE.size}
+                  alt={seen}
+                  loading="lazy"
+                  decoding="sync"
+                  draggable={false}
+                />
+              </picture>
             </label>
           ))}
         </div>

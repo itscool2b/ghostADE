@@ -100,7 +100,8 @@ export async function agentsShown(page) {
         const file = Number(/-(\d+)\.webp$/.exec(img.currentSrc)?.[1]);
         return {
           sharp: file >= width * devicePixelRatio,
-          whole: Math.abs(width / height - 900 / 640) < 0.01,
+          // The app's window on a wide screen, and its upright one on a phone's.
+          whole: Math.abs(width / height - (window.innerWidth < 600 ? 4 / 5 : 3 / 2)) < 0.01,
           told: img.alt.length > 30,
         };
       }),

@@ -6,7 +6,7 @@
  *   (home/Agents.tsx), public/product/agents. All are chats of one workspace
  *   (apps/desktop/src/dev/agentWindowsPreview.tsx) and each shows something else: a finished answer,
  *   a plan, an edit, a permission, the terminal, a diagram, waiting messages, a question, a table.
- *   Each is taken at the two widths the page picks from.
+ *   Each is taken in a wide window and in an upright one, dot for dot for every screen (WINDOWS).
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
  *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
  *   page's opening in miniature (opening.mjs): the statement, the ghost half out of its blue, and
@@ -46,11 +46,16 @@ const { values } = parseArgs({
 const wanted = (name) => !values.only || values.only.includes(name);
 const product = values.out ? resolve(values.out) : resolve(web, "public/product");
 
-/** The window the agents are photographed in: its letters are large on the page, its sidebar is there. */
-const WINDOW = { width: 900, height: 640 };
-
-/** Pixels to a point they are taken at: a screen at 150%, and at 200% and more. */
-const SHARP = [1.5, 2];
+/**
+ * The windows the agents are photographed in, and how many pixels wide each picture is. The wide one,
+ * the smallest the app has, stands 600 points wide on the page: its pictures have the pixels of that
+ * at 100, 150, 200 and 300 percent, so on each such screen a pixel of theirs is one of its own. A
+ * phone shows the upright one, its sidebar closed to the agents' marks, so its letters can be read.
+ */
+const WINDOWS = [
+  { name: "", width: 960, height: 640, pixels: [600, 900, 1200, 1800] },
+  { name: "tall-", width: 576, height: 720, pixels: [720, 1080] },
+];
 
 /**
  * An agent (home/Sprite.tsx names the ids), its theme, whose chat it is in the workspace they share
@@ -88,23 +93,27 @@ try {
 
 /** The app at work with each agent. */
 async function agents() {
-  const todo = [...AGENTS];
+  const todo = AGENTS.flatMap((agent) => WINDOWS.map((window) => [window, ...agent]));
   const take = async () => {
     for (let next = todo.shift(); next; next = todo.shift()) {
-      const [agent, palette, chat, stage] = next;
-      const page = await sitting(browser, WINDOW, "light");
+      const [window, agent, palette, chat, stage] = next;
+      const page = await sitting(browser, window, "light");
       await open(
         page,
         `${url}/?preview=agent-windows&agent=${chat}&theme=light&palette=${palette}`,
       );
       await stage?.(page);
+      if (window.name) {
+        await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+        await page.waitForTimeout(600);
+      }
       await rest(page);
       const worn = `html[data-palette="${palette}"][data-theme="light"]`;
       await page.locator(worn).waitFor({ state: "attached" });
       const at = await photographer(page);
-      for (const density of SHARP) {
-        const name = `${agent}-${WINDOW.width * density}.webp`;
-        const bytes = await keep(resolve(product, "agents", name), await at(density));
+      for (const wide of window.pixels) {
+        const name = `${agent}-${window.name}${wide}.webp`;
+        const bytes = await keep(resolve(product, "agents", name), await at(wide / window.width));
         console.log(`agents/${name}: ${bytes} bytes`);
       }
       await page.context().close();
