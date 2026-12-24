@@ -131,8 +131,23 @@ export async function checkDictation(browser, url, out, engine) {
       for (const how of ["Escape", "Cancel"]) {
         await mic.click();
         await fixture("Hear words").click();
-        if (how === "Escape") await page.keyboard.press("Escape");
-        else await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
+        if (how === "Escape") {
+          // The chat's listener on the window counts the press as taken; nothing below hears it.
+          await page.evaluate(() => {
+            window.heard = [];
+            for (const [name, node, capture] of [
+              ["window", window, true],
+              ["document", document, true],
+              ["window after all", window, false],
+            ])
+              node.addEventListener("keydown", (event) => window.heard.push([name, event.key]), {
+                capture,
+                once: true,
+              });
+          });
+          await page.keyboard.press("Escape");
+          assert.deepEqual(await page.evaluate(() => window.heard), [["window", "Escape"]]);
+        } else await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
         await bar.waitFor({ state: "detached" });
         await fixture("Complete transcription").click();
         assert.equal(await input.inputValue(), "Add a Add a regression. regression test for the.");

@@ -164,7 +164,9 @@ export function useDictation({
       const current = controller.getSnapshot();
       if (current.state === "idle") return;
       event.preventDefault();
-      event.stopImmediatePropagation();
+      // Nothing below hears it. The window's own listeners do: the chat counts this press as taken,
+      // so a second one straight after it does not stop the agent (lib/chat/turnEscape.ts).
+      event.stopPropagation();
       if (current.state === "failed") controller.dismiss();
       else cancel();
     };

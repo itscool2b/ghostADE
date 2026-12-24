@@ -364,6 +364,26 @@ async function checkAnnotateKeys(browser, url, engine) {
     await page.keyboard.press("Escape");
     assert.deepEqual(await stops(), [], `${engine}: none of this reached the agent`);
 
+    // A dialog over the chat closes on Escape, whether or not it has the focus. The press straight
+    // after it is one more for the dialog, though the message box has the keyboard again by then.
+    await page.waitForTimeout(500);
+    await message.click();
+    await page.evaluate(() => {
+      const dialog = document.createElement("dialog");
+      dialog.className = "test-dialog";
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    await release();
+    await page.keyboard.press("Escape");
+    await until(
+      () => page.evaluate(() => !document.querySelector(".test-dialog")?.open),
+      `${engine}: Escape closes the dialog`,
+    );
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await stops(), [], `${engine}: the dialog's Escape reached the agent`);
+    await page.evaluate(() => document.querySelector(".test-dialog")?.remove());
+
     // And the agent still has its own Escape, in the chat.
     await page.waitForTimeout(500);
     await message.click();
