@@ -7,6 +7,7 @@ import {
   useRef,
 } from "react";
 import { type Beats, useBeats } from "../motion";
+import { useChapter } from "./Chapters";
 import { Glyph } from "./Glyph";
 import { cheer, watch } from "./Thread";
 
@@ -15,6 +16,7 @@ import { cheer, watch } from "./Thread";
  * styles/scenes.css), told as moments one after another. A drawing asks whether a moment has come
  * and draws what is true then; the stylesheet carries it from one to the next, on position, scale
  * and opacity. The printed page is the end of it, which is also what stands under reduced motion.
+ * In a chapter (Chapters.tsx) it plays while its chapter is chosen, and from its beginning each time.
  */
 export interface Moment {
   readonly name: string;
@@ -47,16 +49,38 @@ export const press = (hand: string, reach = 760): readonly Moment[] => [
   { name: `press-${hand}`, ms: 190, press: true },
 ];
 
+/** How long a scene's end stands before the next chapter follows, in ms. */
+const REST = 1600;
+const sum = (times: readonly number[]) => times.reduce((all, ms) => all + ms, 0);
+
 export function usePlay(
   box: RefObject<Element | null>,
   moments: readonly Moment[],
-  options?: { share?: number; ready?: boolean },
+  { share, ready = true }: { share?: number; ready?: boolean } = {},
 ): Play {
-  const times = useMemo(() => moments.map(({ ms }) => ms), [moments]);
-  const beats = useBeats(box, times, options);
+  const chapter = useChapter();
+  /** One more beat after the end, in a part that goes on by itself. */
+  const rests = chapter?.held === false;
+  const times = useMemo(
+    () => [...moments.map(({ ms }) => ms), ...(rests ? [REST] : [])],
+    [moments, rests],
+  );
+  const chosen = chapter?.on ?? true;
+  const beats = useBeats(box, times, { share, ready: ready && chosen, turn: chapter?.turn });
+  const { beat, started } = beats;
+  const fill = chapter?.fill;
+  const over = chapter?.over;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Each beat tells the bar once.
+  useEffect(() => {
+    if (!chosen || !started) return;
+    const ms = times[beat] ?? 0;
+    fill?.(sum(times.slice(0, beat + 1)) / sum(times), ms, beat ? undefined : 0);
+    if (beat >= times.length) over?.();
+  }, [chosen, started, beat, times]);
+  const done = beat >= moments.length;
   const place = (name: string) => moments.findIndex((moment) => moment.name === name);
   let on: string | null = null;
-  for (let at = Math.min(beats.beat, moments.length - 1); at >= 0; at -= 1) {
+  for (let at = Math.min(beat, moments.length - 1); at >= 0; at -= 1) {
     const hand = moments[at]?.hand;
     if (hand !== undefined) {
       on = hand;
@@ -65,12 +89,17 @@ export function usePlay(
   }
   return {
     ...beats,
-    since: (name) => beats.beat >= place(name),
-    during: (from, until) => beats.beat >= place(from) && beats.beat < place(until),
+    done,
+    replay: () => {
+      chapter?.hold();
+      beats.replay();
+    },
+    since: (name) => beat >= place(name),
+    during: (from, until) => beat >= place(from) && beat < place(until),
     playFrom: (name) => beats.from(place(name)),
-    on: beats.started && !beats.done ? on : null,
-    down: moments[beats.beat]?.press === true,
-    cheers: beats.started && moments[beats.beat]?.cheer === true,
+    on: started && !done ? on : null,
+    down: moments[beat]?.press === true,
+    cheers: started && moments[beat]?.cheer === true,
   };
 }
 
@@ -107,6 +136,9 @@ export function Scene({
   children: ReactNode;
 }) {
   const hand = useRef<HTMLSpanElement>(null);
+  // A part that goes on by itself needs no button for once more, and a scene nobody sees neither.
+  const chapter = useChapter();
+  const waits = chapter ? chapter.on && chapter.held : true;
   const { on, down, cheers, started, done, beat, replay } = play;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each moment lays the parts out anew.
   useEffect(() => {
@@ -140,7 +172,7 @@ export function Scene({
           </svg>
         </span>
       </div>
-      <Replay on={started && done} onClick={replay} />
+      <Replay on={started && done && waits} onClick={replay} />
     </>
   );
 }

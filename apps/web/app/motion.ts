@@ -110,19 +110,28 @@ export interface Beats {
 
 /**
  * A scene in beats: `times` says how long each one lasts, in ms. It plays once by itself when it is
- * well on screen, holds where it is while it is off screen or the tab is hidden, and stays at its
- * end. The printed page has every beat gone; a page with scripts keeps what is to come unseen until
- * then ([data-started] in the stylesheet). Where motion is not welcome it never plays by itself.
+ * well on screen, holds where it is while it is off screen, the tab is hidden or it is not `ready`,
+ * and stays at its end. A new `turn` is a new beginning, in the same frame (home/Chapters.tsx). The
+ * printed page has every beat gone; a page with scripts keeps what is to come unseen until then
+ * ([data-started] in the stylesheet). Where motion is not welcome it never plays by itself.
  */
 export function useBeats(
   scene: RefObject<Element | null>,
   times: readonly number[],
-  { share = 0.6, ready = true }: { share?: number; ready?: boolean } = {},
+  { share = 0.6, ready = true, turn = 0 }: { share?: number; ready?: boolean; turn?: number } = {},
 ): Beats {
   const end = times.length;
   const [beat, setBeat] = useState(end);
   const [started, setStarted] = useState(false);
+  const [begun, setBegun] = useState(turn);
   const reduced = useReducedMotion();
+  if (turn !== begun) {
+    setBegun(turn);
+    if (!reduced) {
+      setBeat(0);
+      setStarted(true);
+    }
+  }
   const visible = usePageVisible();
   const near = useWellInView(scene, share);
   useEffect(() => {
@@ -131,10 +140,10 @@ export function useBeats(
     setStarted(true);
   }, [reduced, started, near, ready]);
   useEffect(() => {
-    if (!started || beat >= end || !visible || !near) return;
+    if (!started || beat >= end || !visible || !near || !ready) return;
     const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
     return () => clearTimeout(timer);
-  }, [started, beat, end, visible, near, times]);
+  }, [started, beat, end, visible, near, ready, times]);
   const from = (at: number) => {
     // A step taken by hand where motion is not welcome is the finished picture at once.
     if (reduced) return;

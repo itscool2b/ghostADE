@@ -1,4 +1,113 @@
 /*
+ * Chapters (home/Chapters.tsx): a list to choose from, and one stage with the chosen one's scene.
+ * The radios do it, so it works without scripts. All the words are there all the time and nothing
+ * moves when another is chosen; the old scene is gone in the frame the new one stands there.
+ */
+.chapters {
+  --chapter-ink: var(--s-ink);
+  --chapter-soft: var(--s-soft);
+  --chapter-line: var(--s-line);
+  --chapter-bar: var(--s-mark);
+  position: relative;
+}
+/* Where a link to a chapter goes: the beginning of its part. */
+.chapter-anchor {
+  position: absolute;
+  top: 0;
+}
+.chapter-anchor:focus {
+  outline: none;
+}
+.chapter {
+  position: relative;
+  padding-bottom: var(--sp-5);
+}
+.chapter:last-child {
+  padding-bottom: 0;
+}
+/* The line over a chapter. Over the chosen one it fills in step with the scene. */
+.chapter-bar {
+  display: block;
+  height: 3px;
+  margin-bottom: var(--sp-4);
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--chapter-line);
+}
+.chapter-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chapter-bar);
+  transform-origin: 0 50%;
+  opacity: 0;
+}
+.chapter:has(:checked) .chapter-bar i {
+  opacity: 1;
+}
+.chapter h3 {
+  color: var(--chapter-ink);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
+.chapter p {
+  margin-top: var(--sp-1);
+  color: var(--chapter-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+/* All of it is the button. */
+.chapter label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.chapter:has(:focus-visible) {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--s-focus);
+  outline-offset: var(--sp-2);
+}
+.chapter-scenes {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.chapter-scene {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.chapter-scene:not(:first-child),
+.chapters:has(.chapter:not(:first-child) > :checked) .chapter-scene:first-child {
+  visibility: hidden;
+}
+.chapters:has(.chapter:nth-child(2) > :checked) .chapter-scene:nth-child(2),
+.chapters:has(.chapter:nth-child(3) > :checked) .chapter-scene:nth-child(3),
+.chapters:has(.chapter:nth-child(4) > :checked) .chapter-scene:nth-child(4) {
+  visibility: visible;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chapter:hover {
+    --chapter-line: var(--chapter-hover, var(--s-line-strong));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chapter-bar {
+    transition: background-color var(--d-fast) var(--s-swift);
+  }
+  .chapter-bar i {
+    transition:
+      scale var(--for, 0ms) linear,
+      opacity var(--d-fast) var(--s-swift);
+  }
+  html.js .chapter-bar i {
+    scale: var(--to, 0) 1;
+  }
+}
+
+/*
  * The stories (home/Stories.tsx): a statement and a paragraph, a stage where the app plays the
  * scene, and smaller cards under it. What is drawn on a stage is in scenes.css.
  */
@@ -48,6 +157,48 @@
 }
 .stories[data-away] .switch-capsule {
   translate: 100% 0;
+}
+
+/*
+ * A part on one screen: its words and chapters at one side, its stage at the other, both from the
+ * same line to the same line. Every scene is white cards on the one ground, with the same margin.
+ */
+.split {
+  --stage-pad: var(--sp-6);
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--sp-10) clamp(var(--sp-10), 5vw, var(--sp-20));
+  padding-top: var(--s-section);
+}
+.split-copy {
+  display: grid;
+  align-content: space-between;
+  gap: var(--sp-10);
+}
+.split-copy .title {
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
+}
+.split-copy .lead {
+  margin-top: var(--sp-5);
+}
+.split-stage {
+  position: relative;
+  min-height: 600px;
+  box-sizing: border-box;
+  padding: var(--stage-pad);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+}
+.split-stage > .chapter-scenes {
+  height: 100%;
+}
+.split-mirrored {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+.split-mirrored > .split-copy {
+  order: 2;
 }
 
 .story {
