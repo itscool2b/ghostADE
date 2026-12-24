@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintStylesheet, lintWide } from "./check-styles.mjs";
+import { lintSent, lintStylesheet, lintWide } from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -408,4 +408,17 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   assert.deepEqual(site(".a { padding: 18px; font-size: 13px; }", "mock.css"), []);
   // The site itself is clean.
   assert.deepEqual(lintSite(fileURLToPath(new URL("../../", import.meta.url))), []);
+});
+
+test("a part moved from code goes by send, or Chromium may leave it dead to the pointer", () => {
+  const said = (source) => lintSent(source, "apps/desktop/src/components/Pane.tsx");
+  assert.equal(said("send(part, [from, to], timing.way);").length, 0);
+  const [found] = said(
+    "const a = 1;\npart?.animate([{ transform: `translate(${x}px)` }], timing);",
+  );
+  assert.equal(found.line, 2);
+  assert.match(found.declaration, /translate/);
+  assert.equal(said("tile.animate?.([{ opacity: 0 }], { duration: 100 });").length, 1);
+  // Nothing in a pseudo-element can be pressed or read.
+  assert.equal(said('to.animate(frames, { duration, pseudoElement: "::before" });').length, 0);
 });

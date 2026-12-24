@@ -1,5 +1,6 @@
 import { Component, type RefObject } from "react";
 import { type Manner, startOf } from "../lib/room";
+import { send } from "../lib/send";
 import { atRest, ROOM, roomTiming } from "./MakeRoom";
 
 /**
@@ -49,7 +50,10 @@ const MOVES = {
 
 const partsOf = (within: Element) =>
   (Object.keys(MOVES) as (keyof typeof MOVES)[]).flatMap((manner) =>
-    [...within.querySelectorAll(MOVES[manner].join())].map((part) => ({ part, manner })),
+    [...within.querySelectorAll<HTMLElement | SVGElement>(MOVES[manner].join())].map((part) => ({
+      part,
+      manner,
+    })),
   );
 
 /** In a narrow window Changes and a task lie over the chat; a tool's pane takes its place there. */
@@ -147,7 +151,7 @@ export class PaneRoom extends Component<PaneRoomProps, object, Places | null> {
         ...(goes ? { transform: `translate(${x}px, ${y}px)` } : {}),
       };
       const to = { ...(seen ? {} : { opacity: 1 }), ...(goes ? { transform: "none" } : {}) };
-      sent.push({ part, way: part.animate([from, to], timing.way) });
+      sent.push({ part, way: send(part, [from, to], timing.way) });
       part.setAttribute(GLIDING, "");
       if (manner === "below") rising = y;
     }

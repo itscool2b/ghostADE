@@ -3,8 +3,9 @@
  * opens, closes or folds starts exactly where it stood and ends where it stands; the pane comes in
  * from its edge; the browser's pane never travels, since its page is a window of its own that is laid
  * over its place; a chat held at its bottom stays held; nothing scrolls sideways meanwhile and nothing
- * is left on it afterwards. With reduced motion, or where the processor draws the window, nothing
- * moves at all.
+ * is left on it afterwards; and all that moved, in a list that makes room too, still answers after a
+ * dialog has been open in between. With reduced motion, or where the processor draws the window,
+ * nothing moves at all.
  *
  * What is asked of the page is read as it is asked, not caught in a frame, so a slow machine sees what
  * a fast one does.
@@ -23,11 +24,13 @@ const url = values.server ?? process.env.CHECK_URL ?? "http://localhost:1448";
 /** Notes every part that is sent on its way, and where the browser's page stands in every frame. */
 const watch = () => {
   window.__sent = [];
+  window.__moved = new Set();
   window.__page = [];
   window.__sideways = 0;
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     if (options?.id === "room") {
+      window.__moved.add(this);
       const [, x = "0", y = "0"] = /translate\((.+)px, (.+)px\)/.exec(frames[0].transform) ?? [];
       const now = this.getBoundingClientRect();
       window.__sent.push({
@@ -54,8 +57,48 @@ const watch = () => {
 
 const near = (one, other) => Math.abs(one - other) <= 1;
 
+/**
+ * A dialog of the app's kind opens and closes. Chromium keeps the style of what has moved until it
+ * throws the animation away, and here it does so while the dialog is open: see lib/send.ts.
+ */
+const dialogComesAndGoes = (page) =>
+  page.evaluate(async () => {
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const dialog = Object.assign(document.createElement("dialog"), {
+      className: "g-root g-dialog",
+      textContent: "Between two ways",
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    await wait(250);
+    for (let round = 0; round < 3; round++) {
+      window.gc?.();
+      await wait(20);
+    }
+    dialog.close();
+    await wait(100);
+    dialog.remove();
+  });
+
+/** What has moved so far, is in view, and does not answer where it stands. */
+const dead = (page) =>
+  page.evaluate(() =>
+    [...window.__moved]
+      .filter((part) => {
+        const { left, top, width, height } = part.getBoundingClientRect();
+        const [x, y] = [left + width / 2, top + height / 2];
+        if (!part.isConnected || !width || !height || !document.elementFromPoint(x, y))
+          return false;
+        if (getComputedStyle(part).pointerEvents === "none") return false;
+        return !document.elementsFromPoint(x, y).some((at) => part.contains(at));
+      })
+      .map((part) => part.getAttribute("class") ?? part.textContent.slice(0, 40)),
+  );
+
 async function inspect(engine, launcher) {
-  const browser = await launcher.launch();
+  const browser = await launcher.launch(
+    engine === "chromium" ? { args: ["--js-flags=--expose-gc"] } : {},
+  );
   /** Opens a preview; `act` presses something and says what moved for it. */
   const open = async (query, viewport, options = {}) => {
     const page = await browser.newPage({ viewport, ...options });
@@ -98,7 +141,9 @@ async function inspect(engine, launcher) {
         sent: window.__sent,
         page: [...new Set(window.__page.map(Math.round))],
         sideways: window.__sideways,
-        left: document.querySelectorAll('[data-gliding], [style*="--pane-rising"]').length,
+        left: document.querySelectorAll(
+          '[data-gliding], [style*="--pane-rising"], [style*="will-change"]',
+        ).length,
       }));
       assert.equal(seen.sideways, 0, `${engine} ${query}: the transcript scrolled sideways`);
       assert.equal(seen.left, 0, `${engine} ${query}: something of the way is left on the page`);
@@ -147,6 +192,16 @@ async function inspect(engine, launcher) {
     // Closing, the pane is gone at once and the column takes its room back.
     const closed = await beside.act(changes, column);
     assert.ok(closed.sent("chat-dock").x < -90, `${engine}: the message box goes back`);
+    // A dialog between two ways, and all of it still answers: the chat, and the lists of the sidebar.
+    await dialogComesAndGoes(beside.page);
+    await beside.act(changes, column);
+    await beside.act(changes, column);
+    assert.deepEqual(await dead(beside.page), [], `${engine}: dead after a dialog and a pane`);
+    const project = ".chat-project-fold >> nth=0";
+    await beside.act(project, []);
+    await dialogComesAndGoes(beside.page);
+    await beside.act(project, []);
+    assert.deepEqual(await dead(beside.page), [], `${engine}: dead after a dialog and a list`);
     await beside.page.close();
 
     // The browser's pane fades in where it stands, and its page is never seen anywhere else.

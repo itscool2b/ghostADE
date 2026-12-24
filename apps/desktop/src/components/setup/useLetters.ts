@@ -1,5 +1,6 @@
 import { bezierEase } from "@ghost/ui/graphite";
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { send } from "../../lib/send";
 
 /** How long the lettering takes from the heading into the corner, and back, in ms. */
 const GOING = 560;
@@ -82,7 +83,7 @@ export function useLetters(
     last.current = { place, box: { left, top, width } };
     if (!before || before.place === place || still || !width || !node.animate) return;
     const steps = shell.current?.querySelector("nav")?.getBoundingClientRect() ?? null;
-    node.animate(lettersWay(before.box, last.current.box, steps), {
+    send(node, lettersWay(before.box, last.current.box, steps), {
       duration: GOING,
       delay: before.box.top < top ? AFTER_IT : 0,
       fill: "backwards",

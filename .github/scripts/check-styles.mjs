@@ -754,6 +754,39 @@ export function lintDesktopInline(root) {
 }
 
 /**
+ * What is moved from code without `send` (apps/desktop/src/lib/send.ts), after which Chromium can
+ * leave it dead to the pointer and the keyboard. A pseudo-element may go by itself: nothing in it is
+ * pressed or read.
+ */
+export function lintSent(source, file) {
+  const found = [];
+  for (const call of source.matchAll(/\.animate(?:\?\.)?\(/g)) {
+    let end = call.index + call[0].length;
+    for (let depth = 1; depth > 0 && end < source.length; end++)
+      depth += source[end] === "(" ? 1 : source[end] === ")" ? -1 : 0;
+    if (/\bpseudoElement\b/.test(source.slice(call.index, end))) continue;
+    found.push({
+      file,
+      line: source.slice(0, call.index).split("\n").length,
+      declaration: source.slice(call.index, end).replace(/\s+/g, " ").slice(0, 100),
+      problem: "moved without `send`",
+    });
+  }
+  return found;
+}
+
+/** The same in the desktop app. */
+export function lintSentIn(root) {
+  const folder = resolve(root, "apps/desktop/src");
+  if (!existsSync(folder)) return [];
+  return sources(folder, [".tsx", ".ts"])
+    .filter((path) => !/\.test\.tsx?$/.test(path) && path !== join(folder, "lib", "send.ts"))
+    .flatMap((path) =>
+      lintSent(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
+    );
+}
+
+/**
  * The allowlist's entries that covered nothing in this run, in a tree that holds their file: stale,
  * so they must go.
  */
@@ -974,6 +1007,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${wide.length} rule(s) have Chromium style the whole page for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
+      );
+      process.exitCode = 1;
+    }
+    const sent = lintSentIn(root);
+    if (sent.length === 0) {
+      console.log("Everything the app moves from code goes by `send`.");
+    } else {
+      for (const { file, line, declaration, problem } of sent) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${sent.length} part(s) move without \`send\` (apps/desktop/src/lib/send.ts). Chromium can leave a part it moved twice, with a dialog open in between, dead to the pointer and the keyboard: call send(part, frames, timing).`,
       );
       process.exitCode = 1;
     }

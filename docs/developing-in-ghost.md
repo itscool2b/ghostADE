@@ -314,8 +314,10 @@ Before a change that people can see is merged:
    makes it blink.
 10. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
     nothing dense fades over something dense. A list whose rows come and go stands beside a
-    `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
-    whole and readable under reduced motion. After a change to how the app moves, set
+    `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What is moved
+    from code goes by `send` (`lib/send.ts`), never by `animate` itself: Chromium can otherwise leave
+    it dead to the pointer and the keyboard once a dialog has been open between two of its ways. The
+    style gate refuses the bare call. What moves stays whole and readable under reduced motion. After a change to how the app moves, set
     `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
     from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
     frames in a dozen things a person does all day. CI does not run it, since a shared runner's

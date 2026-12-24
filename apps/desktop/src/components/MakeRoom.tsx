@@ -1,5 +1,6 @@
 import { Component, type RefObject } from "react";
 import { keptOrder, ways } from "../lib/room";
+import { send } from "../lib/send";
 
 /** Where each part of a list stood, in the order they stood in. */
 type Places = ReadonlyMap<Element, DOMRect>;
@@ -63,12 +64,12 @@ function jumpers(parts: readonly Element[], stood: Places): ReadonlySet<Element>
 function makeRoom(list: HTMLElement, marks: string, stood: Places): void {
   const timing = roomTiming();
   if (!timing) return;
-  const parts = [...list.querySelectorAll(marks)];
+  const parts = [...list.querySelectorAll<HTMLElement | SVGElement>(marks)];
   atRest(parts);
   const view = list.getBoundingClientRect();
   if (view.width === 0 || view.height === 0) return;
   const jumped = jumpers(parts, stood);
-  const index = new Map(parts.map((part, at) => [part, at]));
+  const index = new Map<Element, number>(parts.map((part, at) => [part, at]));
   const placed = parts.map((part) => {
     const now = part.getBoundingClientRect();
     const was = jumped.has(part) ? undefined : stood.get(part);
@@ -92,14 +93,16 @@ function makeRoom(list: HTMLElement, marks: string, stood: Places): void {
     if (!seen(now) && !seen(was)) continue;
     const start = starts[at];
     if (start)
-      part.animate(
+      send(
+        part,
         [{ transform: `translate(${start.x}px, ${start.y}px)` }, { transform: "none" }],
         timing.way,
       );
     // New here, or new in this place: it fades in as the others have made room for it. What comes
     // inside a part that is itself new comes with that part.
     if (!was && (around === null || stood.has(around)))
-      part.animate(
+      send(
+        part,
         [
           { opacity: 0, transform: "translateX(-12px)" },
           { opacity: 1, transform: "none" },

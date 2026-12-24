@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import type { AgentEntry } from "../../bindings";
+import { send } from "../../lib/send";
 import {
   constellation,
   GHOST,
@@ -216,6 +217,15 @@ export function SetupMap({
   const stood = useRef<ReadonlyMap<string, Drawn> | null>(null);
   const part = (name: "tile" | "line", key: string) =>
     root.current?.querySelector<HTMLElement | SVGElement>(`[data-${name}="${key}"]`) ?? null;
+  const go = (
+    name: "tile" | "line",
+    key: string,
+    frames: Keyframe[],
+    timing: KeyframeAnimationOptions,
+  ) => {
+    const drawing = part(name, key);
+    if (drawing) send(drawing, frames, timing);
+  };
   const known = useRef({ drawn, unit });
   known.current = { drawn, unit };
 
@@ -227,7 +237,9 @@ export function SetupMap({
     if (reduced || !root.current?.animate) return;
     const size = root.current.clientWidth / PICTURE;
     const run = (key: string, delay: number) =>
-      part("line", key)?.animate(
+      go(
+        "line",
+        key,
         [
           { strokeDashoffset: 1, opacity: 0 },
           { strokeDashoffset: 0.94, opacity: 1, offset: 0.06 },
@@ -242,17 +254,19 @@ export function SetupMap({
         if (!was) {
           const delay = (before ? 0 : GHOST_FIRST) + coming * ONE_BY_ONE;
           coming += 1;
-          part("tile", item.key)?.animate(frames(wayIn(item.place), size), {
+          go("tile", item.key, frames(wayIn(item.place), size), {
             duration: COMING,
             delay,
             fill: "backwards",
           });
           run(item.key, delay + COMING * LANDED);
         } else if (was.place.angle !== item.place.angle) {
-          part("tile", item.key)?.animate(frames(wayRound(was.place, item.place), size), {
+          go("tile", item.key, frames(wayRound(was.place, item.place), size), {
             duration: MOVING,
           });
-          part("line", item.key)?.animate(
+          go(
+            "line",
+            item.key,
             [
               { transform: `rotate(${was.place.angle - item.place.angle}deg)` },
               { transform: "rotate(0deg)" },
@@ -312,7 +326,7 @@ export function SetupMap({
         const tile = part("tile", item.key);
         return tile
           ? [
-              tile.animate(frames(wayOut(item.place), unit), {
+              send(tile, frames(wayOut(item.place), unit), {
                 duration: FOLDING,
                 delay: (index % 5) * 14,
                 fill: "both",
