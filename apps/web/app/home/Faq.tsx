@@ -56,7 +56,7 @@ const groups: readonly Group[] = [
     questions: [
       {
         question: "Which agents does it run?",
-        answer: `${list(AGENT_NAMES, "and")}, plus any agent that speaks the Agent Client Protocol. Each one runs through its own harness.`,
+        answer: `${list(AGENT_NAMES, "and")}. Each one runs through its own harness.`,
         agents: true,
       },
       {
