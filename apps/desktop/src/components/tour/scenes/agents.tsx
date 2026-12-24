@@ -1,6 +1,6 @@
 import { BotMark } from "@ghost/ui/bot-mark";
 import { AgentMark, Meter } from "@ghost/ui/graphite";
-import { Check, CornerDownRight, Ellipsis, Mic, Smartphone, Terminal, X } from "lucide-react";
+import { Check, Ellipsis, Mic, Smartphone, X } from "lucide-react";
 import { AccountAvatar } from "../../chat/AccountPicker";
 import {
   AgentName,

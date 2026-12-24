@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CircleDot,
   GitPullRequest,
-  LayoutDashboard,
   Plus,
   Settings,
   SquarePen,
