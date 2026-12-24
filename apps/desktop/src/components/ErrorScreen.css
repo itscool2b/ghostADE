@@ -1,6 +1,6 @@
 /*
  * Startup failure replaces the app (visual-language.md 6.21): the window's own colour or material,
- * a centred 600px column, the ghost, a calm title over ghost-core's own words, the data folder in a
+ * a centred 560px column, the ghost, a calm title over ghost-core's own words, the data folder in a
  * card that can be copied, and one line on what to do. Nothing here moves but the ghost's eyes.
  */
 
@@ -26,18 +26,18 @@
 
 .error-panel {
   display: grid;
-  gap: var(--g-space-24);
-  width: min(100%, 600px);
+  gap: var(--g-space-20);
+  width: min(100%, 560px);
 }
 
 /* With words alone it is as wide as they are, so what is said stands in the middle of the window. */
 .error-panel:not(:has(> .error-well, > .notices)) {
   width: fit-content;
-  max-width: min(100%, 600px);
+  max-width: min(100%, 560px);
 }
 
 .error-ghost {
-  width: 72px;
+  width: 52px;
 }
 
 .error-message h1 {
@@ -50,10 +50,10 @@
 }
 
 .error-message p {
-  margin: var(--g-space-8) 0 0;
+  margin: var(--g-space-4) 0 0;
   color: var(--g-fg-2);
-  font-size: var(--g-text-prose);
-  line-height: var(--g-leading-prose);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
   text-wrap: balance;
   overflow-wrap: anywhere;
   -webkit-user-select: text;

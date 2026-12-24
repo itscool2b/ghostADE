@@ -585,19 +585,21 @@
   gap: var(--g-space-16);
   max-width: 520px;
   margin: 0 auto;
-  padding: var(--g-space-48) var(--g-space-24) var(--g-space-32);
+  padding: var(--g-space-40) var(--g-space-24) var(--g-space-32);
 }
 
 .browser-start-title {
   margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-title);
-  font-weight: var(--g-weight-semibold);
+  font-weight: var(--g-weight-medium);
   line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
 }
 
+/* The line belongs to the title over it, so it stands closer than the parts of the page do. */
 .browser-start-lead {
-  margin: 0;
+  margin: calc(var(--g-space-12) * -1) 0 0;
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);

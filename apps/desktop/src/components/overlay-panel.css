@@ -102,7 +102,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--g-space-16);
-  padding: var(--g-space-20) var(--g-space-20) var(--g-space-16) var(--g-space-32);
+  padding: var(--g-space-16) var(--g-space-16) var(--g-space-12) var(--g-space-24);
   border-bottom: 1px solid var(--g-line-faint);
 }
 
@@ -125,7 +125,7 @@
 }
 
 .overlay-head p {
-  margin: var(--g-space-2) 0 0;
+  margin: 0;
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -143,13 +143,13 @@
 /* A close the guard held back: what would be lost, and the two ways on, under the head. */
 .overlay-held {
   flex: none;
-  margin: var(--g-space-12) var(--g-space-32) 0;
+  margin: var(--g-space-12) var(--g-space-24) 0;
 }
 
 /* Tabs or a task box, under the head, which stay while the page scrolls. */
 .overlay-under {
   flex: none;
-  padding: var(--g-space-20) var(--g-space-32) 0;
+  padding: var(--g-space-16) var(--g-space-24) 0;
 }
 
 .overlay-page {
@@ -157,7 +157,7 @@
   flex: 1 1 auto;
   box-sizing: border-box;
   min-height: 0;
-  padding: var(--g-space-24) var(--g-space-32) var(--g-space-32);
+  padding: var(--g-space-20) var(--g-space-24) var(--g-space-24);
   overflow-y: auto;
   container-type: inline-size;
   scrollbar-width: thin;

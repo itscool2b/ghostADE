@@ -825,7 +825,7 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-12);
   box-sizing: border-box;
   width: 100%;
-  max-width: 420px;
+  max-width: 400px;
   margin: auto;
   padding: var(--g-space-16) var(--g-space-4);
   color: var(--g-fg-2);
@@ -841,13 +841,19 @@ details.setup-install-review[open] > summary::before {
 .ui-pane-message h2 {
   margin: 0;
   color: var(--g-fg-1);
-  font-size: var(--g-text-title);
-  line-height: var(--g-leading-title);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-medium);
+  letter-spacing: var(--g-tracking-heading);
 }
 
 .ui-pane-message p {
   margin: 0;
+}
+
+/* The line belongs to the title over it, so it stands closer than what follows does. */
+.ui-pane-message h2 + p {
+  margin-top: calc(var(--g-space-8) * -1);
 }
 
 /* Its lists and notices take the message's width. */

@@ -2266,10 +2266,9 @@ ul.chat-user-memory-changed {
   overflow: auto;
 }
 .plan-reader .g-dialog-title {
-  font:
-    var(--g-weight-statement) var(--g-text-statement) / var(--g-leading-statement) var(--g-display);
-  font-variation-settings: var(--g-cut-statement);
-  letter-spacing: var(--g-tracking-statement);
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
   overflow-wrap: anywhere;
 }
 .plan-reader > .g-dialog-header {

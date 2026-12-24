@@ -102,12 +102,12 @@
   box-sizing: border-box;
   width: min(100%, 780px);
   margin-inline: auto;
-  padding: var(--g-space-24) var(--g-space-40) var(--g-space-80);
+  padding: var(--g-space-16) var(--g-space-40) var(--g-space-64);
 }
 
 /* A page's head: its title, a statement in the display face, and the one line under it. */
 .settings-head {
-  margin: 0 0 var(--g-space-32);
+  margin: 0 0 var(--g-space-24);
 }
 
 .settings-head h1:focus {
@@ -116,10 +116,10 @@
 
 .settings-head-lead {
   max-width: 620px;
-  margin: var(--g-space-8) 0 0;
+  margin: var(--g-space-4) 0 0;
   color: var(--g-fg-3);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
@@ -128,12 +128,12 @@
 .settings-identity {
   display: flex;
   align-items: center;
-  gap: var(--g-space-20);
+  gap: var(--g-space-16);
 }
 
 .settings-identity-ghost {
   flex: none;
-  width: 80px;
+  width: 52px;
 }
 
 .settings-identity p {
@@ -718,7 +718,7 @@
   }
 
   .settings-content {
-    padding: var(--g-space-24) var(--g-space-24) var(--g-space-48);
+    padding: var(--g-space-16) var(--g-space-24) var(--g-space-48);
   }
 }
 

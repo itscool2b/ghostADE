@@ -700,7 +700,7 @@
 
 .context-usage-tiles > div {
   min-width: 0;
-  padding: var(--g-space-16);
+  padding: var(--g-space-12) var(--g-space-16);
   border-radius: var(--g-radius-16);
   background-color: var(--g-card);
   box-shadow: var(--g-shadow-card);
@@ -715,7 +715,7 @@
 
 .context-usage-tiles strong {
   display: block;
-  margin-top: var(--g-space-8);
+  margin-top: var(--g-space-2);
   color: var(--g-fg-1);
   font-size: var(--g-text-title);
   line-height: var(--g-leading-title);

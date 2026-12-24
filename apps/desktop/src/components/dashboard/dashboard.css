@@ -515,7 +515,7 @@
   color: var(--g-fg-1);
   font-size: var(--g-text-display);
   line-height: var(--g-leading-display);
-  font-weight: var(--g-weight-semibold);
+  font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-display);
   font-variant-numeric: tabular-nums;
 }

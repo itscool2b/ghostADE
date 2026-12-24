@@ -1601,7 +1601,7 @@
   justify-items: center;
   gap: var(--g-space-4);
   box-sizing: border-box;
-  padding: var(--g-space-32) var(--g-space-24);
+  padding: var(--g-space-24) var(--g-space-24);
   border: 1px dashed var(--g-glass-rim-strong);
   border-radius: var(--g-radius-16);
   color: var(--g-fg-3);
@@ -1611,7 +1611,7 @@
 }
 
 .g-empty > :where(.drawing) {
-  margin-bottom: var(--g-space-12);
+  margin-bottom: var(--g-space-8);
 }
 
 .g-empty-title {
