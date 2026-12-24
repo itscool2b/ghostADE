@@ -1031,11 +1031,29 @@ async function richAnswer(page, theme) {
   const diagram = page.locator(".mermaid-block").filter({ hasText: "Reveal row" });
   await diagram.locator(".mermaid-diagram svg").waitFor();
   assert.match(await diagram.locator(".mermaid-diagram svg").textContent(), /Reveal row/);
-  assert.equal(await diagram.locator("script, foreignObject").count(), 0);
+  // One of its boxes has a link, which goes nowhere here: the box is drawn like the others.
+  assert.equal(await diagram.locator("script, foreignObject, .mermaid-diagram a").count(), 0);
+  // WebKit 16 rounds a box by its own attributes only.
+  assert.deepEqual(
+    await diagram
+      .locator(".node rect")
+      .evaluateAll((all) => [...new Set(all.map((box) => box.getAttribute("rx")))]),
+    ["8px"],
+  );
   await diagram.getByRole("button", { name: "Code", exact: true }).click();
   assert.match(await diagram.locator("pre code").textContent(), /flowchart LR/);
   await diagram.getByRole("button", { name: "Diagram", exact: true }).click();
   await diagram.locator(".mermaid-diagram svg").waitFor();
+  // A journey writes its words as HTML unless it is told otherwise, and draws none of them then.
+  const journey = page.locator(".mermaid-block").filter({ hasText: "Opening a chat" });
+  await journey.locator(".mermaid-diagram svg").waitFor();
+  const words = await journey
+    .locator(".mermaid-diagram svg text")
+    .evaluateAll((all) =>
+      all.filter((text) => text.getBoundingClientRect().width > 0).map((text) => text.textContent),
+    );
+  for (const step of ["Look", "Find the chat", "Click it", "Read", "See the last answer"])
+    assert.ok(words.includes(step), `a journey shows "${step}": ${words.join(", ")}`);
   // A diagram asking for ELK, which Ghost leaves out, shows its code and says why.
   const elk = page.locator(".mermaid-block").filter({ hasText: "layout: elk" });
   await elk.locator(".mermaid-problem").filter({ hasText: "ELK layout" }).waitFor();

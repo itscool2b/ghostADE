@@ -103,13 +103,6 @@
   height: auto;
 }
 
-/* Its boxes have the corners everything else has. */
-.mermaid-diagram :is(.node, .cluster, .actor-man) rect,
-.mermaid-diagram rect:is(.actor, .note, .activation0, .activation1, .activation2) {
-  rx: var(--g-radius-8);
-  ry: var(--g-radius-8);
-}
-
 .mermaid-views {
   display: inline-flex;
   gap: var(--g-space-2);

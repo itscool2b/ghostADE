@@ -240,8 +240,53 @@ type Mermaid = typeof import("mermaid").default;
 let mermaid: Promise<Mermaid> | null = null;
 let diagrams = 0;
 function loadMermaid(): Promise<Mermaid> {
+  // It asks this of every link in a diagram, and WebKit answers it from macOS 14 on.
+  URL.canParse ??= (address, base) => {
+    try {
+      return Boolean(new URL(address, base));
+    } catch {
+      return false;
+    }
+  };
   mermaid ??= import("mermaid").then((module) => module.default);
   return mermaid;
+}
+
+/** The boxes that have the corners everything else has. */
+const BOXES =
+  ":is(.node, .cluster, .actor-man) rect, rect:is(.actor, .note, .activation0, .activation1, .activation2)";
+
+/**
+ * What Mermaid wrote, as a drawing. It gives a linked box an address in a namespace it never names,
+ * which no reader of XML takes: a diagram with one link in it was not drawn at all. The box is drawn
+ * without its link, which nothing here opens; the code has the address. A box's corners stand on the
+ * box itself, because WebKit 16 rounds none it only finds in a stylesheet.
+ */
+function drawingOf(markup: string): SVGSVGElement {
+  const named = markup.includes("xmlns:xlink=")
+    ? markup
+    : markup.replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');
+  const parsed = new DOMParser().parseFromString(named, "image/svg+xml");
+  if (parsed.documentElement.nodeName !== "svg" || parsed.querySelector("parsererror"))
+    throw new Error("Mermaid returned something other than a drawing.");
+  const drawing = document.importNode(parsed.documentElement, true) as unknown as SVGSVGElement;
+  for (const link of drawing.querySelectorAll("a")) {
+    const box = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    for (const { name, value } of link.attributes)
+      if (!/^(xlink:href|href|target|rel)$/.test(name)) box.setAttribute(name, value);
+    box.append(...link.childNodes);
+    link.replaceWith(box);
+  }
+  const corner = getComputedStyle(document.documentElement).getPropertyValue("--g-radius-8").trim();
+  for (const box of drawing.querySelectorAll(BOXES)) {
+    box.setAttribute("rx", corner);
+    box.setAttribute("ry", corner);
+  }
+  // A journey writes a part's name in the color of its box, and a step's in white.
+  for (const words of drawing.querySelectorAll<SVGTextElement>("text.journey-section, text.task"))
+    words.style.fill = "var(--g-fg-1)";
+  centerStates(drawing);
+  return drawing;
 }
 
 /**
@@ -289,6 +334,7 @@ export function MermaidBlock({
           color("--g-surface-2"),
           color("--g-line"),
         ];
+        const sans = getComputedStyle(document.documentElement).getPropertyValue("--g-sans").trim();
         engine.initialize({
           startOnLoad: false,
           securityLevel: "strict",
@@ -297,12 +343,12 @@ export function MermaidBlock({
           suppressErrorRendering: true,
           htmlLabels: false,
           flowchart: { htmlLabels: false },
+          // A journey's words are HTML unless it is told otherwise, and that is taken out again.
+          journey: { textPlacement: "tspan", titleFontFamily: sans, taskFontFamily: sans },
           // Flat boxes with one edge: its newer look draws a shadow and a gradient round each.
           look: "classic",
           theme: "base",
-          fontFamily: getComputedStyle(document.documentElement)
-            .getPropertyValue("--g-sans")
-            .trim(),
+          fontFamily: sans,
           themeVariables: {
             background: ground,
             mainBkg: node,
@@ -329,13 +375,9 @@ export function MermaidBlock({
           },
         });
         const { svg: markup } = await engine.render(`aura-diagram-${++diagrams}`, code);
-        const parsed = new DOMParser().parseFromString(markup, "image/svg+xml");
-        const element = parsed.documentElement;
-        if (element.nodeName !== "svg" || parsed.querySelector("parsererror"))
-          throw new Error("Mermaid returned something other than a drawing.");
-        centerStates(element);
+        const drawing = drawingOf(markup);
         if (live) {
-          setSvg(document.importNode(element, true) as unknown as SVGSVGElement);
+          setSvg(drawing);
           setProblem(null);
         }
       })
