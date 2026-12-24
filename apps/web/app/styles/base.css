@@ -550,7 +550,7 @@ svg {
   display: flow-root;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html.js :is(details:has(> .disclosure), .nav-sheet .nav-group)::details-content {
+  html.js :is([data-fold], .nav-sheet .nav-group)::details-content {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
@@ -562,7 +562,7 @@ svg {
       opacity var(--d-press) var(--s-swift),
       content-visibility var(--d-base) allow-discrete;
   }
-  html.js :is(details:has(> .disclosure), .nav-sheet .nav-group)[open]::details-content {
+  html.js :is([data-fold], .nav-sheet .nav-group)[open]::details-content {
     grid-template-rows: 1fr;
     opacity: 1;
   }

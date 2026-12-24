@@ -12,7 +12,7 @@ export function Disclosure({
   onActivate?: (head: HTMLElement) => void;
 }) {
   return (
-    <details {...props}>
+    <details data-fold="" {...props}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Native summary activates by keyboard and pointer. */}
       <summary className="disclosure" onClick={(event) => onActivate?.(event.currentTarget)}>
         {summary}
