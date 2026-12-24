@@ -734,7 +734,9 @@
   }
   .ui[data-started] .app-typed[data-on] {
     opacity: 1;
-    animation: app-type calc(var(--chars) * 33ms) steps(var(--chars), end) 200ms backwards;
+  }
+  .ui[data-started] .app-typed[data-on] > span {
+    animation: app-type 1ms calc(200ms + var(--at) * 33ms) backwards;
   }
   .app-send {
     transition:
@@ -763,10 +765,7 @@
 }
 @keyframes app-type {
   from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
+    visibility: hidden;
   }
 }
 @keyframes app-ready {

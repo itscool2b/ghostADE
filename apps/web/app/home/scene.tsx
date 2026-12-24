@@ -3,6 +3,7 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
@@ -65,18 +66,25 @@ export function usePlay(
     () => [...moments.map(({ ms }) => ms), ...(rests ? [REST] : [])],
     [moments, rests],
   );
-  const chosen = chapter?.on ?? true;
-  const beats = useBeats(box, times, { share, ready: ready && chosen, turn: chapter?.turn });
-  const { beat, started } = beats;
-  const fill = chapter?.fill;
-  const over = chapter?.over;
+  const beats = useBeats(box, times, {
+    share,
+    ready: ready && (chapter?.on ?? true),
+    turn: chapter?.turn,
+    waits: chapter?.fresh,
+  });
+  const { beat, started, runs } = beats;
+  const over = started && beat >= times.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each beat tells the bar once.
   useEffect(() => {
-    if (!chosen || !started) return;
-    const ms = times[beat] ?? 0;
-    fill?.(sum(times.slice(0, beat + 1)) / sum(times), ms, beat ? undefined : 0);
-    if (beat >= times.length) over?.();
-  }, [chosen, started, beat, times]);
+    if (!chapter?.on) return;
+    if (runs)
+      chapter.fill(
+        sum(times.slice(0, beat + 1)) / sum(times),
+        times[beat] ?? 0,
+        beat ? undefined : 0,
+      );
+    else if (over) chapter.over();
+  }, [chapter?.on, runs, over, beat, times]);
   const done = beat >= moments.length;
   const place = (name: string) => moments.findIndex((moment) => moment.name === name);
   let on: string | null = null;
@@ -107,12 +115,14 @@ export function usePlay(
 export const part = (here: boolean) => ({ "data-part": "", "data-in": here ? "" : undefined });
 
 /**
- * Where the hand points on a part: a little under its middle, so its name can still be read. Taken
- * from where the part is laid out, whatever its own arrival is doing to it.
+ * Where the hand points on a part: a little under its middle, so its name can still be read, or at
+ * the shares of its width and height it asks for (`data-grip="0.6 0.4"`). Taken from where the part
+ * is laid out, whatever its own arrival is doing to it.
  */
 function grip(part: HTMLElement, stage: HTMLElement): readonly [x: number, y: number] {
-  let x = part.offsetWidth / 2;
-  let y = part.offsetHeight * 0.62;
+  const [across = 0.5, down = 0.62] = part.dataset.grip?.split(" ").map(Number) ?? [];
+  let x = part.offsetWidth * across;
+  let y = part.offsetHeight * down;
   for (let at: Element | null = part; at instanceof HTMLElement && at !== stage; ) {
     x += at.offsetLeft;
     y += at.offsetTop;
@@ -136,17 +146,29 @@ export function Scene({
   children: ReactNode;
 }) {
   const hand = useRef<HTMLSpanElement>(null);
-  // A part that goes on by itself needs no button for once more, and a scene nobody sees neither.
-  const chapter = useChapter();
-  const waits = chapter ? chapter.on && chapter.held : true;
+  /** The hand is on the scene already. */
+  const out = useRef(false);
   const { on, down, cheers, started, done, beat, replay } = play;
+  // In a chapter the list has the button for once more (Chapters.tsx).
+  const alone = useChapter() === null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each moment lays the parts out anew.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ground = box.current;
     const pointer = hand.current;
     const target = on === null ? null : ground?.querySelector<HTMLElement>(`[data-hand="${on}"]`);
-    if (!ground || !pointer || !target) return;
+    if (!ground || !pointer || !target) {
+      out.current = false;
+      return;
+    }
     const [x, y] = grip(target, ground);
+    if (!out.current) {
+      // It comes from nearby, not across everything that is there to be read.
+      out.current = true;
+      pointer.style.transition = "none";
+      pointer.style.translate = `${Math.round(x + 64)}px ${Math.round(y + 44)}px`;
+      void pointer.offsetWidth;
+      pointer.style.transition = "";
+    }
     pointer.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
     if (down) target.setAttribute("data-hit", "");
     else watch(target, 1.3);
@@ -172,7 +194,7 @@ export function Scene({
           </svg>
         </span>
       </div>
-      <Replay on={started && done && waits} onClick={replay} />
+      {alone && <Replay on={started && done} onClick={replay} />}
     </>
   );
 }
@@ -192,15 +214,16 @@ export function Replay({ on, onClick }: { on: boolean; onClick: () => void }) {
   );
 }
 
-/** Words typed a letter at a time while `on`. */
+/** Words typed a letter at a time while `on`, and never half a letter. */
 export function Typed({ on, children }: { on: boolean; children: string }) {
   return (
-    <span
-      className="app-typed"
-      data-on={on ? "" : undefined}
-      style={{ "--chars": children.length } as CSSProperties}
-    >
-      {children}
+    <span className="app-typed" data-on={on ? "" : undefined}>
+      {Array.from(children, (letter, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: A letter is its place in the line.
+        <span key={at} style={{ "--at": at } as CSSProperties}>
+          {letter}
+        </span>
+      ))}
     </span>
   );
 }

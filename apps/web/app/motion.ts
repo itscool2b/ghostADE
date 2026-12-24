@@ -102,6 +102,8 @@ export interface Beats {
   readonly started: boolean;
   /** Whether it stands at its end. */
   readonly done: boolean;
+  /** Whether time goes by in it right now. */
+  readonly runs: boolean;
   /** From the beginning. */
   readonly replay: () => void;
   /** From one of them. */
@@ -111,20 +113,26 @@ export interface Beats {
 /**
  * A scene in beats: `times` says how long each one lasts, in ms. It plays once by itself when it is
  * well on screen, holds where it is while it is off screen, the tab is hidden or it is not `ready`,
- * and stays at its end. A new `turn` is a new beginning, in the same frame (home/Chapters.tsx). The
- * printed page has every beat gone; a page with scripts keeps what is to come unseen until then
- * ([data-started] in the stylesheet). Where motion is not welcome it never plays by itself.
+ * and stays at its end. A new `turn` is a new beginning, in the same frame, and a scene that is made
+ * for one begins there (home/Chapters.tsx). The printed page has every beat gone; a page with
+ * scripts keeps what is to come unseen until then ([data-started] in the stylesheet), and one that
+ * `waits` stands at its beginning. Where motion is not welcome it never plays by itself.
  */
 export function useBeats(
   scene: RefObject<Element | null>,
   times: readonly number[],
-  { share = 0.6, ready = true, turn = 0 }: { share?: number; ready?: boolean; turn?: number } = {},
+  {
+    share = 0.6,
+    ready = true,
+    turn = 0,
+    waits = false,
+  }: { share?: number; ready?: boolean; turn?: number; waits?: boolean } = {},
 ): Beats {
   const end = times.length;
-  const [beat, setBeat] = useState(end);
-  const [started, setStarted] = useState(false);
-  const [begun, setBegun] = useState(turn);
   const reduced = useReducedMotion();
+  const [beat, setBeat] = useState(turn > 0 && !reduced ? 0 : end);
+  const [started, setStarted] = useState(turn > 0 && !reduced);
+  const [begun, setBegun] = useState(turn);
   if (turn !== begun) {
     setBegun(turn);
     if (!reduced) {
@@ -135,20 +143,22 @@ export function useBeats(
   const visible = usePageVisible();
   const near = useWellInView(scene, share);
   useEffect(() => {
-    if (reduced || started || !near || !ready) return;
-    setBeat(0);
-    setStarted(true);
-  }, [reduced, started, near, ready]);
+    if (reduced || started) return;
+    const begins = near && ready;
+    if (waits || begins) setBeat(0);
+    if (begins) setStarted(true);
+  }, [reduced, started, near, ready, waits]);
+  const runs = started && beat < end && visible && near && ready;
   useEffect(() => {
-    if (!started || beat >= end || !visible || !near || !ready) return;
+    if (!runs) return;
     const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
     return () => clearTimeout(timer);
-  }, [started, beat, end, visible, near, ready, times]);
+  }, [runs, beat, times]);
   const from = (at: number) => {
     // A step taken by hand where motion is not welcome is the finished picture at once.
     if (reduced) return;
     setStarted(true);
     setBeat(at);
   };
-  return { beat, started, done: beat >= end, replay: () => from(0), from };
+  return { beat, started, done: beat >= end, runs, replay: () => from(0), from };
 }

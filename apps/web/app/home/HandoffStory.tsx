@@ -1,14 +1,15 @@
 import type { AgentBrandId } from "@ghost/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { PixelLoader } from "@ghost/ui/graphite";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type Chapter, useChapter } from "./Chapters";
 import { Glyph } from "./Glyph";
+import { Split } from "./Split";
 import { SpriteMark } from "./Sprite";
-import { Split } from "./Story";
 import { type Moment, part, press, Scene, Typed, usePlay } from "./scene";
 
 /** The agents that could take the next turn: the one that is answering comes first. */
-const DOCK: readonly { agent: AgentBrandId; name: string }[] = [
-  { agent: "claude-code", name: "Claude Code" },
+const DOCK: readonly { agent: AgentBrandId; name: string; short?: string }[] = [
+  { agent: "claude-code", name: "Claude Code", short: "Claude" },
   { agent: "codex", name: "Codex" },
   { agent: "cursor", name: "Cursor" },
   { agent: "opencode", name: "OpenCode" },
@@ -48,36 +49,26 @@ function Next({ children }: { children: (name: string, agent: AgentBrandId) => R
 function NextScene() {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, HANDED);
-  const { since, during, started, beat } = play;
+  const { since, during } = play;
   const chapter = useChapter();
   /** Someone chose for themselves: the scene goes on with theirs. */
   const [picked, setPicked] = useState(false);
   const chosen = since("chosen");
-  const turn = chapter?.turn;
+  const [first] = useState<AgentBrandId>(chosen ? "codex" : "claude-code");
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Each time it is on the stage again.
-  useEffect(() => setPicked(false), [turn]);
   // Played by itself, the chat begins with the agent it has and the hand picks Codex.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A replay goes back to the first one.
-  useEffect(() => {
-    if (!started || picked) return;
+  useLayoutEffect(() => {
+    if (picked) return;
     const wanted = chosen ? "codex" : "claude-code";
     const radio = box.current?.querySelector<HTMLInputElement>(`input[value="${wanted}"]`);
     if (radio) radio.checked = true;
-  }, [started, picked, chosen, beat === 0]);
+  }, [picked, chosen]);
 
   return (
     <Scene
       box={box}
-      play={{
-        ...play,
-        // Someone who chose needs no hand to do it for them.
-        on: picked ? null : play.on,
-        replay: () => {
-          setPicked(false);
-          play.replay();
-        },
-      }}
+      // Someone who chose needs no hand to do it for them.
+      play={picked ? { ...play, on: null } : play}
       className="sheets handoff"
       label="A chat in Ghost. Claude Code added store credit to a checkout. Another agent is chosen for the next turn, gets a handoff with the message, covers refunds and runs the tests."
     >
@@ -90,7 +81,9 @@ function NextScene() {
           <p className="app-asked">Let people pay with store credit.</p>
           <p className="app-step">
             <SpriteMark agent="claude-code" size={20} />
-            <span>Edited src/checkout.ts and 2 more</span>
+            <span>
+              Edited src/checkout.ts<span className="wide"> and 2 more</span>
+            </span>
             <span className="app-step-meta">
               <b data-tone="good">+84</b> <b data-tone="bad">−12</b>
             </span>
@@ -107,7 +100,9 @@ function NextScene() {
           <div className="app-work">
             <p className="app-step handoff-only" {...part(since("read"))}>
               <Next>{(_, agent) => <SpriteMark agent={agent} size={20} />}</Next>
-              <span>Read the handoff: 1 decision, 3 changed files</span>
+              <span>
+                Read the handoff: <span className="wide">1 decision, </span>3 changed files
+              </span>
             </p>
             <p className="app-step" {...part(since("test"))}>
               <Glyph name="terminal" />
@@ -162,14 +157,14 @@ function NextScene() {
         </div>
       </div>
       <div className="sheet dock" role="radiogroup" aria-label="Who takes the next turn">
-        {DOCK.map(({ agent, name }) => (
-          <label key={agent} data-hand={agent}>
+        {DOCK.map(({ agent, name, short = name }) => (
+          <label key={agent} data-hand={agent} data-grip="0.66 0.42">
             <input
               className="sr-only"
               type="radio"
               name="next"
               value={agent}
-              defaultChecked={agent === "codex"}
+              defaultChecked={agent === first}
               onChange={() => {
                 setPicked(true);
                 chapter?.hold();
@@ -177,7 +172,10 @@ function NextScene() {
               }}
             />
             <SpriteMark agent={agent} size={36} />
-            <span>{name}</span>
+            <span>
+              {short}
+              <span>{name.slice(short.length)}</span>
+            </span>
           </label>
         ))}
       </div>
@@ -223,8 +221,8 @@ function PlanScene() {
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
           <SpriteMark agent="codex" size={28} />
-          Codex’s plan
-          <span>storefront</span>
+          <b>Codex’s plan</b>
+          <span className="state">storefront</span>
         </p>
         <ol className="rows">
           {PLAN.map(({ step, where }, at) => (
@@ -275,9 +273,9 @@ function PlanScene() {
 }
 
 const LIMITED: readonly Moment[] = [
-  { name: "near", ms: 900 },
-  { name: "full", ms: 1100 },
-  { name: "asked", ms: 1000 },
+  { name: "near", ms: 800 },
+  { name: "full", ms: 900 },
+  { name: "asked", ms: 1100 },
   ...press("personal"),
   { name: "moved", ms: 1300, hand: null },
   { name: "goes-on", ms: 1200, cheer: true },
@@ -289,6 +287,7 @@ function LimitScene() {
   const play = usePlay(box, LIMITED);
   const { since } = play;
   const moved = since("moved");
+  const waits = since("full") && !moved;
   const accounts = [
     { name: "Work", used: since("full") ? 1 : 0.93, on: !moved },
     { name: "Personal", used: 0.12, on: moved },
@@ -303,8 +302,8 @@ function LimitScene() {
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
           <SpriteMark agent="claude-code" size={28} />
-          Claude Code
-          <span>2 accounts</span>
+          <b>Claude Code</b>
+          <span className="state">2 accounts</span>
         </p>
         <div className="limit-accounts">
           {accounts.map(({ name, used, on }) => (
@@ -319,23 +318,29 @@ function LimitScene() {
         </div>
         <div className="limit-card" {...part(since("asked"))}>
           <p>You’ve reached your usage limit.</p>
-          <p>Resets at 4:00 PM. Continue on another account and pick up where it stopped.</p>
+          <p>It resets at 4:00 PM. Your other account can go on now.</p>
           <p className="limit-ways">
-            <span className="ui-pill ui-pill-ink" data-hand="personal">
-              {moved ? "Continued on Personal" : "Continue on Personal"}
+            <span
+              className={moved ? "ui-pill" : "ui-pill ui-pill-ink"}
+              data-hand="personal"
+              data-chosen={moved ? "" : undefined}
+            >
+              Continue on Personal
             </span>
             <span className="ui-pill">Continue with Codex</span>
           </p>
         </div>
       </div>
       <div className="sheet limit-held" aria-hidden="true">
-        <i className="tick" data-done={since("goes-on") ? "" : undefined}>
-          <Glyph name={since("goes-on") ? "check" : "pause"} />
+        <i className="limit-state" data-waits={waits ? "" : undefined}>
+          {waits ? <Glyph name="pause" /> : <PixelLoader size={30} />}
         </i>
         <p className="duo">
-          <b>{NEXT}</b>
-          <span key={`${since("full")}${moved}`}>
-            {moved ? "Going on where it stopped" : since("full") ? "Waiting" : "Working"}
+          <b>
+            Now cover refunds<span className="wide">, and run the tests</span>.
+          </b>
+          <span key={`${waits}${moved}`}>
+            {moved ? "Going on where it stopped" : waits ? "Waiting for an account" : "Working"}
           </span>
         </p>
       </div>

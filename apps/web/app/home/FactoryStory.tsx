@@ -2,81 +2,80 @@ import type { AgentBrandId } from "@ghost/ui";
 import { type CSSProperties, useRef } from "react";
 import type { Chapter } from "./Chapters";
 import { Glyph } from "./Glyph";
+import { Split } from "./Split";
 import { SpriteMark } from "./Sprite";
-import { Split } from "./Story";
 import { type Moment, part, press, Scene, Typed, usePlay } from "./scene";
 
 const GOAL = "Move billing to a new queue with no downtime.";
 const LANES = ["To do", "Doing", "Review", "Done"];
 
-/** Where a task is, step by step: its lane, and its place in it. */
-type Way = readonly (readonly [lane: number, slot: number])[];
-const TASKS: readonly { title: string; agent?: AgentBrandId; way: Way }[] = [
+/**
+ * Where a task is, step by step: its lane, its place in it, and how long it waits to go there, in
+ * ms. Every place is free by the time a task comes to it, and so is the way to it: a card goes over
+ * to its lane first and up in it after that (scenes.css), so none is ever seen over another.
+ */
+type Way = readonly (readonly [lane: number, slot: number, wait: number])[];
+const TASKS: readonly { title: string; agent?: AgentBrandId; late?: boolean; way: Way }[] = [
   {
     title: "Map the old queue",
     agent: "claude-code",
     way: [
-      [0, 0],
-      [1, 0],
-      [3, 0],
+      [0, 0, 0],
+      [1, 0, 0],
+      [3, 0, 0],
     ],
   },
   {
     title: "Test both queues",
     agent: "codex",
     way: [
-      [0, 1],
-      [1, 1],
-      [1, 0],
+      [0, 1, 170],
+      [1, 1, 110],
+      [1, 1, 0],
     ],
   },
   {
     title: "Rewrite the runbook",
     agent: "grok",
     way: [
-      [0, 2],
-      [1, 2],
-      [2, 0],
+      [0, 2, 340],
+      [1, 2, 220],
+      [2, 0, 320],
     ],
   },
+  // These two come once the first three are taken and their places are free.
   {
     title: "Move the producers",
     agent: "cursor",
+    late: true,
     way: [
-      [0, 3],
-      [0, 0],
-      [1, 1],
-    ],
-  },
-  {
-    title: "Move the consumers",
-    way: [
-      [0, 4],
-      [0, 1],
-      [0, 0],
+      [0, 0, 0],
+      [0, 0, 620],
+      [1, 0, 200],
     ],
   },
   {
     title: "Delete the old queue",
+    late: true,
     way: [
-      [0, 5],
-      [0, 2],
-      [0, 1],
+      [0, 1, 0],
+      [0, 1, 790],
+      [0, 0, 260],
     ],
   },
 ];
 
 const DEALT: readonly Moment[] = [
-  { name: "empty", ms: 500 },
-  { name: "type", ms: 1900 },
-  ...press("start", 700),
+  { name: "empty", ms: 300 },
+  { name: "type", ms: 1650 },
+  ...press("start", 620),
   { name: "sent", ms: 500, hand: null },
-  { name: "dealt", ms: 1700 },
-  { name: "taken", ms: 1900 },
-  { name: "moved", ms: 1500, cheer: true },
+  { name: "dealt", ms: 1400 },
+  { name: "taken", ms: 2100 },
+  { name: "moved", ms: 1700, cheer: true },
 ];
 
-/** One goal, dealt out as tasks that go on to their lanes. */
+/** One goal, told as tasks that come to the board one by one and go on to their lanes. */
 function BoardScene() {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, DEALT);
@@ -84,67 +83,68 @@ function BoardScene() {
   const step = since("moved") ? 2 : since("taken") ? 1 : 0;
   const dealt = since("dealt");
   const said = since("moved")
-    ? "One is done. One is ready for you to review."
+    ? "One is done. One is ready for you."
     : since("taken")
-      ? "Three agents each took one, on a branch of its own."
+      ? "Three agents, each on its own branch."
       : dealt
-        ? "Split into six tasks."
+        ? "Splitting it into tasks."
         : since("sent")
           ? "Reading the project."
           : "Ready for a goal.";
-  const count = (lane: number) =>
-    dealt ? TASKS.filter(({ way }) => way[step]?.[0] === lane).length : 0;
+  const here = TASKS.filter(({ late }) => (late ? since("taken") : dealt));
+  const count = (lane: number) => here.filter(({ way }) => way[step]?.[0] === lane).length;
   return (
     <Scene
       box={box}
       play={play}
       className="sheets board"
-      label="One goal typed into Software Factory becomes six tasks on a board: two to do, two that Codex and Cursor are doing, one from Grok Build to review and one of Claude Code’s done."
+      label="One goal typed into Software Factory becomes five tasks on a board: one to do, two that Codex and Cursor are doing, one from Grok Build to review and one of Claude Code’s done."
     >
-      <div className="sheet board-goal" aria-hidden="true">
-        <p>
-          <span className="app-hint" data-gone={since("type") ? "" : undefined}>
-            What should the team work on?
-          </span>
-          <Typed on={since("type")}>{GOAL}</Typed>
-        </p>
-        <span className={since("sent") ? "ui-pill" : "ui-pill ui-pill-ink"} data-hand="start">
-          {since("sent") ? "Pause" : "Start"}
-        </span>
-      </div>
-      <div className="board-lanes" aria-hidden="true" data-step={step}>
-        {LANES.map((lane, index) => (
-          <p key={lane}>
-            {lane}
-            <span>{count(index)}</span>
+      <div className="sheet" aria-hidden="true">
+        <div className="sheet-head board-goal">
+          <p>
+            <span className="app-hint" data-gone={since("type") ? "" : undefined}>
+              What should the team work on?
+            </span>
+            <Typed on={since("type")}>{GOAL}</Typed>
           </p>
-        ))}
-        {TASKS.map(({ title, agent, way }, index) => {
-          const [lane, slot] = way[step] ?? [0, 0];
-          return (
-            <div
-              className="board-task"
-              key={title}
-              data-dealt={dealt ? "" : undefined}
-              style={{ "--lane": lane, "--slot": slot, "--i": index } as CSSProperties}
-            >
-              <p>{title}</p>
-              <p className="board-who">
-                {agent && (
+          <span className={since("sent") ? "ui-pill" : "ui-pill ui-pill-ink"} data-hand="start">
+            {since("sent") ? "Pause" : "Start"}
+          </span>
+        </div>
+        <div className="board-lanes">
+          {LANES.map((lane, index) => (
+            <p key={lane}>
+              {lane}
+              <span>{count(index)}</span>
+            </p>
+          ))}
+          {TASKS.map((task) => {
+            const { title, agent, way } = task;
+            const [lane, slot, wait] = way[step] ?? [0, 0, 0];
+            return (
+              <div
+                className="board-task"
+                key={title}
+                data-dealt={here.includes(task) ? "" : undefined}
+                style={{ "--lane": lane, "--slot": slot, "--wait": `${wait}ms` } as CSSProperties}
+              >
+                <p>{title}</p>
+                <p className="board-who">
                   <span data-in={lane > 0 ? "" : undefined}>
-                    <SpriteMark agent={agent} size={22} />
+                    {agent && <SpriteMark agent={agent} size={22} />}
                   </span>
-                )}
-                <span className="board-lane">{LANES[lane]}</span>
-                {lane === 3 && (
-                  <i className="tick" data-done="">
+                  <span className="board-lane" key={lane}>
+                    {LANES[lane]}
+                  </span>
+                  <i className="tick" data-done={lane === 3 ? "" : undefined}>
                     <Glyph name="check" />
                   </i>
-                )}
-              </p>
-            </div>
-          );
-        })}
+                </p>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <div className="sheet board-said" aria-hidden="true">
         <SpriteMark agent="claude-code" size={36} />
@@ -216,7 +216,9 @@ function RoutesScene() {
       label="Implementation runs on Claude Code, design and infrastructure on Codex, each by a rule. The router picks Grok Build for writing, and Claude Code once it is set to best quality."
     >
       <div className="sheet" aria-hidden="true">
-        <p className="sheet-head">Who does what</p>
+        <p className="sheet-head">
+          <b>Who does what</b>
+        </p>
         <div className="rows">
           {KINDS.map(({ kind, does, agent, name, auto }, index) => {
             const who = best && auto ? auto : { agent, name };
@@ -224,7 +226,7 @@ function RoutesScene() {
               <p key={kind}>
                 <span className="duo">
                   <b>{kind}</b>
-                  {does}
+                  <span>{does}</span>
                 </span>
                 <span
                   className="routing-who"
@@ -296,9 +298,10 @@ function ReportScene() {
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
           <SpriteMark agent="grok" size={28} />
-          Rewrite the runbook
-          <span key={`${since("revised")}${finished}`}>
-            {finished ? "Ready to review" : since("revised") ? "Working" : "Reported"}
+          <b>Rewrite the runbook</b>
+          <span className="state" key={`${since("revised")}${finished}`}>
+            {finished ? "Ready" : since("revised") ? "Working" : "Reported"}
+            {finished && <span className="wide"> to review</span>}
           </span>
         </p>
         <ul className="rows">
@@ -320,7 +323,7 @@ function ReportScene() {
             </i>
             <span className="duo">
               <b>Draw the new topics</b>
-              Their final names are still open
+              {finished ? "Named as in the tests" : "Their final names are still open"}
             </span>
             <span className="state" key={String(finished)}>
               {finished ? "Done" : "Missing"}

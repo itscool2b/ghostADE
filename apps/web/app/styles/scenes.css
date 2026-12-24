@@ -47,7 +47,7 @@
   transform-origin: 0 50%;
 }
 .ui-meter[data-full] i {
-  background: var(--m-amber);
+  background: var(--m-red);
 }
 
 /* The hand that does the thing. It is never in the printed page. */
@@ -128,7 +128,15 @@
   line-height: 24px;
   font-weight: var(--s-heavy);
 }
-.sheet-head > span:last-child:not(.g-agent-mark) {
+.sheet-head > b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-head > .state {
+  flex: none;
   margin-left: auto;
   color: var(--m-fg-2);
   font-size: 14px;
@@ -169,7 +177,7 @@
 .rows > * > :last-child:not(.duo) {
   margin-left: auto;
 }
-.tick {
+.sheets .tick {
   position: relative;
   display: grid;
   flex: none;
@@ -182,13 +190,13 @@
   font-size: 14px;
   font-style: normal;
 }
-.tick > * {
+.sheets .tick > * {
   grid-area: 1 / 1;
 }
-.tick > b {
+.sheets .tick > b {
   font-weight: 500;
 }
-.tick::before {
+.sheets .tick::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -196,16 +204,16 @@
   background: var(--m-mark);
   scale: 0;
 }
-.tick[data-done]::before {
+.sheets .tick[data-done]::before {
   scale: 1;
 }
-.ui .tick .glyph {
+.sheets .tick .glyph {
   position: relative;
   color: var(--m-raised);
   stroke-width: 2;
   opacity: 0;
 }
-.ui .tick[data-done] .glyph {
+.sheets .tick[data-done] .glyph {
   opacity: 1;
 }
 
@@ -249,6 +257,10 @@
 }
 .handoff-chat .app-step > .glyph {
   width: 20px;
+}
+/* What stands on no ground of its own ends on the line everything ends on. */
+.handoff-chat .app-step-meta:not([data-tone]) {
+  padding-right: 0;
 }
 .handoff-line {
   display: flex;
@@ -356,12 +368,9 @@
 
 /* -------------------------------------------------------------------------------- the plan */
 
-.planned > .sheet:first-of-type,
-.limit > .sheet:first-of-type,
-.routing > .sheet:first-of-type,
-.report > .sheet:first-of-type {
+:is(.planned, .limit, .board, .routing, .report) > .sheet:first-of-type {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 .planned-end {
   position: relative;
@@ -421,16 +430,16 @@
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: baseline;
-  gap: 8px 12px;
-  padding: 14px 14px 16px;
-  border-radius: 10px;
+  gap: 12px;
+  padding: 18px 14px 22px;
+  border-radius: 12px;
   color: var(--m-fg-2);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .limit-accounts b {
   color: var(--m-ink);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 500;
 }
 .limit-accounts > p[data-chosen] {
@@ -463,22 +472,32 @@
   gap: 16px;
   padding: 0 var(--pad);
 }
+/* What the message does: the app's own pixels while it is worked on, and a stop while it waits. */
+.limit-state {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--s-stage);
+}
+.limit-state[data-waits] {
+  background: var(--m-red);
+}
+.ui .limit-state .glyph {
+  color: var(--m-raised);
+  stroke-width: 2;
+}
 
 /* ------------------------------------------------------------------------------- the board */
 
 .board {
-  --lane-gap: 12px;
+  --lane-gap: 8px;
+  --lane-pad: 6px;
   --row: 100px;
-  grid-template-rows: 72px minmax(0, 1fr) 88px;
 }
 .board-goal {
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 16px 0 var(--pad);
-  font-size: 17px;
-  line-height: 24px;
   font-weight: 500;
 }
 .board-goal p {
@@ -495,47 +514,52 @@
 .board .app-typed[data-on] {
   opacity: 1;
 }
+/* Four lanes, each a ground of its own, as in the app. */
 .board-lanes {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-content: start;
   gap: var(--lane-gap);
+  padding: 20px var(--pad);
 }
 .board-lanes > p {
   display: flex;
-  gap: 8px;
-  padding: 4px 4px 0;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--s-stage);
   font-weight: var(--s-heavy);
 }
 .board-lanes > p > span {
   color: var(--m-fg-2);
   font-weight: 400;
 }
+/*
+ * Its lane is its `translate` and its place in the lane its `transform`, each with a time of its
+ * own: it goes over first and up after that, past the others instead of through them.
+ */
 .board-task {
-  --wide: calc((100% - 3 * var(--lane-gap)) / 4);
-  --fall: var(--row);
+  --lane-wide: calc((100% - 2 * var(--pad) - 3 * var(--lane-gap)) / 4);
   position: absolute;
-  top: 38px;
-  left: 0;
+  top: 62px;
+  left: calc(var(--pad) + var(--lane-pad));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-sizing: border-box;
-  width: var(--wide);
+  width: calc(var(--lane-wide) - 2 * var(--lane-pad));
   height: calc(var(--row) - 8px);
-  padding: 12px;
-  border-radius: 12px;
+  padding: 10px;
+  border-radius: 10px;
   background: var(--m-raised);
-  box-shadow: var(--m-pop);
+  box-shadow:
+    0 0 0 1px var(--m-ring),
+    var(--m-control);
   font-size: 14px;
   line-height: 19px;
   font-weight: 500;
-  translate: calc(var(--lane) * (100% + var(--lane-gap))) calc(var(--slot) * var(--fall));
-}
-/* All of them in one lane lie over one another, each with its first line to be read. */
-.board-lanes[data-step="0"] > .board-task {
-  --fall: 44px;
+  translate: calc(var(--lane) * (100% + 2 * var(--lane-pad) + var(--lane-gap))) var(--rise, 0);
+  transform: translateY(calc(var(--slot) * var(--row)));
 }
 .board-task > p {
   text-wrap: balance;
@@ -544,6 +568,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 22px;
+}
+/* Its place is there before anybody has taken the task. */
+.board-who > span:first-child {
+  width: 22px;
   height: 22px;
 }
 .board-lane {
@@ -556,6 +585,7 @@
   width: 22px;
   height: 22px;
   margin-left: auto;
+  box-shadow: none;
 }
 .board-said .ui-pill {
   margin-left: auto;
@@ -635,235 +665,6 @@
   margin-left: 0;
 }
 
-/* ------------------------------------------------------------------------------ the answer */
-
-.answer {
-  height: 660px;
-  overflow: clip;
-  border-radius: var(--r-stage);
-}
-.answer .answer-pane {
-  position: absolute;
-  inset: 56px 27% 0 6%;
-  height: auto;
-  border-radius: 16px 16px 0 0;
-}
-.answer-pane .app-turn {
-  width: min(100% - 40px, 560px);
-  margin-inline: 40px auto;
-}
-.answer-ask {
-  display: grid;
-  gap: 8px;
-  padding: 16px;
-  border-radius: 18px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-}
-.answer-ask > p:first-child {
-  font-weight: 500;
-}
-.answer-ask .mono {
-  padding: 8px 12px;
-  border-radius: 9px;
-  background: var(--m-code);
-}
-.answer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.answer-pane .answer-ask {
-  width: min(100% - 40px, 560px);
-  box-sizing: border-box;
-  margin: 0 40px 28px;
-}
-.answer-ask[data-gone] {
-  opacity: 0;
-  visibility: hidden;
-  translate: 0 24px;
-}
-/* This one waits for an answer however it is shown, so what follows it is never there early. */
-.answer [data-part]:not([data-in]) {
-  opacity: 0;
-}
-/* A phone, held in front of the window. */
-.phone {
-  position: absolute;
-  right: 7%;
-  bottom: -34px;
-  box-sizing: border-box;
-  width: 296px;
-  height: 604px;
-  padding: 9px;
-  border-radius: 50px;
-  background: var(--m-ink);
-  box-shadow: var(--m-float);
-}
-.phone-screen {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 41px;
-  background: var(--m-surface);
-}
-.phone-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  height: 48px;
-  padding: 0 26px;
-  font-weight: 500;
-}
-.phone-bar i {
-  width: 84px;
-  height: 24px;
-  margin-left: 26px;
-  border-radius: 12px;
-  background: var(--m-ink);
-}
-.phone .app-title {
-  flex: none;
-  height: 40px;
-  font-size: 14px;
-}
-.phone .app-turn {
-  width: calc(100% - 32px);
-}
-.phone .app-turn .app-asked,
-.phone .app-turn .app-answer {
-  font-size: 14px;
-  line-height: 21px;
-}
-.phone .app-step .mono {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.phone .answer-ask {
-  margin: 0 12px 46px;
-}
-.phone .answer-ask .ui-pill {
-  height: 44px;
-  border-radius: 22px;
-  font-size: 15px;
-}
-button.ui-pill,
-.answer-again {
-  cursor: pointer;
-}
-.answer-again {
-  position: absolute;
-  inset: auto 0 56px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: fit-content;
-  height: 44px;
-  margin-inline: auto;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--m-code);
-  color: var(--m-ink);
-  font: inherit;
-  font-weight: 500;
-}
-.answer-again[hidden] {
-  display: none;
-}
-.answer-again:hover {
-  background: var(--m-selected);
-}
-
-/* ----------------------------------------------------------------------- pairing and the rest */
-
-.pair-code {
-  position: relative;
-  width: 172px;
-  margin: auto;
-  padding: 18px;
-  border-radius: 20px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-  overflow: hidden;
-}
-.pair-code svg {
-  display: block;
-  fill: var(--m-ink);
-}
-.pair-code i {
-  position: absolute;
-  inset: 18px 10px auto;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--m-mark);
-  opacity: 0;
-}
-.relay-way {
-  position: relative;
-  display: grid;
-  gap: 14px;
-  width: 300px;
-}
-.relay-way::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset: 20px auto 20px 50%;
-  border-left: 2px dashed var(--m-line);
-}
-.relay-way > p {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 54px;
-  padding: 0 16px;
-  border-radius: 14px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-}
-.relay-middle {
-  margin-inline: 22px;
-}
-.relay-end {
-  font-weight: 500;
-}
-.relay-text {
-  color: var(--m-fg-2);
-}
-.told > div {
-  display: grid;
-  gap: 14px;
-  width: 300px;
-}
-.told .app-asked {
-  justify-self: end;
-  padding: 9px 14px;
-  border-radius: 18px;
-  background: var(--m-paper);
-  font-size: 14px;
-}
-.told-work,
-.told-back {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--m-fg-2);
-}
-.told-back {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--m-raised);
-  box-shadow: var(--m-pop);
-  color: var(--m-ink);
-}
-
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
@@ -882,16 +683,21 @@ button.ui-pill,
   .ui [data-hit] {
     scale: 0.97;
   }
-  .ui-pill,
-  .app-send {
+  .ui-pill {
     transition:
       scale var(--d-press) var(--s-press),
       opacity var(--d-fast) var(--s-swift),
       background-color var(--d-fast) var(--s-swift),
       color var(--d-fast) var(--s-swift);
   }
+  /* Here a pressed one says something else at once, so it is something else at once. */
+  .sheets :is(.ui-pill, .app-send) {
+    transition:
+      scale var(--d-press) var(--s-press),
+      opacity var(--d-fast) var(--s-swift);
+  }
   /* What is on the sheets of a scene that was just chosen comes to them; the sheets stay. */
-  .chapter-scene[data-on] :is(.sheet, .board-lanes) > :not(.board-task) {
+  .chapter-scenes:has([data-left]) > [data-on] .sheet > * {
     animation: come var(--d-soft) var(--s-expo) backwards;
   }
   .dock label,
@@ -905,18 +711,25 @@ button.ui-pill,
   .dock :checked + .g-agent-mark {
     scale: 1.12;
   }
-  .tick::before {
+  .sheets .tick::before {
     transition: scale var(--d-soft) var(--s-spring);
   }
-  .tick .glyph {
+  .sheets .tick .glyph {
     transition: opacity var(--d-fast) var(--s-swift) 120ms;
+  }
+  /* The way down is short: the message goes up into the chat from over the box, not from under it. */
+  .handoff-chat .app-turn .app-asked[data-part]:not([data-in]) {
+    translate: 0 28px;
+  }
+  /* The two answers are gone before what came of them is there. */
+  .planned .planned-end > .planned-built[data-in] {
+    transition-delay: 140ms;
   }
   .modes > i {
     transition: translate var(--d-rail) var(--s-glide);
   }
   /* Words that take the place of others: those are gone, and these come. */
-  .sheet-head > span:last-child,
-  .rows > li > .state,
+  .sheet .state,
   .board-said b,
   .limit-held .duo > span,
   .routing-who[data-swapped] {
@@ -933,18 +746,26 @@ button.ui-pill,
   .ui-meter i {
     transition: scale var(--d-arrive) var(--s-out);
   }
-  /* A task is dealt out from under the goal, and glides from lane to lane. */
+  /* A task comes to its own free place, and glides on from lane to lane. */
   html.js .board:not([data-started]) .board-task,
   .board .board-task:not([data-dealt]) {
+    --rise: 12px;
+    visibility: hidden;
     opacity: 0;
-    translate: calc(1.5 * (100% + var(--lane-gap))) -110px;
-    scale: 0.86;
   }
   .board-task {
     transition:
-      opacity var(--d-base) var(--s-swift) calc(var(--i) * 90ms),
-      scale var(--d-slow) var(--s-expo) calc(var(--i) * 90ms),
-      translate var(--d-slow) var(--s-expo) calc(var(--i) * 90ms);
+      visibility 0s var(--wait),
+      opacity var(--d-base) var(--s-swift) var(--wait),
+      translate var(--d-slow) var(--s-expo) var(--wait),
+      transform var(--d-slow) var(--s-expo) calc(var(--wait) + 240ms);
+  }
+  /* It is ticked off once it has come to rest. */
+  .board-who .tick::before {
+    transition-delay: 360ms;
+  }
+  .board-who .tick .glyph {
+    transition-delay: 460ms;
   }
   .board-who > span:first-child {
     transition:
@@ -961,18 +782,6 @@ button.ui-pill,
   html.js .board:not([data-started]) .app-hint {
     opacity: 1;
   }
-  .answer-ask {
-    transition:
-      opacity var(--d-base) var(--s-swift),
-      translate var(--d-soft) var(--s-expo),
-      visibility var(--d-base);
-  }
-  .answer-again:not([hidden]) {
-    animation: note-in var(--d-soft) var(--s-expo) 500ms backwards;
-  }
-  .pair-code[data-scan] i {
-    animation: pair-scan 1200ms var(--s-swift) both;
-  }
 }
 @keyframes come {
   from {
@@ -980,73 +789,267 @@ button.ui-pill,
     translate: 0 10px;
   }
 }
-@keyframes pair-scan {
-  0% {
-    opacity: 0;
-  }
-  15%,
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    translate: 0 134px;
-  }
-}
 
-/* ------------------------------------------------------------------------- narrower windows */
+/* -------------------------------------------------------------------------------- on a phone */
 
-@media (max-width: 1179px) {
-  .answer .answer-pane {
-    right: 22%;
-    left: 4%;
-  }
-}
-@media (max-width: 899px) {
-  .answer .answer-pane {
-    right: 14%;
-  }
-}
+/*
+ * The sheets are as tall as what the tallest scene has on them, and no word is cut: what does not
+ * fit in the width goes to a second line, or is left out where the rest says it too.
+ */
 @media (max-width: 767px) {
-  /* On a phone the lanes stand in one: a task says which it is in. */
-  .board-lanes > p {
+  .sheets {
+    --pad: 16px;
+    grid-template-rows: minmax(min-content, 1fr) minmax(80px, auto);
+    gap: 12px;
+  }
+  .sheets .wide {
     display: none;
+  }
+  :is(.planned, .limit, .board, .routing, .report) > .sheet:first-of-type {
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
+  }
+  .sheet-head {
+    gap: 10px;
+    height: 56px;
+    font-size: 16px;
+  }
+  .rows {
+    grid-auto-rows: minmax(min-content, 1fr);
+  }
+  .rows > * {
+    gap: 12px;
+    padding-block: 10px;
+  }
+  .limit-held,
+  .board-said {
+    gap: 12px;
+  }
+
+  .handoff-chat .app-title {
+    height: 44px;
+  }
+  /* The first turn is short here: what was asked, and what was done about it. */
+  .handoff-chat .app-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .handoff-chat .app-work ~ .app-answer {
+    margin-bottom: 14px;
+  }
+  .handoff-chat .app-step + .app-answer {
+    display: none;
+  }
+  .handoff-chat .app-step > span:not(.app-step-meta) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .handoff-chat :is(.app-turn .app-asked, .app-turn .app-answer, .app-field) {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .handoff-chat .app-box {
+    margin-bottom: 16px;
+  }
+  .handoff-chat .handoff-strip {
+    height: 62px;
+    padding-inline: 14px;
+    font-size: 13px;
+    line-height: 17px;
+    text-wrap: balance;
+    white-space: normal;
+  }
+  .handoff-strip-end {
+    padding-right: 0;
+  }
+  .handoff-strip-end + span,
+  .dock label > span > span {
+    display: none;
+  }
+  .dock {
+    gap: 0;
+    padding: 6px;
+  }
+  .dock label {
+    font-size: 12px;
+  }
+
+  .planned-end {
+    height: 72px;
+    justify-content: stretch;
+  }
+  .planned-end > .ui-pill:not(.ui-pill-ink) {
+    display: none;
+  }
+  .planned-end > .ui-pill-ink {
+    flex: 1;
+  }
+  .roles {
+    gap: 4px;
+    padding: 6px;
+  }
+  .roles > p {
+    gap: 10px;
+    padding: 0 8px;
+  }
+  .roles b {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .limit-accounts {
+    gap: 0;
+    padding: 8px 4px;
+  }
+  .limit-accounts > p {
+    gap: 8px;
+    padding: 14px 12px 16px;
+  }
+  .limit-accounts b {
+    font-size: 16px;
+  }
+  .limit-card {
+    padding-block: 14px 16px;
+  }
+  .limit-card > p:nth-child(2) {
+    display: none;
+  }
+  .limit-ways > .ui-pill {
+    flex: 1 1 100%;
+  }
+
+  /* The lanes stand in one: a task is a row, and says which it is in. */
+  .board-goal {
+    height: auto;
+    min-height: 72px;
+    padding-block: 14px;
+  }
+  .board-goal p {
+    display: grid;
+    align-items: center;
+    height: auto;
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .board-goal p > span {
+    position: static;
+    grid-area: 1 / 1;
+    white-space: normal;
   }
   .board-lanes {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    grid-auto-rows: minmax(52px, 1fr);
+    gap: 0;
+    padding-block: 0;
   }
-  .board-task {
-    position: relative;
-    top: auto;
-    width: auto;
-    translate: none;
-  }
-  .board-lane {
-    display: inline;
-  }
-
-  .answer {
-    height: 640px;
-  }
-  .answer .answer-pane {
-    inset: 20px 12px 0;
-  }
-  /* The phone stands over the rest of the window's chat. */
-  .answer-pane .app-turn {
-    width: calc(100% - 24px);
-    margin-inline: auto;
-  }
-  .answer-pane :is(.app-work, .app-answer) {
-    visibility: hidden;
-  }
-  .answer-pane .answer-ask {
+  .board-lanes > p {
     display: none;
   }
-  .phone {
-    right: 50%;
-    bottom: -60px;
-    height: 536px;
-    translate: 50% 0;
+  .board-task {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 15px;
+    line-height: 20px;
+    translate: 0 var(--rise, 0);
+    transform: none;
+  }
+  .board-task + .board-task {
+    border-top: 1px solid var(--m-line);
+  }
+  .board-task > p:first-child {
+    flex: 1;
+    order: 1;
+    margin-left: 12px;
+  }
+  .board-task .board-who {
+    display: contents;
+  }
+  .board-task .board-lane {
+    display: block;
+    order: 2;
+  }
+  .board-who > .tick,
+  .board-said > .ui-pill {
+    display: none;
+  }
+  .board-said b {
+    font-size: 15px;
+  }
+
+  .routing .rows .duo:first-child > span {
+    display: none;
+  }
+  .routing-mode {
+    padding: 0 var(--pad);
+  }
+  .routing-mode > .duo {
+    display: none;
+  }
+  .modes {
+    flex: 1;
+  }
+  .modes > span {
+    padding: 0;
+    font-size: 13px;
+  }
+  .routing .duo > b {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .routing-who {
+    gap: 10px;
+  }
+
+  /* The tick says that it is done, and the words what is missing. */
+  .report .rows .state {
+    display: none;
+  }
+  .rows > li[data-missing] > .duo {
+    color: var(--m-amber);
+  }
+  .report-reply {
+    gap: 8px;
+    padding-right: var(--pad);
+  }
+  .report-reply .app-field {
+    display: grid;
+    align-items: center;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .report-reply .app-field > span {
+    position: static;
+    grid-area: 1 / 1;
+    white-space: normal;
+  }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .board-task .board-lane {
+    animation: come var(--d-soft) var(--s-expo) backwards;
+  }
+}
+/* On the smallest a mark stands without its name in the dock, and a name without its mark. */
+@media (max-width: 374px) {
+  .dock label > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  :is(.roles, .board-said, .routing-who, .report > .sheet > .sheet-head) .g-agent-mark {
+    display: none;
+  }
+  .handoff-chat .app-step > span:not(.app-step-meta) {
+    white-space: normal;
+  }
+  .routing-mode {
+    padding: 0 10px;
+  }
+  .modes > span {
+    font-size: 12px;
   }
 }

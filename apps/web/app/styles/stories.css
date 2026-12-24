@@ -23,10 +23,9 @@
 }
 .chapter {
   position: relative;
-  padding-bottom: var(--sp-5);
 }
-.chapter:last-child {
-  padding-bottom: 0;
+.chapter + .chapter {
+  margin-top: var(--sp-5);
 }
 /* The line over a chapter. Over the chosen one it fills in step with the scene. */
 .chapter-bar {
@@ -62,14 +61,47 @@
   line-height: var(--l-0);
   text-wrap: pretty;
 }
-/* All of it is the button. */
+/* All of it is the button, down to the next one. */
 .chapter label::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 calc(-1 * var(--sp-5));
   cursor: pointer;
 }
-.chapter:has(:focus-visible) {
+.chapter:last-child label::after {
+  bottom: 0;
+}
+/* Once more, at the end of its line: for the one that was chosen and has come to its end. */
+.chapter:has(> .chapter-again) h3 {
+  padding-right: var(--sp-10);
+}
+.chapter-again {
+  position: absolute;
+  top: calc(3px + var(--sp-4) + var(--l-4) / 2);
+  right: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--s-stage);
+  color: var(--chapter-ink);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 -50%;
+}
+.chapter-again[data-on] {
+  opacity: 1;
+  visibility: visible;
+}
+.chapter-again:hover {
+  background: var(--s-chosen);
+}
+.chapter:has(> :focus-visible) {
   border-radius: var(--r-xs);
   outline: 2px solid var(--s-focus);
   outline-offset: var(--sp-2);
@@ -110,58 +142,22 @@
   html.js .chapter-bar i {
     scale: var(--to, 0) 1;
   }
-}
-
-/*
- * The stories (home/Stories.tsx): a statement and a paragraph, a stage where the app plays the
- * scene, and smaller cards under it. What is drawn on a stage is in scenes.css.
- */
-.stories {
-  position: relative;
-  padding-top: var(--s-section);
-}
-
-/* It stays under the bar while the stories go by. */
-.switch {
-  position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-3));
-  z-index: 30;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: fit-content;
-  margin-inline: auto;
-  padding: var(--sp-1);
-  border-radius: var(--r-pill);
-  background: var(--s-bg);
-  box-shadow:
-    0 0 0 1px var(--s-rim),
-    var(--m-control);
-}
-.switch a {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 36px;
-  padding-inline: var(--sp-5);
-  border-radius: var(--r-pill);
-  color: var(--s-faint);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.switch a:is([aria-current], :hover) {
-  color: var(--s-ink);
-}
-.switch-capsule {
-  position: absolute;
-  inset: var(--sp-1) 50% var(--sp-1) var(--sp-1);
-  border-radius: var(--r-pill);
-  background: var(--s-chosen);
-}
-.stories[data-away] .switch-capsule {
-  translate: 100% 0;
+  .chapter-again {
+    transition:
+      opacity var(--d-base) var(--s-swift),
+      visibility var(--d-base),
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .chapter-again:active {
+    scale: 0.92;
+  }
+  .chapter-again .glyph {
+    transition: rotate var(--d-slow) var(--s-expo);
+  }
+  .chapter-again:hover .glyph {
+    rotate: -60deg;
+  }
 }
 
 /*
@@ -226,13 +222,22 @@
   .split-copy {
     display: contents;
   }
+  /* Between the two there is room for the ghost, whatever the last line of the words does. */
   .split-stage {
     order: 1;
+    margin-top: var(--sp-8);
+  }
+  .split-mirrored .split-perch {
+    right: var(--sp-12);
+    left: auto;
   }
   .split .chapter-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--sp-6);
     order: 2;
+  }
+  .split .chapter {
+    margin-top: 0;
   }
 }
 @media (max-width: 767px) {
@@ -241,162 +246,15 @@
   }
   .split-stage {
     --stage-pad: var(--sp-3);
-    min-height: 620px;
+    min-height: 0;
+    margin-top: var(--sp-5);
   }
   .split .chapter-list {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+    gap: var(--sp-5);
   }
-  .split-perch {
+  .split .split-perch {
     right: var(--sp-6);
     width: 64px;
-  }
-  .split-mirrored .split-perch {
-    left: var(--sp-6);
-  }
-}
-
-.story {
-  padding-top: clamp(var(--sp-16), 7vw, var(--sp-24));
-}
-.story + .story {
-  padding-top: clamp(var(--sp-24), 12vw, var(--sp-40));
-}
-.story-head {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  align-items: end;
-  gap: var(--sp-6) var(--sp-16);
-  margin-bottom: clamp(var(--sp-8), 4vw, var(--sp-14));
-}
-/* The last line of each stands on one line. */
-@supports (align-items: last baseline) {
-  .story-head {
-    align-items: last baseline;
-  }
-}
-.story-head .title {
-  font-size: var(--t-7);
-  line-height: var(--l-7);
-}
-.story-head .lead {
-  max-width: 460px;
-  justify-self: end;
-  width: 100%;
-}
-.stage {
-  position: relative;
-  border-radius: var(--r-stage);
-  background: var(--s-stage);
-}
-/* The ghost sits on the stage's rim, its hem over the edge. */
-.stage-perch {
-  position: absolute;
-  z-index: 3;
-  bottom: calc(100% - var(--sp-5));
-  width: 84px;
-}
-.stage-perch-right {
-  left: 52%;
-}
-.stage-perch-left {
-  left: 41%;
-}
-.story-cards {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: var(--sp-4);
-  margin-top: var(--sp-4);
-}
-.story-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
-  scroll-margin-top: var(--sp-16);
-}
-.card-stage {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  height: 340px;
-  overflow: clip;
-  border-radius: var(--r-stage);
-  background: var(--s-stage);
-}
-/* What a picture says under it, here and in the parts after the stories. */
-:is(.story-card, .night-card, .games-stage) > h3 {
-  margin-top: var(--sp-5);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-  font-weight: 500;
-  letter-spacing: var(--s-tracking);
-}
-:is(.story-card, .night-card, .games-stage) > p {
-  max-width: 440px;
-  margin-top: var(--sp-1);
-  color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-  text-wrap: pretty;
-}
-/* Once more, on the line of the title instead of on the picture (`--stage` is how tall that is). */
-:is(.night-card, .games-stage) .replay {
-  top: calc(var(--stage) + var(--sp-4));
-  right: 0;
-  bottom: auto;
-}
-:is(.night-card, .games-stage) > h3 {
-  padding-right: var(--sp-12);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .switch-capsule {
-    transition: translate var(--d-rail) var(--s-glide);
-  }
-  .switch a {
-    transition: color var(--d-fast) var(--s-swift);
-  }
-}
-
-/* In one column the words end over the stage, so the ghost has its room between the two. */
-@media (max-width: 1023px) {
-  .story-head {
-    grid-template-columns: minmax(0, 1fr);
-    margin-bottom: var(--sp-16);
-  }
-  .stage-perch {
-    right: var(--sp-10);
-    left: auto;
-    width: 64px;
-    bottom: calc(100% - var(--sp-4));
-  }
-  .story-head .lead {
-    max-width: var(--s-text);
-    justify-self: start;
-  }
-}
-@media (max-width: 767px) {
-  .story-cards {
-    grid-auto-flow: row;
-    gap: var(--sp-10);
-    margin-top: var(--sp-10);
-  }
-  .card-stage {
-    height: 300px;
-  }
-  .stage-perch {
-    right: var(--sp-6);
-  }
-  .switch a {
-    padding-inline: var(--sp-4);
-  }
-}
-@media (pointer: coarse) {
-  .switch a {
-    height: var(--s-target);
-  }
-  :is(.night-card, .games-stage) .replay {
-    top: calc(var(--stage) + var(--sp-2));
   }
 }
