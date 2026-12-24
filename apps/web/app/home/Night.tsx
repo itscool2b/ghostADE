@@ -220,7 +220,7 @@ const CARDS: readonly {
   {
     id: "approval",
     title: "You choose what to allow",
-    text: "Ghost asks before a command runs, here or on your phone, unless you grant full access.",
+    text: "Commands wait for your yes, here or on your phone, unless you grant full access.",
     scene: (turn) => <GateScene {...turn} />,
   },
   {
