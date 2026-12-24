@@ -7,8 +7,9 @@
  * in the middle, a save that fails, an assistant linked, a phone offered, a repository cloned. The look
  * is chosen on the first page and turns the window at once. With motion, the first launch draws the
  * ghost while the page already works, the ghost lands where the page keeps its place, and it is handed
- * on where it last stood when setup closes.
- * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit]
+ * on where it last stood when setup closes. The window setup opens (`?preview=first-run`) is filmed
+ * frame by frame: there is one ghost in every one, all the way home to the sidebar's foot.
+ * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit] [--only motion,window]
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -22,9 +23,20 @@ import { chromium, webkit } from "playwright";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 
+const PARTS = ["walk", "look", "clone", "motion", "window", "projects"];
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: {
+    server: { type: "string" },
+    engines: { type: "string", default: "chromium,webkit" },
+    only: { type: "string", default: PARTS.join() },
+  },
 });
+const parts = values.only.split(",");
+assert.deepEqual(
+  parts.filter((part) => !PARTS.includes(part)),
+  [],
+  `the parts are ${PARTS.join(", ")}`,
+);
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/setup-browser");
 // The fixture suite hands its own server over in CHECK_URL; alone, this check starts one.
@@ -514,18 +526,23 @@ class Setup {
     const mode = (name) => group.getByRole("radio", { name, exact: true });
     const shown = (theme) =>
       page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, theme);
-    const kept = (value) =>
+    // Every save counts one up, so a wait knows the last of a quick few from the first of them.
+    const preferences = () => JSON.parse(sessionStorage.getItem("setup-fixture")).preferences;
+    const before = (await page.evaluate(preferences)).revision;
+    const kept = (value, saves) =>
       page.waitForFunction(
-        (value) =>
-          JSON.parse(sessionStorage.getItem("setup-fixture")).preferences.appearance === value,
-        value,
+        ([value, revision]) => {
+          const saved = JSON.parse(sessionStorage.getItem("setup-fixture")).preferences;
+          return saved.appearance === value && saved.revision === revision;
+        },
+        [value, before + saves],
       );
     assert.equal(await group.getByRole("radio").count(), 3);
     assert.equal(await mode("System").isChecked(), true, `${engine}: like this computer at first`);
     await shown("light");
     await page.getByTestId("appearance-dark").click();
     await shown("dark");
-    await kept("dark");
+    await kept("dark", 1);
     assert.equal(await mode("Dark").isChecked(), true);
     // By keyboard, and faster than anything is saved: the last one stands.
     await mode("Dark").focus();
@@ -534,7 +551,7 @@ class Setup {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowLeft");
     await shown("light");
-    await kept("light");
+    await kept("light", 4);
     assert.equal(await mode("Light").isChecked(), true);
     // One that is not saved is taken back, and says so.
     await page.evaluate(() => sessionStorage.setItem("fail-setup", "yes"));
@@ -542,7 +559,18 @@ class Setup {
     await page.getByRole("alert").waitFor();
     await shown("light");
     assert.equal(await mode("Light").isChecked(), true, `${engine}: a look not saved goes back`);
-    await page.evaluate(() => sessionStorage.removeItem("fail-setup"));
+    // One that fails while the next is chosen already takes nothing back: the next one stands.
+    await page.evaluate(() => {
+      sessionStorage.setItem("fail-setup", "once");
+      for (const look of ["system", "dark"])
+        document.querySelector(`[data-testid="appearance-${look}"]`).click();
+    });
+    await kept("dark", 5);
+    await shown("dark");
+    assert.equal(await mode("Dark").isChecked(), true, `${engine}: the look chosen last stands`);
+    assert.equal(await page.getByRole("alert").count(), 0);
+    await page.getByTestId("appearance-light").click();
+    await kept("light", 6);
     // A chosen look has nothing of its own for Enter to do, so there it goes on.
     await mode("Light").focus();
     await page.keyboard.press("Enter");
@@ -562,7 +590,7 @@ class Setup {
     await page.keyboard.press("Enter");
     await page.getByRole("heading", { name: "Workspace ready" }).waitFor();
     await shown("light");
-    await kept("light");
+    assert.equal((await page.evaluate(preferences)).appearance, "light");
     await context.close();
   }
 
@@ -714,6 +742,141 @@ class Setup {
     await context.close();
   }
 
+  /* --------------------------------------------------------- the end of setup, into the window */
+
+  /** Films every frame from now on: which ghosts are seen and where, and the sidebar's own logo. */
+  film(page) {
+    return page.evaluate(() => {
+      const seen = (node) =>
+        node?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ?? false;
+      const film = { frames: [], next: 0 };
+      window.ghostFilm = film;
+      const look = () => {
+        const ghosts = [];
+        for (const who of ["setup-ghost", "ghost-left", "tour-ghost"]) {
+          const node = document.querySelector(`.${who}`);
+          if (!seen(node)) continue;
+          const { left, top, width, height } = node.getBoundingClientRect();
+          ghosts.push({
+            who,
+            flies: node.hasAttribute("data-flying"),
+            x: left + width / 2,
+            y: top + height / 2,
+            size: width,
+          });
+        }
+        film.frames.push({
+          ghosts,
+          logo: seen(document.querySelector(".chat-sidebar-footer-logo")),
+        });
+        film.next = requestAnimationFrame(look);
+      };
+      look();
+    });
+  }
+
+  cut(page) {
+    return page.evaluate(() => {
+      cancelAnimationFrame(window.ghostFilm.next);
+      return window.ghostFilm.frames;
+    });
+  }
+
+  /** In every frame there is a ghost and no second one at home, and each goes on where the last stood. */
+  unbroken(frames, what) {
+    let last;
+    for (const [index, { ghosts, logo }] of frames.entries()) {
+      const say = (wrong) =>
+        `${this.engine}: ${what}, frame ${index + 1} of ${frames.length}: ${wrong}`;
+      const ghost = ghosts.at(-1);
+      assert.ok(ghost, say("there is no ghost"));
+      assert.equal(logo, false, say("the sidebar's logo is there before the ghost is home"));
+      if (last && last.who !== ghost.who && !last.flies)
+        for (const side of ["x", "y", "size"])
+          assert.ok(
+            Math.abs(ghost[side] - last[side]) < 2,
+            say(`the ghost jumped: ${JSON.stringify({ last, ghost })}`),
+          );
+      last = ghost;
+    }
+    return new Set(frames.flatMap(({ ghosts }) => ghosts.map(({ who }) => who)));
+  }
+
+  async window() {
+    const { engine } = this;
+    const context = await this.profile({ reducedMotion: "no-preference" });
+    // Every page is a first launch of its own: setup's fixture keeps its place in the tab.
+    const start = async (flags, reducedMotion = "no-preference") => {
+      const page = await this.page(context);
+      await page.emulateMedia({ reducedMotion });
+      await page.goto(`${url}/?preview=first-run&nochats${flags}`);
+      await page.locator(".setup-skip-intro, .setup-shell:not([data-cinematic])").first().waitFor();
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("[data-cinematic], [data-handoff]"));
+      await this.ghost(page, "the greeting");
+      return page;
+    };
+    const home = (page) =>
+      page.locator(".chat-sidebar-footer-logo").evaluate((node) => {
+        const { left, top, width, height } = node.getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2, size: width };
+      });
+
+    // From the last page: the tour's offer takes the ghost over and asks once it is home.
+    let page = await start("");
+    const steps = page.getByRole("navigation", { name: "Setup steps" });
+    await steps.getByRole("button", { name: "Extras, step 4 of 4" }).click();
+    await page.getByRole("heading", { name: "Optional tools" }).waitFor();
+    await this.ghost(page, "the last page");
+    await this.film(page);
+    await page.getByRole("button", { name: "Open Ghost", exact: true }).click();
+    await page.getByTestId("tour-offer").waitFor();
+    const offered = await this.cut(page);
+    assert.deepEqual(
+      [...this.unbroken(offered, "from setup to the tour's offer")],
+      ["setup-ghost", "ghost-left", "tour-ghost"],
+    );
+    const there = await home(page);
+    for (const side of ["x", "y", "size"])
+      assert.ok(
+        Math.abs(offered.at(-1).ghosts.at(-1)[side] - there[side]) < 2,
+        `${engine}: the ghost that asks stands on the sidebar's logo`,
+      );
+    // The start screen's own ghost has waited, and draws itself now.
+    const art = page.getByTestId("launch-art");
+    assert.notEqual(await art.getAttribute("data-after"), null, `${engine}: the drawing waits`);
+    await page.waitForFunction(() => !document.querySelector(".launch-art [data-drawing]"));
+    await this.picture(page, "first-minute");
+    await page.close();
+
+    // From the first page, in a profile with nothing to offer: it goes home by itself.
+    page = await start("&toured");
+    await this.film(page);
+    await page.getByRole("button", { name: "Skip setup", exact: true }).click();
+    await page.waitForFunction(() => window.ghostFilm.frames.at(-1).logo);
+    const alone = await this.cut(page);
+    const landed = alone.findIndex(({ logo }) => logo);
+    assert.deepEqual(
+      [...this.unbroken(alone.slice(0, landed), "from setup home")],
+      ["setup-ghost", "ghost-left"],
+    );
+    assert.equal(alone[landed].ghosts.length, 0, `${engine}: home, it is the sidebar's logo`);
+    assert.equal(await page.locator(".ghost-left").count(), 0);
+    await page.close();
+
+    // Under reduced motion nothing flies: the window is there, and so is the offer.
+    page = await start("", "reduce");
+    await this.film(page);
+    await page.getByRole("button", { name: "Skip setup", exact: true }).click();
+    await page.getByTestId("tour-offer").waitFor();
+    const still = await this.cut(page);
+    assert.ok(
+      still.every(({ ghosts }) => ghosts.every(({ who, flies }) => who !== "ghost-left" && !flies)),
+      `${engine}: under reduced motion no ghost flies`,
+    );
+    await context.close();
+  }
+
   /* ----------------------------------------------------------------------- a project's defaults */
 
   async projects() {
@@ -801,14 +964,14 @@ try {
     const browser = await { chromium, webkit }[engine].launch();
     try {
       const setup = new Setup(engine, browser);
-      await setup.walk();
-      await setup.look();
-      await setup.clone();
-      await setup.motion();
-      await setup.projects();
+      for (const part of PARTS) if (parts.includes(part)) await setup[part]();
       assert.deepEqual(setup.errors, [], `${engine} page errors`);
+      if (parts.length < PARTS.length) {
+        console.log(`${engine}: ${parts.join(", ")} passed`);
+        continue;
+      }
       console.log(
-        `${engine}: setup persistence, restart/skip, storage retry without duplicate project, retired-step resume, centred layout, the look chosen by pointer and keyboard, one ghost on every page's perch, its drawing, flight and handover, clone by keyboard into a first project, Agents menu keyboard, one row per agent with its Connection setting, local demo, passive detection and accessibility passed`,
+        `${engine}: setup persistence, restart/skip, storage retry without duplicate project, retired-step resume, centred layout, the look chosen by pointer and keyboard, one ghost on every page's perch, its drawing, flight and handover, one ghost in every frame until it is home at the sidebar's foot, clone by keyboard into a first project, Agents menu keyboard, one row per agent with its Connection setting, local demo, passive detection and accessibility passed`,
       );
     } finally {
       await browser.close();

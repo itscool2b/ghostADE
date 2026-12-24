@@ -291,8 +291,9 @@ const api: SetupApi = {
   apply: async (revision, action) => {
     // An answer over the bridge never comes within the press that asked for it.
     await new Promise((done) => setTimeout(done, 0));
-    if (sessionStorage.getItem("fail-setup") === "yes")
-      throw new Error("Synthetic storage is full. Setup was not saved.");
+    const fail = sessionStorage.getItem("fail-setup");
+    if (fail === "once") sessionStorage.removeItem("fail-setup");
+    if (fail) throw new Error("Synthetic storage is full. Setup was not saved.");
     if (revision !== stored.preferences.revision) throw new Error("Setup changed in another view.");
     const next = structuredClone(stored);
     if (action.type === "visit") next.preferences.step = action.step;

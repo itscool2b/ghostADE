@@ -159,7 +159,7 @@ export function Onboarding({
   const started = useRef<Promise<SetupSnapshot> | null>(null);
   const latest = useRef<SetupSnapshot | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const wanted = useRef<AppearancePreference | null>(null);
+  const wanted = useRef<{ readonly look: AppearancePreference } | null>(null);
   const lock = useRef(false);
   const [extras, setExtras] = useState(false);
   const [expanded, setExpanded] = useState<Extra | null>(null);
@@ -422,7 +422,7 @@ export function Onboarding({
       const value = await api.apply(latest.current.preferences.revision, action);
       keep(value);
       // The answer paints what was saved; a look chosen since then stays.
-      if (wanted.current) setLook(wanted.current, value.preferences.theme);
+      if (wanted.current) setLook(wanted.current.look, value.preferences.theme);
     });
     queue.current = next.catch(() => {});
     return next;
@@ -430,25 +430,25 @@ export function Onboarding({
   /** The look shows at once, the window turning to it from the hand, and is saved behind it. */
   const choose = (value: AppearancePreference) => {
     if (!latest.current) return;
-    wanted.current = value;
+    const choice = { look: value };
+    wanted.current = choice;
     setChosenLook(value);
     setError(null);
     setLook(value, latest.current.preferences.theme);
     ghost.current?.cheer();
-    void apply({ type: "appearance", value }).then(
-      () => {
-        if (wanted.current !== value) return;
-        wanted.current = null;
-        setChosenLook(null);
-      },
-      (reason) => {
-        wanted.current = null;
-        setChosenLook(null);
-        setError(errorMessage(reason));
-        const before = latest.current?.preferences;
-        if (before) setLook(before.appearance, before.theme);
-      },
-    );
+    // One chosen since then stays, and says for itself how its own save went.
+    const answered = () => {
+      if (wanted.current !== choice) return false;
+      wanted.current = null;
+      setChosenLook(null);
+      return true;
+    };
+    void apply({ type: "appearance", value }).then(answered, (reason) => {
+      if (!answered()) return;
+      setError(errorMessage(reason));
+      const before = latest.current?.preferences;
+      if (before) setLook(before.appearance, before.theme);
+    });
   };
   /** Change pages only after the profile has acknowledged the new step. */
   const open = (page: Page) =>
