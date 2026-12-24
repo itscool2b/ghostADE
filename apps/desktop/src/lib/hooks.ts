@@ -2,6 +2,7 @@ import {
   type RefCallback,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
@@ -31,6 +32,34 @@ export function usePageVisible(): boolean {
 /** The store's current snapshot; re-renders on every frame the stream applies. */
 export function useStream(store: StreamStore): StreamSnapshot {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
+/**
+ * While `on`, Escape steps out of the mode a pane is in (Annotate, pointing at the game, one asset
+ * open), wherever in the window the keyboard is. It listens on the document: whatever is open above
+ * the mode (a menu, a field) has answered by then, and the chat's own Escape, on the window, which
+ * stops the agent, never hears it. Holding the key down steps out once.
+ */
+export function useModeEscape(
+  pane: RefObject<HTMLElement | null>,
+  on: boolean,
+  leave: () => void,
+): void {
+  const latest = useRef(leave);
+  latest.current = leave;
+  useEffect(() => {
+    if (!on) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      // A dialog is above every pane, and a pane behind another screen holds no key.
+      if (document.querySelector("dialog[open]") || pane.current?.closest("[hidden]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) latest.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [pane, on]);
 }
 
 /**

@@ -218,6 +218,8 @@ export class FakeGame implements GameApi {
   readonly calls: string[] = [];
   /** Every input event the pane sent, in order. */
   readonly inputs: GameInput[] = [];
+  /** What reached the agent: every stop of its turn, in order (`&working=1`). */
+  readonly stops: ("interrupt" | "forceStop")[] = [];
   /** Every message the pane handed the chat (the preview's message box writes them here). */
   readonly sent: { text: string; attachments: string[] }[] = [];
   /** Every picture it attached: whether it was a PNG, and its size. */

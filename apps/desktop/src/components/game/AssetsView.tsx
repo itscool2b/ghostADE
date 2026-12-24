@@ -43,6 +43,7 @@ import {
   sizeText,
   soundLength,
 } from "../../lib/gameAssets";
+import { useModeEscape } from "../../lib/hooks";
 import { AssetsDrawing } from "../art/Drawings";
 
 const ModelViewer = lazy(() => import("./ModelViewer"));
@@ -456,19 +457,13 @@ function Detail({
   }, []);
   // Esc goes back to the list wherever the keyboard is: a click on a button does not move it
   // there in every browser, so the sheet cannot count on hearing its own keys.
-  useEffect(() => {
-    const heard = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", heard);
-    return () => window.removeEventListener("keydown", heard);
-  }, [onClose]);
+  const sheet = useRef<HTMLElement>(null);
+  useModeEscape(sheet, true, onClose);
   const folder = assetFolder(asset.path);
   const glb = asset.path.toLowerCase().endsWith(".glb");
   return (
     <section
+      ref={sheet}
       className="game-asset-detail"
       aria-label={assetName(asset.path)}
       data-testid="game-asset-detail"

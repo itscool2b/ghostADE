@@ -6,8 +6,9 @@
  * `?state=` chooses what the pane opens on: `ready` (the default), `none`, `none-on`, `web`,
  * `unity`, `unreal`, `roblox`, `bevy`, `unsupported`, `looking`, `get`, `fetching`, `unpacking`, `fetch-failed`,
  * `too-old`, `starting`, `running`, `frozen`, `agent`, `errors`, `ended`, `no-tools`, `remote`
- * or `off`. `&closed` starts with the pane closed. `window.gameFixture` is the stand-in itself:
- * its `calls`, `inputs`, `game(...)`, `summon(...)` and `frame(...)`.
+ * or `off`. `&closed` starts with the pane closed, and `&working=1` with the agent at work.
+ * `window.gameFixture` is the stand-in itself: its `calls`, `inputs`, `stops`, `game(...)`,
+ * `summon(...)` and `frame(...)`.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -205,8 +206,9 @@ function Preview() {
       };
     }
     window.gameFixture = game;
+    const status = params.has("working") ? "running" : "ready";
     const chat = chatSummary(CHAT, {
-      status: "ready",
+      status,
       agent_id: "claude",
       agent_name: "Claude Code",
       ...(state === "remote" ? { agent_host: { type: "wsl" as const, distro: "Ubuntu" } } : {}),
@@ -216,8 +218,14 @@ function Preview() {
         attach: async () =>
           attachResult(chat.id, 0, historyPage(chat.id, []), {
             chat,
-            session: sessionInfo({ status: "ready" }),
+            session: sessionInfo({ status }),
           }),
+        interrupt: async () => {
+          game.stops.push("interrupt");
+        },
+        forceStop: async () => {
+          game.stops.push("forceStop");
+        },
         lists: async () =>
           lists(1, {
             capabilities: {

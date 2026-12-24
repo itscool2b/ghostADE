@@ -407,6 +407,7 @@
   margin-left: var(--g-space-4);
 }
 
+/* With less room the way out is what stays: the picking explains itself. */
 @container pick-help (max-width: 46ch) {
   .browser-pick-keys .browser-pick-levels {
     display: none;
@@ -414,7 +415,7 @@
 }
 
 @container pick-help (max-width: 28ch) {
-  .browser-pick-keys .browser-pick-escape {
+  .browser-pick-keys .browser-pick-how {
     display: none;
   }
 }

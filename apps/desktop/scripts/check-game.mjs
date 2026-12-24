@@ -5,7 +5,8 @@
  * pane's own input (keys down and up by their code, every key released when the pane loses the
  * keyboard, the mouse in the game's own pixels), its controls, the errors log, the agent's line,
  * an agent opening the pane, the header's button and its shortcut, a narrow window, and Game
- * under Settings (`?preview=customize`), in both appearances, with axe. There is no engine here:
+ * under Settings (`?preview=customize`), in both appearances, with axe; and that Escape in the pane
+ * never reaches an agent at work (`&working=1`). There is no engine here:
  * the checks against a real Godot are crates/ghost-game/tests/godot.rs.
  */
 import assert from "node:assert/strict";
@@ -54,7 +55,67 @@ const inputs = (page) => page.evaluate(() => [...window.gameFixture.inputs]);
 const called = (page, call, label) =>
   until(async () => (await calls(page)).includes(call), `${label}: ${call}`);
 
+/**
+ * Escape in the pane is the pane's: it closes the note, gives the pointer back and leaves an asset,
+ * wherever the keyboard is, and the agent at work never hears it. In the chat it still stops it.
+ */
+async function checkGameEscape(browser, url, engine) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await page.goto(`${url}/?preview=game&state=running&working=1`);
+    const panel = page.getByTestId("game-panel");
+    await panel.getByTestId("game-canvas").waitFor();
+    await page.evaluate((chat) => window.gameFixture.frame(chat, 960, 540, 300), CHAT);
+    const message = page.getByTestId("composer-input");
+    const stops = () => page.evaluate(() => [...window.gameFixture.stops]);
+    const point = panel.getByTestId("game-point");
+    const note = page.getByTestId("game-note");
+    const pointing = panel.getByTestId("game-pointing");
+    const release = () =>
+      page.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+      );
+
+    // Pointing, with the keyboard in the message box, and with it nowhere.
+    for (const elsewhere of [() => message.click(), release]) {
+      await point.click();
+      await pointing.waitFor();
+      await elsewhere();
+      await page.keyboard.press("Escape");
+      await pointing.waitFor({ state: "detached" });
+      assert.equal(await point.getAttribute("aria-pressed"), "false");
+    }
+    // A note, then the pointer, then one press more than there is anything to leave.
+    await panel.getByTestId("game-recent").click();
+    await note.waitFor();
+    await page.keyboard.press("Escape");
+    await note.waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    // One asset open, with the keyboard nowhere.
+    await panel.getByTestId("game-view-assets").click();
+    await panel.locator('[data-path="art/player/run.png"]').click();
+    const asset = panel.getByTestId("game-asset-detail");
+    await asset.waitFor();
+    await release();
+    await page.keyboard.press("Escape");
+    await asset.waitFor({ state: "detached" });
+    // The pane's own buttons.
+    await panel.getByTestId("game-view-game").press("Escape");
+    assert.deepEqual(await stops(), [], `${engine}: Escape in the Game pane reached the agent`);
+
+    await page.waitForTimeout(500);
+    await message.press("Escape");
+    assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
+  } finally {
+    await page.close();
+  }
+}
+
 export async function checkGame(browser, url, out, engine) {
+  await checkGameEscape(browser, url, engine);
   for (const theme of ["light", "dark"]) {
     const label = `${engine} ${theme}`;
     const context = await browser.newContext({

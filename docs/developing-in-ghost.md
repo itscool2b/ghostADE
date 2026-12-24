@@ -259,7 +259,11 @@ Before a change that people can see is merged:
    by 640 for the desktop, 320 wide for the website).
 4. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
    colour: look at it in Ghost, in one other colorway and in one agent's theme.
-5. **Keyboard and focus.** Everything is reachable, and focus shows.
+5. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane
+   beside the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent:
+   Escape in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`),
+   which works wherever the keyboard is, and what may stop the turn is decided in one place
+   (`lib/chat/turnEscape.ts`).
 6. **Motion has a still form.** Anything that moves stays whole and readable under reduced
    motion.
 7. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in

@@ -1,10 +1,11 @@
 /**
  * The browser beside the chat (`?preview=browser`, docs/superpowers/plans/2026-11-09-browser.md):
  * its page placed over the panel and hidden under anything that opens over it, tabs and the start
- * page, Annotate's note (its picture, marks, Send and Add to chat), the notices for downloads,
- * other programs' links and blocked pop-ups, history, and Browser use under Universal plugins
- * (`?preview=customize`), in both appearances, with axe. The native page is a frame here; the
- * native checks are recorded in the plan.
+ * page, Annotate's note (its picture, marks, Send and Add to chat) and its keys, which never reach
+ * an agent at work, the notices for downloads, other programs' links and blocked pop-ups, history,
+ * and Browser use under Universal plugins (`?preview=customize`), in both appearances, with axe.
+ * The native page is a frame here, running the script Ghost puts in every page; the native checks
+ * are recorded in the plan.
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -74,6 +75,240 @@ async function checkPicker(browser) {
   }
 }
 
+/** The picker's keys, and what of them the page itself gets to hear: nothing. */
+async function checkPickerKeys(browser) {
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  try {
+    await page.setContent(
+      `<main style="padding:220px 0 0 340px"><section style="width:120px;height:120px;padding:20px"><p style="margin:0;height:80px">Middle</p></section></main><div style="height:3000px"></div><form><input value="typed"></form>`,
+    );
+    await page.evaluate(() => {
+      window.heard = [];
+      window.said = [];
+      for (const type of ["keydown", "keyup"])
+        document.addEventListener(type, (event) => window.heard.push(`${type} ${event.key}`));
+      document.querySelector("form").addEventListener("submit", () => window.heard.push("submit"));
+      window.ipc = { postMessage: (message) => window.said.push(JSON.parse(message)) };
+    });
+    await page.addScriptTag({
+      path: fileURLToPath(new URL("../src-tauri/src/browser/page.js", import.meta.url)),
+    });
+    const said = (kind) =>
+      page.evaluate((wanted) => window.said.filter((entry) => entry.kind === wanted), kind);
+    const annotate = (on) => page.evaluate((value) => window.__auraBrowser.annotate(value), on);
+    await annotate(true);
+    // Held since the button that turned Annotate on, Enter picks nothing.
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.waitForTimeout(100);
+    assert.equal((await said("pick")).length, 0, "a held Enter picks nothing");
+    // With nothing under the pointer the keys start in the middle of the page, then walk.
+    const picked = async (...keys) => {
+      const before = (await said("pick")).length;
+      for (const key of [...keys, "Enter"]) await page.keyboard.press(key);
+      await page.waitForFunction(
+        (count) => window.said.filter((entry) => entry.kind === "pick").length > count,
+        before,
+      );
+      return (await said("pick")).at(-1).elements[0].tag;
+    };
+    assert.equal(await picked(), "p", "Enter picks what is outlined in the middle");
+    assert.equal(await picked("ArrowUp", "ArrowUp"), "section", "Up goes to the parent");
+    assert.equal(await picked("ArrowUp", "ArrowUp", "ArrowDown"), "section", "Down comes back");
+    // Escape leaves once, however long it is held, and the page hears none of that press.
+    await page.keyboard.down("Escape");
+    await page.keyboard.down("Escape");
+    await annotate(false);
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    assert.equal((await said("annotate-exit")).length, 1, "one press leaves once");
+    assert.deepEqual(
+      await page.evaluate(() => window.heard.filter((entry) => !entry.startsWith("keyup"))),
+      [],
+      "the page hears none of the picker's keys",
+    );
+    assert.ok(!(await page.evaluate(() => window.heard)).includes("keyup Escape"));
+    // The next press is the page's own again.
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await page.evaluate(() => window.heard.slice(-2)), [
+      "keydown Escape",
+      "keyup Escape",
+    ]);
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Annotate's keys with an agent at work (owner, 23 December 2026: Escape "actually just exits the
+ * agent"): wherever the keyboard is, Escape closes the note, then leaves Annotate, one step a press,
+ * and the agent hears none of it. In the chat, Escape still stops the turn.
+ */
+async function checkAnnotateKeys(browser, url, engine) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await page.goto(`${url}/?preview=browser&running=1`);
+    await until(() => frameShown(page), "The browser is ready for Annotate");
+    const toggle = page.getByTestId("browser-annotate");
+    const message = page.getByTestId("composer-input");
+    const note = page.getByTestId("browser-note");
+    const field = note.getByRole("textbox");
+    const stops = () => page.evaluate(() => [...window.browserFixture.stops]);
+    const state = (on, label) =>
+      until(
+        async () => (await toggle.getAttribute("aria-pressed")) === String(on),
+        `${engine}: Annotate is ${on ? "on" : "off"} ${label}`,
+      );
+    const inPage = (label) =>
+      until(
+        () => page.evaluate(() => document.activeElement?.matches("iframe[data-fixture-page]")),
+        `${engine}: the page has the keyboard ${label}`,
+      );
+    const pick = async () => {
+      await page.evaluate(() => window.browserFixture.pick(".hero .cta"));
+      await note.waitFor();
+    };
+    const start = async () => {
+      await toggle.click();
+      await state(true, "after its button");
+      await inPage("as Annotate starts");
+    };
+    const release = () =>
+      page.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+      );
+
+    // Escape with the keyboard in the page, on the button, in the message box, and nowhere.
+    const places = {
+      "in the page": () => {},
+      "on the button": () => toggle.focus(),
+      "in the message box": () => message.click(),
+      nowhere: release,
+    };
+    for (const [place, go] of Object.entries(places)) {
+      await start();
+      await go();
+      await page.keyboard.press("Escape");
+      await state(false, `after Escape ${place}`);
+      // People press it twice: the second finds nothing to leave, and must not find the agent.
+      await page.keyboard.press("Escape");
+    }
+
+    // The note first, then Annotate, from the note's field, its buttons and the held page.
+    const inNote = {
+      "its field": () => field.click(),
+      "its button": () => note.getByRole("button", { name: "Details" }).click(),
+      "the held page": async () => {
+        const box = await page.getByTestId("browser-page").boundingBox();
+        await field.fill("Rounder");
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20);
+        assert.ok(
+          await field.evaluate((el) => el === document.activeElement),
+          `${engine}: pressing the held page leaves the keyboard in the note`,
+        );
+      },
+      nowhere: release,
+    };
+    for (const [place, go] of Object.entries(inNote)) {
+      await start();
+      await pick();
+      await go();
+      await page.keyboard.press("Escape");
+      await note.waitFor({ state: "detached" });
+      await state(true, `after Escape in the note (${place})`);
+      await inPage(`again after the note (${place})`);
+      await page.keyboard.press("Escape");
+      await state(false, `after the second Escape (${place})`);
+    }
+
+    // Held down, it closes the note and stops there.
+    await start();
+    await pick();
+    for (let repeat = 0; repeat < 6; repeat += 1) {
+      await page.keyboard.down("Escape");
+      await page.waitForTimeout(40);
+    }
+    await page.keyboard.up("Escape");
+    await note.waitFor({ state: "detached" });
+    await state(true, "after a held Escape");
+
+    // Its shortcut leaves from the message box too, and nothing else hears it.
+    await page.evaluate(() => {
+      window.unanswered = [];
+      window.addEventListener("keydown", (event) => {
+        if (!event.defaultPrevented) window.unanswered.push(event.key);
+      });
+    });
+    await message.click();
+    await page.keyboard.press("Control+Shift+D");
+    await state(false, "after its shortcut");
+    assert.deepEqual(
+      await page.evaluate(() => window.unanswered.filter((key) => key.toLowerCase() === "d")),
+      [],
+      `${engine}: the Device pane's shortcut stayed quiet`,
+    );
+
+    // The pane's own controls: Escape there is not the agent's either.
+    await page.getByRole("button", { name: "Reload" }).press("Escape");
+    assert.deepEqual(
+      await stops(),
+      [],
+      `${engine}: a key pressed while annotating reached the agent`,
+    );
+
+    // From the keyboard alone: start, walk, pick, write, send, and the page has the keyboard again.
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await state(true, "from the keyboard");
+    await inPage("as Annotate starts from the keyboard");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await note.waitFor();
+    await page.keyboard.type("More room here");
+    await page.keyboard.press("Enter");
+    await note.waitFor({ state: "detached" });
+    const sent = await page.evaluate(() => window.browserFixture.sent.at(-1));
+    assert.equal(sent.annotations[0].note, "More room here");
+    await inPage("after a note is sent");
+    await page.keyboard.press("Escape");
+    await state(false, "at the end");
+    assert.deepEqual(await stops(), [], `${engine}: annotating by keyboard reached the agent`);
+
+    // And the agent still has its own Escape, in the chat.
+    await page.waitForTimeout(500);
+    await message.click();
+    await page.keyboard.press("Escape");
+    await until(async () => (await stops()).length > 0, `${engine}: Escape in the chat`);
+    assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
+  } finally {
+    await page.close();
+  }
+
+  // Over the whole window the chat is out of sight: a sent note says so.
+  const wide = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await wide.goto(`${url}/?preview=browser&full=1`);
+    await until(() => frameShown(wide), "The browser fills the window");
+    await wide.getByTestId("browser-annotate").click();
+    await wide.evaluate(() => window.browserFixture.pick(".hero .cta"));
+    const field = wide.getByTestId("browser-note").getByRole("textbox");
+    await field.fill("Green, please");
+    await field.press("Enter");
+    await wide.getByText("Sent to Claude Code.", { exact: true }).waitFor();
+  } finally {
+    await wide.close();
+  }
+}
+
 async function checkAnnotateMode(browser, url) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -124,7 +359,9 @@ async function checkAnnotateMode(browser, url) {
 
 export async function checkBrowser(browser, url, out, engine) {
   await checkPicker(browser);
+  await checkPickerKeys(browser);
   await checkAnnotateMode(browser, url);
+  await checkAnnotateKeys(browser, url, engine);
   for (const theme of ["light", "dark"]) {
     const label = `${engine} ${theme}`;
     const context = await browser.newContext({

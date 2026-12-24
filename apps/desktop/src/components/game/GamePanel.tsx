@@ -67,6 +67,7 @@ import {
   recentText,
   type turned,
 } from "../../lib/gameTell";
+import { useModeEscape } from "../../lib/hooks";
 import { ScreenPlayer, type ScreenState, videoPoint } from "../../lib/screen";
 import { GameDrawing } from "../art/Drawings";
 import { AnnotationComposer } from "../browser/AnnotationComposer";
@@ -305,6 +306,12 @@ export function GamePanel({
     setNotice(null);
     setPicked({ node, anchor });
   };
+  const closeNote = () => {
+    setNoteError(null);
+    // Back to choosing: the pointer still picks until Esc or the button.
+    if (picked) setPicked(null);
+    else setRecent(null);
+  };
   const keepRecent = () => {
     setProblem(null);
     if (pointing) stopPointing();
@@ -361,6 +368,13 @@ export function GamePanel({
     if (!why) setNotice(`Sent to ${agentName}.`);
     return why;
   };
+  // Esc closes the note, then gives the pointer back to the game, wherever the keyboard is.
+  const pane = useRef<HTMLElement>(null);
+  const noted = picked !== null || recent !== null;
+  useModeEscape(pane, pointing !== null || noted, () => {
+    if (!noted) stopPointing();
+    else if (!sending) closeNote();
+  });
   // What was being pointed at or tuned belongs to the run that showed it.
   useEffect(() => {
     if (running) return;
@@ -387,19 +401,13 @@ export function GamePanel({
 
   return (
     <aside
+      ref={pane}
       className="ui-pane game-panel"
       aria-label="Game"
       data-testid="game-panel"
       data-full={narrow ? "" : undefined}
       data-state={game?.state ?? "idle"}
       data-pointing={pointing ?? undefined}
-      onKeyDown={(event) => {
-        // Esc gives the pointer back to the game. A note that is open takes its own Esc first.
-        if (event.key === "Escape" && pointing && !event.defaultPrevented) {
-          event.preventDefault();
-          stopPointing();
-        }
-      }}
     >
       <div className="ui-pane-head">
         {/* The game's name, and in its place while the agent works, what it is doing: the
@@ -585,12 +593,7 @@ export function GamePanel({
             error={noteError}
             onSend={(text) => void deliver(text, "send")}
             onAdd={(text) => void deliver(text, "add")}
-            onCancel={() => {
-              setNoteError(null);
-              // Back to choosing: the pointer still picks until Esc or the button.
-              if (picked) setPicked(null);
-              else setRecent(null);
-            }}
+            onCancel={closeNote}
           />
         ) : null}
         {/* Notices float over the foot of the stage, so the picture does not move for them. */}

@@ -49,7 +49,8 @@ export function notePosition(
  * Annotate's small composer, beside what was picked on the frozen page (Cursor's and Codex's
  * point-and-prompt): what the note is about, the note, the chat's own model picker, and Send (to
  * this chat now, or queued after its turn) or Add to chat (into the message box, for one message
- * about several annotations). Enter sends; Esc closes it and goes back to picking.
+ * about several annotations). Enter sends; Esc closes it and goes back to picking, which is the
+ * pane's to do (`useModeEscape`): it works wherever the keyboard is.
  */
 export function AnnotationComposer({
   annotation,
@@ -135,13 +136,7 @@ export function AnnotationComposer({
       aria-label="Annotation"
       data-testid={testId}
       style={{ left: at.left, top: at.top } as CSSProperties}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          event.stopPropagation();
-          onCancel();
-        }
-      }}
+      aria-busy={sending}
     >
       <div className="browser-note-subject">
         {area ? (
@@ -203,7 +198,8 @@ export function AnnotationComposer({
           placeholder ?? (area ? "What should change here?" : "What should change about this?")
         }
         value={note}
-        disabled={sending}
+        // Not disabled: that would drop the keyboard, and a note that fails to go keeps its place.
+        readOnly={sending}
         onChange={(event) => setNote(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -240,7 +236,7 @@ export function AnnotationComposer({
         </button>
         <button
           type="button"
-          className="g-button g-button-primary g-button-icon g-button-28 browser-note-send"
+          className="g-button g-button-accent g-button-icon g-button-28 browser-note-send"
           aria-label={`Send to ${agentName}`}
           title={`Send to ${agentName} (Enter)`}
           disabled={empty || sending}

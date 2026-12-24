@@ -4,6 +4,7 @@ import {
   AppWindow,
   ArrowLeft,
   ArrowRight,
+  Check,
   Code,
   Copy,
   Crosshair,
@@ -54,6 +55,7 @@ import {
 } from "../../lib/browser";
 import { covered } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
+import { useModeEscape } from "../../lib/hooks";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
 import { AddressBar, type AddressBarHandle } from "./AddressBar";
@@ -121,6 +123,8 @@ interface Notice {
   readonly url?: string;
   /** `outside`: another program's link to open there; `popup`: a window to open as a tab. */
   readonly action?: "outside" | "popup";
+  /** A note that went to the chat, said where the chat cannot show it. */
+  readonly sent?: boolean;
 }
 
 /**
@@ -178,9 +182,11 @@ export function BrowserPanel({
   const live = Boolean(tab?.url) && !tab?.crashed;
   const annotating = tab?.annotating === true;
   const picking = annotating || note !== null;
+  /** The page is the picker's: no note stands in front of it. */
+  const choosing = annotating && note === null && !frozen;
   const instructions = note
     ? "Shift-click to add an element. Esc closes the note."
-    : "Click an element or drag over an area. Use the up and down arrows to pick the parent or child. Esc stops annotating.";
+    : "Click an element or drag over an area. The up and down arrows go to its parent or child, and Enter picks it. Esc stops annotating.";
 
   const fail = useCallback((error: unknown) => setFailure(errorMessage(error)), []);
   useEffect(() => {
@@ -243,6 +249,19 @@ export function BrowserPanel({
     }, 80);
   }, []);
   holdRef.current = frozen || note !== null;
+  // While Annotate picks, the keyboard is the page's: its script takes the arrows, Enter and Esc.
+  // Left in Ghost's own window they were the chat's, and Esc stopped the agent instead. A page that
+  // is coming back (a note just closed) takes it once it is on screen: a hidden view takes none.
+  const handover = useRef(false);
+  useEffect(() => {
+    if (!choosing || !tabId) return;
+    if (shown.current.tab === tabId && shown.current.visible)
+      store.api.focus(tabId).catch(() => {});
+    else handover.current = true;
+    return () => {
+      handover.current = false;
+    };
+  }, [choosing, tabId, store]);
   useEffect(() => {
     if (!tabId) return;
     let frame = 0;
@@ -302,10 +321,17 @@ export function BrowserPanel({
       const last = shown.current;
       if (last.tab !== tabId || !sameRect(last.rect, rect) || last.visible !== visible) {
         shown.current = { tab: tabId, rect, visible };
-        store.api.place(tabId, rect, visible).catch(() => {
-          // The next frame tries again.
-          shown.current = { tab: null, rect: null, visible: false };
-        });
+        store.api.place(tabId, rect, visible).then(
+          () => {
+            if (!visible || !handover.current) return;
+            handover.current = false;
+            store.api.focus(tabId).catch(() => {});
+          },
+          () => {
+            // The next frame tries again.
+            shown.current = { tab: null, rect: null, visible: false };
+          },
+        );
       }
       frame = requestAnimationFrame(tick);
     };
@@ -362,6 +388,7 @@ export function BrowserPanel({
     setNote(null);
     setNoteError(null);
     setFrozen(false);
+    releasePicture();
     store.api
       .annotate(
         tab.id,
@@ -370,7 +397,7 @@ export function BrowserPanel({
         themeColor("--g-bg", "rgb(255, 255, 255)"),
       )
       .catch(fail);
-  }, [tab, live, annotating, store, fail]);
+  }, [tab, live, annotating, store, fail, releasePicture]);
 
   // Leaving the panel (or the chat) ends Annotate.
   useEffect(
@@ -476,7 +503,9 @@ export function BrowserPanel({
     return () => window.clearTimeout(clear);
   }, [notice]);
 
-  // The browser's shortcuts while the panel is open and the window has the keyboard.
+  // The browser's shortcuts while the panel is open and the window has the keyboard. On the
+  // document, so they come before the chat's own on the window: Ctrl+Shift+D is Annotate in here
+  // and the Device pane everywhere else.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
@@ -492,7 +521,13 @@ export function BrowserPanel({
       } else if (modifier && !event.altKey && !event.shiftKey && key === "w" && inside && tab) {
         event.preventDefault();
         closeTab(tab.id);
-      } else if (modifier && event.shiftKey && key === "d" && inside) {
+      } else if (
+        modifier &&
+        event.shiftKey &&
+        !event.altKey &&
+        key === "d" &&
+        (inside || picking)
+      ) {
         event.preventDefault();
         toggleAnnotate();
       } else if (inside && tab && ((modifier && key === "r") || event.key === "F5")) {
@@ -506,9 +541,9 @@ export function BrowserPanel({
         store.api.go(tab.id, "forward").catch(fail);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tab, newTab, closeTab, toggleAnnotate, store, fail]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [tab, picking, newTab, closeTab, toggleAnnotate, store, fail]);
 
   // ------------------------------------------------------------------ the note
 
@@ -518,6 +553,12 @@ export function BrowserPanel({
     setFrozen(false);
     releasePicture();
   }, [releasePicture]);
+
+  // One step at a time: the note, then Annotate. A note on its way holds the key until it is gone.
+  useModeEscape(panel, picking, () => {
+    if (!noteRef.current) toggleAnnotate();
+    else if (!sending) closeNote();
+  });
 
   const deliver = async (text: string, how: "send" | "add") => {
     const current = noteRef.current;
@@ -548,6 +589,9 @@ export function BrowserPanel({
       if (how === "add") {
         if (narrow) onClose();
         else if (placement.full) onPlacement({ full: false });
+      } else if (full) {
+        // The chat is out of sight, so its new message says nothing here.
+        setNotice({ key: Date.now(), text: `Sent to ${agentName}.`, sent: true });
       }
     } catch (error) {
       setNoteError(errorMessage(error));
@@ -649,7 +693,9 @@ export function BrowserPanel({
           aria-hidden="true"
         >
           <span className="browser-pick-keys">
-            <span>{note ? "Shift-click to add" : "Click or drag"}</span>
+            <span className="browser-pick-how">
+              {note ? "Shift-click to add" : "Click or drag"}
+            </span>
             {!note ? (
               <span className="browser-pick-levels">
                 <Keycap>↑</Keycap> Parent
@@ -748,7 +794,7 @@ export function BrowserPanel({
             title={
               live
                 ? annotating
-                  ? "Stop annotating (Esc in the page)"
+                  ? "Stop annotating (Esc)"
                   : "Annotate: pick part of the page and tell the agent what to change (Ctrl+Shift+D)"
                 : "Open a page to annotate it"
             }
@@ -911,6 +957,10 @@ export function BrowserPanel({
         className="browser-page"
         data-testid="browser-page"
         data-frozen={picture !== null || frozen ? "" : undefined}
+        // The held page is a picture to point at: pressing it leaves the keyboard in the note.
+        onMouseDown={(event) => {
+          if (note && !(event.target as Element).closest(".browser-note")) event.preventDefault();
+        }}
         onClick={pickOnPicture}
       >
         {view === "history" ? (
@@ -1038,6 +1088,8 @@ export function BrowserPanel({
             <ExternalLink size={14} aria-hidden="true" />
           ) : notice.action === "popup" ? (
             <AppWindow size={14} aria-hidden="true" />
+          ) : notice.sent ? (
+            <Check size={14} aria-hidden="true" />
           ) : (
             <Download size={14} aria-hidden="true" />
           )}

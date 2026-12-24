@@ -855,6 +855,45 @@
   });
 
   let annotate = null;
+  const block = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  // The press of Escape that leaves Annotate, until it is let go: a page that closes a dialog of
+  // its own on Escape keeps it open.
+  const swallowEscape = () => {
+    const swallow = (event) => {
+      if (event.key !== "Escape") return;
+      block(event);
+      if (event.type === "keyup") end();
+    };
+    const end = () => {
+      window.removeEventListener("keydown", swallow, true);
+      window.removeEventListener("keyup", swallow, true);
+      window.removeEventListener("blur", end);
+    };
+    window.addEventListener("keydown", swallow, true);
+    window.addEventListener("keyup", swallow, true);
+    window.addEventListener("blur", end);
+  };
+  // What the note calls them too (`friendlyElement` in lib/annotation.ts).
+  const KINDS = {
+    a: "Link",
+    button: "Button",
+    img: "Image",
+    input: "Field",
+    textarea: "Field",
+    div: "Section",
+    span: "Text",
+    p: "Text",
+    nav: "Navigation",
+    h1: "Heading",
+    h2: "Heading",
+    h3: "Heading",
+    h4: "Heading",
+    h5: "Heading",
+    h6: "Heading",
+  };
   const ANNOTATE_STYLE = `
     :host { all: initial; }
     .box { position: fixed; pointer-events: none; box-sizing: border-box; border: 2px solid var(--accent);
@@ -903,9 +942,20 @@
     } catch {
       cursor = null;
     }
-    const state = { host, highlight, label, area, hovered: null, chain: [], down: null, cursor };
+    const state = {
+      host,
+      highlight,
+      label,
+      area,
+      hovered: null,
+      last: null,
+      chain: [],
+      down: null,
+      cursor,
+    };
     const show = (element) => {
       state.hovered = element;
+      if (element) state.last = element;
       if (!element) {
         highlight.style.display = "none";
         label.style.display = "none";
@@ -924,9 +974,8 @@
         40,
       );
       const kind =
-        element.localName === "a"
-          ? "Link"
-          : element.localName.charAt(0).toUpperCase() + element.localName.slice(1);
+        KINDS[element.localName] ??
+        element.localName.charAt(0).toUpperCase() + element.localName.slice(1);
       label.textContent = `${name ? `${name} · ` : ""}${kind}  ${Math.round(rect.width)}×${Math.round(rect.height)}`;
       label.style.display = "block";
       Object.assign(label.style, {
@@ -945,10 +994,20 @@
       fromPoint(x, y).find(
         (node) => node !== host && !host.contains(node) && node !== document.documentElement,
       ) || null;
-    const block = (event) => {
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    // Where the keys start when nothing is under the pointer: what was outlined last, else the
+    // middle of the view. So Annotate works from the keyboard alone, and after a note.
+    const start = () =>
+      state.last?.isConnected ? state.last : under(innerWidth / 2, innerHeight / 2);
+    // The keys can take the outline where the view is not: the view goes along.
+    const reach = (element) => {
+      show(element);
+      if (!element) return;
+      const { y, height } = box(element);
+      if (y + height <= 0 || y >= innerHeight)
+        element.scrollIntoView({ block: "center", inline: "nearest" });
     };
+    // A frame keeps its keys to itself; with it let go, they come to this page.
+    if (document.activeElement?.localName === "iframe") document.activeElement.blur();
     const listeners = {
       pointermove: (event) => {
         if (state.down) {
@@ -1012,28 +1071,41 @@
           pick({ ...base, mode: "element", area: null, elements: [describeElement(element)] });
       },
       keydown: (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === "Escape") {
           block(event);
+          // One press leaves once, and the rest of it is not the page's either.
+          if (event.repeat) return;
+          swallowEscape();
           post({ kind: "annotate-exit" });
           return;
         }
-        if ((event.key === "ArrowUp" || event.key === "ArrowDown") && state.hovered) {
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           block(event);
-          if (event.key === "ArrowUp") {
+          if (!state.hovered) {
+            state.chain = [];
+            reach(start());
+          } else if (event.key === "ArrowUp") {
             const parent = state.hovered.parentElement;
             if (parent && parent !== document.documentElement) {
               state.chain.push(state.hovered);
-              show(parent);
+              reach(parent);
             }
-          } else if (state.chain.length) show(state.chain.pop());
+          } else if (state.chain.length) reach(state.chain.pop());
           else {
             const child = state.hovered.firstElementChild;
-            if (child) show(child);
+            if (child) reach(child);
           }
           return;
         }
-        if (event.key === "Enter" && state.hovered) {
+        if (event.key === "Enter") {
           block(event);
+          // Held since the button that turned Annotate on, it picks nothing.
+          if (event.repeat) return;
+          if (!state.hovered) {
+            reach(start());
+            return;
+          }
           pick({
             kind: "pick",
             url: location.href,

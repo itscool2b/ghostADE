@@ -2,14 +2,18 @@
  * Browser fixture (`?preview=browser`, docs/superpowers/plans/2026-11-09-browser.md): a chat with
  * its browser open, over an in-memory browser. No webview: a same-origin frame stands in for the
  * native page, positioned wherever the panel places it and drawn above every element, as the
- * native view is, so occlusion, Annotate and the note behave as in the app. Its "screenshots" are
- * drawn from the frame's boxes and text on a canvas.
+ * native view is, and it runs the script Ghost puts in every page, so occlusion, Annotate, its keys
+ * and the note behave as in the app. Its "screenshots" are drawn from the frame's boxes and text on
+ * a canvas.
+ *
+ * `&running=1`: the agent is working, so a key that reaches it can be seen to.
  *
  * `window.browserFixture` drives it: `pick(selector, add)`, `agent(label, opened)`, `emit(event)`,
- * and records `placements`, `sent`, `pastes` and `outside`.
+ * and records `placements`, `sent`, `pastes`, `outside`, `focused` and `stops`.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
+import pageScript from "../../src-tauri/src/browser/page.js?raw";
 import type {
   BrowserEvent,
   BrowserPick,
@@ -48,6 +52,10 @@ interface FixtureControls {
   readonly pastes: { name: string | undefined; bytes: number; png: boolean }[];
   readonly outside: string[];
   readonly annotate: { tab: string; on: boolean }[];
+  /** Each tab whose page was given the keyboard, in order. */
+  readonly focused: string[];
+  /** What reached the agent: every stop of its turn, in order. */
+  readonly stops: ("interrupt" | "forceStop")[];
   pick(selector: string | Element, add?: boolean): Promise<void>;
   agent(label: string | null, opened?: boolean): void;
   emit(event: BrowserEvent): void;
@@ -61,6 +69,29 @@ declare global {
 }
 
 const CHAT = "browser-chat";
+
+/** The script Ghost puts in every page, which stays out of frames: here the frame is the page. */
+const PAGE_SCRIPT = (() => {
+  const guard = "window.top !== window || ";
+  if (!pageScript.includes(guard)) throw new Error("page.js no longer says it stays out of frames");
+  return pageScript.replace(guard, () => "");
+})();
+
+/** The page script as the fixture calls it (`api` in page.js). */
+interface PageAgent {
+  annotate(on: boolean, options?: { accent: string; ink: string }): boolean;
+}
+type PageWindow = Window & {
+  ipc?: { postMessage(message: string): void };
+  __auraBrowser?: PageAgent;
+};
+
+/** `&running=1`: a turn under way, with nothing more to say until it is stopped. */
+const RUNNING: GhostEvent[] = [
+  ev.turnStarted("working"),
+  ev.user("working.u", "Tighten the pricing page."),
+  ev.message("working.a", "Reading the page's styles first."),
+];
 
 /**
  * `&turn=1`: the chat has one finished turn beside the page, as the website's picture of the
@@ -198,6 +229,8 @@ export class FixtureBrowser implements BrowserApi {
       pastes: [],
       outside: [],
       annotate: [],
+      focused: [],
+      stops: [],
       pick: async (selector, add = false) => {
         const tab = this.#active(CHAT);
         const frame = tab ? this.#frames.get(tab.id) : null;
@@ -347,24 +380,13 @@ export class FixtureBrowser implements BrowserApi {
       frame.title = "Page";
       // Let a person try the complete flow in the local preview without an agent.
       frame.addEventListener("load", () => {
-        const doc = frame?.contentDocument;
-        if (!doc) return;
-        doc.addEventListener("click", (event) => {
-          const tab = this.#active(CHAT);
-          if (
-            tab?.id !== tabId ||
-            !tab.annotating ||
-            !doc.defaultView ||
-            !(event.target instanceof doc.defaultView.Element)
-          )
-            return;
-          event.preventDefault();
-          void this.controls.pick(event.target, event.shiftKey);
-        });
-        doc.addEventListener("keydown", (event) => {
-          if (event.key === "Escape" && this.#active(CHAT)?.annotating)
-            void this.annotate(tabId, false);
-        });
+        const view = frame?.contentWindow as PageWindow | null;
+        if (!view) return;
+        view.ipc = { postMessage: (message) => this.#heard(tabId, JSON.parse(message)) };
+        const script = view.document.createElement("script");
+        script.textContent = PAGE_SCRIPT;
+        view.document.head.append(script);
+        script.remove();
       });
       frame.srcdoc = PAGE;
       frame.setAttribute("data-fixture-page", tabId);
@@ -438,16 +460,20 @@ export class FixtureBrowser implements BrowserApi {
     return zoom;
   }
   async devtools(): Promise<void> {}
-  async focus(): Promise<void> {}
-  async annotate(tabId: string, on: boolean, accent = "Highlight"): Promise<boolean> {
-    const doc = this.#frames.get(tabId)?.contentDocument;
-    doc?.getElementById("picker-style")?.remove();
-    if (on && doc) {
-      const style = doc.createElement("style");
-      style.id = "picker-style";
-      style.textContent = `body * {cursor:crosshair!important} body :hover:not(:has(:hover)) {outline:2px solid ${accent}}`;
-      doc.head.append(style);
-    }
+  async focus(tabId: string): Promise<void> {
+    this.controls.focused.push(tabId);
+    const frame = this.#frames.get(tabId);
+    // A page that is not on screen takes no keyboard, as a hidden native view does not.
+    if (frame && frame.style.display !== "none") frame.contentWindow?.focus();
+  }
+  async annotate(
+    tabId: string,
+    on: boolean,
+    accent = "Highlight",
+    ink = "Canvas",
+  ): Promise<boolean> {
+    const view = this.#frames.get(tabId)?.contentWindow as PageWindow | null | undefined;
+    view?.__auraBrowser?.annotate(on, { accent, ink });
     this.controls.annotate.push({ tab: tabId, on });
     this.#patch(tabId, { annotating: on });
     return on;
@@ -485,6 +511,35 @@ export class FixtureBrowser implements BrowserApi {
     return () => this.#listeners.delete(listener);
   }
 
+  /** What the page's script says, as Rust hears it (mod.rs, `page_message`). */
+  #heard(tabId: string, message: { kind: string; action?: string } & Partial<BrowserPick>): void {
+    const tab = this.#active(CHAT);
+    if (tab?.id !== tabId) return;
+    if (message.kind === "key" && message.action) {
+      this.#emit({
+        type: "shortcut",
+        chat_id: CHAT,
+        tab_id: tabId,
+        action: message.action,
+      } as BrowserEvent);
+    } else if (message.kind === "annotate-exit" && tab.annotating) {
+      void this.annotate(tabId, false);
+      this.#emit({ type: "annotate_ended", chat_id: CHAT, tab_id: tabId });
+    } else if (message.kind === "pick" && tab.annotating) {
+      const { mode = "element", add = false, area = null, elements = [], viewport } = message;
+      if (!viewport) return;
+      const pick = { mode, add, area, elements, viewport, url: tab.url ?? "", title: tab.title };
+      void this.capture(tabId).then((screenshot) =>
+        this.#emit({
+          type: "pick",
+          chat_id: CHAT,
+          tab_id: tabId,
+          pick: { ...pick, screenshot },
+        }),
+      );
+    }
+  }
+
   #visit(url: string): void {
     const found = this.#history.find((entry) => entry.url === url);
     if (found) {
@@ -502,9 +557,11 @@ function Preview() {
     shared ??= new FixtureBrowser();
     const browser = shared;
     window.browserFixture = browser.controls;
-    const turn = new URLSearchParams(location.search).has("turn") ? TURN : [];
+    const running = new URLSearchParams(location.search).has("running");
+    const turn = running ? RUNNING : new URLSearchParams(location.search).has("turn") ? TURN : [];
+    const status = running ? "running" : "ready";
     const chat = chatSummary(CHAT, {
-      status: "ready",
+      status,
       agent_id: "claude",
       agent_name: "Claude Code",
       title: turn.length ? "Check the pricing page" : null,
@@ -520,8 +577,14 @@ function Preview() {
             chat.id,
             history.length,
             historyPage(chat.id, items(numbered(history.map((event) => [null, event] as const)))),
-            { chat, session: sessionInfo({ status: "ready" }) },
+            { chat, session: sessionInfo({ status }) },
           );
+        },
+        interrupt: async () => {
+          browser.controls.stops.push("interrupt");
+        },
+        forceStop: async () => {
+          browser.controls.stops.push("forceStop");
         },
         lists: async () =>
           lists(1, {
