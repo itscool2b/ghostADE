@@ -1,0 +1,119 @@
+say the engine
+go about:blank
+js return navigator.userAgent
+js const e = document.createElement('div'); e.tabIndex = -1; document.body.append(e); let asked = false; e.focus({ get focusVisible() { asked = true; return false; } }); return `focusVisible is ${asked ? 'read' : 'not read'}, and the ring is ${document.querySelector(':focus-visible') ? 'there' : 'gone'}`
+
+say title: as it is now
+go http://localhost:1420/?preview=launch
+until document.querySelector('.launch-art')
+wait 1500
+click [data-testid="new-chat-button"]
+until document.querySelector('.new-chat-title')
+wait 1800
+js return said.join(' | ')
+shot LOOK/title-as-is.png
+say title: in a project
+go http://localhost:1420/?preview=launch
+until document.querySelector('.launch-art')
+wait 1200
+js document.querySelector('[data-testid="project-new-chat"]')?.click(); return document.querySelector('[data-testid="project-new-chat"]') ? 'pressed' : 'no such button'
+wait 2000
+js return (document.querySelector('.new-chat-title')?.textContent ?? 'no title') + ': ' + said.join(' | ')
+shot LOOK/title-project.png
+
+say the stray line: no flight
+early Document.prototype.startViewTransition = undefined;
+go http://localhost:1420/?preview=launch
+until document.querySelector('.launch-art')
+wait 1500
+click [data-testid="new-chat-button"]
+until document.querySelector('.new-chat-title')
+wait 1800
+shot LOOK/scrap-no-flight.png
+early 
+say the stray line: the box's shadow does not change by and by
+style .new-chat-card { transition: none !important }
+go http://localhost:1420/?preview=launch
+until document.querySelector('.launch-art')
+wait 1500
+click [data-testid="new-chat-button"]
+until document.querySelector('.new-chat-title')
+wait 1800
+shot LOOK/scrap-no-transition.png
+style 
+
+say BEFORE THE CURE: the Dashboard, pressed open
+early { const real = Element.prototype.matches; HTMLElement.prototype.matches = function (s) { return s === ':focus-visible' ? false : real.call(this, s); }; }
+go http://localhost:1420/?preview=dashboard&closed
+until document.querySelector('button')
+wait 900
+js const b = document.querySelector('button'); b.focus(); return `${b.dataset.testid ?? b.textContent}, focused by a script before any press: ringed ${!!document.querySelector(':focus-visible')}`
+click button
+until document.querySelector('.overlay-page')
+wait 900
+js const a = document.activeElement; return `on ${a.className || a.tagName}, ringed ${!!document.querySelector(':focus-visible')}, its line ${getComputedStyle(document.querySelector('.overlay-page')).borderTopColor}`
+shot LOOK/ring-press-before.png
+early 
+
+say WITH THE CURE: the Dashboard, pressed open
+go http://localhost:1420/?preview=dashboard&closed
+until document.querySelector('button')
+wait 900
+js const b = document.querySelector('button'); b.focus(); return `focused by a script before any press: ringed ${!!document.querySelector(':focus-visible')}`
+click button
+until document.querySelector('.overlay-page')
+wait 900
+js const a = document.activeElement; return `on ${a.className || a.tagName}, ringed ${!!document.querySelector(':focus-visible')}, its line ${getComputedStyle(document.querySelector('.overlay-page')).borderTopColor}`
+shot LOOK/ring-press.png
+click [aria-label="Close the Dashboard"]
+wait 900
+js const a = document.activeElement; return `closed by a press: on ${a.dataset?.testid ?? (a.className || a.tagName)}, ringed ${!!document.querySelector(':focus-visible')}`
+js const b = document.querySelector('button'); b.focus(); return `the button has it: ${document.activeElement === b}, ringed ${!!document.querySelector(':focus-visible')}`
+key 36
+until document.querySelector('.overlay-page')
+wait 900
+js const a = document.activeElement; return `opened by Return: on ${a.className || a.tagName}, ringed ${!!document.querySelector(':focus-visible')}, its line ${getComputedStyle(document.querySelector('.overlay-page')).borderTopColor}`
+shot LOOK/ring-key.png
+key 53
+wait 900
+js const a = document.activeElement; return `closed by Escape: on ${a.dataset?.testid ?? (a.className || a.tagName)}, ringed ${!!document.querySelector(':focus-visible')}`
+
+say the project's name in a chat's header
+go http://localhost:1420/?preview=header-labels
+until document.querySelector('[data-testid="chat-header-project"]')
+wait 1500
+click [data-testid="chat-header-project"]
+until document.querySelector('.overlay-page')
+wait 900
+js return `pressed: ringed ${!!document.querySelector(':focus-visible')}`
+shot LOOK/project-press.png
+key 53
+wait 1200
+js const a = document.activeElement; const w = document.querySelector('.chat-header-who').getBoundingClientRect(); const b = a.getBoundingClientRect(); return `after Escape on ${a.dataset?.testid}, ringed ${!!document.querySelector(':focus-visible')}; room above ${b.top - w.top}, below ${w.bottom - b.bottom}, right ${w.right - b.right}, needed 4`
+shot LOOK/header-ring.png
+
+say a sheet with a terminal
+early window.sheet = []; { let last = ''; const look = () => { const s = document.querySelector('.terminal-sheet'); if (s) { const b = s.getBoundingClientRect(); const rows = [...s.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent.trim()).join('').length; const now = `${Math.round(b.width)}x${Math.round(b.height)} at ${Math.round(b.top)}, seen ${getComputedStyle(s).opacity}, terminal ${s.querySelector('.xterm') ? 'there' : 'not there'}, letters ${rows}, ${s.dataset.state}`; if (now !== last) { last = now; window.sheet.push(`${Math.round(performance.now())}ms ${now}`); } } requestAnimationFrame(look); }; requestAnimationFrame(look); }
+go http://localhost:1420/setup-actions.html?ends=ready
+until document.querySelector('button')
+wait 900
+js const b = [...document.querySelectorAll('button')].find((b) => /Review installation/.test(b.textContent)); b.id = 'review'; return b.textContent
+click #review
+until document.querySelector('.terminal-sheet')
+wait 700
+js return sheet.join('\n')
+js const a = document.activeElement; return `on ${a.getAttribute('aria-label') ?? a.textContent}, ringed ${!!document.querySelector(':focus-visible')}`
+shot LOOK/sheet-review.png
+js const b = [...document.querySelectorAll('button')].find((b) => /Start installation/.test(b.textContent)); b.id = 'start'; window.sheet.length = 0; return b.textContent
+click #start
+wait 60
+shot LOOK/sheet-start.png
+wait 900
+js return sheet.join('\n')
+js const s = document.querySelector('.terminal-sheet'); return [...s.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' && e.clientWidth > 0).map((e) => `${e.className} ${e.scrollWidth} in ${e.clientWidth}`).join(' | ') || 'nothing is cut'
+shot LOOK/sheet-ended.png
+size 960 640
+wait 700
+shot LOOK/sheet-ended-small.png
+size 1440 900
+early 
