@@ -134,82 +134,472 @@
 
 /* ------------------------------------------------------------------------------ and the rest */
 
+/*
+ * What else is in the window (home/Library.tsx): twelve stages of one size on the one ground, a row
+ * for a chat, a row for its work and a row for the person, with their words on the same lines.
+ */
 .library {
-  position: relative;
-  padding-top: clamp(var(--sp-20), 9vw, var(--sp-36));
+  padding-top: var(--s-section);
 }
-.library-group {
-  display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-  gap: var(--sp-6) var(--sp-8);
-  padding-block: clamp(var(--sp-8), 3.6vw, var(--sp-14));
-  border-top: 1px solid var(--s-line);
+.library-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-10);
 }
-.library-group:last-child {
-  border-bottom: 1px solid var(--s-line);
+/* The ghost stands on the upper edge of the last stage in the first row. */
+.library-perch {
+  flex: none;
+  width: 92px;
+  margin: 0 var(--sp-10) calc(-1 * var(--sp-12)) 0;
 }
 .library ul {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-8);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-10) var(--sp-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .library li {
-  isolation: isolate;
-  position: relative;
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: var(--sp-4);
-  scroll-margin-top: var(--sp-24);
+  scroll-margin-top: var(--sp-8);
 }
-.library li > .glyph {
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  color: var(--s-mark);
-}
-.library li > p {
-  max-width: 40ch;
-  color: var(--s-soft);
+.library h4 {
+  margin: var(--sp-4) 0 var(--sp-1);
   font-size: var(--t-0);
   line-height: var(--l-0);
-  text-wrap: pretty;
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
 }
-.library strong {
-  color: var(--s-ink);
-  font-weight: 500;
+.library li p {
+  max-width: 36ch;
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: balance;
 }
-/* Come to by a link, a line shows for a moment that it is the one. */
-.library li:target::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: calc(-1 * var(--sp-3));
+.art {
+  display: block;
+  width: 100%;
+  height: clamp(112px, min(11.6vw, 15.4vh), 156px);
   border-radius: var(--r-card);
-  background: var(--s-chosen);
+  background: var(--s-stage);
 }
-.library-perch {
-  position: absolute;
-  right: 6%;
-  bottom: calc(100% - clamp(var(--sp-20), 9vw, var(--sp-36)) - var(--sp-5));
-  width: 84px;
+/* Come to by a link, a stage shows that it is the one. */
+.library li:target .art {
+  background: var(--s-step);
 }
+
+/* What the drawings are cut from (home/LibraryArt.tsx). */
+.art :is(.is-ink, .side-chat) {
+  fill: var(--s-ink);
+}
+.art .is-white {
+  fill: var(--s-raised);
+}
+.art .is-ghost {
+  fill: var(--s-ghost);
+}
+.art .is-mark {
+  fill: var(--s-mark);
+}
+.art .is-pale {
+  fill: var(--s-pale);
+}
+.art .is-stage {
+  fill: var(--s-stage);
+}
+.art :is(.line, .lock-loop, .side-terminal, .arrow-up, .tick, .spin, .touch) {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art .line {
+  stroke-width: 6;
+}
+.art .line.ink {
+  stroke: var(--s-ink);
+}
+.art .line.ghost {
+  stroke: var(--s-ghost);
+}
+.art .line.mark {
+  stroke: var(--s-mark);
+}
+.art .lock-loop {
+  stroke: var(--s-raised);
+  stroke-width: 3.6;
+}
+.art .side-terminal {
+  stroke: var(--s-raised);
+  stroke-width: 5;
+}
+.art .arrow-up {
+  stroke: var(--s-raised);
+  stroke-width: 2.8;
+}
+.art .tick {
+  stroke: var(--s-ink);
+  stroke-width: 2.6;
+}
+.art .spin {
+  stroke: var(--s-mark);
+  stroke-width: 3.6;
+}
+.art .touch {
+  stroke: var(--s-ink);
+  stroke-width: 3;
+}
+.art .fan {
+  transform-origin: 120px 124px;
+  rotate: var(--turn);
+}
+.art .waits:last-child,
+.art .waits:nth-child(2) .goes,
+.art .touch {
+  opacity: 0;
+}
+
+/*
+ * One motion each, played once and to its end (Library.tsx sets [data-plays] and takes it away). Each
+ * begins and ends as the drawing stands, so nothing jumps: what is drawn again takes itself back first.
+ */
+.art :is(.pop, .write, .fill, .said, .touch, .pressed, .says, .turns) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* A branch leaves its line again, and a sketch is made again. */
+.library [data-plays] .draw {
+  animation: art-draw 1300ms var(--s-draw) calc(var(--n, 0) * 160ms);
+}
+/* All of them go at once, and each comes back as what it stands on gets there. */
+.library [data-plays] .pop {
+  animation:
+    art-gone 120ms var(--s-swift) forwards,
+    art-pop 340ms var(--s-draw) calc(640ms + var(--n, 0) * 130ms) forwards;
+}
+.library [data-plays] .fan {
+  animation: art-fan 1000ms var(--s-draw);
+}
+.library [data-plays] :is(.write, .fill) {
+  transform-origin: 0 50%;
+  animation: art-write 900ms var(--s-draw) calc(var(--n, 0) * 130ms);
+}
+.library [data-plays] .dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: art-dot 520ms var(--s-draw) calc(var(--n, 0) * 80ms);
+}
+.library [data-plays] .lock-loop {
+  animation: art-lock 1000ms var(--s-draw);
+}
+.library [data-plays] .thumb {
+  animation: art-thumb 1700ms var(--s-draw);
+}
+.library [data-plays] .side-chat {
+  animation: art-side-chat 1700ms linear;
+}
+.library [data-plays] .side-terminal {
+  animation: art-side-terminal 1700ms linear;
+}
+.library [data-plays] .line-up {
+  animation: art-line-up 860ms var(--s-glide) 140ms forwards;
+}
+.library [data-plays] .waits:first-child {
+  animation: art-leave 420ms var(--s-swift) forwards;
+}
+.library [data-plays] :is(.waits:last-child, .waits:nth-child(2) .goes) {
+  animation: art-come 420ms var(--s-swift) 420ms forwards;
+}
+.library [data-plays] .spin {
+  transform-origin: 70px 94px;
+  animation: art-spin 1300ms var(--s-draw);
+}
+.library [data-plays] .touch {
+  animation: art-touch 1300ms var(--s-glide);
+}
+.library [data-plays] .pressed {
+  animation: art-press 1300ms var(--s-glide);
+}
+.library [data-plays] .rolls {
+  animation: art-rolls 1300ms var(--s-glide);
+}
+.library [data-plays] .hero-jump {
+  animation: art-jump 1300ms step-end;
+}
+.library [data-plays] .frame {
+  animation:
+    art-hide 1ms step-start calc(60ms + (4 - var(--n)) * 60ms) forwards,
+    art-show 1ms step-start calc(520ms + var(--n) * 130ms) forwards;
+}
+.library [data-plays] .says {
+  animation: art-says 1100ms var(--s-draw) calc(var(--n) * 60ms);
+}
+.library [data-plays] .said {
+  transform-origin: 0 50%;
+  animation:
+    art-unsay 90ms linear calc((4 - var(--n)) * 70ms) forwards,
+    art-say 200ms linear calc(520ms + var(--n) * 200ms) forwards;
+}
+.library [data-plays] .turns {
+  animation: art-turn 1000ms var(--s-glide) calc(var(--n) * 70ms);
+}
+@keyframes art-draw {
+  0% {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+  }
+  24%,
+  30% {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.02;
+  }
+  82%,
+  100% {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes art-gone {
+  to {
+    scale: 0;
+  }
+}
+/* These two follow another on the same shape, so each says where it ends. */
+@keyframes art-pop {
+  from {
+    scale: 0;
+  }
+  60% {
+    scale: 1.25;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes art-fan {
+  45% {
+    rotate: calc(var(--turn) * 1.7);
+  }
+}
+@keyframes art-write {
+  24%,
+  34% {
+    scale: 0 1;
+  }
+}
+@keyframes art-dot {
+  40% {
+    scale: 0.2;
+  }
+  74% {
+    scale: 1.25;
+  }
+}
+@keyframes art-lock {
+  26%,
+  60% {
+    translate: 0 -5px;
+  }
+  78% {
+    translate: 0 0;
+  }
+}
+@keyframes art-thumb {
+  30%,
+  62% {
+    translate: 66px 0;
+  }
+  92% {
+    translate: 0 0;
+  }
+}
+@keyframes art-side-chat {
+  8% {
+    fill: var(--s-ink);
+  }
+  22%,
+  70% {
+    fill: var(--s-raised);
+  }
+  84% {
+    fill: var(--s-ink);
+  }
+}
+@keyframes art-side-terminal {
+  8% {
+    stroke: var(--s-raised);
+  }
+  22%,
+  70% {
+    stroke: var(--s-ink);
+  }
+  84% {
+    stroke: var(--s-raised);
+  }
+}
+@keyframes art-line-up {
+  to {
+    translate: 0 -36px;
+  }
+}
+@keyframes art-leave {
+  to {
+    opacity: 0;
+    translate: 0 -18px;
+  }
+}
+@keyframes art-come {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes art-spin {
+  to {
+    rotate: 720deg;
+  }
+}
+@keyframes art-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes art-touch {
+  0% {
+    opacity: 0;
+    scale: 1.8;
+  }
+  30% {
+    opacity: 1;
+    scale: 1;
+  }
+  45% {
+    opacity: 1;
+    scale: 0.8;
+  }
+  70%,
+  100% {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+@keyframes art-press {
+  30% {
+    scale: 1;
+  }
+  45% {
+    scale: 0.88;
+  }
+  62% {
+    scale: 1;
+  }
+}
+@keyframes art-rolls {
+  0%,
+  45% {
+    translate: 0 0;
+  }
+  70% {
+    translate: 0 -5px;
+  }
+}
+/* Back to where it started, frame by frame, and over again. */
+@keyframes art-jump {
+  0%,
+  90% {
+    translate: 0 0;
+  }
+  4.6%,
+  70% {
+    translate: -35px -44px;
+  }
+  9.2%,
+  60% {
+    translate: -53px -50px;
+  }
+  13.8%,
+  50% {
+    translate: -71px -44px;
+  }
+  18.5%,
+  40% {
+    translate: -89px -28px;
+  }
+  23.1% {
+    translate: -106px 0;
+  }
+  80% {
+    translate: -16px -22px;
+  }
+}
+@keyframes art-hide {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes art-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes art-says {
+  20% {
+    scale: 1 0.35;
+  }
+  45% {
+    scale: 1 1.15;
+  }
+  70% {
+    scale: 1 0.6;
+  }
+}
+@keyframes art-unsay {
+  to {
+    scale: 0 1;
+  }
+}
+@keyframes art-say {
+  from {
+    scale: 0 1;
+    fill: var(--s-mark);
+  }
+  99% {
+    scale: 1 1;
+    fill: var(--s-mark);
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
 @media (max-width: 1023px) {
-  .library-perch {
-    width: 60px;
-    bottom: calc(100% - clamp(var(--sp-20), 9vw, var(--sp-36)) - var(--sp-4));
+  .library ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {
-  .library-group {
-    grid-template-columns: minmax(0, 1fr);
+  .library-head {
+    position: relative;
+    margin-bottom: var(--sp-7);
   }
-}
-@media (max-width: 599px) {
+  /* Beside the heading's last line, so the first has the page's whole width. */
+  .library-perch {
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * var(--sp-8));
+    width: 68px;
+    margin: 0 var(--sp-4) 0 0;
+  }
   .library ul {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-6);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-7) var(--sp-4);
+  }
+  .art {
+    height: 100px;
+  }
+  .library li p {
+    font-size: var(--t-2);
+    line-height: var(--l-2);
   }
 }
