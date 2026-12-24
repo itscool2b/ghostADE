@@ -393,11 +393,47 @@ export async function revealTranscriptItem(prompt: string, kind: string): Promis
   throw new StepError(`the loaded history for "${prompt}" shows no ${kind}`);
 }
 
+export const sweepLog: string[] = [];
+function sweepState(transcript: HTMLElement): string {
+  const view = transcript.getBoundingClientRect();
+  const rows = [...transcript.querySelectorAll<HTMLElement>("[data-row-key]")]
+    .map((row) => ({ i: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+    .sort((a, b) => a.i - b.i);
+  const seen = rows.filter((row) => row.box.bottom > view.top && row.box.top < view.bottom);
+  let loose = 0;
+  for (let k = 1; k < rows.length; k++) {
+    const a = rows[k - 1];
+    const b = rows[k];
+    if (a && b && b.i === a.i + 1) loose += Math.round(b.box.top - a.box.bottom - 8);
+  }
+  return `${Math.round(transcript.scrollTop)}/${transcript.scrollHeight}(${transcript.clientHeight}) view ${seen[0]?.i}-${seen[seen.length - 1]?.i} drawn ${rows[0]?.i}-${rows[rows.length - 1]?.i} loose ${loose}`;
+}
 /** Walks the real scroll surface and opens groups before reading a complete DOM snapshot. */
 export async function readFullTranscript(): Promise<SegmentView[]> {
   const transcript = one("transcript");
   if (!transcript) return [];
   const pieces = new Map<string, { index: number; element: HTMLElement }>();
+  sweepLog.length = 0;
+  const began = performance.now();
+  const note = (what: string) => sweepLog.push(`${Math.round(performance.now() - began)}ms ${what}`);
+  const onScroll = () => note(`event ${Math.round(transcript.scrollTop)}`);
+  transcript.addEventListener("scroll", onScroll);
+  const realScrollTo = transcript.scrollTo;
+  transcript.scrollTo = function (this: HTMLElement, ...args: unknown[]) {
+    const first = args[0] as { top?: number } | undefined;
+    const by = (new Error().stack ?? "").split("\n").slice(1, 9).map((line) => line.split("@")[0]).join("<");
+    note(`write ${Math.round(first?.top ?? -1)} from ${Math.round(transcript.scrollTop)} max ${transcript.scrollHeight - transcript.clientHeight} by ${by}`);
+    return (realScrollTo as (...a: unknown[]) => void).apply(this, args);
+  } as typeof transcript.scrollTo;
+  const list = one("virtual-transcript", transcript);
+  let height = list?.style.height ?? "";
+  const heights = new MutationObserver(() => {
+    const next = one("virtual-transcript", transcript)?.style.height ?? "";
+    if (next !== height) note(`height ${height} > ${next} top ${Math.round(transcript.scrollTop)}`);
+    height = next;
+  });
+  heights.observe(transcript, { subtree: true, attributes: true, attributeFilter: ["style"] });
+  note(`start ${sweepState(transcript)}`);
   // A reader scroll, so incoming content cannot drag the sweep back to the bottom.
   transcript.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
   transcript.scrollTop = 0;
@@ -411,11 +447,20 @@ export async function readFullTranscript(): Promise<SegmentView[]> {
           element: row.cloneNode(true) as HTMLElement,
         });
     }
+    note(`READ #${page} ${sweepState(transcript)}`);
     if (atBottom(transcript)) break;
     if (page === 999)
       throw new StepError("the transcript did not reach its end in 1,000 scroll steps");
     transcript.scrollTop += Math.max(100, transcript.clientHeight * 0.7);
+    note(`step to ${Math.round(transcript.scrollTop)}`);
   }
+  transcript.removeEventListener("scroll", onScroll);
+  transcript.scrollTo = realScrollTo;
+  heights.disconnect();
+  const read = new Set([...pieces.values()].map((piece) => piece.index));
+  const count = Number(one("virtual-transcript", transcript)?.dataset.rowCount);
+  const missing = Array.from({ length: count }, (_, index) => index).filter((index) => !read.has(index));
+  note(`read ${read.size} of ${count}, missing ${missing.join(",") || "none"}`);
   const snapshot = document.createElement("div");
   const content = document.createElement("div");
   content.dataset.testid = "transcript";

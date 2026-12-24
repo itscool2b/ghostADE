@@ -24,6 +24,7 @@ import {
   one,
   pressEnter,
   readFullTranscript,
+  sweepLog,
   readTranscript,
   revealTranscriptItem,
   type SegmentShape,
@@ -611,8 +612,8 @@ async function transcriptLines(): Promise<string[]> {
 async function expectTranscript(want: readonly SegmentShape[]): Promise<string> {
   const expected = want.map(describeSegment);
   const difference = firstDifference(expected, await transcriptLines());
-  if (difference !== null) throw new StepError(difference);
-  return `${expected.length} segments as the script says`;
+  if (difference !== null) throw new StepError(`${difference} | ${sweepLog.join(" | ")}`);
+  return `${expected.length} segments as the script says | ${sweepLog.join(" | ")}`;
 }
 
 /** Waits until the turn of `prompt` shows an open permission card. */
