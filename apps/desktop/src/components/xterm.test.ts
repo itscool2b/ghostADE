@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createXterm } from "./xterm";
+import { terminalFonts } from "../lib/terminalFont";
+import { createXterm, loadXterm } from "./xterm";
 
 const appearance = vi.hoisted(() => ({ change: () => {}, unsubscribe: vi.fn() }));
 const theme = vi.hoisted(() => ({ change: () => {}, unsubscribe: vi.fn() }));
@@ -14,8 +15,14 @@ vi.mock("../lib/appearance", () => ({
   },
 }));
 
+vi.mock("@xterm/xterm", () => ({ Terminal: class {} }));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class {} }));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class {} }));
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -79,5 +86,113 @@ describe("terminal appearance", () => {
     expect(appearance.unsubscribe).toHaveBeenCalledOnce();
     expect(theme.unsubscribe).toHaveBeenCalledOnce();
     expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+/** A promise the test resolves itself. */
+function later<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("the font a terminal draws with", () => {
+  /** A page whose faces are here or not, as `here` says, and arrive when `face` resolves. */
+  const page = (here: () => boolean) => {
+    const face = later<void>();
+    const load = vi.fn((_font: string) => face.promise);
+    vi.stubGlobal("document", { documentElement: {}, fonts: { check: here, load } });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+    return { face, load };
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("is known and here before the terminal opens and measures its cells", async () => {
+    const system = later<null>();
+    vi.spyOn(terminalFonts, "load").mockReturnValue(system.promise);
+    const { face, load } = page(() => false);
+    const opened = vi.fn();
+    const opening = loadXterm("shell").then(opened);
+    await settle();
+    expect(load).not.toHaveBeenCalled();
+    system.resolve(null);
+    await settle();
+    expect(load).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Geist Mono Variable"));
+    expect(opened).not.toHaveBeenCalled();
+    face.resolve();
+    await opening;
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
+  it("is not asked for again when its faces are here", async () => {
+    vi.spyOn(terminalFonts, "load").mockResolvedValue(null);
+    const { load } = page(() => true);
+    await loadXterm("chat");
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("keeps a terminal waiting for a second at most", async () => {
+    // Whatever xterm itself takes to load is behind us: only the font is missing.
+    vi.spyOn(terminalFonts, "load").mockResolvedValueOnce(null);
+    page(() => true);
+    await loadXterm("tool");
+    vi.useFakeTimers();
+    vi.spyOn(terminalFonts, "load").mockReturnValue(new Promise(() => {}));
+    const opened = vi.fn();
+    void loadXterm("tool").then(opened);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(opened).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
+  it("changes in an open terminal once the new face is here, and not after it closed", async () => {
+    const { face, load } = page(() => false);
+    const terminal = () => {
+      const modules = {
+        Terminal: class {
+          constructor(readonly options: Record<string, unknown>) {}
+          parser = { registerOscHandler: () => ({ dispose: vi.fn() }) };
+          attachCustomKeyEventHandler = vi.fn();
+          onKey = () => ({ dispose: vi.fn() });
+          loadAddon = vi.fn();
+          open = vi.fn();
+          resize = vi.fn();
+          dispose = vi.fn();
+        },
+        FitAddon: class {
+          proposeDimensions = () => ({ cols: 90, rows: 9 });
+        },
+        WebglAddon: class {
+          onContextLoss() {}
+        },
+      } as unknown as Parameters<typeof createXterm>[0];
+      return createXterm(modules, {} as HTMLElement, { inputLabel: "Terminal" });
+    };
+    const open = terminal();
+    const closed = terminal();
+    const before = open.term.options.fontSize;
+    vi.spyOn(terminalFonts, "resolve").mockReturnValue({
+      fontFamily: '"Cascadia Mono", monospace',
+      fontSize: 16,
+      lineHeight: 1.2,
+    });
+    terminalFonts.set({ font: "system", size: 16 });
+    closed.dispose();
+    expect(load).toHaveBeenCalledWith('16px "Cascadia Mono", monospace');
+    expect(open.term.options.fontSize).toBe(before);
+    expect(open.term.resize).not.toHaveBeenCalled();
+    face.resolve();
+    await settle();
+    expect(open.term.options).toMatchObject({
+      fontFamily: '"Cascadia Mono", monospace',
+      fontSize: 16,
+      lineHeight: 1.2,
+    });
+    expect(open.term.resize).toHaveBeenCalledExactlyOnceWith(90, 9);
+    expect(closed.term.options.fontSize).toBe(before);
+    open.dispose();
   });
 });

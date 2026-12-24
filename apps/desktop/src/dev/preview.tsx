@@ -1278,11 +1278,16 @@ function Preview() {
   const queued = QUEUE_PREVIEWS[mode] ?? null;
   // The chat's transcript: a queue case shows the chat it waits in.
   const shown = queued?.events ?? mode;
-  // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open.
+  // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open;
+  // `&starting` leaves its shell coming up.
   const [terminals] = useState(() => {
     const params = new URLSearchParams(location.search);
     return new TerminalPanels(
-      terminalPanelFixture({ refuse: params.get("refuse"), failReview: params.get("fail-review") }),
+      terminalPanelFixture({
+        refuse: params.get("refuse"),
+        failReview: params.get("fail-review"),
+        holds: params.has("starting"),
+      }),
       createXtermRuntime,
     );
   });

@@ -1,7 +1,8 @@
 /**
  * Synthetic shells for the terminal panel preview. Nothing runs: a shell prints a banner and a
  * prompt, echoes what is typed, answers every command with one line saying so, and `exit` ends it.
- * `window.terminalPanelFixture.calls()` lists what the panel asked for, in order.
+ * `window.terminalPanelFixture.calls()` lists what the panel asked for, in order, and `sizes()`
+ * every size a shell was started with or told of since.
  */
 import type {
   AgentTerminalChunk,
@@ -45,6 +46,7 @@ const PROMPTS: Record<ProjectShell, string> = {
 
 const encoder = new TextEncoder();
 const calls: string[] = [];
+const sizes: string[] = [];
 
 interface Shell {
   readonly prompt: string;
@@ -54,7 +56,11 @@ interface Shell {
   wake: (() => void) | null;
 }
 
-function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): TerminalTransport {
+function fixtureTransport(
+  shell: ProjectShellChoice,
+  refuse: string | null,
+  holds = false,
+): TerminalTransport {
   let sequence = 0;
   const shells = new Map<string, Shell>();
   const push = (state: Shell, text: string) => {
@@ -76,7 +82,9 @@ function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): Ter
     },
     start: async (id, _agent, size) => {
       calls.push(`start:${shell.id}:${size.cols}x${size.rows}`);
+      sizes.push(`start:${size.cols}x${size.rows}`);
       if (refuse) throw new Error(refuse);
+      if (holds) await new Promise<never>(() => {});
       const state = shells.get(id);
       if (!state) throw new Error("This terminal is closed or belongs to another window.");
       const banner =
@@ -135,7 +143,9 @@ function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): Ter
         }
       }
     },
-    resize: async () => {},
+    resize: async (_id, size) => {
+      sizes.push(`resize:${size.cols}x${size.rows}`);
+    },
     close: async (id) => {
       calls.push("close");
       const state = shells.get(id);
@@ -203,10 +213,17 @@ export function runFixture(): WorktreeRunApi {
 
 /** The review Rust would give: this chat's folder (a worktree) and the two Windows shells. */
 export function terminalPanelFixture(
-  options: { readonly refuse?: string | null; readonly failReview?: string | null } = {},
+  options: {
+    readonly refuse?: string | null;
+    readonly failReview?: string | null;
+    /** The shell never comes up: the panel stays at "Starting PowerShell…". */
+    readonly holds?: boolean;
+  } = {},
 ): ProjectToolsApi {
   let review = 0;
-  Object.assign(window, { terminalPanelFixture: { calls: () => [...calls] } });
+  Object.assign(window, {
+    terminalPanelFixture: { calls: () => [...calls], sizes: () => [...sizes] },
+  });
   return {
     review: async () => {
       calls.push("review");
@@ -231,6 +248,7 @@ export function terminalPanelFixture(
       fixtureTransport(
         SHELLS.find((shell) => shell.id === id) ?? POWERSHELL,
         options.refuse ?? null,
+        options.holds,
       ),
   };
 }

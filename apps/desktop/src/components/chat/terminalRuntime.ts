@@ -79,7 +79,7 @@ function xtermRuntime(
   let wantsFocus = false;
 
   const open = async () => {
-    const modules = await loadXterm();
+    const modules = await loadXterm("shell");
     if (disposed) return;
     // xterm measures its cells as it opens; a tab that left the page meanwhile opens on its next
     // attach instead.

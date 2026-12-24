@@ -148,7 +148,7 @@ export class TerminalChatRuntime {
   }
 
   async #open(): Promise<void> {
-    const modules = await loadXterm();
+    const modules = await loadXterm("chat");
     if (this.#disposed) return;
     // xterm measures its cells as it opens: a view that left the page opens on its next attach.
     if (!this.host.isConnected) {

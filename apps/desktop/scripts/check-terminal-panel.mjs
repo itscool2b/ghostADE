@@ -5,7 +5,8 @@
  * It checks that nothing is reviewed or reserved until the person asks; that Ctrl+` opens the
  * panel with one reviewed shell in the chat's folder and focus in it, typing reaches that shell,
  * and Ctrl+` from inside the shell hides the panel without stopping it and returns focus to the
- * composer; that the header menu and the command palette offer the same toggle; that New terminal
+ * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, and
+ * that the line saying it starts takes no height from it; that the header menu and the command palette offer the same toggle; that New terminal
  * and the shell menu add numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
  * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
@@ -57,6 +58,11 @@ async function ready() {
 }
 
 const calls = (page) => page.evaluate(() => window.terminalPanelFixture.calls());
+/** Every size a shell was started with or told of, once a size still to come has had its time. */
+const sizes = async (page) => {
+  await page.waitForTimeout(250);
+  return page.evaluate(() => window.terminalPanelFixture.sizes());
+};
 const panel = (page) => page.getByTestId("terminal-panel");
 const tabs = (page) => page.getByRole("tab").and(page.getByTestId("terminal-panel-tab"));
 /** Waits for text on the shell's screen as the screen reader tree has it (the renderer may be a canvas). */
@@ -119,6 +125,11 @@ async function inspect(engine, launcher) {
       (await calls(page)).map((call) => call.replace(/:\d+x\d+$/, "")),
       ["review", "reserve", "start:power_shell"],
     );
+    // At the size it keeps: a shell told of a new one while it writes its first prompt writes that
+    // prompt again, which showed where the prompt is longer than a line.
+    const [first, ...told] = await sizes(page);
+    assert.match(first, /^start:\d+x\d+$/);
+    assert.deepEqual(told, [], `${engine}: started at ${first}, then told of another size`);
     assert.equal(await tabs(page).count(), 1);
     assert.equal(await tabs(page).first().getAttribute("aria-selected"), "true");
     await page
@@ -260,6 +271,38 @@ async function inspect(engine, launcher) {
       () => window.terminalPanelFixture.calls().filter((call) => call === "review").length === 2,
     );
     await audit(page, "refused", engine, scans);
+
+    // A shell on its way up: the line saying so lies on the empty terminal and moves nothing.
+    await page.goto(`${url}/?preview=terminal-panel&tabs=1&starting`);
+    const waits = page.locator(".terminal-panel-status[data-waits]");
+    await waits.getByText("Starting PowerShell…", { exact: true }).waitFor();
+    assert.equal(
+      (await waits.boundingBox()).y,
+      (await page.getByTestId("terminal-panel-view").boundingBox()).y,
+      `${engine}: the line pushes the terminal down`,
+    );
+    await audit(page, "starting", engine, scans);
+
+    // Ghost's code face comes late, as in a chat that has shown no code yet: the terminal waits for
+    // it, so its cells are the face's own and the first shell is as wide as the next.
+    const late = await context.newPage();
+    patience(late, 12000);
+    late.on("pageerror", (error) => errors.push(error.message));
+    let held = 0;
+    await late.route(/geist-mono/, async (route) => {
+      held++;
+      await new Promise((done) => setTimeout(done, 500));
+      await route.continue();
+    });
+    await late.goto(`${url}/?preview=terminal-panel&tabs=1`);
+    await shows(late, "sidebar-scan>");
+    await late.getByTestId("terminal-panel-new").click();
+    await tabs(late).nth(1).waitFor();
+    await late.waitForFunction(() => window.terminalPanelFixture.sizes().length > 1);
+    const [narrow, ...next] = await sizes(late);
+    assert.ok(held > 0, `${engine}: the face was not held back`);
+    assert.deepEqual(next, [narrow], `${engine}: measured before its face was there`);
+    await late.close();
 
     // After a restart the panel offers back what the chat had open, by shell and name, and
     // starts nothing until Resume; Not now forgets it. Output from then is not kept.

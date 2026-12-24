@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -100,8 +101,9 @@ export function TerminalPanel({
   const max = clampHeight(PANEL_HEIGHT_MAX, room - PANEL_ROOM_ABOVE);
   const height = clampHeight(panel.height, room - PANEL_ROOM_ABOVE);
 
-  // The panel never takes the room the transcript and the composer need.
-  useEffect(() => {
+  // The panel never takes the room the transcript and the composer need. Known before a terminal
+  // moves in and measures itself: its shell starts at the height the panel keeps.
+  useLayoutEffect(() => {
     const parent = section.current?.parentElement;
     if (!panel.open || !parent) return;
     const measure = () => {
@@ -147,6 +149,7 @@ export function TerminalPanel({
     return tab ? [tab] : [];
   });
   const status = active ? tabStatusLine(active) : null;
+  const waits = active?.status.state === "reviewing" || active?.status.state === "starting";
   const outcome =
     active?.status.state === "failed"
       ? "failed"
@@ -466,6 +469,7 @@ export function TerminalPanel({
             className="terminal-panel-status"
             role={outcome === "failed" ? "alert" : "status"}
             data-outcome={outcome}
+            data-waits={waits ? "" : undefined}
           >
             <span>{status}</span>
             {outcome === "failed" && !active.agent ? (

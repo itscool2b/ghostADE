@@ -269,6 +269,24 @@
   border-radius: var(--g-radius-pill);
 }
 
+/*
+ * A shell on its way up: the line lies on the empty terminal, after its caret, and takes no height
+ * from it. Above it, it did, and gave it back as the shell wrote its first prompt: a shell told of
+ * a new size then writes that prompt again. It comes only when the start takes long enough to
+ * wonder about.
+ */
+.terminal-panel-status[data-waits] {
+  position: relative;
+  z-index: 1;
+  height: var(--g-control);
+  margin-bottom: calc(-1 * var(--g-control));
+  padding-left: var(--g-space-24);
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ui-fade-in var(--g-dur-base) var(--g-ease) var(--g-dur-letter) both;
+}
+
 .terminal-panel-status > .g-button {
   margin-left: auto;
 }
