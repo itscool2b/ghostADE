@@ -67,6 +67,8 @@ Ghost had last been checked against Hermes 0.22.5. The watch's first run, on 0.2
 - **The gateway** runs as `python3 -m hermes_cli.main --profile default gateway run --quiet --idle-exit`, which Ghost's rule for sparing it still matches.
 - **Profiles work as documented**: `hermes profile create <name> --clone --no-alias` asks nothing, and `hermes -p <name> acp` starts.
 
+**Hermes 1.0.8** (stable, and on `main` since 19 December 2026) added one thing the watch can see: it can close a session (`sessionCapabilities.close`). Everything Ghost does with it comes out as it did on 0.23.5, step for step. Ghost ends a chat by ending its Hermes, so it has no use for the new call, and both contracts take it as it is. One recording of 1.0.8 stands beside the older ones.
+
 ## What Ghost knows about Hermes, and where
 
 Rule 2 is a direction, not yet the whole truth. These are the places that still hold a Hermes fact, each covered by the watch:
