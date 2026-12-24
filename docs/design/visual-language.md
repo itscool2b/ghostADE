@@ -13,7 +13,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 2. White is white and dark is near black. Nothing is grey to look soft.
 3. Ink speaks and ink acts: words, and the button that acts, are ink. The ghost's blue marks what is chosen, what is on, what is going on, and Send.
 4. One typeface, Timeless Sans. Code and machine text are Geist Mono.
-5. Everything is flat. No glow, no halo, no blur, no gradient, no texture. Depth is a hairline, a step of tone and, in light, a small shadow under what floats.
+5. Everything is flat. No glow, no halo, no blur, no texture, and no gradient but an edge that fades out what scrolls under it. Depth is a hairline, a step of tone and, in light, a small shadow under what floats.
 6. A heading stands alone. Nothing is ever written above it.
 7. What moves changes its place, its size or its opacity, takes the shared times and easings, and stands still where motion is not wanted.
 8. Every surface is made of the shared tokens and the shared parts, and is organised as [the Ghost standard](#the-ghost-standard) says.
@@ -103,7 +103,7 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 - In the app it lives on the start screen and New chat, at the foot of the sidebar (where it cheers when an agent finishes in a chat nobody is looking at), beside Settings and in About, in setup, the tour and What's new, on the page where an agent is connected, on the error screen, and at home in the drawings of empty pages.
 - Never in the message box, a transcript, a row, a control or a list. It is not a loader (that is the pixel loader) and not an agent.
 - It is decoration: the words beside it say what is so, and screen readers pass it by. The start screen, where it stands alone, is named "Ghost".
-- It flies along one shallow arc (`ghostFlight.ts`): a short way takes less time, and it looks where it is going.
+- It flies along one shallow arc (`ghostFlight.ts`): a short way takes less time, and it looks where it is going. One driver (`ghostFlier.ts`) stands it in a layer over the page and flies it to wherever it is wanted next.
 - `calm` is for one that is always in view: it only looks and blinks. `still` is the logo standing still.
 - All ghosts share one frame clock. They stop off screen and in a hidden window. Where the window is painted by the processor they only look and blink. Under reduced motion the ghost is the logo, and a trick is over the moment it is asked for.
 - `GhostLine` is the ghost as one line that draws itself, for an arrival.
@@ -138,7 +138,7 @@ The Ghost theme is white, near black and one blue. Values are in `tokens.css`; t
 
 ### Light and dark
 
-- **Light is white.** Window, panes and menus are `#ffffff`, and light is opaque in every theme: the window's tint is its own colour, so nothing of the desktop behind it shows and nothing is grainy. Panes are pure white in every theme but Bone and Gruvbox, which are cream because that is what they are. A cool hairline and 8px of space set panes apart. What floats casts one small shadow in a blue black. The scrim behind a dialog is a pale blue, never a grey veil.
+- **Light is white.** Window, panes and menus are `#ffffff`, and light is opaque in every theme: the window's tint is its own colour, so nothing of the desktop behind it shows and nothing is grainy. Panes are pure white in every theme but Bone and Gruvbox, which are cream because that is what they are. A cool hairline and 8px of space set panes apart. What floats casts one small shadow in a blue black. The scrim behind a dialog is the theme's own paper, so white stays white: never a grey veil.
 - **Dark keeps its glass.** The window's material (Acrylic or Mica on Windows, vibrancy or Liquid Glass on macOS) shows behind the sidebar under a tint of 60%. Panes are solid. Dark draws no shadows: tone and hairlines carry the depth.
 - System, Light and Dark are a choice of each profile, and System follows the computer as it changes. A new install opens in the Ghost theme and follows the system. The root, the native window, its title bar, menus, portals and terminals change together.
 
@@ -177,7 +177,7 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 
 ### The message box
 
-The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and a faint disc while there is nothing to send. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
+The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and the same blue, faint, while there is nothing to send. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
 
 - **At the left**: a plus that opens everything that can go into a message and turns to a cross while it is open, the access level by name, and the workflow (a bare icon while it runs, "Plan" when it plans).
 - **At the right**: the agent (its mark, its name, and a dot when it cannot answer yet), the account (its initial in a ring of its fullest usage window), the model with its chosen thinking level, the microphone, Send.
@@ -233,7 +233,7 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | --- | --- |
 | `.g-statement` | a page's title, or the line that opens a screen; never a label |
 | `.g-section`, `-head`, `-title`, `-note` | a heading, its one action at the right, one grey line |
-| `.g-card`, `-row`, `-open`, `-aside`, `-detail`, `-span` | one shape at 16px with hairlines between its rows, white with a hairline round it in light and a breath of ink in dark (`--g-card`, `--g-card-edge`); a row that opens is one button with a chevron that turns, and shows a short list of facts (`.g-facts`) and its actions by name (`.g-actions`) |
+| `.g-card`, `-row`, `-open`, `-aside`, `-detail`, `-span` | one shape at 16px with hairlines between its rows, white with a hairline round it in light and a breath of ink in dark (`--g-card`, `--g-shadow-card`); a row that opens is one button with a chevron that turns, and shows a short list of facts (`.g-facts`) and its actions by name (`.g-actions`) |
 | `.g-tile-mark` | the 36px tile that leads a row |
 | `.g-state` | a flat dot and a few words: green works, amber waits, red failed, grey is off or not yet |
 | `.g-chip` | a quiet pill of words beside a name |
@@ -341,12 +341,12 @@ What each surface is and the rules that make it. How a feature works is in its o
 ### The rules of the page
 
 - **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 24px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
-- **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. Nothing is black, and no picture is dark.
+- **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. Nothing is black, and no picture is dark. The one thing drawn with a sheen is the metal edge of the phone.
 - **Heavy headings.** Statements are solid ink at 650 (`--s-heavy`), tight, sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
 - **One window a part.** Every part fits a window of 1142 by 1272, and very nearly one of 1440 by 900.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
-- **One filled button in view**, an ink pill. The bar has the lockup, the links and Download.
+- **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view.
 - **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached. Targets are 44px. No motion takes the wheel.
 - **Not on it**: an eyebrow, a glow or a halo, a sky or clouds, a serif, a frame of lines round a section, a badge, a stock picture, a claim the app does not keep.
 
@@ -355,15 +355,15 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Part | What it is | After |
 | --- | --- | --- |
 | Opening | a two-line statement in the middle, one ink pill, the plans you bring, and the app's window rising out of a band of the ghost's blue and standing on the page below it; the ghost twirls, goes and pops up elsewhere round it | Aside |
-| Agents (`#agents`) | a sentence of ten names with their makers' marks, and one row of ten windows that slides to the one in turn | Venice |
-| Handoff (`#handoff`), Software Factory (`#factory`) | a heading, three short chapters and one stage beside them that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
-| The phone (`#remote`) | a whole phone in the middle of a field of cobalt with a few big flat shapes; it is the stage of its three chapters, and Allow once can be pressed | Venice |
-| Statement | one sentence that inks in as it is scrolled, with small pieces of the app in it and one word in blue | Attio Offsite |
+| Agents (`#agents`) | ten names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. Under them one row of ten windows slides to it | Venice |
+| Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
+| The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
+| Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last word is blue | Attio Offsite |
 | The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels, in chapters that can be chosen | |
 | The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a sentence, each with its own link | Aside |
 | Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
 | Questions (`#faq`) | plain rows with hairlines, what they are about at their left, one open at a time | Aside |
-| Close and footer (`#download`) | one panel of the ghost's blue to the end of the page: a crowd of ghosts on its horizon, a statement, one pill, the systems, then the footer's links | Jack & Jill, Aside |
+| Close and footer (`#download`) | one panel of the ghost's blue to the end of the page: a crowd of seven ghosts coming up over its horizon, a statement, one pill, every installer under one fold, then the footer on the same field | Jack & Jill, Aside |
 
 - **The ghost goes from part to part** (`home/Thread.tsx`): it twirls out where you were and pops up where you are, at a place each part keeps for it, never over words.
 - **Chapters** (`home/Chapters.tsx`): a group of radios whose words are all readable all the time, with a bar over the chosen one that fills in step with its scene. The next follows by itself until somebody picks one.

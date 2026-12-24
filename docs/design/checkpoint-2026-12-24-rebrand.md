@@ -26,3 +26,14 @@ How Ghost was rebuilt round its light blue ghost: what was asked for, what chang
 - **Pictures.** Every picture of the app was taken again, in light, saved without loss and at the density a screen needs. The film is cut from the running app and compared with it dot for dot.
 
 The Terms, the Privacy Policy and the verified notices were not touched.
+
+## Found on the way
+
+- **Escape in Annotate reached the agent.** After Annotate was pressed the keyboard was still in Ghost's own window, so Escape fell through to the chat and stopped the turn, and held down it force-stopped it. The page now has the keyboard while Annotate is on, a press takes one step back, and one place decides what may stop a turn (`lib/chat/turnEscape.ts`). The Game pane's pointing, its notes and an open asset had the same hole. A page that asks for Annotate by itself would have been given what was being typed in the chat; it is not, any more.
+- **Light on glass showed the dark page through itself.** Windows turned its material light as soon as the choice was saved, while the page was still opening over the old one, so what was left of the dark page washed out. On glass the window now waits until the page says it has turned.
+- **A black frame came first.** The app's page began in dark, whatever the profile wore. It has no ground of its own now until it knows its look, and the window's color, which the shell has already painted in the right theme, stands there.
+- **Six half-transparent pictures over one another.** The agents' windows faded through each other, and at the wrong moment all of them were visible at once. Nothing dense fades over anything dense now: the ten windows are one row that slides by a single transform.
+- **Pictures were wrong in ways nobody would look for.** At two pixels to a point a headless browser's WebGL draws a terminal's letters several times too large, and Windows' letter smoothing leaves colored edges that only suit one screen. The studio draws without WebGL and smooths in grey.
+- **A film can show what the app never did.** The shade under an open note was photographed into the page beneath it, and dark arcs stood in the corners of light pictures. So the script lays every part over the last as the page does and compares each moment with the whole window, dot for dot. A step that differs fails.
+- **An unknown token inside `clamp()` drops the whole declaration** without a word, and a button lost its margin that way. The style gate names a token nothing defines.
+- **What is chosen could not be as blue as wanted.** On the open chat's row the small grey words under the wash fall below 4.5:1 above 13% in Ghost's dark and 10% in the other themes, so there the wash stops, and the edge says the rest.
