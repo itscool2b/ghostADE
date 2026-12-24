@@ -357,6 +357,8 @@ class Setup {
     assert.deepEqual(await remoteCalls(), []);
     await linking.getByRole("button", { name: "Create link" }).click();
     await linking.getByRole("textbox", { name: "Lines for Hermes' config" }).waitFor();
+    // The picture under the dialog waits, so the line is seen to run once the dialog is gone.
+    assert.equal(await tiles('[data-group="bots"][data-state="joined"]'), 0);
     await linking.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: /^Hermes\s*Linked/ }).waitFor();
     assert.deepEqual(await remoteCalls(), ["enabled:true", "create-bot:Hermes"]);
@@ -647,6 +649,13 @@ class Setup {
     await small.getByRole("heading", { name: "Found 3 agents." }).waitFor();
     assert.equal(await sideways(), false, `${engine}: the agents' page scrolls sideways at 720`);
     await this.picture(small, "small-agents");
+    // The next page opens at its top, wherever the last one was left.
+    const down = () => small.evaluate(() => document.querySelector(".setup-shell").scrollTop);
+    await small.evaluate(() => document.querySelector(".setup-shell").scrollTo(0, 400));
+    assert.ok((await down()) > 0, `${engine}: the agents' page scrolls at 720x600`);
+    await small.evaluate(() => document.querySelector(".setup-next").click());
+    await small.getByRole("heading", { name: "Add a first project." }).waitFor();
+    assert.equal(await down(), 0, `${engine}: a page opens at its top`);
     await context.close();
   }
 

@@ -28,6 +28,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -165,6 +166,8 @@ export function Onboarding({
   const [expanded, setExpanded] = useState<Extra | null>(null);
   const [linking, setLinking] = useState<BotChoice | null>(null);
   const [links, setLinks] = useState<readonly string[]>([]);
+  /** Made in the dialog that is open. They join the page as it closes, where the line can be seen. */
+  const made = useRef<readonly string[]>([]);
   const agents = agentsState.agents ?? [];
   const saving = current(saved?.preferences.step);
   const step: Page = saving === "project" && extras ? "extras" : saving;
@@ -287,7 +290,9 @@ export function Onboarding({
   }, [completed, cinematic, reduced, onDone]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Moving to a different step must announce its heading.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // A page opens at its top, also in a window so small that the one before it was scrolled.
+    if (shell.current) shell.current.scrollTop = 0;
     // The clone form opens on its address field instead.
     if (!cinematic && !cloning) heading.current?.focus({ preventScroll: true });
   }, [step, cinematic, cloning]);
@@ -1003,10 +1008,15 @@ export function Onboarding({
             // Remote access turns on when the link is made, as in Settings.
             if (!(await remote.status()).enabled) await remote.setEnabled(true);
             const link = await remote.createBot(name, rights);
-            setLinks((names) => [...names, link.name]);
+            made.current = [...made.current, link.name];
             return link;
           }}
-          onClose={() => setLinking(null)}
+          onClose={() => {
+            const names = made.current;
+            made.current = [];
+            setLinking(null);
+            if (names.length > 0) setLinks((before) => [...before, ...names]);
+          }}
         />
       ) : null}
       {drawing ? (
