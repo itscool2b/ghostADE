@@ -36,7 +36,9 @@ struct ProjectsView: View {
                         .listRowSeparator(.hidden)
                 }
             } else {
-                ForEach(0..<4, id: \.self) { _ in SkeletonRow() }.listRowBackground(Color.clear)
+                ForEach(0..<4, id: \.self) { _ in SkeletonRow() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)

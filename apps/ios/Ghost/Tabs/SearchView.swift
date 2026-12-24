@@ -47,6 +47,7 @@ struct SearchView: View {
                     GroupTitle(title: "Recent")
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparatorTint(style.line)
             }
             ForEach(model.computers) { computer in
                 let local = matches(computer)
@@ -79,6 +80,7 @@ struct SearchView: View {
                         if model.computers.count > 1 { GroupTitle(title: computer.hostName) }
                     }
                     .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(style.line)
                 }
             }
         }

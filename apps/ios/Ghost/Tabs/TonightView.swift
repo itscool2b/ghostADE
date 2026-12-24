@@ -66,6 +66,7 @@ struct TonightView: View {
                         GroupTitle(title: "Queued", count: snapshot?.queued.isEmpty == false ? snapshot?.queued.count : nil)
                     }
                     .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(style.line)
                     if let tasks = snapshot?.tasks, !tasks.isEmpty {
                         Section {
                             ForEach(tasks) { task in
@@ -90,6 +91,7 @@ struct TonightView: View {
                             GroupTitle(title: "Handed over", count: tasks.count)
                         }
                         .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(style.line)
                     }
                     if let failure {
                         Text(failure).ghostFont(.meta).foregroundStyle(style.red).listRowBackground(Color.clear)
