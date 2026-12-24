@@ -1,7 +1,7 @@
 // The scenes of the home page: the parts told in chapters (app/home/Chapters.tsx), and the scenes
 // that stand by themselves. Checked in a page that browser.mjs has opened.
 import assert from "node:assert/strict";
-import { bring, eventually, PATIENT, REST, until } from "./page.mjs";
+import { bring, eventually, PATIENT, REST, toTop, until } from "./page.mjs";
 
 /** The parts told in chapters: each chapter by its name, and what is there only at its scene's end. */
 const TOLD = {
@@ -269,6 +269,26 @@ const TRUST = [
   ["#trust .scene.relay", '.relay-between .belt[data-at="4"]'],
 ];
 const replayOf = (scene) => `${scene} + .replay`;
+
+/**
+ * The app's window in the opening plays its task once, from the question to the answer, and then
+ * offers to begin again; a key that takes it up keeps its place.
+ */
+export async function windowPlays(page) {
+  await toTop(page);
+  const beat = () =>
+    page.evaluate(() => Number(document.querySelector(".hero .app[data-started]")?.dataset.beat));
+  await eventually(page, async () => (await beat()) >= 1, "the opening's window begins");
+  await page.locator(".app-stage > .replay[data-on]").waitFor({ timeout: 3 * PATIENT });
+  const end = await beat();
+  assert.ok(await page.locator(".app-chat[data-open] .app-when").isVisible(), "a chat is open");
+  const replay = page.locator(".app-stage > .replay");
+  await replay.press("Enter");
+  await eventually(page, async () => (await beat()) < end, "it begins again");
+  await page.waitForTimeout(REST);
+  assert.ok(await replay.evaluate((el) => document.activeElement === el), "the keyboard stays");
+  await replay.evaluate((el) => el.blur());
+}
 
 /** The three sheets play once by themselves when they come on screen, one after another. */
 export async function trustPlays(page) {

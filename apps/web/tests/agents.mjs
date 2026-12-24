@@ -2,7 +2,7 @@
 // in turn, and the row of windows that brings its picture to the middle. Checked in a page that
 // browser.mjs has opened.
 import assert from "node:assert/strict";
-import { bring, decoded, settled, until } from "./page.mjs";
+import { bring, decoded, REST, settled, until } from "./page.mjs";
 
 export const AGENTS = [
   "claude-code",
@@ -230,6 +230,10 @@ export async function agentsChosen(page) {
   await radio(page, "codex").press("ArrowLeft");
   await roster(page, "claude-code");
   await nameOf(page, "hermes").click();
+  await roster(page, "hermes");
+  // A press keeps it, whatever name the pointer goes over next.
+  await nameOf(page, "pi").hover();
+  await page.waitForTimeout(REST);
   await roster(page, "hermes");
   await page.mouse.move(0, 0);
 }

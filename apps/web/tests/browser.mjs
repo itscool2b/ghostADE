@@ -27,6 +27,16 @@ import {
   heroVisits,
   questionsRead,
 } from "./ghost.mjs";
+import {
+  cardsLevel,
+  closeWhole,
+  facesFetched,
+  fieldsBlue,
+  ghostsBoxed,
+  linesHold,
+  partsFit,
+  typeHolds,
+} from "./look.mjs";
 import { bring, changes, eventually, hide, PATIENT, REST, settled, toTop, until } from "./page.mjs";
 import {
   downloadLives,
@@ -49,6 +59,7 @@ import {
   libraryRests,
   scenesRest,
   trustPlays,
+  windowPlays,
 } from "./stories.mjs";
 
 /** The site is white under both system appearances. Only the phone's page turns dark with a system. */
@@ -591,6 +602,24 @@ async function still({ open, base, name }) {
   await toTop(page);
   await settled(page);
   await audit(page, "the home page");
+  // How it looks, in the window the owner looks at it in, in a laptop's and in the lowest.
+  await typeHolds(page);
+  await fieldsBlue(page);
+  await ghostsBoxed(page);
+  await facesFetched(page, "the home page");
+  for (const [width, height, windows] of [
+    [1142, 1272, 1],
+    [1440, 900, 1.34],
+    [1280, 720, 1.6],
+  ]) {
+    await resize(page, width, height);
+    await partsFit(page, windows);
+    await cardsLevel(page);
+    await linesHold(page);
+    await closeWhole(page);
+  }
+  await resize(page, 1440, 1000);
+  await toTop(page);
   // This Windows WebKit harness does not expose OS full-keyboard-access settings.
   // Chromium verifies Tab order; WebKit verifies the same link's explicit focus and activation.
   if (name === "webkit") await page.getByRole("link", { name: "Skip to content" }).focus();
@@ -667,6 +696,7 @@ async function phone({ open, base, name }) {
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
+    deviceScaleFactor: 3,
     reducedMotion: "reduce",
     colorScheme: "dark",
   });
@@ -695,7 +725,14 @@ async function phone({ open, base, name }) {
   await ghostsRest(page, await (await page.request.get(base)).text());
   await travel(page);
   await toTop(page);
-  await page.screenshot({ path: join(artifacts, `${name}-phone.png`), fullPage: true });
+  await page.screenshot({
+    path: join(artifacts, `${name}-phone.png`),
+    fullPage: true,
+    scale: "css",
+  });
+  await typeHolds(page);
+  await fieldsBlue(page);
+  await linesHold(page);
   await chooseSecond(page, ".faq-item");
   await page.evaluate(() => document.activeElement?.blur());
   assert.equal(await page.locator(".nav-cta").isVisible(), false);
@@ -766,6 +803,7 @@ async function phone({ open, base, name }) {
     "each line of the statement keeps to itself",
   );
   await roster(page);
+  await linesHold(page);
   await travel(page);
   await settled(page);
   await audit(page, "the home page at 320px");
@@ -1069,14 +1107,32 @@ async function stories({ open, base }) {
   assert.deepEqual([...one.failures, ...other.failures], []);
 }
 
+/**
+ * The film, while two other readers wait for theirs: one watches the opening's window, and one has a
+ * screen of twice the dots, on which every picture of the app is sharp all the same.
+ */
 async function film({ open, base }) {
-  const { page, failures } = await open({
-    viewport: { width: 1440, height: 900 },
-    reducedMotion: "no-preference",
-  });
-  await comeAlive(page, base);
-  await filmPlays(page);
-  assert.deepEqual(failures, []);
+  const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
+  const one = await open(wide);
+  const other = await open(wide);
+  const fine = await open({ ...wide, deviceScaleFactor: 2, reducedMotion: "reduce" });
+  await Promise.all([
+    (async () => {
+      await comeAlive(one.page, base);
+      await filmPlays(one.page);
+    })(),
+    (async () => {
+      await comeAlive(other.page, base);
+      await windowPlays(other.page);
+    })(),
+    (async () => {
+      await fine.page.goto(base);
+      await ready(fine.page);
+      await agentsShown(fine.page);
+      await filmStands(fine.page);
+    })(),
+  ]);
+  assert.deepEqual([...one.failures, ...other.failures, ...fine.failures], []);
 }
 
 /**
@@ -1097,8 +1153,17 @@ async function sizes({ open, base, name }) {
     await bring(page, "#agents .reel");
     await roster(page);
     assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
-    for (const heading of ["#handoff-title", "#remote-title", "#faq-title", "#close-title"])
-      await headingClear(page, heading);
+    for (const part of [
+      "agents",
+      "handoff",
+      "factory",
+      "remote",
+      "features",
+      "trust",
+      "faq",
+      "close",
+    ])
+      await headingClear(page, `#${part}-title`);
     await filmFits(page, `at ${width}px`);
   }
   await resize(page, 390, 844);

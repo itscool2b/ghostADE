@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { bring, changes, eventually, hide, PATIENT, REST, redrawn, toTop, until } from "./page.mjs";
 
 /** The parts of the home page, in their order. Each has one place for a ghost. */
-const PARTS = [
+export const PARTS = [
   "#top",
   "#agents",
   "#handoff",
