@@ -8,7 +8,7 @@
  * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
  * `&full` fills every chat with a long conversation, so there are words all round the controls;
  * `&run` gives every chat a worktree with a saved command, so the header has its Run button;
- * `&late` answers about drafts and reading aloud as late as the app does (late.ts).
+ * `&late` answers about drafts, models and reading aloud as late as the app does (late.ts).
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
@@ -39,6 +39,7 @@ import {
   FakeTransport,
   historyPage,
   items,
+  lists,
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
@@ -58,7 +59,7 @@ import { FixtureBrowser } from "./browserPreview";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
-import { late } from "./late";
+import { LATE, late } from "./late";
 import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
@@ -295,6 +296,28 @@ let browser: FixtureBrowser | null = null;
 let mobile: FakeMobile | null = null;
 let game: FakeGame | null = null;
 
+/** What a chat's agent offers with `&late`: the pickers say it from the chat's first frame. */
+const offered = async () =>
+  lists(1, {
+    options: (
+      [
+        ["model", "Model", "sonnet", "Sonnet 5.6"],
+        ["effort", "Thinking", "high", "High"],
+      ] as const
+    ).map(([id, name, value, label]) => ({
+      id,
+      name,
+      category: id,
+      description: null,
+      pending: null,
+      kind: {
+        type: "select",
+        current: value,
+        choices: [{ value, name: label, description: null, group: null }],
+      },
+    })),
+  });
+
 /** The fixture's window, on its own and after setup (firstRunPreview.tsx). */
 export function TourWindow() {
   const [fixture] = useState(() => {
@@ -333,6 +356,7 @@ export function TourWindow() {
           return unavailable();
         },
         chatCreate: unavailable,
+        ...(LATE ? { lists: late({ offered }).offered } : {}),
         start: async () => {
           acts.started += 1;
         },

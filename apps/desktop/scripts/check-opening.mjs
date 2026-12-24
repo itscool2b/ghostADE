@@ -53,8 +53,9 @@ async function ready() {
 /**
  * The first chat a window opens has everything it holds in the first frame that draws it: the app
  * knows by then whether answers can be read aloud, and a saved draft that opens as fast as they do
- * is not said to be opening. Both used to come a moment later and push what was there aside. Asked
- * before every frame, with answers as late as the app's (src/dev/late.ts).
+ * is not said to be opening. Its pickers name the model from the start. All of them used to come a
+ * moment later and push what was there aside. Asked before every frame, with answers as late as the
+ * app's (src/dev/late.ts).
  */
 async function firstChatIsWhole(page, what) {
   const open = async (late, ms) => {
@@ -78,6 +79,12 @@ async function firstChatIsWhole(page, what) {
                   .map((one) => `${one.getAttribute("aria-label")} ${one.offsetLeft}`)
                   .join(", "),
                 box: box.offsetHeight,
+                pickers: [...document.querySelectorAll(".chat-pickers > *, .chat-pickers-end > *")]
+                  .map(
+                    (one) =>
+                      `${one.textContent.trim().slice(0, 40)} ${one.getBoundingClientRect().left}`,
+                  )
+                  .join(", "),
                 says: document.querySelector(".composer-context-pending")?.textContent ?? "",
               });
             }
@@ -93,6 +100,7 @@ async function firstChatIsWhole(page, what) {
   };
   const frames = await open("", 400);
   assert.match(frames[0].actions, /Read aloud/, what("the first frame of a chat has the speaker"));
+  assert.match(frames[0].pickers, /·/, what("the first frame of a chat has the model's level"));
   for (const frame of frames) {
     const { after, ...held } = frame;
     const { after: _, ...first } = frames[0];
