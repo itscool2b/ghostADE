@@ -1,7 +1,7 @@
 import { Keycap, PixelLoader } from "@ghost/ui/graphite";
-import { ArrowUpRight, Check, FolderOpen, GitBranch } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, FolderOpen, GitBranch } from "lucide-react";
 import {
-  Children,
+  type CSSProperties,
   type ReactNode,
   useEffect,
   useId,
@@ -37,7 +37,7 @@ export function useClone(api: CloneApi, draft?: CloneDraft) {
   return { controller, view };
 }
 
-/** The two-tone heading for the clone form in setup, following the clone. */
+/** What setup's page says over the clone, following it: its heading and the line under that. */
 export function cloneHeading(view: CloneView): [string, string] {
   const repository = view.record?.repository ?? view.check?.repository ?? "the repository";
   switch (view.phase) {
@@ -55,7 +55,7 @@ export function cloneHeading(view: CloneView): [string, string] {
 const GIT_DOWNLOAD = "https://git-scm.com/downloads";
 
 /**
- * The clone itself, in setup's column or in a dialog: the address, where it goes, the exact
+ * The clone itself, as a page of setup or in a dialog: the address, where it goes, the exact
  * command, then Git's progress, and a failure with Git's own last words. The one primary is Clone
  * (Enter); nothing runs before it.
  */
@@ -64,6 +64,7 @@ export function CloneBody({
   view,
   pickParent,
   layout,
+  head,
   onBack,
   onCloned,
   fixedRemote = false,
@@ -71,7 +72,10 @@ export function CloneBody({
   readonly controller: CloneController;
   readonly view: CloneView;
   readonly pickParent: () => Promise<string | null>;
+  /** `inline` fills setup's panel: what it says scrolls and its actions stand at the foot. */
   readonly layout: "inline" | "dialog";
+  /** The heading of setup's page, which scrolls with the form. */
+  readonly head?: ReactNode;
   /** Leaves the form: Back in setup, Cancel in a dialog. */
   readonly onBack: () => void;
   /** Called once when Git finishes, with the new folder. */
@@ -121,15 +125,26 @@ export function CloneBody({
       .finally(() => setPicking(false));
   };
   const dialog = layout === "dialog";
-  const leave = (
-    <button
-      type="button"
-      className={dialog ? "g-button" : "g-button g-button-ghost g-button-36 clone-back"}
-      onClick={onBack}
-    >
-      {dialog ? "Cancel" : "Back"}
-    </button>
-  );
+  const primary = dialog
+    ? "g-button g-button-primary"
+    : "g-button g-button-primary g-button-36 setup-next";
+  // What it says and, under it, what can be done: at a dialog's end, or at the foot of setup's page
+  // as on every other step, the way back on the left and the one filled button on the right.
+  const laidOut = (said: ReactNode, actions?: ReactNode) =>
+    dialog ? (
+      <>
+        {said}
+        <div className="g-dialog-actions">{actions}</div>
+      </>
+    ) : (
+      <>
+        <div className="setup-content setup-scroll">
+          {head}
+          <div className="clone-parts">{said}</div>
+        </div>
+        <div className="setup-actions setup-navigation">{actions}</div>
+      </>
+    );
 
   if (view.phase === "running" && record) {
     const { stage, detail } = progressLine(record);
@@ -142,29 +157,30 @@ export function CloneBody({
         className="clone-running"
         aria-label={`Cloning ${record.repository}`}
       >
-        <div className="clone-progress">
-          <div className="clone-status" role="status">
-            <PixelLoader size={16} tempo="tool" />
-            <span className="clone-stage">{stopping ? record.detail : stage}</span>
-            <span className="clone-percent">{percent}%</span>
-          </div>
-          <div
-            className="clone-bar"
-            role="progressbar"
-            aria-label="Clone progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-          >
-            <span style={{ transform: `scaleX(${percent / 100})` }} />
-          </div>
-          <p className="clone-meta">
-            {detail ? <span>{detail} received</span> : null}
-            <span className="setup-path">{record.destination}</span>
-          </p>
-        </div>
-        {review ? <CommandWell command={review.command} dim /> : null}
-        <Actions dialog={dialog}>
+        {laidOut(
+          <>
+            <div className="clone-progress">
+              <div className="clone-status" role="status">
+                <PixelLoader size={16} tempo="tool" />
+                <span className="clone-stage">{stopping ? record.detail : stage}</span>
+                <span className="clone-percent">{percent}%</span>
+              </div>
+              <div
+                className="g-meter"
+                role="progressbar"
+                aria-label="Clone progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+                style={{ "--g-meter": percent / 100 } as CSSProperties}
+              />
+              <p className="clone-meta">
+                {detail ? <span>{detail} received</span> : null}
+                <span className="setup-path">{record.destination}</span>
+              </p>
+            </div>
+            {review ? <CommandWell command={review.command} dim /> : null}
+          </>,
           <button
             type="button"
             className={dialog ? "g-button" : "g-button g-button-36"}
@@ -175,8 +191,8 @@ export function CloneBody({
             <span className="setup-enter" aria-hidden="true">
               <Keycap>Esc</Keycap>
             </span>
-          </button>
-        </Actions>
+          </button>,
+        )}
       </section>
     );
   }
@@ -184,45 +200,50 @@ export function CloneBody({
   if (view.phase === "failed") {
     return (
       <section ref={status} tabIndex={-1} className="clone-failed" aria-label="Clone stopped">
-        <Notice tone="danger" role="alert">
-          <p>{record?.detail ?? view.error}</p>
-          {record?.output.length ? (
-            <pre className="clone-output">{record.output.join("\n")}</pre>
-          ) : null}
-        </Notice>
-        {review ? <CommandWell command={review.command} dim /> : null}
-        <Actions dialog={dialog}>
-          <button
-            type="button"
-            className={dialog ? "g-button" : "g-button g-button-ghost g-button-36 clone-back"}
-            onClick={() => controller.back()}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className={
-              dialog ? "g-button g-button-primary" : "g-button g-button-primary g-button-36"
-            }
-            onClick={() => controller.retry()}
-          >
-            Try again
-            <span className="setup-enter" aria-hidden="true">
-              <Keycap>↵</Keycap>
-            </span>
-          </button>
-        </Actions>
+        {laidOut(
+          <>
+            <Notice tone="danger" role="alert">
+              <p>{record?.detail ?? view.error}</p>
+              {record?.output.length ? (
+                <pre className="clone-output">{record.output.join("\n")}</pre>
+              ) : null}
+            </Notice>
+            {review ? <CommandWell command={review.command} dim /> : null}
+          </>,
+          <>
+            <button
+              type="button"
+              className={dialog ? "g-button" : "g-button g-button-ghost"}
+              onClick={() => controller.back()}
+            >
+              {dialog ? (
+                "Edit"
+              ) : (
+                <>
+                  <ArrowLeft size={14} aria-hidden="true" /> Edit
+                </>
+              )}
+            </button>
+            <button type="button" className={primary} onClick={() => controller.retry()}>
+              Try again
+              <span className="setup-enter" aria-hidden="true">
+                <Keycap>↵</Keycap>
+              </span>
+            </button>
+          </>,
+        )}
       </section>
     );
   }
 
   if (view.phase === "done" && record) {
-    return (
+    const done = (
       <p role="status" className="setup-project-saved">
         <Check size={14} aria-hidden="true" /> Cloned {record.repository} into{" "}
         <span className="setup-path">{record.destination}</span>
       </p>
     );
+    return dialog ? done : laidOut(done);
   }
 
   const remoteProblem = controller.problem("remote");
@@ -250,114 +271,126 @@ export function CloneBody({
         }
       }}
     >
-      {view.notice ? (
-        <Notice role="status">
-          <p>{view.notice}</p>
-        </Notice>
-      ) : null}
-      <CloneRecoveryNotices controller={controller} view={view} fixedRemote={fixedRemote} />
-      <div className="setup-field">
-        <label htmlFor={`${ids}-remote`}>Repository</label>
-        <input
-          id={`${ids}-remote`}
-          className="g-input clone-remote"
-          value={view.remote}
-          placeholder="https://github.com/owner/repository"
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="off"
-          // Setup and the dialogs open on this field: pasting the address is the first step.
-          // biome-ignore lint/a11y/noAutofocus: The form opens on the person's request.
-          autoFocus={!fixedRemote}
-          data-autofocus={fixedRemote ? undefined : true}
-          readOnly={fixedRemote}
-          maxLength={2048}
-          aria-invalid={remoteProblem ? true : undefined}
-          aria-describedby={remoteProblem ? `${ids}-remote-problem` : undefined}
-          onChange={(event) => controller.setRemote(event.currentTarget.value)}
-        />
-        {remoteProblem ? (
-          <p id={`${ids}-remote-problem`} className="ui-error clone-problem">
-            {remoteProblem}
-          </p>
-        ) : null}
-      </div>
-      <fieldset className="setup-field clone-fieldset">
-        <legend>Clone into</legend>
-        <div className="clone-place">
+      {laidOut(
+        <>
+          {view.notice ? (
+            <Notice role="status">
+              <p>{view.notice}</p>
+            </Notice>
+          ) : null}
+          <CloneRecoveryNotices controller={controller} view={view} fixedRemote={fixedRemote} />
+          <div className="setup-field">
+            <label htmlFor={`${ids}-remote`}>Repository</label>
+            <input
+              id={`${ids}-remote`}
+              className="g-input clone-remote"
+              value={view.remote}
+              placeholder="https://github.com/owner/repository"
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              // Setup and the dialogs open on this field: pasting the address is the first step.
+              // biome-ignore lint/a11y/noAutofocus: The form opens on the person's request.
+              autoFocus={!fixedRemote}
+              data-autofocus={fixedRemote ? undefined : true}
+              readOnly={fixedRemote}
+              maxLength={2048}
+              aria-invalid={remoteProblem ? true : undefined}
+              aria-describedby={remoteProblem ? `${ids}-remote-problem` : undefined}
+              onChange={(event) => controller.setRemote(event.currentTarget.value)}
+            />
+            {remoteProblem ? (
+              <p id={`${ids}-remote-problem`} className="ui-error clone-problem">
+                {remoteProblem}
+              </p>
+            ) : null}
+          </div>
+          <fieldset className="setup-field clone-fieldset">
+            <legend>Clone into</legend>
+            <div className="clone-place">
+              <button
+                type="button"
+                className="clone-parent"
+                disabled={picking}
+                title={view.parent ?? undefined}
+                aria-label={view.parent ? `Folder ${view.parent}, change` : "Choose a folder"}
+                aria-invalid={parentProblem ? true : undefined}
+                aria-describedby={awaitingParent ? `${ids}-place-hint` : undefined}
+                onClick={choose}
+              >
+                <FolderOpen size={16} aria-hidden="true" />
+                <span>{view.parent ? folderName(view.parent) : "Choose a folder"}</span>
+              </button>
+              <span className="clone-separator" aria-hidden="true">
+                {separator}
+              </span>
+              <input
+                className="g-input clone-name"
+                aria-label="Folder name"
+                value={view.name}
+                placeholder={view.check?.name ?? "folder"}
+                spellCheck={false}
+                autoComplete="off"
+                maxLength={100}
+                aria-invalid={controller.problem("name") ? true : undefined}
+                aria-describedby={placeProblem ? `${ids}-place-problem` : undefined}
+                onChange={(event) => controller.setName(event.currentTarget.value)}
+              />
+            </div>
+            {placeProblem ? (
+              <p id={`${ids}-place-problem`} className="ui-error clone-problem">
+                {placeProblem}
+              </p>
+            ) : awaitingParent ? (
+              <p id={`${ids}-place-hint`} className="clone-hint">
+                {controller.problem("parent")}
+              </p>
+            ) : null}
+          </fieldset>
+          {review ? (
+            <div className="clone-review">
+              <CommandWell command={review.command} />
+              <p className="setup-footnote">
+                Runs <span className="setup-path">{review.program}</span> with your own Git settings
+                and sign-in. Cancel removes the unfinished folder.
+              </p>
+            </div>
+          ) : gitProblem ? (
+            <p className="ui-error clone-problem clone-git">
+              {gitProblem}{" "}
+              <a href={GIT_DOWNLOAD} target="_blank" rel="noreferrer">
+                Get Git <ArrowUpRight size={12} aria-hidden="true" />
+              </a>
+            </p>
+          ) : null}
+          {view.error ? (
+            <p role="alert" className="ui-error setup-alert">
+              {view.error}
+            </p>
+          ) : null}
+        </>,
+        <>
           <button
             type="button"
-            className="clone-parent"
-            disabled={picking}
-            title={view.parent ?? undefined}
-            aria-label={view.parent ? `Folder ${view.parent}, change` : "Choose a folder"}
-            aria-invalid={parentProblem ? true : undefined}
-            aria-describedby={awaitingParent ? `${ids}-place-hint` : undefined}
-            onClick={choose}
+            className={dialog ? "g-button" : "g-button g-button-ghost"}
+            onClick={onBack}
           >
-            <FolderOpen size={16} aria-hidden="true" />
-            <span>{view.parent ? folderName(view.parent) : "Choose a folder"}</span>
+            {dialog ? (
+              "Cancel"
+            ) : (
+              <>
+                <ArrowLeft size={14} aria-hidden="true" /> Back
+              </>
+            )}
           </button>
-          <span className="clone-separator" aria-hidden="true">
-            {separator}
-          </span>
-          <input
-            className="g-input clone-name"
-            aria-label="Folder name"
-            value={view.name}
-            placeholder={view.check?.name ?? "folder"}
-            spellCheck={false}
-            autoComplete="off"
-            maxLength={100}
-            aria-invalid={controller.problem("name") ? true : undefined}
-            aria-describedby={placeProblem ? `${ids}-place-problem` : undefined}
-            onChange={(event) => controller.setName(event.currentTarget.value)}
-          />
-        </div>
-        {placeProblem ? (
-          <p id={`${ids}-place-problem`} className="ui-error clone-problem">
-            {placeProblem}
-          </p>
-        ) : awaitingParent ? (
-          <p id={`${ids}-place-hint`} className="clone-hint">
-            {controller.problem("parent")}
-          </p>
-        ) : null}
-      </fieldset>
-      {review ? (
-        <div className="clone-review">
-          <CommandWell command={review.command} />
-          <p className="setup-footnote">
-            Runs <span className="setup-path">{review.program}</span> with your own Git settings and
-            sign-in. Cancel removes the unfinished folder.
-          </p>
-        </div>
-      ) : gitProblem ? (
-        <p className="ui-error clone-problem clone-git">
-          {gitProblem}{" "}
-          <a href={GIT_DOWNLOAD} target="_blank" rel="noreferrer">
-            Get Git <ArrowUpRight size={12} aria-hidden="true" />
-          </a>
-        </p>
-      ) : null}
-      {view.error ? (
-        <p role="alert" className="ui-error setup-alert">
-          {view.error}
-        </p>
-      ) : null}
-      <Actions dialog={dialog}>
-        {leave}
-        <button
-          type="submit"
-          className={dialog ? "g-button g-button-primary" : "g-button g-button-primary g-button-36"}
-          disabled={!controller.canStart}
-        >
-          {view.starting ? "Starting…" : "Clone"}
-          <span className="setup-enter" aria-hidden="true">
-            <Keycap>↵</Keycap>
-          </span>
-        </button>
-      </Actions>
+          <button type="submit" className={primary} disabled={!controller.canStart}>
+            {view.starting ? "Starting…" : "Clone"}
+            <span className="setup-enter" aria-hidden="true">
+              <Keycap>↵</Keycap>
+            </span>
+          </button>
+        </>,
+      )}
     </form>
   );
 }
@@ -436,18 +469,6 @@ function CloneRecoveryNotices({
         </section>
       ) : null}
     </>
-  );
-}
-
-/**
- * A dialog's actions sit right with the primary last (4.6); setup's sit at the column's edge with
- * the primary first, as every setup step's one pill does.
- */
-function Actions({ dialog, children }: { dialog: boolean; children: ReactNode }) {
-  return dialog ? (
-    <div className="g-dialog-actions">{children}</div>
-  ) : (
-    <div className="setup-actions">{Children.toArray(children).reverse()}</div>
   );
 }
 

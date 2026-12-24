@@ -275,9 +275,9 @@
 /* ------------------------------------------------------------------------ clone */
 
 /*
- * Clone a repository, in setup's column or a dialog (X Money's one question per screen): the
- * address, where it goes (Vercel's scope and name, joined like a path), the exact command in a
- * well, then Git's progress over a 2px bar, or the failure with Git's own last lines.
+ * Clone a repository, as a page of setup or in a dialog: the address, where it goes (the folder and
+ * the name, joined like a path), the exact command in a well, then Git's progress on the shared
+ * meter, or the failure with Git's own last lines.
  */
 .clone-form,
 .clone-running,
@@ -290,6 +290,13 @@
 
 .setup-clone-dialog :is(.clone-form, .clone-running, .clone-failed) {
   gap: var(--g-space-16);
+}
+
+/* On setup's page: what it says, one part under another, over the actions at the foot. */
+.clone-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--g-space-20);
 }
 
 .clone-running:focus,
@@ -441,7 +448,7 @@
   color: var(--g-fg-3);
 }
 
-/* Progress: Git's stage and the whole clone's figure, then a 2px bar that only scales. */
+/* Progress: Git's stage and the whole clone's figure, over the shared meter (graphite.css). */
 .clone-progress {
   display: flex;
   flex-direction: column;
@@ -474,24 +481,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A 2px track in a 4px box, so what follows stays on the grid. */
-.clone-bar {
-  box-sizing: border-box;
-  height: 4px;
-  padding: 1px 0;
-  overflow: hidden;
-  background-color: var(--g-line-strong);
-  background-clip: content-box;
-}
-
-.clone-bar > span {
-  display: block;
-  height: 100%;
-  background-color: var(--g-fg-1);
-  transform-origin: left center;
-  transition: transform var(--g-dur-base) var(--g-ease-out);
-}
-
 .clone-meta {
   display: flex;
   flex-wrap: wrap;
@@ -514,15 +503,6 @@
   font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* In setup the actions follow the form's own gap: Clone at the column's edge, then Back. */
-:is(.clone-form, .clone-running, .clone-failed) > .setup-actions {
-  margin-top: var(--g-space-12);
-}
-
-.clone-back {
-  color: var(--g-fg-2);
 }
 
 /* ------------------------------------------------------- reviewed installation */

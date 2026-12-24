@@ -905,10 +905,12 @@ export function AgentRow({
     );
   }
   // Setup's roster: the row keeps its one action in reach (Install or Sign in without opening
-  // it) and opens under itself, its other actions in its details.
+  // it) and opens under itself, its other actions in its details. The hint names the agent's tile
+  // in setup's picture, which comes forward while its row is under the pointer.
   return (
     <li
       className="agent-row g-enter"
+      data-hint={`agent-${agent.id}`}
       data-phase={phase}
       data-open={open || undefined}
       style={style}

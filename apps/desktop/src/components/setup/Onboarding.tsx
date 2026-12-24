@@ -146,6 +146,8 @@ export function Onboarding({
   const [existing, setExisting] = useState<readonly ProjectSummary[]>([]);
   // The project step's clone, in place of the folder choice until it is added or left.
   const [cloning, setCloning] = useState(clone?.draft !== undefined);
+  // Back out of it: the project page comes from the side it left to.
+  const [uncloned, setUncloned] = useState(false);
   // The repository Git is copying, for the picture.
   const [copying, setCopying] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -458,6 +460,7 @@ export function Onboarding({
       if (saves(page) !== saving) await apply({ type: "visit", step: saves(page) });
       setExtras(page === "extras");
       setExpanded(null);
+      setUncloned(false);
     });
   const advance = () => {
     const next = STEPS[index + 1]?.id;
@@ -600,7 +603,7 @@ export function Onboarding({
       )}
     </button>
   );
-  const travels = back ? "back" : "forward";
+  const travels = back || (uncloned && step === "project") ? "back" : "forward";
 
   return (
     <main
@@ -698,22 +701,18 @@ export function Onboarding({
         <section className="setup-column" aria-label="Set up Ghost">
           <div className="setup-panel">
             {step === "project" && cloning ? (
-              <div
-                ref={content}
-                className="setup-content setup-scroll"
-                key="clone"
-                data-travel="forward"
-              >
-                <ProjectClone
-                  heading={heading}
-                  api={clone?.api ?? cloneApi}
-                  draft={clone?.draft}
-                  pickParent={() => transport.pickFolder()}
-                  onBack={() => setCloning(false)}
-                  onCloned={cloned}
-                  onCopying={setCopying}
-                />
-              </div>
+              <ProjectClone
+                heading={heading}
+                api={clone?.api ?? cloneApi}
+                draft={clone?.draft}
+                pickParent={() => transport.pickFolder()}
+                onBack={() => {
+                  setUncloned(true);
+                  setCloning(false);
+                }}
+                onCloned={cloned}
+                onCopying={setCopying}
+              />
             ) : (
               <>
                 <div
@@ -1090,7 +1089,7 @@ function OptionalTool({
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
 
-/** The project step's clone: its two-tone heading follows Git, then the form or the progress. */
+/** The project step's clone, a page like the others: its heading follows Git. */
 function ProjectClone({
   heading,
   api,
@@ -1117,20 +1116,22 @@ function ProjectClone({
     return () => onCopying(null);
   }, [copying, onCopying]);
   return (
-    <>
-      <h1 ref={heading} tabIndex={-1} className="setup-heading g-statement">
-        {title}
-        <span>{rest}</span>
-      </h1>
-      <CloneBody
-        controller={controller}
-        view={view}
-        pickParent={pickParent}
-        layout="inline"
-        onBack={onBack}
-        onCloned={onCloned}
-      />
-    </>
+    <CloneBody
+      controller={controller}
+      view={view}
+      pickParent={pickParent}
+      layout="inline"
+      head={
+        <>
+          <h1 ref={heading} tabIndex={-1} className="setup-heading g-statement">
+            {title}
+          </h1>
+          <p className="setup-lead">{rest}</p>
+        </>
+      }
+      onBack={onBack}
+      onCloned={onCloned}
+    />
   );
 }
 
