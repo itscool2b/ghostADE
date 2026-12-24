@@ -392,12 +392,20 @@ describe("Desktop themes", () => {
             contrastRatio(color(dot), ground),
             `${label}: ${dot} on ${ground}`,
           ).toBeGreaterThanOrEqual(3);
-      // The chosen row is read on the pane, in the sidebar and in a menu.
-      for (const ground of ["glass-layer", "glass-pop", "window"])
+      // The chosen row is read on the pane, in the sidebar and in a menu, and on the solid pane
+      // of a system that shows nothing through.
+      for (const ground of ["glass-layer", "glass-pop", "window", "surface-1"])
         for (const fg of ["fg-1", "fg-2", "fg-3"])
           expect(
             contrastRatio(color(fg), over(color("chosen"), color(ground))),
             `${label}: ${fg} on the chosen row over ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      // A chosen option (.g-choice) stands on a card of that pane, its line a step up from fg-3.
+      for (const pane of ["glass-layer", "surface-1"])
+        for (const fg of ["fg-1", "fg-2"])
+          expect(
+            contrastRatio(color(fg), over(color("chosen"), over(color("glass-card"), color(pane)))),
+            `${label}: ${fg} on a chosen option in a card over ${pane}`,
           ).toBeGreaterThanOrEqual(4.5);
     }
   });

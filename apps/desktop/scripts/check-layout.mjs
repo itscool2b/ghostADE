@@ -13,7 +13,8 @@
  * 4. Missing focus: an element reached with Tab that draws no visible ring (an outline or a ring
  *    shadow) and no highlight (a fill or border change), which lists use in place of a ring (3.7).
  * 5. Low contrast: visible text under 4.5:1 against the opaque surface behind it. Disabled
- *    controls are exempt, as WCAG exempts them.
+ *    controls are exempt, as WCAG exempts them. Chromium reads it twice: as most systems show the
+ *    app, and with the system's transparency switched off, where the panes are a step lighter.
  * 6. A covered answer: a button in a row held at a dialog's foot, with something that scrolls under
  *    the row lying over it, seen or clear, so a click goes there.
  *
@@ -964,8 +965,22 @@ try {
           });
           const page = await context.newPage();
           patience(page);
+          // GitHub's Macs have transparency switched off, most computers do not: say which it is.
+          const system = engine === "chromium" ? await context.newCDPSession(page) : null;
+          const transparency = (reduced) =>
+            system?.send("Emulation.setEmulatedMedia", {
+              features: [
+                {
+                  name: "prefers-reduced-transparency",
+                  value: reduced ? "reduce" : "no-preference",
+                },
+                { name: "prefers-reduced-motion", value: "reduce" },
+                { name: "prefers-color-scheme", value: theme },
+              ],
+            });
           for (const mode of modes) {
             const [preview, view] = mode.split("#");
+            await transparency(false);
             // A fixture with its own page (an .html file) is opened by name.
             await page.goto(
               preview.split("?")[0].endsWith(".html")
@@ -980,6 +995,14 @@ try {
               await page.waitForTimeout(400);
             }
             const found = await page.evaluate(probe, { strictGrid: values["strict-grid"] });
+            if (system) {
+              await transparency(true);
+              const known = new Set(found.map(({ kind, target }) => `${kind} ${target}`));
+              for (const { kind, target, detail } of await page.evaluate(probe, {}))
+                if (kind === "contrast" && !known.has(`${kind} ${target}`))
+                  found.push({ kind, target, detail: `${detail}, with transparency switched off` });
+              await transparency(false);
+            }
             const focus = await walkFocus(page);
             const findings = [...found, ...focus.findings];
             report.push({

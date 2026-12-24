@@ -2126,6 +2126,11 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   text-wrap: balance;
 }
 
+/* On the wash of what is chosen the small words step up one ink, or they fall under 4.5:1. */
+.g-choice:where(:has(> input:checked)) .g-choice-line {
+  color: var(--g-fg-2);
+}
+
 /*
  * A choice that cannot be picked keeps its words readable, since its line is often the reason: the
  * name steps down to the line's ink, and the card stops answering the hand. Nothing fades.
