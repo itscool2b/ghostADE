@@ -112,6 +112,21 @@ function direct(
       if (!over.aborted) ghosts[beside(i)]?.cheer();
       await up(i, over);
     },
+    // A wave runs along the horizon, from the end it is nearer to.
+    async (i, over) => {
+      const taken = busy;
+      const row = here().filter((other) => other === i || !taken.has(other));
+      if (i > MIDDLE) row.reverse();
+      const leaps = row.map(async (other, nth) => {
+        taken.add(other);
+        await pause(nth * 85, over);
+        pose(other, "out");
+        await pause(210, over);
+        await up(other, over);
+        taken.delete(other);
+      });
+      await Promise.all(leaps);
+    },
     // Pops out of the air, and comes up out of the blue again.
     async (i, over) => {
       pose(i, "out");
@@ -178,6 +193,26 @@ function direct(
     what(show.signal).catch(() => {});
   };
 
+  /** Which way each one faces, and the middle of its place in the window. */
+  const ways = CROWD.map((who) => (who.left ? -1 : 1));
+  let middles: readonly number[] = [];
+  const measure = () => {
+    middles = spots.map((spot) => {
+      const { left, width } = spot.getBoundingClientRect();
+      return left + width / 2;
+    });
+  };
+  /** They turn round to a hand as it goes by, and to the middle again when it has gone. */
+  const turn = (x?: number) => {
+    for (const [i, who] of CROWD.entries()) {
+      const off = x === undefined ? (who.left ? -1 : 1) : x - (middles[i] ?? x);
+      const way = off < 0 ? -1 : 1;
+      // Right over it, it would turn with every pixel.
+      if (way === ways[i] || (x !== undefined && Math.abs(off) < 14)) continue;
+      ways[i] = way;
+      ghosts[i]?.face(way);
+    }
+  };
   /** When they were last sent under the horizon: it takes them a moment to be there. */
   let ducked = 0;
   const hide = () => {
@@ -192,8 +227,9 @@ function direct(
       // The printed ones are only mirrored. Down there they turn round for good.
       if (!row.hasAttribute("data-awake")) {
         row.setAttribute("data-awake", "");
-        for (const [i, who] of CROWD.entries()) ghosts[i]?.face(who.left ? -1 : 1, true);
+        for (const [i, way] of ways.entries()) ghosts[i]?.face(way === 1 ? 1 : -1, true);
       }
+      measure();
       for (const i of here()) under(i);
       await pause(60, over);
       await wave((i) => pose(i, "peek"), 90, over);
@@ -204,6 +240,8 @@ function direct(
   return {
     hide,
     arrive,
+    measure,
+    turn,
     /** A hand on the button: they are all up on their toes to see, and glad. */
     called: () =>
       go(async (over) => {
@@ -267,9 +305,9 @@ function direct(
 
 /**
  * The crowd at the end of the page: ghosts along the horizon of the blue they are made of, each with
- * a life of its own. They come up when the reader gets there, duck, twirl and pop in and out, rise
- * for a hand on the button in `call`, and twirl away when it is pressed. In print, and where motion
- * is not welcome, they stand.
+ * a life of its own. They come up when the reader gets there, duck, twirl, pop in and out and send a
+ * wave along, turn to the pointer as it goes by, rise for a hand on the button in `call`, and twirl
+ * away when it is pressed. In print, and where motion is not welcome, they stand.
  */
 export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
   const row = useRef<HTMLSpanElement>(null);
@@ -321,6 +359,13 @@ export function Crowd({ call }: { call: RefObject<HTMLElement | null> }) {
       },
       on,
     );
+    window.addEventListener("resize", crowd.measure, on);
+    window.addEventListener(
+      "pointermove",
+      (event) => there && event.pointerType !== "touch" && crowd.turn(event.clientX),
+      on,
+    );
+    document.documentElement.addEventListener("pointerleave", () => crowd.turn(), on);
     const called = () => there && !held && crowd.called();
     const left = () => there && !held && crowd.left();
     const press = (event: Event) => {
