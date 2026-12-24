@@ -188,6 +188,12 @@ struct ContrastTests {
                 }
             }
             expectContrast(p.onPaper, on: p.paper, atLeast: 4.5, "\(label): words on the paper")
+            // What went wrong is said in ink on red's own ground, beside its mark.
+            let failure = over(p.redTint, p.pane)
+            for (name, text) in [("fg1", p.fg1), ("fg2", p.fg2)] {
+                expectContrast(text, on: failure, atLeast: 4.5, "\(label): \(name) on what failed")
+            }
+            expectContrast(p.redLine, on: failure, atLeast: 3, "\(label): redLine on what failed")
         }
     }
 

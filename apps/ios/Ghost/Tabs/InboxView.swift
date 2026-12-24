@@ -233,7 +233,8 @@ struct RequestCard: View {
         let ask = computer.asking(chat.chat.id)?.request
         VStack(alignment: .leading, spacing: 12) {
             Button(action: open) {
-                ChatRow(chat: chat, project: computer.project(chat.projectId)?.name)
+                // Two points of room make its two lines the 44 a finger needs.
+                ChatRow(chat: chat, project: computer.project(chat.projectId)?.name, inset: 2)
             }
             .buttonStyle(.plain)
             if let ask {

@@ -37,17 +37,19 @@ struct WelcomeView: View {
                 }
                 .accessibilityHidden(true)
                 .padding(.bottom, 36)
-            // Two lines, broken before "your iPhone" and never inside it.
-            Text("Ghost on your\u{00A0}iPhone")
+            // Two lines on every iPhone, and the line under them in two halves: broken here, not
+            // wherever the screen ends.
+            Text("Ghost on\nyour iPhone")
                 .ghostFont(.opening)
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
                 .accessibilityLabel("Ghost on your iPhone")
                 .modifier(ComingUp(arrived: arrived, delay: 0.45))
-            Text("Follow and steer the agents on your computer.")
+            Text("Follow and steer the agents\non your computer.")
                 .ghostFont(.ui(17))
                 .foregroundStyle(style.fg2)
                 .multilineTextAlignment(.center)
+                .accessibilityLabel("Follow and steer the agents on your computer.")
                 .padding(.top, 12)
                 .modifier(ComingUp(arrived: arrived, delay: 0.55))
             Spacer(minLength: 32)
@@ -78,10 +80,11 @@ struct WelcomeView: View {
                     }
                 }
             }
-            Text("On your computer: Ghost Settings, Remote access, Pair a device.")
+            Text("On your computer:\nGhost Settings, Remote access, Pair a device.")
                 .ghostFont(.meta)
                 .foregroundStyle(style.fg3)
                 .multilineTextAlignment(.center)
+                .accessibilityLabel("On your computer: Ghost Settings, Remote access, Pair a device.")
                 .padding(.top, 18)
         }
     }

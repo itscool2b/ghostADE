@@ -165,7 +165,7 @@ private struct Progress: View {
             Text("Paired with \(store.hostName)")
                 .ghostFont(.statement)
                 .foregroundStyle(style.fg1)
-            Text("Its chats are on this iPhone now. Nothing more to pair: this iPhone opens them without another code.")
+            Text("Its chats are on this iPhone now, and open here without another code.")
                 .ghostFont(.prose)
                 .foregroundStyle(style.fg2)
             if model.pastedLink {

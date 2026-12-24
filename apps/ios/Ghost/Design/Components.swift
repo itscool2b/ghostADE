@@ -94,6 +94,8 @@ struct ChatRow: View {
     var outcome: String?
     /// The chat's pull request: its number and its checks.
     var pullRequest: InboxSnapshot.Recent.PullRequest?
+    /// The room over and under it: a list's rows stand apart by it, and a card has its own.
+    var inset: CGFloat = 10
 
     var body: some View {
         let status = StatusWords(chat.chat)
@@ -134,7 +136,7 @@ struct ChatRow: View {
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, inset)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
