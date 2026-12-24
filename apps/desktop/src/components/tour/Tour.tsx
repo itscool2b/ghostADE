@@ -25,7 +25,7 @@ import {
 import { Flight, type FlightCalls } from "./Flight";
 import { useTourKeys } from "./keys";
 import { INVITATION, ScenePlayer } from "./scenes";
-import { homePose } from "./sight";
+import { absent, homePose } from "./sight";
 import { TourStage } from "./stage";
 import "./tour.css";
 
@@ -279,9 +279,19 @@ function Chooser({
   const heading = useRef<HTMLHeadingElement>(null);
   const home = useHome(stage);
   const there = home !== null;
+  /** What the open chat has no control for: a flight leaves it out, so it is not counted here. */
+  const [none, setNone] = useState<readonly TourStop[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as the ghost is home.
+  useLayoutEffect(() => {
+    if (there) setNone(absent(available));
+  }, [there]);
   const chapters = TOUR_TOPICS.map((topic) => ({
     ...topic,
-    at: chapter(topic.id, available, walked),
+    at: chapter(
+      topic.id,
+      available.filter((stop) => !none.includes(stop)),
+      walked,
+    ),
   }));
   const all = chapters.every(({ at }) => at.stops.length > 0 && at.walked === at.stops.length);
   useTourKeys({ leave: onDecline });

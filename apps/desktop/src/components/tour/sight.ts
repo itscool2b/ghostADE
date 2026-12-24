@@ -59,6 +59,14 @@ export function findControl({
   return null;
 }
 
+/** The open chat, once its agent has answered: a moment later it shows every control it has. */
+const CHAT = '[data-testid="chat-view"][data-test-phase="live"]';
+export const chatOpen = (): boolean => drawn(CHAT) !== null;
+
+/** Those of `stops` the open chat has no control for (a command to run). None while no chat is open. */
+export const absent = (stops: readonly TourStop[]): readonly TourStop[] =>
+  chatOpen() ? stops.filter((stop) => stop.place === "chat" && !findControl(stop)) : [];
+
 /** What a control may be a part of. The tour stands beside all of it where there is room. */
 const WHOLE = ".new-chat-card, .chat-composer, .chat-header, .chat-sidebar";
 /** The pane beside the sidebar, which a card over or under its control stays in. */

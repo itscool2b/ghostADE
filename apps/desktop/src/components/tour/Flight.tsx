@@ -6,10 +6,18 @@ import type { SetupApi } from "../../lib/setup";
 import type { TourStop, TourTopic } from "../../lib/tour/stops";
 import { useTourKeys } from "./keys";
 import { StopCard, type StopView } from "./StopCard";
-import { aimAt, findControl, homePose, NO_WORDS, type Words, wordsBy } from "./sight";
+import {
+  absent,
+  aimAt,
+  chatOpen,
+  findControl,
+  homePose,
+  NO_WORDS,
+  type Words,
+  wordsBy,
+} from "./sight";
 import type { TourStage } from "./stage";
 import {
-  drawn,
   type Far,
   HOLD_MS,
   HOLD_PANE_MS,
@@ -44,6 +52,8 @@ export interface FlightCalls {
 const SEEK_MS = 900;
 /** An optional button missing from an already visible chat can be passed sooner. */
 const OPTIONAL_MS = 240;
+/** A chat that has been open this long shows every control it has (Run comes with its worktree). */
+const SETTLED_MS = 300;
 /** How often a stop checks that its control is still where the light is. */
 const WATCH_MS = 150;
 /** A control that has been away this long is not coming back. */
@@ -90,22 +100,26 @@ export function Flight({
   const reduced = usePrefersReducedMotion();
   const latest = useRef(calls);
   latest.current = calls;
-  const [at, setAt] = useState<At>(() => ({
-    key: 0,
-    stop: stops[first] ?? (stops[0] as TourStop),
-    from: first / stops.length,
-  }));
+  /** Left out of the count: the stops this window has no control for, as far as that is known. */
+  const [passed, setPassed] = useState<readonly string[]>(() => absent(stops).map(({ id }) => id));
+  const [at, setAt] = useState<At>(() => {
+    const here = stops.filter((stop) => !passed.includes(stop.id));
+    const stop =
+      stops.slice(first).find((stop) => here.includes(stop)) ?? here[0] ?? (stops[0] as TourStop);
+    return { key: 0, stop, from: Math.max(0, here.indexOf(stop)) / Math.max(1, here.length) };
+  });
   const [target, setTarget] = useState(at.stop.id);
   const [placed, setPlaced] = useState(false);
   const [far, setFar] = useState<Far | null>(at.stop.try ? "todo" : null);
   const [gone, setGone] = useState<{ readonly key: number; readonly view: StopView } | null>(null);
   /** The key of the card that is made already, for the stop after this one. */
   const [ready, setReady] = useState(0);
-  const [passed, setPassed] = useState<readonly string[]>([]);
   const [leaving, setLeaving] = useState(false);
   const card = useRef<HTMLElement>(null);
   const direction = useRef<1 | -1>(1);
   const visited = useRef(new Set<string>());
+  /** Since when the open chat is there, or null while none is. */
+  const opened = useRef<number | null>(null);
   const tried = useRef(new Set<string>());
   const watching = useRef<(() => Far) | null>(null);
   /** What can be read round the control: looked at before a flight and once the ghost is down. */
@@ -162,6 +176,8 @@ export function Flight({
     latest.current.onWalk(ids);
     setPassed((before) => [...new Set([...before, ...ids])]);
   };
+  /** What the open chat has no control for, of all that is still to come or was never met. */
+  const passAbsent = () => pass(absent(visible.filter((stop) => !visited.current.has(stop.id))));
   /**
    * In the air the keyboard is the tour's own. The card that had it is on its way out, and what had
    * it before the tour would get it back (lib/focusReturn.ts), where a second Enter sends a draft. A
@@ -203,12 +219,17 @@ export function Flight({
       end("finished");
     }
   };
-  const now = useRef({ end, move, pass, turn });
-  now.current = { end, move, pass, turn };
+  const now = useRef({ end, move, pass, passAbsent, turn });
+  now.current = { end, move, pass, passAbsent, turn };
 
-  // The button that began the flight went with its card.
+  // The button that began the flight went with its card. What an open chat has no control for is out
+  // of the count already, and counts as seen.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as it begins.
-  useLayoutEffect(hold, []);
+  useLayoutEffect(() => {
+    hold();
+    if (chatOpen()) opened.current = 0;
+    pass(stops.filter((stop) => passed.includes(stop.id)));
+  }, []);
 
   // A stop: bring its place into view, wait for its control, then fly to it. A control that never
   // shows is passed, in the direction you were going.
@@ -226,6 +247,14 @@ export function Flight({
       if (!live) return;
       const found = findControl(stop);
       const body = card.current;
+      if (chatOpen()) opened.current ??= performance.now();
+      /** The tour has just opened this chat, and it may not show all it has yet. */
+      const settling = () => performance.now() - (opened.current ?? 0) < SETTLED_MS;
+      // With less motion the card is there at once, so it waits for what it is going to count.
+      if (found && reduced && stop.place === "chat" && settling()) {
+        timer = window.setTimeout(seek, 45);
+        return;
+      }
       if (found && body) {
         found.node.scrollIntoView({ block: "nearest", inline: "nearest" });
         visited.current.add(stop.id);
@@ -246,6 +275,8 @@ export function Flight({
             if (!live) return;
             panes.arrive(stop.id);
             setPlaced(true);
+            // With the card that says the count, never after it.
+            if (stop.place === "chat" && !settling()) now.current.passAbsent();
           },
           // The rest waits until the ghost is down. Focus lays the window out, and what a stop
           // sets up draws New chat or the chat again: in the air either would hold it still.
@@ -362,16 +393,11 @@ export function Flight({
     };
   }, [placed, leaving, at.key]);
 
-  // What this chat has no control for (a command to run) leaves the count before you get to it. The
-  // chat has had time to show everything it has by then.
+  // A chat that was slow to come is looked at once more: nothing is left for the way there.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop that stands.
   useEffect(() => {
     if (!placed || leaving || at.stop.place !== "chat") return;
-    const timer = setTimeout(() => {
-      if (!drawn('[data-testid="chat-view"][data-test-phase="live"]')) return;
-      const later = visible.slice(position);
-      now.current.pass(later.filter((stop) => stop.place === "chat" && !findControl(stop)));
-    }, SEEK_MS);
+    const timer = setTimeout(() => now.current.passAbsent(), SEEK_MS);
     return () => clearTimeout(timer);
   }, [placed, leaving, at.key]);
 

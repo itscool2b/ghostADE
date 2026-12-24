@@ -176,6 +176,25 @@ function measure() {
   };
 }
 
+/** Keeps what every card says of the count from the moment it stands, in `tourCounts`. */
+function counting() {
+  const said = new Map();
+  window.tourCounts = () => [...said.values()];
+  new MutationObserver(() => {
+    for (const card of document.querySelectorAll('[data-testid="tour-card"][data-placed]')) {
+      const [count, title] = [".tour-count", "h2"].map((it) => card.querySelector(it)?.textContent);
+      if (!said.has(card)) said.set(card, { title, counts: [] });
+      const { counts } = said.get(card);
+      if (counts.at(-1) !== count) counts.push(count);
+    }
+  }).observe(document, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ["data-placed", "data-testid"],
+  });
+}
+
 const apart = (a, b) =>
   a.left >= b.right || a.right <= b.left || a.top >= b.bottom || a.bottom <= b.top;
 
@@ -185,6 +204,7 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
   const page = await context.newPage();
   patience(page, 15000);
   await page.addInitScript({ content: `window.tourMeasure = ${measure};` });
+  await page.addInitScript(counting);
   const errors = [];
   let bare = false;
   page.on("pageerror", (error) => errors.push(error.message));
@@ -310,9 +330,15 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
         [],
         what(text),
       ),
-    /** Nothing went wrong on the page meanwhile. */
+    /** Nothing went wrong on the page meanwhile, and no card changed its count while it stood. */
     close: async () => {
       assert.deepEqual(errors, [], what("no page errors"));
+      const cards = await page.evaluate(() => window.tourCounts());
+      assert.deepEqual(
+        cards.filter(({ counts }) => counts.length > 1),
+        [],
+        what("a card says one count"),
+      );
       await context.close();
     },
   };
@@ -409,6 +435,12 @@ async function flight(browser, label, look, command) {
       flown.push(state.stop);
       holds(state, what);
       assert.equal(state.progress, at + 1, what(`${stop}: progress follows the current stop`));
+      // From the first card on, the count leaves out the stop this chat has no control for.
+      assert.equal(
+        state.count,
+        `${at + 1} of ${expected.length}`,
+        what(`${stop}: the count is of the stops it can show`),
+      );
       assert.ok(state.scene >= 120, what(`${stop}: its scene plays at the card's head`));
       if (stop === "projects")
         assert.equal(state.plus, "1", what("projects: the plus its card names shows"));
@@ -429,12 +461,6 @@ async function flight(browser, label, look, command) {
         await t.at(expected[2]);
       }
       if (at === expected.length - 1) {
-        // The count leaves out the stop this chat had no control for.
-        assert.equal(
-          state.count,
-          `${expected.length} of ${expected.length}`,
-          what(`${topic.id}: the count ends on the stops it could show`),
-        );
         assert.equal(await next.textContent(), "Topics");
         await next.click();
       } else if (stop === "first-message" || at % 3 === 2) await next.click();
