@@ -285,7 +285,7 @@ struct RequestCard: View {
                 }
                 .ghostFont(.ui(14, weight: .medium))
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(option.kind == .allowOnce ? style.onPrimary : style.fg1)
+                .onButton(filled: option.kind == .allowOnce)
             }
             // One filled answer per card, Allow once, as on the desktop.
             .answerStyle(acts: option.kind == .allowOnce)

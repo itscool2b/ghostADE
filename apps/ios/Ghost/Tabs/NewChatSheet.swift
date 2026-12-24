@@ -227,6 +227,8 @@ struct NewChatSheet: View {
                 Button("Cancel", systemImage: "xmark") { dismiss() }.disabled(busy)
             }
             ToolbarItem(placement: .confirmationAction) {
+                let off =
+                    busy || computer.phase != .ready || project == nil || (empty && (asTask || photos.isEmpty))
                 Button {
                     Task {
                         await start(
@@ -234,15 +236,16 @@ struct NewChatSheet: View {
                             agent: agentId == usual ? nil : agentId)
                     }
                 } label: {
+                    // A button that is off has no fill left under its words.
                     if busy {
-                        ProgressView().tint(style.onPrimary)
+                        ProgressView().tint(style.fg3)
                     } else {
-                        Text(asTask && later ? "Queue" : "Start").foregroundStyle(style.onPrimary)
+                        Text(asTask && later ? "Queue" : "Start").foregroundStyle(off ? style.fg3 : style.onPrimary)
                     }
                 }
                 .buttonStyle(.glassProminent)
                 .tint(style.primary)
-                .disabled(busy || computer.phase != .ready || project == nil || (empty && (asTask || photos.isEmpty)))
+                .disabled(off)
                 .accessibilityLabel(asTask && later ? "Queue for tonight" : "Start")
             }
         }

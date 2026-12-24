@@ -44,12 +44,14 @@ struct WelcomeView: View {
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
                 .accessibilityLabel("Ghost on your iPhone")
+                .fixedSize(horizontal: false, vertical: true)
                 .modifier(ComingUp(arrived: arrived, delay: 0.45))
             Text("Follow and steer the agents\non your computer.")
                 .ghostFont(.ui(16))
                 .foregroundStyle(style.fg2)
                 .multilineTextAlignment(.center)
                 .accessibilityLabel("Follow and steer the agents on your computer.")
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
                 .modifier(ComingUp(arrived: arrived, delay: 0.55))
             Spacer(minLength: 32)
@@ -87,6 +89,8 @@ struct WelcomeView: View {
                 .accessibilityLabel("On your computer: Ghost Settings, Remote access, Pair a device.")
                 .padding(.top, 18)
         }
+        // The room above and below gives way, never the words: they were cut to a line of their two.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

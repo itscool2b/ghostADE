@@ -58,9 +58,11 @@ struct TonightView: View {
                             ) { queueing = true }
                             .listRowSeparator(.hidden)
                         } else {
-                            Button("Queue a task", systemImage: "moon.stars") { queueing = true }
-                                .ghostFont(.ui(15, weight: .medium))
-                                .tint(style.accent)
+                            Button { queueing = true } label: {
+                                RowLabel(
+                                    title: "Queue a task", systemImage: "moon.stars", ink: style.fg1,
+                                    font: .ui(15, weight: .medium))
+                            }
                         }
                     } header: {
                         GroupTitle(title: "Queued", count: snapshot?.queued.isEmpty == false ? snapshot?.queued.count : nil)

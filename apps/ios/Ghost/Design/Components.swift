@@ -210,8 +210,7 @@ struct EmptyState: View {
                     .multilineTextAlignment(.center)
             }
             if let actionTitle {
-                Button(actionTitle, systemImage: actionImage, action: action)
-                    .ghostFont(.ui(14, weight: .medium))
+                Button(action: action) { PillLabel(title: actionTitle, systemImage: actionImage) }
                     .buttonStyle(.glass)
                     .padding(.top, 12)
             }
@@ -297,6 +296,72 @@ extension View {
     func choiceRow(chosen: Bool) -> some View { modifier(ChoiceRow(chosen: chosen)) }
 }
 
+/// The words and the loader on a button: ink, or the filled one's own colour. The system takes the
+/// fill away from a button that is off, so its words turn grey with it: in light they were white on
+/// white.
+private struct OnButton: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.style) private var style
+    let filled: Bool
+
+    func body(content: Content) -> some View {
+        let ink = !enabled ? style.fg3 : filled ? style.onPrimary : style.fg1
+        content.foregroundStyle(ink).tint(ink)
+    }
+}
+
+extension View {
+    /// Colours what stands on a button, `filled` when it is the one that acts.
+    func onButton(filled: Bool) -> some View { modifier(OnButton(filled: filled)) }
+}
+
+/// An icon and words in a small glass button. They are set here and not by `Button(_:systemImage:)`,
+/// which takes its font from outside: at the accessibility sizes iOS then measures the words smaller
+/// than it draws them, and "Queue a task" read "Queue a".
+struct PillLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(title)
+        }
+        .ghostFont(.ui(14, weight: .medium))
+    }
+}
+
+/// The icon of a row in a list, in the column all of them share, so the words after them line up.
+struct RowIcon: View {
+    @Environment(\.style) private var style
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 26
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .foregroundStyle(style.fg2)
+            .frame(width: column)
+            .accessibilityHidden(true)
+    }
+}
+
+/// An action that is a row of a list: its icon in the rows' column, its words wrapping as the text
+/// size asks (see `PillLabel`).
+struct RowLabel: View {
+    let title: String
+    let systemImage: String
+    let ink: Color
+    var font: GhostTextStyle = .ui(16)
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RowIcon(systemImage: systemImage)
+            Text(title).foregroundStyle(ink).multilineTextAlignment(.leading)
+        }
+        .ghostFont(font)
+    }
+}
+
 /// The theme's primary action, in glass tinted with the theme's primary colour.
 struct ProminentButton: View {
     @Environment(\.style) private var style
@@ -309,12 +374,12 @@ struct ProminentButton: View {
     var body: some View {
         Button(role: role, action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().tint(style.onPrimary) }
+                if busy { ProgressView() }
                 if let systemImage, !busy { Image(systemName: systemImage) }
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))
-            .foregroundStyle(style.onPrimary)
+            .onButton(filled: true)
             .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.glassProminent)
@@ -347,7 +412,6 @@ extension View {
 
 /// A quiet action beside a prominent one.
 struct QuietButton: View {
-    @Environment(\.style) private var style
     let title: String
     var systemImage: String?
     let action: () -> Void
@@ -359,7 +423,7 @@ struct QuietButton: View {
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))
-            .foregroundStyle(style.fg1)
+            .onButton(filled: false)
             .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.glass)

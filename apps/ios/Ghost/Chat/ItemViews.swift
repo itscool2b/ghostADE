@@ -249,9 +249,11 @@ private struct StoredPhoto: View {
                     .accessibilityLabel("Open chat image")
                 }
             } else if failed {
-                Button("Retry image", systemImage: "arrow.clockwise") { Task { await load() } }
-                    .tint(style.accent)
-                    .disabled(!chat.ready)
+                Button { Task { await load() } } label: {
+                    PillLabel(title: "Retry image", systemImage: "arrow.clockwise")
+                }
+                .tint(style.accent)
+                .disabled(!chat.ready)
             } else {
                 ProgressView("Loading image").ghostFont(.meta)
             }

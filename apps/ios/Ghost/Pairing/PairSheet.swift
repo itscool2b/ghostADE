@@ -98,7 +98,9 @@ private struct SheetStack<Words: View, Actions: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // What scrolls gives way, never what stands under it: its words were cut to one line.
             VStack(alignment: .leading, spacing: spacing) { actions }
+                .layoutPriority(1)
         }
     }
 }
@@ -111,6 +113,7 @@ private struct Progress: View {
     let store: ComputerStore
     let onDone: () -> Void
     let onScanAgain: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var cue = GhostCue()
 
     private var paired: Bool {
@@ -175,19 +178,15 @@ private struct Progress: View {
                     model.pastedLink = false
                 }
             }
+            // Large text scrolls with the words, so the buttons keep their place under it.
+            if model.push.status == .notDetermined, dynamicTypeSize.isAccessibilitySize {
+                knowing.padding(.top, 12)
+            }
         } actions: {
             if model.push.status == .notDetermined {
                 // Asked once, here, when it means something: the computer can now say when an
                 // agent waits.
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Know when an agent needs you", systemImage: "bell.badge")
-                        .ghostFont(.rowTitle)
-                        .foregroundStyle(style.fg1)
-                    Text("A notification when a chat waits on you, finishes or fails. \(store.hostName) seals what it says for this iPhone alone.")
-                        .ghostFont(.meta)
-                        .foregroundStyle(style.fg3)
-                }
-                .padding(.bottom, 8)
+                if !dynamicTypeSize.isAccessibilitySize { knowing.padding(.bottom, 8) }
                 ProminentButton(title: "Turn on notifications", systemImage: "bell") {
                     Task {
                         await model.push.turnOn()
@@ -200,6 +199,18 @@ private struct Progress: View {
             }
         }
         .sensoryFeedback(.success, trigger: store.isPaired)
+    }
+
+    /// What turning notifications on is for.
+    private var knowing: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Know when an agent needs you", systemImage: "bell.badge")
+                .ghostFont(.rowTitle)
+                .foregroundStyle(style.fg1)
+            Text("A notification when a chat waits on you, finishes or fails. \(store.hostName) seals what it says for this iPhone alone.")
+                .ghostFont(.meta)
+                .foregroundStyle(style.fg3)
+        }
     }
 
     private func failed(_ reason: String) -> some View {

@@ -220,9 +220,10 @@ struct BranchCard: View {
                     }
                 }
                 if let url = URL(string: pull.url) {
-                    Button("Open the pull request", systemImage: "arrow.up.right") { open(url) }
-                        .ghostFont(.ui(14, weight: .medium))
-                        .buttonStyle(.glass)
+                    Button { open(url) } label: {
+                        PillLabel(title: "Open the pull request", systemImage: "arrow.up.right")
+                    }
+                    .buttonStyle(.glass)
                 }
             }
             ForEach(facts.usage, id: \.window) { usage in

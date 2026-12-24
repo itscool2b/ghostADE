@@ -21,7 +21,7 @@ struct SettingsView: View {
                     Section("Computers") {
                         ForEach(model.computers) { computer in
                             HStack(spacing: 12) {
-                                Image(systemName: "desktopcomputer").foregroundStyle(style.fg2)
+                                RowIcon(systemImage: "desktopcomputer")
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(computer.hostName).ghostFont(.rowTitle)
                                     ConnectionLine(phase: computer.phase)
@@ -36,11 +36,12 @@ struct SettingsView: View {
                                 Button("Forget", role: .destructive) { forgetting = computer }
                             }
                         }
-                        Button("Pair another computer", systemImage: "qrcode.viewfinder") {
+                        Button {
                             dismiss()
                             model.scanning = true
+                        } label: {
+                            RowLabel(title: "Pair another computer", systemImage: "qrcode.viewfinder", ink: style.accent)
                         }
-                        .tint(style.accent)
                     }
                     Section {
                         NavigationLink {
@@ -211,15 +212,17 @@ struct NotificationsSection: View {
         Section {
             switch push.status {
             case .notDetermined:
-                Button("Turn on notifications", systemImage: "bell.badge") {
+                Button {
                     Task { await model.push.turnOn() }
+                } label: {
+                    RowLabel(title: "Turn on notifications", systemImage: "bell.badge", ink: style.accent)
                 }
-                .tint(style.accent)
             case .denied:
-                Button("Allow notifications in Settings", systemImage: "gear") {
+                Button {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                } label: {
+                    RowLabel(title: "Allow notifications in Settings", systemImage: "gear", ink: style.accent)
                 }
-                .tint(style.accent)
             default:
                 ForEach(model.computers) { computer in
                     NavigationLink {
@@ -296,7 +299,7 @@ struct ComputerNotifications: View {
                         Text("Chats from this iPhone: those you started, sent to or answered here.")
                     }
                     Section {
-                        Button("Send a test notification", systemImage: "paperplane") {
+                        Button {
                             Task {
                                 do {
                                     try await computer.connection.perform(.pushTest)
@@ -305,8 +308,9 @@ struct ComputerNotifications: View {
                                     tested = (error as? LocalizedError)?.errorDescription
                                 }
                             }
+                        } label: {
+                            RowLabel(title: "Send a test notification", systemImage: "paperplane", ink: style.accent)
                         }
-                        .tint(style.accent)
                     } footer: {
                         if let tested { Text(tested) }
                     }

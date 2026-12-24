@@ -71,7 +71,7 @@ struct PermissionCard: View {
                 Text(label)
             }
             .ghostFont(.ui(15, weight: .medium))
-            .foregroundStyle(prominent ? style.onPrimary : style.fg1)
+            .onButton(filled: prominent)
             .frame(maxWidth: .infinity, minHeight: 28)
         }
         .answerStyle(acts: prominent)
@@ -195,7 +195,7 @@ struct QuestionCard: View {
         Button(action: action) {
             Text(title)
                 .ghostFont(.ui(15, weight: .medium))
-                .foregroundStyle(prominent ? style.onPrimary : style.fg1)
+                .onButton(filled: prominent)
                 .frame(maxWidth: .infinity, minHeight: 28)
         }
         .answerStyle(acts: prominent)
