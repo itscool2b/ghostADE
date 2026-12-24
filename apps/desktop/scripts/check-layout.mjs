@@ -225,10 +225,11 @@ export const MODES = [
   "delete-data-worktrees",
   "delete-data-macos",
   // The queue saying why the next message waits: the agent starting, working (and quiet for a
-  // minute), finishing its turn, a permission to answer, held after a restart, a failed start and
+  // minute; and with notes from Annotate waiting), finishing its turn, a permission to answer, held after a restart, a failed start and
   // a missing worktree folder, each with its one action.
   "queue-starting",
   "queue-working",
+  "queue-notes",
   "queue-finishing",
   "queue-answer",
   "queue-held",

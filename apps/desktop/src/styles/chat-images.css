@@ -307,6 +307,10 @@
   white-space: nowrap;
 }
 
+.chat-queue-preview > span + span:last-child {
+  margin-left: var(--g-space-4);
+}
+
 .chat-queue-preview .chat-image-open,
 .chat-queue-preview .chat-image-open img {
   width: var(--g-control-sm);
@@ -315,13 +319,29 @@
   object-fit: cover;
 }
 
+/* A page is as white as the tray behind it: a hairline says where the picture ends. */
+.chat-queue-preview .chat-image-open img {
+  outline: 1px solid var(--g-glass-rim);
+  outline-offset: -1px;
+}
+
 .chat-queue-preview :is(.chat-image-loading, .chat-image-unavailable) {
   min-height: var(--g-control-sm);
   padding: 0;
 }
 
-.chat-queue-preview :is(.chat-image-name, .chat-image-loading span, .chat-image-unavailable span) {
+.chat-queue-preview .chat-image-loading span {
   display: none;
+}
+
+/* A picture in the queue is a small square, and what it is called is for those who listen. */
+.chat-queue-preview :is(.chat-image-name, .chat-image-unavailable span) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 @media (hover: hover) {

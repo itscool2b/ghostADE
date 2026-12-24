@@ -1691,6 +1691,15 @@ async function inspect(engine, launcher) {
         `${engine}/${queue.mode}: both waiting messages listed`,
       );
     }
+    // A note sent from Annotate waits with its own words, after the typed ones, and with the marked
+    // part of the page as its picture. It stands on a card in the chat, and the queue has none.
+    await page.goto(`${url}/?preview=queue-notes`);
+    await page.getByRole("button", { name: "View Start free · Button", exact: true }).waitFor();
+    assert.deepEqual(
+      await page.getByTestId("queued-preview").allTextContents(),
+      ["Make this button bolder", "On the pricing page · One size smaller"],
+      `${engine}: the queue says what a note from Annotate says`,
+    );
     const calls = () => page.evaluate(() => window.queuePreview.calls());
     // Send now moves the next message on; the one behind it now waits for that turn.
     await page.goto(`${url}/?preview=queue-working`);

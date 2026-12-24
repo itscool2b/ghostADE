@@ -47,6 +47,7 @@ import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
 import { withPreviewContext } from "./previewContext";
+import { QUEUED_NOTES, queuedNotesImages } from "./queuedNotesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { LAYOUT_REQUEST, layoutTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
@@ -70,10 +71,11 @@ const NEW_CHAT_SCENARIOS: Readonly<Record<string, NewChatScenario>> = {
  * `?preview=queue-<case>`: the chat with two messages waiting and the session's word on why, one
  * mode per wait a person meets: the agent starting, working, finishing its turn (a hook or a
  * background task), a permission to answer, held after a restart, a failed start and a missing
- * worktree folder, and `queue-limited`: a usage limit ended the turn, its message held under the
- * limit card. The fake shell answers Send now, Send queued and Start, and lists what was asked on
- * `window.queuePreview.calls()`. A switch of agent takes what waits along at once, as Rust does
- * (`carried:<id>` for the message that goes first). No agent runs.
+ * worktree folder, `queue-limited`: a usage limit ended the turn, its message held under the limit
+ * card, and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
+ * Send queued and Start, and lists what was asked on `window.queuePreview.calls()`. A switch of
+ * agent takes what waits along at once, as Rust does (`carried:<id>` for the message that goes
+ * first). No agent runs.
  */
 const QUEUE_PREVIEWS: Readonly<
   Record<
@@ -85,11 +87,19 @@ const QUEUE_PREVIEWS: Readonly<
       held?: boolean;
       /** The session reports a usage limit: the chat shows the limit card. */
       limit?: boolean;
+      /** What waits, when it is not the two messages of the other cases. */
+      messages?: readonly string[];
     }
   >
 > = {
   "queue-starting": { status: "starting", wait: { reason: "starting" }, events: "settled" },
   "queue-working": { status: "running", wait: { reason: "working" }, events: "thinking" },
+  "queue-notes": {
+    status: "running",
+    wait: { reason: "working" },
+    events: "thinking",
+    messages: QUEUED_NOTES,
+  },
   "queue-finishing": {
     status: "running",
     wait: { reason: "finishing_turn", since: 1_761_300_000_000, sends_at: 1_761_300_015_000 },
@@ -1451,7 +1461,7 @@ function Preview() {
     let seq = events.length;
     // A queue case: two messages waiting, and the session's word on why.
     let queue: QueuedPrompt[] = queued
-      ? QUEUED_WORDS.map((preview, index) => ({
+      ? (queued.messages ?? QUEUED_WORDS).map((preview, index) => ({
           prompt_id: `queued-${index + 1}`,
           preview,
           held: queued.held === true,
@@ -1847,6 +1857,7 @@ function Preview() {
     // `?preview=terminal-panel&run=1`: a worktree chat whose folder setup saved a Run command.
     if (mode === "terminal-panel" && new URLSearchParams(location.search).has("run"))
       Object.assign(context, { run: runFixture() });
+    if (mode === "queue-notes") Object.assign(context, { images: queuedNotesImages() });
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;

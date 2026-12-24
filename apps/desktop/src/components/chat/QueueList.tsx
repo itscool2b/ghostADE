@@ -1,7 +1,12 @@
 import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { QueuedPrompt } from "../../bindings";
-import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
+import {
+  type MessageCard,
+  mayHaveAttachments,
+  messageWords,
+  presentMessage,
+} from "../../lib/chat/messageMedia";
 import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
 import { fitTextarea } from "../../lib/fitTextarea";
@@ -15,10 +20,22 @@ function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
     automated === null ? { type: "queued", prompt_id: row.prompt_id } : undefined,
     row.preview,
   );
-  const { prose, cards } = presentMessage(row.preview, media, true);
+  // What was marked on a page is a picture here too, named by what was selected.
+  const marked = (media?.annotations ?? []).flatMap(({ label, image }): MessageCard[] => {
+    const picture = image === null ? undefined : media?.images[image];
+    return picture ? [{ type: "image", image: { ...picture, name: label } }] : [];
+  });
+  const attached = presentMessage(row.preview, media, true).cards;
+  const cards = [...marked, ...attached];
   const words =
-    automated ?? (pending && mayHaveAttachments(row.preview) ? "Loading attachments…" : prose);
-  const names = cards.map((card) => (card.type === "file" ? card.name : card.image.name));
+    automated ??
+    (pending && mayHaveAttachments(row.preview)
+      ? "Loading attachments…"
+      : messageWords(row.preview, media, true));
+  const names = [
+    ...(media?.annotations ?? []).map(({ label }) => label),
+    ...attached.map((card) => (card.type === "file" ? card.name : card.image.name)),
+  ];
   return (
     <span className="chat-queue-preview">
       {cards.slice(0, 3).map((card, index) => {
