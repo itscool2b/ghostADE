@@ -3,6 +3,7 @@ import "../styles.css";
 import "../ui-tokens.css";
 import "../chat.css";
 import "../shell.css";
+import "./alone";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentMaintenance } from "../bindings";
