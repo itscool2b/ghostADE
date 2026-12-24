@@ -135,6 +135,14 @@ pub enum ChatImageSource {
 pub struct ChatImage {
     pub source: ChatImageSource,
     pub name: String,
+    /// How large a sent picture is, where its file says so: its room in the chat is kept before the
+    /// picture itself is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub height: Option<u32>,
 }
 
 /// A bounded, decoded and re-encoded PNG. Original metadata and active formats are not exposed.

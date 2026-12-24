@@ -1760,6 +1760,12 @@ export type ChatGame = {
 export type ChatImage = {
 	source: ChatImageSource,
 	name: string,
+	/**
+	 *  How large a sent picture is, where its file says so: its room in the chat is kept before the
+	 *  picture itself is read.
+	 */
+	width?: number | null,
+	height?: number | null,
 };
 
 /**  A persisted user message's image references, scoped to its owning chat. */

@@ -43,6 +43,7 @@ export function useHeld(ready = true): {
   const [waits, setWaits] = useState(false);
   const holds = useRef(0);
   const drawn = useRef(false);
+  const since = useRef<number>(undefined);
   const hold = useCallback(() => {
     holds.current += 1;
     setWaits(!drawn.current);
@@ -52,15 +53,26 @@ export function useHeld(ready = true): {
     };
   }, []);
   useLayoutEffect(() => (ready ? undefined : hold()), [ready, hold]);
-  // The parts say what they wait for before the first paint, so before this first asks.
+  // The parts say what they wait for before the first paint, though not all of them at once: a list
+  // that measures its room first (VirtualRows) puts its rows in a moment later. So it counts as drawn
+  // with the first frame nothing holds, and not before.
   useEffect(() => {
-    if (!waits && holds.current === 0) drawn.current = true;
     if (drawn.current) return;
-    const timer = setTimeout(() => {
+    since.current ??= performance.now();
+    const draw = () => {
       drawn.current = true;
       setWaits(false);
-    }, HELD_MS);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(draw, since.current + HELD_MS - performance.now());
+    const frame = waits
+      ? 0
+      : requestAnimationFrame(() => {
+          if (holds.current === 0) draw();
+        });
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
   }, [waits]);
   return { waits, hold };
 }

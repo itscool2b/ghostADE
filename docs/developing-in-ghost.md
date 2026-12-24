@@ -309,7 +309,9 @@ Before a change that people can see is merged:
    later and never more than 150 ms (`components/whole.tsx`). A part says `useWhole(ready)`,
    `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
    `Modal` `waits`. Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
-   What only the network knows stands last, with nothing under it.
+   What only the network knows stands last, with nothing under it. A chat's words wait the same way
+   for the pictures and files that stand over them, and a sent picture's place has its shape before
+   the picture is here (`ChatImage.width` and `height`).
    Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
    grew past its pane its words went to the left, away from their message box. A scroller whose bar
    may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
@@ -331,7 +333,9 @@ Before a change that people can see is merged:
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
    a workspace. `check-settings-navigation.mjs` and `check-opening.mjs` ask in every frame whether
    anything is laid out elsewhere than it was, the second with `--only dialogs` of the dialogs and
-   the pages over the window alone. The engine's own `layout-shift` entries, which the development
+   the pages over the window alone. Such a check reads its frames with `scripts/painted.mjs`: a
+   reader called by `requestAnimationFrame` alone also sees what the page's own observers put right
+   before the frame is painted, and nobody ever saw that. The engine's own `layout-shift` entries, which the development
    build's window gives over DevTools, are a first look and no verdict: they also name what was laid
    out but not drawn yet.
 8. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every

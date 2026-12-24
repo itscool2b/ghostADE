@@ -1,4 +1,7 @@
-/** Owned image fixture. Uses generated PNGs and an in-memory transport, never native files. */
+/**
+ * Owned image fixture. Uses generated PNGs and an in-memory transport, never native files. With
+ * `one` the saved message holds one picture and nothing else; `late` answers as late as the app.
+ */
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ChatImageSource, ComposerInput, EventBatch, GhostEvent } from "../bindings";
@@ -15,6 +18,7 @@ import {
   sessionInfo,
 } from "../lib/chat/testing";
 import type { ChatImagesApi } from "../lib/chatImages";
+import { late } from "./late";
 import { withPreviewContext } from "./previewContext";
 
 function Preview() {
@@ -38,9 +42,11 @@ function Preview() {
     const chat = chatSummary("images-chat", { status: "ready" });
     const prompt = "Review the attached screen.";
     const doc = "Make the controls easy to reach on a narrow screen.";
+    const one = new URLSearchParams(location.search).has("one");
+    const file = one ? "" : `\n\nAttached file: Brief.pdf\n${doc}`;
     const events: GhostEvent[] = [
       ev.turnStarted("saved"),
-      ev.user("saved.u", `${prompt}\n\n[Image: screen.png]\n\nAttached file: Brief.pdf\n${doc}`),
+      ev.user("saved.u", `${prompt}\n\n[Image: screen.png]${file}`),
       ev.toolCall("view", {
         title: "View image",
         status: "completed",
@@ -82,7 +88,7 @@ function Preview() {
     let failing = false;
     const calls: { source: ChatImageSource; full: boolean }[] = [];
     const sent: ComposerInput[] = [];
-    const images: ChatImagesApi = {
+    const images = late<ChatImagesApi>({
       list: async (_id, context) => ({
         annotations: [],
         typed_units:
@@ -90,10 +96,17 @@ function Preview() {
             ? prompt.length
             : sent[0]?.text.length,
         files:
-          context.type === "turn" && context.turn_id === "saved"
+          context.type === "turn" && context.turn_id === "saved" && !one
             ? [{ name: "Brief.pdf", bytes: doc.length, text_units: doc.length }]
             : [],
-        images: [{ source: { type: "message", context, index: 0 }, name: "Image" }],
+        images: [
+          {
+            source: { type: "message", context, index: 0 },
+            name: "Image",
+            width: canvas.width,
+            height: canvas.height,
+          },
+        ],
       }),
       preview: async (_id, source, full) => {
         calls.push({ source, full });
@@ -103,7 +116,7 @@ function Preview() {
         if (failing) throw new Error("The image could not be read. Try again.");
         return { png_base64: png, width: 640, height: 400 };
       },
-    };
+    });
     transport.composer = {
       ...transport.composer,
       draft: async () => ({ input: draft, files: draft.attachments.length ? [attachment] : [] }),

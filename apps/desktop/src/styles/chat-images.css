@@ -57,9 +57,14 @@
   width: 280px;
 }
 
-.chat-user-row .chat-image-gallery li:only-child img {
+/* One picture alone has its own shape, and its place has it before the picture is here. */
+.chat-user-row .chat-image-gallery li:only-child :is(img, .chat-image-loading[data-shaped]) {
+  box-sizing: border-box;
   height: auto;
+  min-height: 0;
   max-height: 244px;
+  overflow: hidden;
+  aspect-ratio: var(--shape, auto);
 }
 
 .chat-image-name {

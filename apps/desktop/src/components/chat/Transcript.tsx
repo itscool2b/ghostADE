@@ -26,6 +26,7 @@ import { formatDuration } from "../../lib/format";
 import { useStickToBottom } from "../../lib/hooks";
 import type { StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
+import { Hold, useHeld } from "../whole";
 import { type DisclosureChoices, DisclosureMemory } from "./DisclosureMemory";
 import { FindBar } from "./FindBar";
 import { ToolGroup } from "./ToolGroup";
@@ -548,6 +549,8 @@ export function Transcript({
     );
   }, [focusedGroupKey, focusedGroupPhase]);
   const [promptHost, setPromptHost] = useState<HTMLDivElement | null>(null);
+  // A message's pictures and files are known a moment after its words, and stand over them.
+  const { waits, hold } = useHeld();
   const findNonce = find?.nonce;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce asks for the match again.
   useLayoutEffect(() => {
@@ -606,7 +609,7 @@ export function Transcript({
     scroller.current?.focus({ preventScroll: true });
   };
   return (
-    <div className="chat-transcript-shell">
+    <div className="chat-transcript-shell" data-waits={waits ? "" : undefined}>
       <div ref={setPromptHost} />
       {find ? (
         <FindBar
@@ -636,21 +639,23 @@ export function Transcript({
         aria-label="Transcript"
         data-testid="transcript"
       >
-        <DisclosureMemory.Provider value={disclosures}>
-          <VirtualRows
-            promptHost={promptHost}
-            rows={rows}
-            leading={leading}
-            scroller={scroller}
-            stick={stick}
-            historyRevision={state.historyRevision}
-            historyError={state.earlierError}
-            captureHistory={captureHistory}
-            focusedKey={focusedKey}
-            onFocusKey={setFocusedKey}
-            revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
-          />
-        </DisclosureMemory.Provider>
+        <Hold.Provider value={hold}>
+          <DisclosureMemory.Provider value={disclosures}>
+            <VirtualRows
+              promptHost={promptHost}
+              rows={rows}
+              leading={leading}
+              scroller={scroller}
+              stick={stick}
+              historyRevision={state.historyRevision}
+              historyError={state.earlierError}
+              captureHistory={captureHistory}
+              focusedKey={focusedKey}
+              onFocusKey={setFocusedKey}
+              revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
+            />
+          </DisclosureMemory.Provider>
+        </Hold.Provider>
       </div>
       {!pinned ? (
         <button

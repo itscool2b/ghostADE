@@ -47,9 +47,13 @@ export interface TranscriptRow {
 
 /**
  * Lets a row's own disclosure (a call's output well) say that its height is about to glide, so
- * the rows below follow it frame by frame instead of a frame late.
+ * the rows below follow it frame by frame instead of a frame late. `measure` is for what comes
+ * into a row at once: called in a layout effect, the rows below make room with the same commit.
  */
-export const RevealContext = createContext<{ readonly hold: (ms: number) => void } | null>(null);
+export const RevealContext = createContext<{
+  readonly hold: (ms: number) => void;
+  readonly measure: (within: Element | null) => void;
+} | null>(null);
 
 /** The space between rows; a row's own padding adds to it where the rhythm needs more. */
 const ROW_GAP = 8;
@@ -155,14 +159,6 @@ export function VirtualRows({
   const followed = useRef(new Set<Element>());
   /** The list is not laid out. What has grown meanwhile has its place before it is seen again. */
   const away = useRef(false);
-  const reveal = useMemo(
-    () => ({
-      hold: (ms: number) => {
-        followUntil.current = Math.max(followUntil.current, performance.now() + ms + 150);
-      },
-    }),
-    [],
-  );
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -229,6 +225,19 @@ export function VirtualRows({
       [retained],
     ),
   });
+  const reveal = useMemo(
+    () => ({
+      hold: (ms: number) => {
+        followUntil.current = Math.max(followUntil.current, performance.now() + ms + 150);
+      },
+      measure: (within: Element | null) => {
+        const row = within?.closest<HTMLDivElement>("[data-index]");
+        if (row && laidOut(row))
+          virtual.resizeItem(virtual.indexFromElement(row), row.offsetHeight);
+      },
+    }),
+    [virtual],
+  );
   const measureRow = useCallback(
     (node: HTMLDivElement | null) => {
       virtual.measureElement(node);

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
@@ -117,7 +118,7 @@ async function firstChatIsWhole(page, what) {
 
 /**
  * Keeps, from before the page's own scripts run, how the dialog or the page over the window stood in
- * every frame as it was painted, and every way a dialog was sent to another height.
+ * every frame as it was painted (painted.mjs), and every way a dialog was sent to another height.
  */
 function recorded() {
   window.__frames = [];
@@ -131,7 +132,6 @@ function recorded() {
   // A page's own dialog fills the window, and the panel in it is what is seen.
   const opened = () =>
     document.querySelector(".overlay-panel") ?? document.querySelector("dialog[open]");
-  let now = 0;
   // Counted from when it was put in: a busy machine draws its first frame of it a good deal later.
   let first = 0;
   const came = new MutationObserver(() => {
@@ -145,7 +145,7 @@ function recorded() {
     childList: true,
     subtree: true,
   });
-  const read = () => {
+  return (now) => {
     const node = opened();
     if (!node) return;
     const foot = node.querySelector(".g-dialog-actions, footer");
@@ -165,27 +165,6 @@ function recorded() {
         .join(" "),
     });
   };
-  // The last word before a frame is painted: the page's own ResizeObservers answer in the first round
-  // of a frame, and a part laid out deeper than theirs is asked about in the second.
-  const shallow = document.createElement("div");
-  shallow.style.cssText = "position: fixed; width: 1px; height: 0; visibility: hidden";
-  let deep = shallow;
-  for (let level = 0; level < 24; level += 1) {
-    deep.append(document.createElement("div"));
-    deep = deep.firstChild;
-  }
-  const change = (part) => {
-    part.style.width = part.style.width === "1px" ? "2px" : "1px";
-  };
-  new ResizeObserver(() => change(deep)).observe(shallow);
-  new ResizeObserver(read).observe(deep);
-  const look = (time) => {
-    now = time;
-    if (!shallow.isConnected) document.documentElement.append(shallow);
-    change(shallow);
-    requestAnimationFrame(look);
-  };
-  requestAnimationFrame(look);
 }
 
 /**
@@ -211,7 +190,7 @@ async function dialogsHoldTheirPlace(browser, what) {
     });
     const page = await context.newPage();
     patience(page, 12000);
-    await page.addInitScript(recorded);
+    await page.addInitScript({ content: painted(recorded) });
     await page.goto(`${url}/?${at}&late${late}`);
     await open?.(page);
     await page.waitForFunction((ms) => (window.__frames.at(-1)?.after ?? 0) > ms, ms);

@@ -5,13 +5,71 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
 
 const out = fileURLToPath(new URL("../../../target/images-browser/", import.meta.url));
 await mkdir(out, { recursive: true });
+
+/**
+ * A chat that is opened for the first time, with answers as late as the app's (`late`): its words
+ * are drawn with the place of the picture over them, in the picture's own shape, and the picture
+ * comes into that place. The words used to be drawn first; the picture's place came over them, for a
+ * frame on top of the rows below it, and grew once more with the picture. Its dialog opens with the
+ * picture in it. Asked of every frame as it is painted.
+ */
+async function picturesHaveTheirPlace(browser, what) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  patience(page, 12000);
+  const recorded = () => {
+    window.__words = [];
+    window.__dialog = [];
+    const at = (node) => {
+      const { top, height } = node.getBoundingClientRect();
+      return [top, height].map(Math.round);
+    };
+    return () => {
+      const shown = ".chat-transcript-shell:not([data-waits])";
+      const words = document.querySelector(`${shown} .chat-user-row > .chat-user`);
+      const below = document.querySelector(`${shown} .chat-virtual-row:has(.answer)`);
+      const tile = document.querySelector(".chat-user-row .chat-image-open");
+      if (words)
+        window.__words.push({
+          words: at(words),
+          tile: tile && at(tile),
+          below: at(below),
+          here: tile?.querySelector("img") != null,
+        });
+      const dialog = document.querySelector("dialog[open]:not([data-waits])");
+      if (dialog)
+        window.__dialog.push([dialog.offsetHeight, dialog.querySelector("img") !== null].join());
+    };
+  };
+  await page.addInitScript({ content: painted(recorded) });
+  await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=images&one&late`);
+  await page.waitForFunction(() => window.__words.filter(({ here }) => here).length > 20);
+  const seen = await page.evaluate(() => window.__words);
+  const [{ here, ...first }] = seen;
+  assert.equal(here, false, what("the picture comes later than the words"));
+  assert.ok(first.tile, what("the first frame of the words has the picture's place"));
+  assert.ok(
+    first.words[0] + first.words[1] <= first.below[0],
+    what(`the rows below have made room for it: ${JSON.stringify(first)}`),
+  );
+  for (const { here: _, ...frame } of seen)
+    assert.deepEqual(frame, first, what("nothing moves as the picture comes"));
+  await page.locator(".chat-user-row .chat-image-open").click();
+  await page.waitForFunction(() => window.__dialog.length > 20);
+  const dialog = [...new Set(await page.evaluate(() => window.__dialog))];
+  assert.equal(dialog.length, 1, what(`the dialog is drawn once, not as ${dialog.join(" and ")}`));
+  assert.match(dialog[0], /true$/, what("the dialog opens with its picture"));
+  await page.close();
+}
+
 for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
   const browser = await launcher.launch();
   try {
+    await picturesHaveTheirPlace(browser, (text) => `${engine}: ${text}`);
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
         viewport: { width: 1280, height: 900 },

@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  type CSSProperties,
   createContext,
   type ReactNode,
   useContext,
@@ -27,6 +28,7 @@ import { formatBytes } from "../../lib/dataCleanup";
 import { errorMessage } from "../../lib/errors";
 import { Last } from "../../lib/last";
 import { AnnotationDetails } from "../browser/AnnotationDetails";
+import { useWhole } from "../whole";
 import { fileIcon } from "./FileLink";
 import { Modal } from "./Modal";
 
@@ -67,11 +69,14 @@ export function ChatImagesProvider({
 function Preview({
   source,
   name,
+  size,
   full = false,
   zoomable = false,
 }: {
   readonly source: ChatImageSource;
   readonly name: string;
+  /** How large the picture itself is, where that is known: its place has its shape before it is here. */
+  readonly size?: Pick<ChatImage, "width" | "height">;
   readonly full?: boolean;
   readonly zoomable?: boolean;
 }) {
@@ -108,6 +113,12 @@ function Preview({
       preview.release();
     };
   }, [context, key, full, retry]);
+  // A dialog opens with its picture.
+  useWhole(!full || state.url !== undefined || state.error !== undefined);
+  const shape =
+    size?.width && size.height
+      ? ({ "--shape": `${size.width} / ${size.height}` } as CSSProperties)
+      : undefined;
   if (state.error)
     return (
       <span
@@ -133,6 +144,8 @@ function Preview({
     return (
       <span
         className="chat-image-loading"
+        style={shape}
+        data-shaped={shape ? "" : undefined}
         role={full ? "status" : undefined}
         aria-hidden={full ? undefined : true}
       >
@@ -145,6 +158,7 @@ function Preview({
       alt={full ? name : ""}
       width={state.width}
       height={state.height}
+      style={shape}
       decoding="async"
       onError={() => setState({ error: "The image could not be displayed." })}
     />
@@ -288,7 +302,7 @@ export function ChatImageTile({
         onClick={() => setOpen(true)}
       >
         <span className="sr-only">View </span>
-        <Preview source={image.source} name={image.name} />{" "}
+        <Preview source={image.source} name={image.name} size={image} />{" "}
         <span className={showCaption(image.name) ? "chat-image-name" : "sr-only"}>
           {image.name}
         </span>
@@ -587,7 +601,8 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     request: typeof request;
     media: MessageMedia | null;
   } | null>(null);
-  useEffect(() => {
+  // Asked before the first paint: the answer is there with the next frame.
+  useLayoutEffect(() => {
     const { context, key, name } = request;
     if (!context || !key) return;
     let active = true;
