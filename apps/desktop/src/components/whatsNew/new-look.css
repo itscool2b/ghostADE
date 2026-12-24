@@ -15,10 +15,9 @@
 .new-look-windows {
   position: absolute;
   top: 28px;
-  left: 50%;
+  left: calc(50% - 216px);
   width: 432px;
   height: 236px;
-  margin-left: -216px;
   user-select: none;
   animation: new-look-rise var(--g-dur-arrive) var(--g-ease-expo) var(--g-dur-panel) backwards;
 }
@@ -66,7 +65,7 @@
   align-items: center;
   gap: var(--g-space-8);
   box-sizing: border-box;
-  height: 26px;
+  height: calc(var(--g-control-sm) + var(--g-space-2));
   padding: 0 var(--g-space-8);
   border-radius: var(--g-radius-pill);
   color: var(--swatch-soft);
@@ -147,7 +146,7 @@
   align-items: center;
   gap: var(--g-space-8);
   box-sizing: border-box;
-  height: 36px;
+  height: calc(var(--g-control-lg) + var(--g-space-4));
   padding: 0 var(--g-space-6) 0 var(--g-space-12);
   border-radius: var(--g-radius-18);
   background-color: var(--swatch-raised);
@@ -158,8 +157,8 @@
 .new-look-send {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--g-control-sm);
+  height: var(--g-control-sm);
   margin-left: auto;
   border-radius: var(--g-radius-pill);
   background-color: var(--swatch-accent);
