@@ -151,6 +151,12 @@ export const EARLIER_MAX_PAGES = 128;
 /** A new `revision` refetches the lists after this long without another one. */
 export const LISTS_DEBOUNCE_MS = 200;
 
+/**
+ * A chat that opens is drawn once, with its model and the rest its pickers say: its lists are asked
+ * for together with it, and it waits this long at most for them once it is there itself.
+ */
+export const LISTS_WAIT_MS = 150;
+
 /** A change answered with lists that do not show it yet stays shown at most this long. */
 export const OPTION_HOLD_MS = 1500;
 
@@ -455,13 +461,18 @@ export class ChatStore {
       controlSaving: null,
       optionsSaving: new Map(),
     });
+    // A chat that joins again keeps its lists in view and asks for new ones once it is back.
+    const opening = this.#state.chat === null;
     let attached: ChatAttach;
+    let lists: Promise<void> | null = null;
     try {
-      attached = await this.#transport.attach(
+      const joining = this.#transport.attach(
         this.chatId,
         (frame) => this.#onFrame(generation, frame),
         () => this.#onEnd(generation),
       );
+      if (opening) lists = this.#refreshLists();
+      attached = await joining;
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#attaching = false;
@@ -473,8 +484,13 @@ export class ChatStore {
       this.#transport.detach(attached.subscription_id).catch(() => undefined);
       return;
     }
-    this.#attaching = false;
     this.#subscriptionId = attached.subscription_id;
+    if (lists !== null) {
+      await atMost(lists, LISTS_WAIT_MS);
+      // Closed or joined again meanwhile: whoever did that has dropped this subscription.
+      if (generation !== this.#generation || this.#closed) return;
+    }
+    this.#attaching = false;
     const switching =
       this.#state.chat != null && this.#state.chat.agent_id !== attached.snapshot.chat.agent_id;
     this.#applyAttach(attached);
@@ -483,7 +499,9 @@ export class ChatStore {
     for (const frame of buffered) {
       if (!this.#applyFrame(frame)) return;
     }
-    const refreshed = this.#refreshLists();
+    // Lists that came with the chat are the chat's own, unless it changed between the two answers.
+    const current = opening && this.#state.lists?.revision === attached.snapshot.session.revision;
+    const refreshed = current ? null : this.#refreshLists();
     if (this.#endedWhileAttaching) this.#lost();
     // Build with must select from the new agent's catalog after a handoff.
     if (switching) await refreshed;
@@ -491,6 +509,7 @@ export class ChatStore {
 
   #applyAttach(attached: ChatAttach): void {
     const { snapshot, history } = attached;
+    const before = this.#state.chat?.agent_id ?? snapshot.chat.agent_id;
     this.#cut = history.cut_turn_id;
     this.#beforeSeq = history.before_seq;
     this.#entries = pageEntries(history);
@@ -508,7 +527,7 @@ export class ChatStore {
       phase: "live",
       attachError: null,
       chat: snapshot.chat,
-      lists: this.#state.chat?.agent_id === snapshot.chat.agent_id ? this.#state.lists : null,
+      lists: before === snapshot.chat.agent_id ? this.#state.lists : null,
       session: snapshot.session,
       openTurnId: snapshot.open_turn_id,
       queue: snapshot.queue,
@@ -1374,6 +1393,17 @@ export class ChatStore {
 
 function pageEntries(page: HistoryPage): Entry[] {
   return page.items.map((item) => ({ seq: item.seq, turnId: item.turn_id, event: item.event }));
+}
+
+/** Settles with `work`, which never fails, or after `ms` when it takes longer. */
+function atMost(work: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {

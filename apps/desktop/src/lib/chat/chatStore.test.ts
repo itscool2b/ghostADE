@@ -15,6 +15,7 @@ import {
   EARLIER_PAGE_BYTES,
   EARLIER_TURNS,
   LISTS_DEBOUNCE_MS,
+  LISTS_WAIT_MS,
   OPTION_HOLD_MS,
   type PageVisibility,
 } from "./chatStore";
@@ -220,6 +221,123 @@ describe("joining a chat (the join protocol)", () => {
     fake.lastAttach().resolve(attachResult(CHAT, 5, historyPage(CHAT, [])));
     await opening;
     expect(fake.callsOf("detach")).toEqual([["sub-c1-5"]]);
+  });
+});
+
+describe("a chat that opens", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Answers one after the other, as the test says when. */
+  function answers(): {
+    asked: () => Promise<SessionLists>;
+    answer: (lists: SessionLists) => void;
+  } {
+    const waiting: ((lists: SessionLists) => void)[] = [];
+    return {
+      asked: () => new Promise((resolve) => waiting.push(resolve)),
+      answer: (value) => waiting.shift()?.(value),
+    };
+  }
+
+  it("is drawn once, with what its pickers say", async () => {
+    const { asked, answer } = answers();
+    const fake = new FakeTransport({ lists: asked });
+    const store = new ChatStore(CHAT, fake);
+    const drawn: (number | null)[] = [];
+    store.subscribe(() => {
+      const state = store.getSnapshot();
+      if (state.phase === "live") drawn.push(state.lists?.revision ?? null);
+    });
+    const opening = store.open();
+    // Both are on their way at once: neither waits for the other's answer.
+    expect(fake.methods()).toEqual(["attach", "lists"]);
+    fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
+    await settled();
+    expect(store.getSnapshot().phase).toBe("attaching");
+    answer(lists(1));
+    await opening;
+    expect(drawn).toEqual([1]);
+    expect(fake.methods()).toEqual(["attach", "lists"]);
+  });
+
+  it("waits no longer than a moment for its lists, which still come", async () => {
+    const { asked, answer } = answers();
+    const fake = new FakeTransport({ lists: asked });
+    const store = new ChatStore(CHAT, fake);
+    void store.open();
+    fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
+    await vi.advanceTimersByTimeAsync(LISTS_WAIT_MS - 1);
+    expect(store.getSnapshot().phase).toBe("attaching");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.getSnapshot().phase).toBe("live");
+    expect(store.getSnapshot().lists).toBeNull();
+    expect(fake.methods()).toEqual(["attach", "lists", "lists"]);
+    // The first request's answer may be older than the chat: the second one's counts.
+    answer(lists(1));
+    await settled();
+    expect(store.getSnapshot().lists).toBeNull();
+    answer(lists(2));
+    await settled();
+    expect(store.getSnapshot().lists?.revision).toBe(2);
+  });
+
+  it("asks again when it changed between the two answers, or when the lists failed", async () => {
+    const answered: (SessionLists | Error)[] = [lists(1), lists(2)];
+    const next = () => {
+      const answer = answered.shift();
+      return answer instanceof Error || !answer ? Promise.reject(answer) : Promise.resolve(answer);
+    };
+    const fake = new FakeTransport({ lists: next });
+    const store = await opened(fake, historyPage(CHAT, []), 0, {
+      session: sessionInfo({ revision: 2 }),
+    });
+    expect(fake.methods()).toEqual(["attach", "lists", "lists"]);
+    expect(store.getSnapshot().lists?.revision).toBe(2);
+
+    answered.push(new Error("not now"), lists(1));
+    const again = new FakeTransport({ lists: next });
+    const other = await opened(again);
+    expect(again.methods()).toEqual(["attach", "lists", "lists"]);
+    expect(other.getSnapshot().lists?.revision).toBe(1);
+    expect(other.getSnapshot().listsError).toBeNull();
+  });
+
+  it("loses nothing that happens while it waits", async () => {
+    const { asked, answer } = answers();
+    const fake = new FakeTransport({ lists: asked });
+    const store = new ChatStore(CHAT, fake);
+    const opening = store.open();
+    const channel = fake.lastAttach();
+    channel.resolve(attachResult(CHAT, 4, historyPage(CHAT, [])));
+    await settled();
+    channel.onFrame(frame(CHAT, 4, [ev.notice("said meanwhile")]));
+    channel.onEnd();
+    expect(store.getSnapshot().phase).toBe("attaching");
+    answer(lists(1));
+    await opening;
+    expect(store.getSnapshot().transcript.items.has("notice:4")).toBe(true);
+    await settled();
+    // Its channel ended meanwhile: it joins again, and drops the old one first.
+    expect(fake.methods()).toEqual(["attach", "lists", "detach", "attach"]);
+    expect(fake.callsOf("detach")).toEqual([["sub-c1-4"]]);
+  });
+
+  it("lets its subscription go when it is closed while it waits", async () => {
+    const fake = new FakeTransport({ lists: answers().asked });
+    const store = new ChatStore(CHAT, fake);
+    void store.open();
+    fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
+    await settled();
+    store.close();
+    expect(fake.callsOf("detach")).toEqual([["sub-c1-0"]]);
+    await vi.advanceTimersByTimeAsync(LISTS_WAIT_MS * 2);
+    expect(fake.methods()).toEqual(["attach", "lists", "detach"]);
+    expect(store.getSnapshot().phase).toBe("attaching");
   });
 });
 
