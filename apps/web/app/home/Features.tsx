@@ -52,6 +52,12 @@ const GROUPS: readonly {
         copy: "Share an Android emulator or, on a Mac, an iPhone simulator with your agent.",
       },
       {
+        id: "games",
+        glyph: "game",
+        title: "Game testing",
+        copy: "Your agent plays the game you are building, one step at a time, and reads back the frames.",
+      },
+      {
         id: "tui",
         glyph: "terminal",
         title: "Chat or terminal",

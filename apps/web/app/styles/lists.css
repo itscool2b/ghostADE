@@ -3,94 +3,6 @@
  * (home/Faq.tsx). In the first the ghost stands on the list's own line; in the second it stands
  * beside the question that is open, and goes along when another is.
  */
-.shipped {
-  margin-top: var(--s-section);
-}
-.shipped-list {
-  padding: 0;
-  list-style: none;
-}
-.release {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 2fr);
-  align-items: baseline;
-  gap: 0 var(--sp-6);
-  padding-block: var(--sp-8);
-  border-top: 1px solid var(--s-line);
-}
-.release:last-child {
-  border-bottom: 1px solid var(--s-line);
-}
-.release a {
-  position: static;
-  display: inline-block;
-  text-decoration: none;
-}
-/* The whole row is the link. */
-.release a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--r);
-}
-.release a:focus-visible {
-  outline: none;
-}
-.release a:focus-visible::after {
-  outline: 2px solid var(--s-focus);
-  outline-offset: -2px;
-}
-.release .arrow {
-  position: absolute;
-  top: calc(var(--sp-8) + 0.72 * var(--t-6));
-  left: 0;
-  width: var(--sp-5);
-  height: var(--sp-5);
-  color: var(--s-mark);
-  opacity: 0;
-  translate: calc(-1 * var(--sp-3)) -50%;
-}
-.release p {
-  max-width: 46ch;
-  color: var(--s-soft);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-  text-wrap: pretty;
-}
-.release time {
-  justify-self: end;
-  color: var(--s-faint);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  font-variant-numeric: tabular-nums;
-}
-/* What the hand is on stands out, and the rest step back. */
-.release:is(:hover, :has(:focus-visible)) a {
-  translate: var(--sp-8) 0;
-}
-.release:is(:hover, :has(:focus-visible)) .arrow {
-  opacity: 1;
-  translate: 0 -50%;
-}
-.shipped-list:has(.release:hover) .release:not(:hover) > :not(.arrow) {
-  opacity: 0.4;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .release > * {
-    transition: opacity var(--d-press) var(--s-swift);
-  }
-  .release a,
-  .release .arrow {
-    transition:
-      opacity var(--d-press) var(--s-swift),
-      translate var(--d-soft) var(--s-expo);
-  }
-}
-.shipped-all {
-  margin-top: var(--sp-8);
-}
-
 .faq {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -183,23 +95,6 @@
     left: auto;
     width: 76px;
     margin-bottom: var(--sp-3);
-    translate: none;
-  }
-}
-@media (max-width: 767px) {
-  .release {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--sp-2) var(--sp-4);
-    padding-block: var(--sp-6);
-  }
-  .release p {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
-  .release .arrow {
-    display: none;
-  }
-  .release:is(:hover, :has(:focus-visible)) a {
     translate: none;
   }
 }

@@ -1,6 +1,6 @@
 /*
  * The bar and the foot. The bar is white; at the head of the home page it has no line under it until
- * the page moves, and while the page is in its one dark part it wears the dark.
+ * the page moves.
  */
 .site-nav {
   position: sticky;
@@ -38,22 +38,6 @@
 
 html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   opacity: 0;
-}
-
-/* In the dark part the bar takes the dark's own inks. */
-.site-nav[data-night] {
-  --s-bg: var(--s-night);
-  --s-ink: var(--s-night-ink);
-  --s-soft: var(--s-night-soft);
-  --s-line: var(--s-night-line);
-  --s-rim: var(--s-night-line);
-  --s-quiet: transparent;
-  --s-quiet-hover: var(--s-night-hover);
-  --s-primary: var(--s-night-ink);
-  --s-primary-hover: rgb(var(--s-page-k) / 1);
-  --s-on-primary: var(--s-night);
-  --s-hover: var(--s-night-hover);
-  --g-fg-1: var(--s-night-ink);
 }
 
 .nav-bar,
@@ -114,7 +98,7 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
 }
 .nav-bar > .nav-links :is(summary, a:not(.nav-panel a)):is(:hover, :focus-visible, [aria-current]),
 .nav-bar > .nav-links .nav-group[open] > summary {
-  background-color: var(--s-hover, rgb(var(--s-k) / 0.06));
+  background-color: var(--s-chosen);
 }
 .nav-group summary::after {
   content: "";
@@ -148,9 +132,6 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   background: var(--s-bg);
   box-shadow: var(--m-pop);
 }
-.site-nav[data-night] .nav-panel .wrap {
-  box-shadow: 0 0 0 1px var(--s-night-line);
-}
 .nav-panel a {
   display: block;
   padding: var(--sp-2) var(--sp-3);
@@ -160,16 +141,13 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   line-height: var(--l-3);
 }
 .nav-panel a:is(:hover, :focus-visible) {
-  background-color: var(--s-hover, var(--s-chosen));
+  background-color: var(--s-chosen);
 }
 .nav-panel p {
   padding: var(--sp-2) var(--sp-3) var(--sp-1);
   color: var(--s-faint);
   font-size: var(--t-1);
   line-height: var(--l-1);
-}
-.site-nav[data-night] .nav-panel p {
-  color: var(--s-soft);
 }
 @media (prefers-reduced-motion: no-preference) {
   .nav-links :is(summary, a) {

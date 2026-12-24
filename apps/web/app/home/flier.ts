@@ -25,8 +25,6 @@ export interface Flier {
    * at every step, so it may move meanwhile.
    */
   fly(to: () => FlightPose, how?: { wide?: number; bow?: number }): Promise<void>;
-  /** Goes along with something that moves, for this long. */
-  ride(on: () => FlightPose, seconds: number): void;
   halt(): void;
 }
 
@@ -95,21 +93,6 @@ export function flier(
           ghost()?.face(1);
         };
       }),
-    ride: (on, seconds) => {
-      const until = performance.now() + seconds * 1000;
-      const leave = carry((at) => {
-        const pose = on();
-        if (at < until) return pose;
-        stop?.();
-        stand(pose);
-        return null;
-      });
-      stop = () => {
-        leave();
-        stop = undefined;
-        ghost()?.carry(0, 0);
-      };
-    },
     halt: () => stop?.(),
   };
 }

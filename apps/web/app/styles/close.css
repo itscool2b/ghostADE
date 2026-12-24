@@ -215,7 +215,7 @@
   align-items: flex-start;
   padding: var(--sp-6);
   border-radius: var(--r-card);
-  background: var(--s-card);
+  background: var(--s-step);
 }
 .system .os-glyph {
   width: var(--sp-5);

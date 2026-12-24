@@ -181,11 +181,11 @@ const CARDS: readonly { id: string; title: string; text: string; scene: ReactNod
   },
 ];
 
-/** What stays at home, what is asked first and what cannot be read, in the page's one dark part. */
+/** What stays at home, what is asked first and what cannot be read: three solid stages. */
 export function Night() {
   return (
     <section className="night" id="trust" aria-labelledby="trust-title" data-zone="">
-      <div className="night-in" data-look="dark">
+      <div className="night-in">
         <div className="wrap">
           <div className="night-head">
             <Perch className="head-perch" />
@@ -209,7 +209,6 @@ export function Night() {
           </div>
         </div>
       </div>
-      <span className="night-span" data-night-span="" aria-hidden="true" />
     </section>
   );
 }

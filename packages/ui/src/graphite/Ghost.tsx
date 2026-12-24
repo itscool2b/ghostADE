@@ -32,10 +32,10 @@ export interface GhostHandle {
   cheer(): void;
   /** Its magic twirl: twice round in a ribbon of its own, throwing off stars. */
   twirl(): Promise<void>;
-  /** Twirls out of the air in a burst of stars, and is gone until it appears. */
-  vanish(): Promise<void>;
-  /** Pops back into the air in a burst of stars, wherever it stands by then. */
-  appear(): Promise<void>;
+  /** Twirls out of the air in a burst of stars, and is gone until it appears. Or at once. */
+  vanish(quietly?: boolean): Promise<void>;
+  /** Pops back into the air in a burst of stars, wherever it stands by then. Or is just there. */
+  appear(quietly?: boolean): Promise<void>;
 }
 
 export interface GhostProps {
@@ -104,8 +104,8 @@ export function Ghost({
     land: () => live.current?.tell((life) => life.land()),
     cheer: () => live.current?.tell((life) => life.cheer()),
     twirl: async () => live.current?.trick("twirl"),
-    vanish: async () => live.current?.trick("vanish"),
-    appear: async () => live.current?.trick("appear"),
+    vanish: async (quietly) => live.current?.trick("vanish", quietly),
+    appear: async (quietly) => live.current?.trick("appear", quietly),
   }));
   useEffect(() => {
     const node = svg.current;
@@ -286,8 +286,8 @@ function haunt(
     /** Tells it something, waking it if it was at rest. */
     tell,
     /** Has it do a trick, and answers once that is over. Unseen, it is over at once. */
-    trick: (name: GhostTrick): Promise<void> => {
-      const unseen = !onScreen || document.hidden;
+    trick: (name: GhostTrick, quietly = false): Promise<void> => {
+      const unseen = quietly || !onScreen || document.hidden;
       tell((life) => (name === "twirl" ? !unseen && life.twirl() : life[name](unseen)));
       if (!unseen) return new Promise((over) => setTimeout(over, GHOST_TRICKS[name] * 1000));
       path.toggleAttribute("hidden", name === "vanish");

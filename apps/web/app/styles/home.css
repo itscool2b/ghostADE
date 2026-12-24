@@ -21,38 +21,31 @@
 }
 /* ------------------------------------------------------------------------------ the opening */
 
+/*
+ * Aside's composition in solid colour: two lines, one line, one button, and the app on a field of
+ * the ghost's own blue that runs from one side of the screen to the other.
+ */
 .hero {
-  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 4.6vh, var(--sp-20)));
+  position: relative;
+  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.2vh, var(--sp-20)));
+  overflow: clip;
   text-align: center;
 }
-/* One line across the page: a half of the statement, the ghost, and the other half. */
+.hero-copy {
+  position: relative;
+  z-index: 1;
+}
 .hero-title {
-  /* How far each half stands from the ghost, and how close to the other it starts. */
-  --room: 0.36em;
-  --shut: 1.46em 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--room);
   font-family: var(--s-display);
   font-size: var(--t-9);
   line-height: var(--l-9);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-9);
 }
-.hero-half {
-  flex: none;
+.hero-line {
+  display: block;
   white-space: nowrap;
-  /* The letters are centred by eye: what hangs under the line weighs less than what stands on it. */
-  transform: translateY(-0.04em);
-}
-.hero-ghost ~ .hero-half {
-  --shut: -1.46em 0;
-}
-.hero-ghost {
-  flex: none;
-  width: 2.5em;
 }
 /* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
 .byo {
@@ -61,7 +54,7 @@
   --plan-mark: -0.1em 0.3em;
   --plan-start: 0.25em;
   margin-top: var(--sp-6);
-  color: var(--s-soft);
+  color: var(--s-ink);
   font-size: var(--t-5);
   line-height: var(--l-5);
   letter-spacing: var(--s-tracking);
@@ -89,7 +82,7 @@
   height: var(--l-5);
   padding-right: var(--plan-end);
   color: var(--s-ink);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   white-space: pre;
   visibility: hidden;
   translate: calc(var(--room, 0em) / -2) 0;
@@ -107,49 +100,118 @@
   justify-content: center;
   margin-top: var(--sp-7);
 }
-.announcement {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: var(--s-target);
-  margin-top: var(--sp-1);
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  text-decoration: none;
-}
-.announcement:is(:hover, :focus-visible) {
-  color: var(--s-ink);
+/* The field, and the window standing on it. Its top edge is the horizon the ghost comes out of. */
+.hero-stage {
+  position: relative;
+  margin-top: clamp(var(--sp-16), 9.4vh, var(--sp-32));
+  padding-block: clamp(var(--sp-10), 6.6vw, var(--sp-24));
+  background: var(--s-block);
 }
 .hero-window {
   position: relative;
+  z-index: 1;
   max-width: 1180px;
-  margin-top: var(--sp-8);
+}
+/* On a solid colour a window needs no shade. */
+.hero-window .app {
+  box-shadow: none;
+}
+
+/*
+ * The ghost of the opening (home/HeroGhost.tsx). It has the blue of the field, so below the horizon
+ * there is nothing to see of it: it seems to be made of it. `--up`, `--peek` and `--out` are how far
+ * down or out it is at a place; at the sides of the screen it leans in instead.
+ */
+.hero-ghost {
+  --size: clamp(104px, 15.5vw, 236px);
+  --down: 0 112%;
+  --peek: 0 61%;
+  --up: 0 33%;
+  --out: 0 -16%;
+  --lean: 0deg;
+  position: absolute;
+  left: 80%;
+  bottom: 100%;
+  width: var(--size);
+  margin-left: calc(var(--size) / -2);
+}
+.hero-ghost > .g-ghost {
+  translate: var(--up);
+  rotate: var(--lean);
+}
+.hero-ghost[data-pose="down"] > .g-ghost {
+  translate: var(--down);
+}
+.hero-ghost[data-pose="peek"] > .g-ghost {
+  translate: var(--peek);
+}
+.hero-ghost[data-pose="out"] > .g-ghost {
+  translate: var(--out);
+}
+.hero-ghost[data-at="west"] {
+  left: 19%;
+}
+.hero-ghost[data-at="far"] {
+  left: 91%;
+}
+.hero-ghost:is([data-at="port"], [data-at="starboard"]) {
+  --down: -112% 0;
+  --up: -34% 0;
+  --lean: 22deg;
+  left: calc(var(--size) / 2);
+  bottom: calc(100% + 24vh);
+}
+.hero-ghost[data-at="starboard"] {
+  --down: 112% 0;
+  --up: 36% 0;
+  --lean: -20deg;
+  left: calc(100% - var(--size) / 2);
+}
+/* Behind the end of the first line, its face past the letters. */
+.hero-ghost[data-at="letters"] {
+  --up: 0 0;
+  left: calc(50% + 2.98 * var(--t-9));
+  bottom: calc(
+    100% +
+    clamp(var(--sp-16), 9.4vh, var(--sp-32)) +
+    1.47 *
+    var(--t-9) +
+    126px -
+    0.46 *
+    var(--size)
+  );
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
   .hero-title .word-in {
     animation: word-in 1200ms var(--s-out) calc(var(--w) * 90ms + 60ms) backwards;
   }
-  /* The statement stands as one sentence until the ghost comes down into it and parts it. */
-  .hero-half {
-    animation: hero-half 1300ms var(--s-expo) 560ms backwards;
-  }
-  .hero-ghost > .g-ghost {
-    animation: hero-ghost 1500ms var(--s-expo) 480ms backwards;
-  }
-  .hero :is(.byo, .hero-actions, .announcement) {
-    animation: hero-rise 1000ms var(--s-expo) 620ms backwards;
+  .hero :is(.byo, .hero-actions) {
+    animation: hero-rise 1000ms var(--s-expo) 420ms backwards;
   }
   .hero-actions {
-    animation-delay: 700ms;
+    animation-delay: 500ms;
   }
-  .announcement {
-    transition: color var(--d-fast) var(--s-swift);
-    animation-delay: 780ms;
+  /* The blue comes up into the page, the window behind it, and last of all the ghost out of it. */
+  .hero-stage {
+    animation: hero-stage 1200ms var(--s-expo) 260ms backwards;
   }
   .hero-window {
-    animation: hero-window 1500ms var(--s-expo) 640ms backwards;
+    animation: hero-window 1400ms var(--s-expo) 420ms backwards;
+  }
+  .hero-ghost > .g-ghost {
+    transition: translate 380ms var(--s-out);
+    animation: hero-ghost 700ms var(--s-spring) 1500ms backwards;
+  }
+  /* Awake, it comes and goes by itself. */
+  [data-thread] .hero-ghost > .g-ghost {
+    animation: none;
+  }
+  .hero-ghost:is([data-pose="peek"], [data-pose="out"], [data-pose="up"]) > .g-ghost {
+    transition: translate 560ms var(--s-spring);
+  }
+  .hero-ghost[data-jump] > .g-ghost {
+    transition: none;
   }
   .byo :is(.byo-lead, .byo-rest) {
     transition: translate var(--d-rail) var(--s-glide);
@@ -163,16 +225,12 @@
 }
 @keyframes hero-ghost {
   from {
-    opacity: 0;
-    transform: translate(18%, -64%) rotate(18deg) scale(0.62);
-  }
-  26% {
-    opacity: 1;
+    translate: var(--down);
   }
 }
-@keyframes hero-half {
+@keyframes hero-stage {
   from {
-    translate: var(--shut);
+    transform: translateY(46vh);
   }
 }
 @keyframes hero-rise {
@@ -202,22 +260,13 @@
     translate: 0 -0.7em;
   }
 }
-/*
- * On a phone the halves are a line each with the ghost between them, and the longer one, 5.6em of
- * letters, runs from one edge of the column to the other.
- */
+/* On a phone a line of the statement runs from one edge of the column to the other. */
 @media (max-width: 767px) {
-  .hero-title {
-    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.65, 104px);
-    --room: 0.24em;
-    --shut: 0 1.2em;
-    flex-direction: column;
+  .hero {
+    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.75, 104px);
   }
-  .hero-ghost ~ .hero-half {
-    --shut: 0 -1.2em;
-  }
-  .hero-ghost {
-    width: 3em;
+  .hero-ghost[data-at="letters"] {
+    left: 82%;
   }
 }
 @media (max-width: 479px) {

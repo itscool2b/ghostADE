@@ -1,10 +1,10 @@
-import { type CSSProperties, Fragment } from "react";
+import type { GhostHandle } from "@ghost/ui/graphite";
+import { useCallback, useRef } from "react";
 import { type Platform, usePlatform } from "../platform";
-import { SectionLink } from "../ui";
 import { AppWindow } from "./AppWindow";
-import { announcement } from "./Shipped";
+import { HeroGhost } from "./HeroGhost";
 import { Subscriptions } from "./Subscriptions";
-import { Perch, watch } from "./Thread";
+import { Words } from "./Words";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -53,43 +53,34 @@ export function DownloadAction() {
 /** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
 const GLANCE = 1.4;
 
-const glance = (line: Element) => watch(line, GLANCE);
-const at = (place: number) => ({ "--w": place }) as CSSProperties;
-
-/** The words of a half of the statement, which come into focus one after another. */
-const words = (text: string, from: number) =>
-  text.split(" ").map((word, index) => (
-    <Fragment key={word}>
-      {index > 0 && " "}
-      <span className="word-in" style={at(from + index)}>
-        {word}
-      </span>
-    </Fragment>
-  ));
-
 /**
- * The opening: white, and the statement in one line as wide as the page. The ghost comes down
- * between its halves and parts them. Then one button, and the app at work.
+ * The opening, laid out as Aside's: the statement in two lines, one line under it, one button, and
+ * the app at work on a field of the ghost's own blue. The ghost comes and goes out of that.
  */
 export function Hero() {
+  const ghost = useRef<GhostHandle>(null);
+  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
     <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
       <div className="wrap hero-copy">
         <h1 id="hero-title" className="hero-title">
-          <span className="hero-half">{words("Many agents.", 0)}</span>{" "}
-          <Perch className="hero-ghost" />
-          <span className="hero-half">{words("One window.", 2)}</span>
+          <span className="hero-line">
+            <Words text="Many agents." />
+          </span>{" "}
+          <span className="hero-line">
+            <Words text="One window." from={2} />
+          </span>
         </h1>
         <Subscriptions onRoll={glance} />
         <div className="hero-actions">
           <DownloadAction />
         </div>
-        <SectionLink className="announcement" href="#shipped">
-          {announcement} <span aria-hidden="true">›</span>
-        </SectionLink>
       </div>
-      <div className="wrap hero-window">
-        <AppWindow />
+      <div className="hero-stage">
+        <HeroGhost ghost={ghost} />
+        <div className="wrap hero-window">
+          <AppWindow />
+        </div>
       </div>
     </section>
   );

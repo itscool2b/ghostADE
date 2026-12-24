@@ -1,10 +1,11 @@
 /*
  * onghost.dev. See docs/design/visual-language.md, Website composition.
- * The page is white, with one light blue ghost and large, plain statements. Its colours are the
- * desktop's own light theme (packages/ui, tokens.css), so the page and the app it shows are one
- * thing. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r* corners and
- * --d-* duration; --m-* is the app where it is drawn on the page. Nothing is painted behind
- * anything, the ghost is always the flat logo, nothing glows, and nothing rests blurred.
+ * The page is white with solid blocks of the ghost's own blue, and its statements are ink. Its
+ * colours are the desktop's own light theme (packages/ui, tokens.css), so the page and the app it
+ * shows are one thing. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r*
+ * corners and --d-* duration; --m-* is the app where it is drawn on the page. A colour is solid:
+ * no part of the page stands on a tint, nothing is dark, the ghost is always the flat logo,
+ * nothing glows, and nothing rests blurred.
  */
 
 /*
@@ -26,10 +27,10 @@
   --g-sans:
     "Timeless Sans", "Stand-in", "Geist Variable", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
-  /* The page, a card a step off it, a panel inside a card, and what is raised over the page. */
+  /* The page, and the two solid blues a part stands on: the ghost's own, and a lighter step. */
   --s-bg: #ffffff;
-  --s-card: #f7fafe;
-  --s-panel: #eff5fc;
+  --s-block: #8cc3ff;
+  --s-step: #d6e8ff;
   --s-raised: #ffffff;
   --s-ink: #0b0d12;
   --s-soft: #434b58;
@@ -40,41 +41,37 @@
   --s-line-strong: #7f8a99;
   --s-rim: rgb(18 58 114 / 0.14);
   /*
-   * The ghost's blue. It is too light for words and thin lines on white: --s-blue is the blue that
-   * can be read, --s-mark the one a line is drawn in, --s-chosen the wash under what is chosen.
+   * The ghost's blue. It is too light for words and thin lines on white: --s-mark is the strong one,
+   * for a bar, a line, a block with white words on it; --s-blue is the same for words, and
+   * --s-chosen is under what is chosen.
    */
   --s-ghost: #8cc3ff;
-  --s-blue: #1a65c4;
-  --s-mark: #3d8fec;
-  --s-chosen: #e4f1ff;
-  --s-focus: #2f7fe0;
+  --s-blue: #0f5bd6;
+  --s-mark: #146ef5;
+  --s-chosen: #d6e8ff;
+  --s-focus: #146ef5;
   /* The button that acts is ink. Blue stays small. */
   --s-primary: #0b0d12;
   --s-primary-hover: #262c37;
   --s-on-primary: #ffffff;
   --s-quiet: #ffffff;
-  --s-quiet-hover: #eff5fc;
+  --s-quiet-hover: #d6e8ff;
   /* Ink and page as channels, for rings, fills and shades at an alpha. */
   --s-k: 11 13 18;
   --s-page-k: 255 255 255;
-  --s-selection: #cfe5ff;
+  --s-selection: #bfdfff;
   --s-green: #0f6b3a;
   --s-red: #b3231f;
   --s-green-bg: #e9f6ef;
   --s-red-bg: #fdeeee;
-  /* The one part of the page that turns dark: the app's own night. */
-  --s-night: #08090b;
-  --s-night-ink: #f2f4f8;
-  --s-night-soft: #a9b0bb;
-  --s-night-line: rgb(255 255 255 / 0.12);
-  --s-night-hover: rgb(255 255 255 / 0.1);
 
   /*
-   * One face, as at Aside. A statement is its Sans cut at 500, tighter the larger it is set; what is
+   * One face, as at Aside. A statement is its Sans cut, heavy, tighter the larger it is set; what is
    * read or pressed is its Grotesk.
    */
   --s-display: var(--g-display);
   --s-cut: var(--g-cut-statement);
+  --s-heavy: 650;
   --s-tracking-9: -0.042em;
   --s-tracking-8: -0.038em;
   --s-tracking-7: -0.034em;
@@ -83,8 +80,7 @@
 
   /*
    * The app drawn on the page, in Ghost light: each the desktop's own token, which static.test.mjs
-   * holds them to (packages/ui/scripts/drawn-app.mts). theme-colors.css has them for every other
-   * theme, and for the dark.
+   * holds them to (packages/ui/scripts/drawn-app.mts).
    */
   --m-k: 11 13 18;
   --m-ink: #0b0d12;
@@ -102,11 +98,11 @@
   --m-fill: rgb(24 96 190 / 0.05);
   --m-fill-hover: rgb(24 96 190 / 0.08);
   --m-card: rgb(24 96 190 / 0.035);
-  --m-selected: #e4f1ff;
+  --m-selected: #d6e8ff;
   --m-accent: #8cc3ff;
   --m-on-accent: #0b0d12;
-  --m-mark: #3d8fec;
-  --m-blue: #1a65c4;
+  --m-mark: #146ef5;
+  --m-blue: #0f5bd6;
   --m-green: #0f6b3a;
   --m-red: #b3231f;
   --m-amber: #8a4a00;
@@ -131,7 +127,7 @@
   --m-pop:
     0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
     0 4px 8px -4px rgb(16 42 82 / 0.08);
-  --m-paper: #eaf3fd;
+  --m-paper: #e5effe;
   /* A window over the page: the ring of the app's own layers, and the shade under it. */
   --m-float:
     0 0 0 1px rgb(16 42 82 / 0.07), 0 32px 64px -24px rgb(16 42 82 / 0.2),
@@ -177,8 +173,8 @@
   --t-8: clamp(38px, 4.8vw, 74px);
   --l-8: 1.05;
   /* One line across the page with the ghost in it; on a phone, two as wide as they go. */
-  --t-9: min(6.2vw, 116px);
-  --l-9: 1.02;
+  --t-9: clamp(52px, min(10.6vw, 14vh), 176px);
+  --l-9: 0.98;
 
   /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
   --r-xs: 6px;
@@ -390,7 +386,7 @@ svg {
   font-family: var(--s-display);
   font-size: var(--t-8);
   line-height: var(--l-8);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-8);
   text-wrap: balance;
@@ -414,7 +410,7 @@ svg {
   font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
-  font-weight: 500;
+  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
@@ -491,10 +487,9 @@ svg {
   cursor: pointer;
 }
 
-/* A quick downstroke and a longer return. Only the status pill moves over the game. */
+/* A quick downstroke and a longer return. */
 @media (prefers-reduced-motion: no-preference) {
-  .btn,
-  .rooftop-tap > .ui-pill {
+  .btn {
     transition:
       color var(--d-fast) var(--s-swift),
       background-color var(--d-fast) var(--s-swift),
@@ -505,8 +500,7 @@ svg {
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .btn:not(:disabled, [aria-disabled="true"]):hover,
-    .rooftop-tap:enabled:hover > .ui-pill {
+    .btn:not(:disabled, [aria-disabled="true"]):hover {
       translate: 0 calc(-1 * var(--s-button-lift));
     }
 
@@ -520,8 +514,7 @@ svg {
     }
   }
 
-  .btn:not(:disabled, [aria-disabled="true"]):active,
-  .rooftop-tap:enabled:active > .ui-pill {
+  .btn:not(:disabled, [aria-disabled="true"]):active {
     translate: none;
     scale: var(--s-button-press);
     transition-duration: var(--d-down);
@@ -666,8 +659,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
 /*
  * A place for the ghost (home/Thread.tsx, home/Roost.tsx), with a ghost standing there in the
- * printed page. Once one is awake it lives in a layer over them all and flies from place to place,
- * and theirs step back.
+ * printed page. Once one is awake it lives in a layer over them all and goes from place to place,
+ * and theirs step back; all but one with a place of its own ([data-own], home/HeroGhost.tsx).
  */
 .perch {
   display: block;
@@ -681,7 +674,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   overflow: visible;
 }
 .perch[data-empty] > .g-ghost,
-[data-thread] .perch > .g-ghost {
+[data-thread] .perch:not([data-own]) > .g-ghost {
   visibility: hidden;
 }
 .thread {

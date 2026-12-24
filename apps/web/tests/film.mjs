@@ -1,0 +1,293 @@
+// The film of a day in the app (app/home/Film.tsx): the pictures it is where nothing moves, and the
+// film itself, checked in a page that browser.mjs has opened.
+import assert from "node:assert/strict";
+import { CHAPTERS } from "../app/home/film-story.ts";
+import { bring, decoded, until } from "./drawn.mjs";
+
+const PATIENT = 8000;
+const NAMES = CHAPTERS.map(({ name }) => name);
+const chapterOf = (name) => CHAPTERS.find((chapter) => chapter.name === name);
+const long = (name) => chapterOf(name).moments.reduce((sum, { ms }) => sum + ms, 0);
+
+const group = (page) => page.getByRole("radiogroup", { name: "Explore the workspace" });
+const radio = (page, name) => group(page).locator(`input[value="${name}"]`);
+const label = (page, name) => group(page).locator(`label:has([value="${name}"])`);
+const pause = (page) => page.getByRole("button", { name: "Pause the film" });
+const play = (page) => page.getByRole("button", { name: "Play the film" });
+
+/** The chapter and its moment that are on. */
+const at = (page) =>
+  page
+    .locator(".film-frame")
+    .evaluate(({ dataset }) => ({ chapter: dataset.chapter, moment: Number(dataset.moment) }));
+
+/** The notes that can be read, by their ids. */
+const told = (page) =>
+  page
+    .locator(".film-note")
+    .evaluateAll((notes) =>
+      notes.filter((note) => getComputedStyle(note).visibility === "visible").map(({ id }) => id),
+    );
+
+/** A chapter's picture stands there alone, over all of the frame, and its words under its name. */
+async function stands(page, name) {
+  assert.ok(await radio(page, name).isChecked(), name);
+  await bring(page, ".film-frame");
+  assert.deepEqual(
+    await page
+      .locator(".film-still")
+      .evaluateAll((all) =>
+        all
+          .filter((one) => getComputedStyle(one).display !== "none")
+          .map((one) => one.dataset.still),
+      ),
+    [name],
+    "the one picture that is there",
+  );
+  const still = page.locator(`.film-still[data-still="${name}"]`);
+  await decoded(still);
+  await until(
+    page,
+    (id) => getComputedStyle(document.getElementById(id)).visibility === "visible",
+    `about-${name}`,
+    `the words about ${name}`,
+  );
+  assert.deepEqual(await told(page), [`about-${name}`]);
+  assert.deepEqual(
+    await still.evaluate((photo) => {
+      const frame = photo.closest(".film-frame").getBoundingClientRect();
+      const box = photo.getBoundingClientRect();
+      const names = document.querySelector(".film-names").getBoundingClientRect();
+      const note = document.getElementById(`about-${photo.dataset.still}`).getBoundingClientRect();
+      const [, density] = /-(\d)\.webp$/.exec(photo.currentSrc) ?? [];
+      const places = [0.06, 0.5, 0.94].flatMap((x) => [0.06, 0.5, 0.94].map((y) => [x, y]));
+      return {
+        // Upright, on a phone, the frame shows the part of the window that matters.
+        covers:
+          box.left <= frame.left + 1 &&
+          box.top <= frame.top + 1 &&
+          box.right >= frame.right - 1 &&
+          box.bottom >= frame.bottom - 1,
+        whole: frame.height > frame.width || Math.abs(box.width - frame.width) < 1,
+        sharp: 1440 * Number(density) >= box.width * devicePixelRatio,
+        told: photo.alt.length > 60,
+        covered: places.filter(
+          ([x, y]) =>
+            document.elementFromPoint(
+              frame.left + frame.width * x,
+              frame.top + frame.height * y,
+            ) !== photo,
+        ),
+        words: note.top >= names.bottom && names.top >= frame.bottom,
+      };
+    }),
+    { covers: true, whole: true, sharp: true, told: true, covered: [], words: true },
+    `${name} stands there`,
+  );
+}
+
+/**
+ * Where motion is not welcome, and without scripts, the film is the picture each chapter ends on,
+ * chosen by its name, and there is nothing to play or to pause.
+ */
+export async function filmStands(page) {
+  await bring(page, ".film-frame");
+  assert.equal(await group(page).getByRole("radio").count(), NAMES.length);
+  assert.equal(await page.locator(".film-fit, .film-hold").count(), 0, "nothing plays");
+  for (const name of NAMES) {
+    await label(page, name).click();
+    await stands(page, name);
+  }
+  await radio(page, NAMES.at(-1)).press("ArrowUp");
+  await stands(page, NAMES.at(-2));
+  await radio(page, NAMES.at(-2)).press("ArrowRight");
+  await stands(page, NAMES.at(-1));
+}
+
+/** A chapter is on: its own pictures are in, all of them drawn, and its words can be read. */
+async function shows(page, name) {
+  await until(
+    page,
+    ([name, base]) => {
+      const { dataset } = document.querySelector(".film-frame");
+      const take = document.querySelector('.film-take[data-state="on"]');
+      if (dataset.chapter !== name || !take) return false;
+      const photos = [...take.querySelectorAll("[data-base] img")];
+      const words = [...document.querySelectorAll(".film-note")].filter(
+        (note) => getComputedStyle(note).visibility === "visible",
+      );
+      return (
+        photos.map((photo) => /film\/(.+)-\d\.webp$/.exec(photo.currentSrc)?.[1]).join() ===
+          base.join() &&
+        photos.every((photo) => photo.complete && photo.naturalWidth > 0) &&
+        words.length === 1 &&
+        words[0].id === `about-${name}`
+      );
+    },
+    [name, chapterOf(name).base],
+    `${name} is on, its pictures in and its words under it`,
+  );
+  assert.ok(await radio(page, name).isChecked(), name);
+}
+
+/** The film goes on from the moment it is at. */
+async function goesOn(page, when) {
+  const { chapter, moment } = await at(page);
+  await until(
+    page,
+    ([chapter, moment]) => {
+      const now = document.querySelector(".film-frame").dataset;
+      return now.chapter !== chapter || Number(now.moment) !== moment;
+    },
+    [chapter, moment],
+    `the film goes on ${when}`,
+  );
+}
+
+/** It stays at its moment for longer than that moment has, and nothing in it is still on its way. */
+async function holds(page, when) {
+  await page.locator(".film-frame[data-held]").waitFor();
+  const held = await at(page);
+  await page.waitForTimeout(chapterOf(held.chapter).moments[held.moment].ms + 400);
+  assert.deepEqual(await at(page), held, `the film holds ${when}`);
+  assert.deepEqual(
+    await page.locator(".film").evaluate((film) =>
+      film
+        .getAnimations({ subtree: true })
+        .filter(
+          ({ playState, timeline }) => playState === "running" && timeline === document.timeline,
+        )
+        .map(({ animationName, transitionProperty }) => animationName ?? transitionProperty),
+    ),
+    [],
+    `nothing in it moves ${when}`,
+  );
+}
+
+const hidden = (page, away) =>
+  page.evaluate((away) => {
+    if (away)
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+    else delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, away);
+
+/**
+ * The film plays by itself while it can be seen, one chapter after another, holds whenever it
+ * cannot or is told to, and goes to the chapter whose name is pressed.
+ */
+export async function filmPlays(page) {
+  await bring(page, ".film");
+  await page.locator(".film-frame[data-plays]").waitFor({ timeout: 2 * PATIENT });
+  await until(
+    page,
+    () => document.querySelectorAll(".film-still").length === 0,
+    null,
+    "the printed pictures have gone",
+  );
+  await goesOn(page, "by itself");
+
+  // Three things hold it, and it goes on from where it was.
+  await pause(page).click();
+  await holds(page, "while it is paused");
+  await play(page).click();
+  await goesOn(page, "once it is told to");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await holds(page, "while it is out of sight");
+  await bring(page, ".film");
+  await goesOn(page, "once it is back");
+  await hidden(page, true);
+  await holds(page, "in a hidden tab");
+  await hidden(page, false);
+  await goesOn(page, "once the tab is looked at");
+
+  // The first chapter is started again by its own name, and the second follows it by itself; whoever
+  // is on the names by keyboard goes along.
+  const [first, second] = NAMES;
+  await radio(page, first).press("Space");
+  await shows(page, first);
+  await until(
+    page,
+    (name) => document.querySelector(".film-frame").dataset.chapter === name,
+    second,
+    `${second} follows ${first}`,
+    long(first) + PATIENT,
+  );
+  await shows(page, second);
+  await until(
+    page,
+    (name) => document.activeElement?.value === name,
+    second,
+    "the keyboard goes along to the next name",
+  );
+  // A chapter that is chosen plays, whatever was held before.
+  await pause(page).click();
+  for (const name of NAMES) {
+    await label(page, name).click();
+    await shows(page, name);
+  }
+  assert.equal(await play(page).count(), 0, "a name that is pressed plays");
+  await radio(page, NAMES.at(-1)).press("ArrowLeft");
+  await shows(page, NAMES.at(-2));
+
+  // The last one turns the window to light, and the day begins again.
+  await radio(page, NAMES.at(-2)).press("ArrowRight");
+  await shows(page, NAMES.at(-1));
+  await page
+    .locator('.film-take[data-state="on"][data-turned] [data-coming="turn"][data-in]')
+    .first()
+    .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
+  await until(
+    page,
+    (name) => document.querySelector(".film-frame").dataset.chapter === name,
+    first,
+    "the day begins again",
+    long(NAMES.at(-1)) + PATIENT,
+  );
+}
+
+/** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
+export async function filmFits(page, where) {
+  await bring(page, ".film");
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const frame = box(".film-frame");
+      const perch = box(".film-perch");
+      const world = document.querySelector(".film-world")?.getBoundingClientRect();
+      const names = [...document.querySelectorAll(".film-names label")];
+      const boxes = names.map((name) => name.getBoundingClientRect());
+      return {
+        inside: frame.left >= 0 && frame.right <= window.innerWidth + 0.5,
+        whole: box(".film").height <= window.innerHeight - box(".site-nav").height,
+        // Whatever the camera looks at, it never sees past the edge of the app's window.
+        filled:
+          !world ||
+          (world.left <= frame.left + 1 &&
+            world.top <= frame.top + 1 &&
+            world.right >= frame.right - 1 &&
+            world.bottom >= frame.bottom - 1),
+        small: names
+          .filter((_, i) => boxes[i].height < 44 || boxes[i].width < 24)
+          .map((name) => name.textContent),
+        off: names
+          .filter(
+            (name, i) =>
+              boxes[i].left < 0 ||
+              boxes[i].right > window.innerWidth + 0.5 ||
+              (i > 0 && boxes[i].left < boxes[i - 1].right) ||
+              // On a phone the names are read out and not drawn.
+              (name.lastElementChild.clientWidth > 1 &&
+                name.lastElementChild.scrollWidth > name.lastElementChild.clientWidth),
+          )
+          .map((name) => name.textContent),
+        perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right,
+      };
+    }),
+    { inside: true, whole: true, filled: true, small: [], off: [], perched: true },
+    `the film ${where}`,
+  );
+}

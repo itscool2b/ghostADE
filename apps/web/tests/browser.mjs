@@ -11,6 +11,7 @@ import {
   answerCarried,
   answerWaits,
   bring,
+  decoded,
   ghostComes,
   ghostElsewhere,
   ghostFollows,
@@ -22,6 +23,7 @@ import {
   themesTurn,
   until,
 } from "./drawn.mjs";
+import { filmFits, filmPlays, filmStands } from "./film.mjs";
 
 /** The site is white under both system appearances, and has one dark part. */
 const PAGE = "rgb(255, 255, 255)";
@@ -58,33 +60,11 @@ const audit = async (page, where, include) => {
   );
 };
 
-/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
-async function decoded(photo) {
-  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
-  await photo.evaluate((el) => el.decode());
-}
-
 /**
- * Another size for a page that is open, and its pictures along with it. One that has a file for
- * phones keeps its old shape until the file for the new width is in, and a lazy one asks for it only
- * once it is near: on a slow machine the page then moved between a press and its release. A page
- * opened at a width has every picture's place from the start.
+ * Another size for a page that is open. Every picture has its shape from the markup, so the page
+ * stands as soon as it is laid out, whatever file a picture goes on to fetch for its new size.
  */
-async function resize(page, width, height = 900) {
-  await page.setViewportSize({ width, height });
-  await until(
-    page,
-    () =>
-      [...document.querySelectorAll("picture > source")].every((source) => {
-        const photo = source.parentElement.querySelector("img");
-        photo.loading = "eager";
-        const file = matchMedia(source.media).matches ? source.srcset : photo.getAttribute("src");
-        return photo.complete && photo.currentSrc.endsWith(file);
-      }),
-    null,
-    `the pictures for ${width}px`,
-  );
-}
+const resize = (page, width, height = 900) => page.setViewportSize({ width, height });
 
 const toTop = (page) => page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 const sideways = (page) =>
@@ -172,20 +152,31 @@ const glideTo = (page, selector) =>
 /* ------------------------------------------------------------------------------ the opening */
 
 /**
- * The opening: its second line and the app stand in the middle of the page, the ghost stands
- * between that line's two words without touching either, and the one button is on the screen.
+ * The opening: the statement and the app stand in the middle of the page, the ghost stands between
+ * the statement's halves without touching either (one line of them on a wide page, a line each on a
+ * phone), and the one button is on the first screen.
  */
 async function checkOpening(page) {
   const seen = await page.evaluate(() => {
     const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const one = bounds(".hero-left");
-    const word = bounds(".hero-right");
+    const first = bounds(".hero-half");
+    const second = bounds(".hero-ghost ~ .hero-half");
     const ghost = bounds(".hero-ghost > .g-ghost");
     const app = bounds(".hero-window .app");
     const page = document.documentElement.clientWidth;
+    const line = first.bottom > second.top;
+    const off = (left, right) => (left + right - page) / 2;
     return {
-      middle: [(one.left + word.right - page) / 2, (app.left + app.right - page) / 2],
-      gaps: [ghost.left - one.right, word.left - ghost.right],
+      middle: [
+        ...(line
+          ? [off(first.left, second.right)]
+          : [first, second, ghost].map((each) => off(each.left, each.right))),
+        off(app.left, app.right),
+      ],
+      gaps: line
+        ? [ghost.left - first.right, second.left - ghost.right]
+        : [ghost.top - first.bottom, second.top - ghost.bottom],
+      inside: Math.min(first.left, second.left, page - first.right, page - second.right),
       margin: app.left,
       below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
     };
@@ -199,6 +190,7 @@ async function checkOpening(page) {
     seen.gaps.every((gap) => gap > 4),
     `the ghost has room ${label}`,
   );
+  assert.ok(seen.inside >= 0, `the statement is on the page ${label}`);
   assert.ok(seen.margin >= 19, `the app keeps to the page's margin ${label}`);
   assert.ok(seen.below > 0, `the button is on the first screen ${label}`);
 }
@@ -384,161 +376,41 @@ async function roster(page, selected) {
   );
 }
 
-/** Every agent has its three pictures of the app and a line about it, and only the one in turn. */
+/**
+ * Every agent has its three pictures of the app and a line about it, and only the one in turn. The
+ * one that was pressed stays while the page goes by under the pointer, which rests on the names.
+ */
 async function agentsShown(page) {
   for (const id of AGENTS) {
     await nameOf(page, id).click();
     await settled(page);
+    await page.mouse.wheel(0, 120);
+    await page.mouse.wheel(0, -120);
     const more = page.locator(`.name:has([value="${id}"]) .name-more`);
     assert.equal(await page.locator(".name-more:visible").count(), 1, id);
     assert.ok((await more.locator("p").textContent()).length > 60, id);
     const photos = more.locator("img");
     assert.equal(await photos.count(), 3);
     for (const photo of await photos.all()) await whole(photo);
+    assert.equal(await chosen(page), id, "a name that was pressed stays");
   }
   await nameOf(page, "claude-code").click();
 }
 
-/** A picture of the app is there, sharp on a fine screen, and says what it shows (or its neighbor does). */
+/** A picture of the app is there, two dots to each of its points, and says what it shows (or its neighbor does). */
 async function whole(photo) {
   const source = await photo.getAttribute("src");
   await photo.scrollIntoViewIfNeeded();
   await decoded(photo);
   assert.deepEqual(
     await photo.evaluate((img) => ({
-      sharp: img.naturalWidth >= img.width * 1.7,
-      shape: img.naturalWidth === Number(img.getAttribute("width")),
+      sharp: img.naturalWidth >= img.width * 2,
+      shape: img.naturalWidth === 2 * Number(img.getAttribute("width")),
       told: img.alt.length > 30 || (img.alt === "" && !!img.closest(".fan")),
     })),
     { sharp: true, shape: true, told: true },
     source,
   );
-}
-
-/* ------------------------------------------------------------------------------ the gallery */
-
-const VIEWS = [
-  "window",
-  "browser",
-  "terminal",
-  "changes",
-  "project",
-  "environment",
-  "dashboard",
-  "appearance",
-];
-const nameIn = (page, view) => page.locator(`.views-names label:has([value="${view}"])`);
-
-/** To the gallery, once the window has drawn back to its place in it. */
-const toGallery = (page, share = 0.8) =>
-  page.evaluate((share) => {
-    const track = document.querySelector(".views-track");
-    const run = Math.max(0, track.offsetHeight - window.innerHeight);
-    const top = track.getBoundingClientRect().top + window.scrollY - 64;
-    window.scrollTo({ top: top + (run && 64) + run * share, behavior: "instant" });
-  }, share);
-
-/** One picture stands in front, whole, with its words under it and nothing over either. */
-async function inFront(page, id) {
-  await settled(page);
-  const view = page.locator(`.view[data-view="${id}"]`);
-  await decoded(view.locator("img"));
-  assert.deepEqual(
-    await view.evaluate((node) => {
-      const stage = node.closest(".views").getBoundingClientRect();
-      const photo = node.querySelector("img").getBoundingClientRect();
-      const words = node.querySelector(".view-note");
-      const note = words.getBoundingClientRect();
-      const names = document.querySelector(".views-names").getBoundingClientRect();
-      const places = [0.04, 0.5, 0.96].flatMap((x) => [0.04, 0.5, 0.96].map((y) => [x, y]));
-      return {
-        whole:
-          photo.left >= stage.left - 1 &&
-          photo.right <= stage.right + 1 &&
-          photo.top >= stage.top - 1 &&
-          photo.bottom <= stage.bottom + 1,
-        covered: places.filter(
-          ([x, y]) =>
-            !node.contains(
-              document.elementFromPoint(photo.left + photo.width * x, photo.top + photo.height * y),
-            ),
-        ),
-        words: getComputedStyle(words).opacity === "1" && note.top >= photo.bottom,
-        clear: note.bottom <= names.top,
-        others: [...document.querySelectorAll(".view-note")].filter(
-          (each) => each !== words && getComputedStyle(each).visibility === "visible",
-        ).length,
-      };
-    }),
-    { whole: true, covered: [], words: true, clear: true, others: 0 },
-    `${id} stands in front`,
-  );
-}
-
-/** Eight pictures of the app: each can be brought forward by its name, by itself or by keyboard. */
-async function gallery(page) {
-  const group = page.getByRole("radiogroup", { name: "Explore the workspace" });
-  const radio = (view) => group.locator(`input[value="${view}"]`);
-  assert.equal(await group.getByRole("radio").count(), VIEWS.length + 1);
-  await toGallery(page);
-  for (const view of VIEWS) {
-    await nameIn(page, view).click();
-    assert.ok(await radio(view).isChecked(), view);
-    await inFront(page, view);
-  }
-  await radio("appearance").press("ArrowUp");
-  assert.ok(await radio("dashboard").isChecked());
-  await inFront(page, "dashboard");
-  await nameIn(page, "all").click();
-  assert.ok(await radio("all").isChecked());
-  await settled(page);
-  assert.equal(await page.locator(".view-note:visible").count(), 0, "all are back in their places");
-}
-
-/** With scripts a press on a picture brings it forward, one more puts it back, and so does Escape. */
-async function galleryPressed(page) {
-  const group = page.getByRole("radiogroup", { name: "Explore the workspace" });
-  const radio = (view) => group.locator(`input[value="${view}"]`);
-  await toGallery(page);
-  // It never stands quite still, so it is pressed where it is.
-  const press = async () => {
-    const box = await page.locator('.view[data-view="browser"] img').boundingBox();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  };
-  await press();
-  assert.ok(await radio("browser").isChecked(), "a picture that is pressed comes forward");
-  await inFront(page, "browser");
-  await press();
-  assert.ok(await radio("all").isChecked(), "and goes back");
-  await settled(page);
-  await nameIn(page, "project").click();
-  await radio("project").press("Escape");
-  assert.ok(await radio("all").isChecked(), "Escape puts it back");
-  await settled(page);
-}
-
-/** On a phone the pictures stand in a row that is pushed along, each with its words. */
-async function galleryInRow(page) {
-  await bring(page, ".views");
-  assert.equal(await page.locator(".views-names").isVisible(), false);
-  assert.equal(await page.locator(".view-note:visible").count(), VIEWS.length);
-  const row = await page.locator(".views").evaluate((views) => {
-    const boxes = [...views.querySelectorAll(".view")].map((view) => view.getBoundingClientRect());
-    return {
-      longer: views.scrollWidth > views.clientWidth * 3,
-      apart: boxes.every((box, i) => i === 0 || box.left >= boxes[i - 1].right),
-      level: boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1),
-      own: document.documentElement.scrollWidth <= window.innerWidth,
-    };
-  });
-  assert.deepEqual(row, { longer: true, apart: true, level: true, own: true });
-  // The keyboard can push it along too.
-  if (await page.evaluate(() => document.documentElement.hasAttribute("data-ready")))
-    assert.equal(await page.locator(".views").getAttribute("tabindex"), "0");
-  for (const photo of await page.locator(".view img").all()) {
-    await photo.scrollIntoViewIfNeeded();
-    await decoded(photo);
-  }
 }
 
 /* -------------------------------------------------------------------------------- the games */
@@ -818,17 +690,17 @@ async function still({ open, base, name }) {
   await page.mouse.move(0, 0);
   await agentsShown(page);
 
-  // Every picture: thirty of the agents' themes, eight of the workspace and the game's still.
-  assert.equal(await page.locator("main img").count(), 30 + VIEWS.length + 1);
-  const annotation = page.locator('.view[data-view="browser"]');
+  // Every picture: thirty of the agents' themes, the eight the film stands on and the game's still.
+  assert.equal(await page.locator("main img").count(), 30 + 8 + 1);
   assert.match(
-    await annotation.locator("img").getAttribute("alt"),
-    /Annotate.*Cadence.*hover.*Download/,
+    await page.locator('.film-still[data-still="browser"]').getAttribute("alt"),
+    /Annotate.*Cadence.*Download/,
   );
-  assert.match(await annotation.locator(".view-note").textContent(), /Click Annotate/);
-  for (const photo of await page.locator(".view img").all()) await whole(photo);
+  assert.match(await page.locator("#about-browser").textContent(), /Click Annotate/);
   assert.deepEqual(
-    await page.locator("main img:not(.shot img)").evaluateAll((all) => all.map((img) => img.alt)),
+    await page
+      .locator("main img:not(.shot img, .film-still)")
+      .evaluateAll((all) => all.map((img) => img.alt)),
     [""],
     "the game's still is for the eye",
   );
@@ -857,11 +729,9 @@ async function still({ open, base, name }) {
   await inspectFrame(page);
   await playRooftop(page);
   assert.equal(await page.locator("canvas").count(), 0);
-  await gallery(page);
-  await galleryPressed(page);
-  await nameIn(page, "changes").click();
-  await inFront(page, "changes");
-  await audit(page, "a picture in front", ".features");
+  await filmFits(page, "at its end");
+  await filmStands(page);
+  await audit(page, "the film where nothing moves", ".features");
 
   // The questions open on the first answer and keep one open at a time.
   const questions = page.locator("details.faq-item");
@@ -914,7 +784,8 @@ async function phone({ open, base, name }) {
   await roster(page, "claude-code");
   await nameOf(page, "cursor").click();
   await roster(page, "cursor");
-  await galleryInRow(page);
+  await filmFits(page, "on a phone");
+  await filmStands(page);
   await themesTurn(page);
   await handoffTurns(page);
   await ghostsRest(page, await (await page.request.get(base)).text());
@@ -982,11 +853,13 @@ async function phone({ open, base, name }) {
   assert.ok(await sideways(page), "the home page scrolls sideways at 320px");
   assert.ok(
     await page
-      .locator(".hero-title")
-      .evaluate(
-        (el) => el.offsetHeight <= 2 * Number.parseFloat(getComputedStyle(el).lineHeight) + 2,
+      .locator(".hero-half")
+      .evaluateAll((halves) =>
+        halves.every(
+          (half) => half.offsetHeight <= Number.parseFloat(getComputedStyle(half).lineHeight) + 2,
+        ),
       ),
-    "the statement keeps to two lines",
+    "each half of the statement keeps to its line",
   );
   await roster(page);
   await travel(page);
@@ -1241,27 +1114,7 @@ async function moving({ open, base, name }) {
   await playRooftop(page);
   await page.locator(".rooftop canvas[data-on]").waitFor();
 
-  // A name that is picked while the window still fills the stage takes the page on to where the
-  // pictures stand; the keyboard sees the names it is on.
-  await toGallery(page, 0.1);
-  const before = await page.evaluate(() => window.scrollY);
-  const names = page.locator(".views-names");
-  await names.locator("input").first().focus();
-  await page.keyboard.press("ArrowRight");
-  await until(
-    page,
-    () => Number.parseFloat(getComputedStyle(document.querySelector(".views-names")).opacity) === 1,
-    null,
-    "the names are there for the keyboard",
-  );
-  await inFront(page, "window");
-  const run = await page
-    .locator(".views-track")
-    .evaluate((track) => track.offsetHeight - window.innerHeight);
-  if (run > 200)
-    assert.ok((await page.evaluate(() => window.scrollY)) > before, "the page goes on to them");
-  await gallery(page);
-  await galleryPressed(page);
+  await filmPlays(page);
 
   await travel(page);
   assert.ok(await sideways(page), "the moving home page scrolls sideways at its foot");
@@ -1296,7 +1149,7 @@ async function sizes({ open, base, name }) {
     assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
     for (const heading of ["#handoff-title", "#games-title", "#shipped-title", "#close-title"])
       await headingClear(page, heading);
-    if (width < 768) await galleryInRow(page);
+    await filmFits(page, `at ${width}px`);
   }
   await resize(page, 390, 844);
   await toTop(page);
@@ -1433,12 +1286,13 @@ async function scriptless({ open, base }) {
   await handoffTurns(page);
   await themesTurn(page, false);
   await inspectFrame(page);
-  await gallery(page);
+  await filmStands(page);
   await page.locator(".close summary").click();
   await page.locator(".systems").waitFor();
   await installersLinked(page);
   await resize(page, 390, 844);
-  await galleryInRow(page);
+  await filmFits(page, "on a phone without scripts");
+  await filmStands(page);
   await toTop(page);
   await page.locator(".nav-menu-button").click();
   assert.equal(

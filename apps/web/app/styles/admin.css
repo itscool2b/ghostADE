@@ -664,7 +664,7 @@
   margin-bottom: var(--sp-10);
 }
 .admin-root > .admin-card {
-  background: var(--s-card);
+  background: var(--s-step);
   box-shadow: none;
   border-radius: var(--r-md);
   border: 1px solid var(--s-line);
@@ -682,7 +682,7 @@
   align-content: center;
 }
 .admin-root :is(.chart-table, .numbers-table) tbody tr:focus-within {
-  background: var(--s-panel);
+  background: var(--s-step);
 }
 @media (max-width: 639px) {
   .admin-root > .admin-card {

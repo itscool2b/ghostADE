@@ -392,7 +392,9 @@
   transform-origin: 0 50%;
   animation: film-line linear both;
 }
-.film-line i[data-hold] {
+/* While the film is held nothing in it goes on by itself, its caret neither. */
+.film-line i[data-hold],
+.film-frame[data-held] .film-part > i {
   animation-play-state: paused;
 }
 @keyframes film-line {

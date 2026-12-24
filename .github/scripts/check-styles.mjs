@@ -45,7 +45,7 @@
  * - a radius that is not var(--r), var(--r-pill) or var(--r-xs) (0 and 50% pass);
  * - a type size or line height that is not a --t-* size or its --l-* height (a size in em, for
  *   code set in a line, passes);
- * - a weight outside the site's text scale, 400, 500 and the shared medium token.
+ * - a weight that is not 400, 500 or the statements' own, var(--s-heavy).
  *
  * Those, and mock.css and scenes.css (the app drawn on the page, at the desktop's own measures),
  * fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
@@ -390,13 +390,11 @@ const SITE_SCALED = new Set([
   "chrome.css",
   "close.css",
   "film.css",
-  "games.css",
   "home.css",
   "lists.css",
   "night.css",
   "pages.css",
   "stories.css",
-  "wall.css",
   "window.css",
 ]);
 /** The sheets held to the palettes and to nothing that blurs or glows. */
@@ -427,8 +425,8 @@ export function siteScaleProblems(property, value) {
     problems.push(`font-size ${plain}; use a --t-* size`);
   if (property === "line-height" && !/^(?:inherit|normal|var\(--l-\d\))$/.test(plain))
     problems.push(`line-height ${plain}; use the --l-* height of its size`);
-  if (property === "font-weight" && !/^(?:inherit|400|500)$/.test(plain))
-    problems.push(`font-weight ${plain}; the site uses 400 and 500`);
+  if (property === "font-weight" && !/^(?:inherit|400|500|var\(--s-heavy\))$/.test(plain))
+    problems.push(`font-weight ${plain}; the site uses 400, 500 and var(--s-heavy)`);
   return problems;
 }
 

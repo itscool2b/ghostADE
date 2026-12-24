@@ -21,7 +21,7 @@ const groups = [
         title: "Tools",
         links: [
           ["Features", "/#features"],
-          ["Games", "/#games"],
+          ["Mobile testing", "/#phone"],
           ["Remote access", "/#remote"],
         ],
       },
@@ -33,8 +33,8 @@ const groups = [
       {
         title: "Learn",
         links: [
-          ["Recently shipped", "/#shipped"],
           ["Security", "/#trust"],
+          ["Privacy", "/privacy"],
           ["Changelog", "/changelog"],
         ],
       },
@@ -188,24 +188,6 @@ export function SiteHeader() {
       header.removeAttribute("data-moved");
     };
   }, [bare]);
-  // Over the page's one dark part the bar is dark (home/Night.tsx).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Each page has its own parts.
-  useEffect(() => {
-    const header = bar.current;
-    const dark = document.querySelector("[data-night-span]");
-    if (!header || !dark || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) =>
-        header.toggleAttribute("data-night", entries[entries.length - 1]?.isIntersecting ?? false),
-      // The line across the middle of the bar, or near it.
-      { rootMargin: "-3% 0px -94% 0px" },
-    );
-    observer.observe(dark);
-    return () => {
-      observer.disconnect();
-      header.removeAttribute("data-night");
-    };
-  }, [path]);
   return (
     <header
       ref={bar}

@@ -306,7 +306,7 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   const { lintSiteSheet, lintSite } = await import("./check-styles.mjs");
   const site = (css, name = "home.css") =>
     lintSiteSheet(css, name, []).map((found) => found.problem);
-  // On the scales: steps, sizes with their heights, the radius and the pill, two weights, the
+  // On the scales: steps, sizes with their heights, the radius and the pill, the weights, the
   // palettes, a palette's channels at an alpha, a hairline ring.
   assert.deepEqual(
     site(`.a {
@@ -331,8 +331,9 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   assert.match(site(".a { font-size: 15px; }")[0], /--t-\* size/);
   assert.match(site(".a { line-height: 1.4; }")[0], /--l-\* height/);
   assert.deepEqual(site(".a { font-weight: 500; }"), []);
+  assert.deepEqual(site(".a { font-weight: var(--s-heavy); }"), []);
   assert.equal(site(".a { font-weight: 450; }").length, 1);
-  assert.match(site(".a { font-weight: 600; }")[0], /400 and 500/);
+  assert.match(site(".a { font-weight: 650; }")[0], /400, 500 and var\(--s-heavy\)/);
   // Raw colours outside base.css, which defines the palettes.
   assert.match(site(".a { color: #fff; }")[0], /raw colour/);
   assert.match(site(".a { --tone: rgb(10 10 10); }", "chrome.css")[0], /raw colour/);

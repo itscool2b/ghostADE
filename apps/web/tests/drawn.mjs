@@ -24,6 +24,12 @@ async function eventually(page, ask, what, patient = PATIENT) {
 export const until = (page, ask, argument, what, patient) =>
   eventually(page, () => page.evaluate(ask, argument), what, patient);
 
+/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
+export async function decoded(photo) {
+  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
+  await photo.evaluate((el) => el.decode());
+}
+
 /** Whether any of these lines is drawn again within the time given. */
 const redrawn = (page, selector, within) =>
   page.evaluate(
@@ -52,6 +58,7 @@ const PERCHES = [
   "#factory .stage-perch",
   "#remote .stage-perch",
   ".statement-perch",
+  ".film-perch",
   ".library-perch",
   ".themes-perch",
   ".night-head .head-perch",

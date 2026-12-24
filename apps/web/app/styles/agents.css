@@ -45,6 +45,9 @@
   color: var(--s-line-strong);
   cursor: pointer;
 }
+.name-tag:hover {
+  color: var(--s-faint);
+}
 .name-tag:has(:checked) {
   color: var(--s-ink);
 }

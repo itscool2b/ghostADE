@@ -42,12 +42,14 @@ const STAND_MS = 2800;
 /**
  * Every agent, set as one sentence in the page's largest letters. The one whose turn it is stands in
  * ink with its mark, and three views of the app in its theme fan out at the foot. The turn goes
- * round by itself while the part is being read; pointing at a name takes it, and a press keeps it.
- * They are radios, so all of it works by keyboard and without scripts.
+ * round by itself while the part is being read; pointing at a name takes it, and a press keeps it
+ * until another is pressed. They are radios, so all of it works by keyboard and without scripts.
  */
 export function Agents() {
   const part = useRef<HTMLElement>(null);
   const names = useRef<HTMLDivElement>(null);
+  /** Where the hand last was: a page that goes by under one that rests must not pick a name. */
+  const hand = useRef({ x: -1, y: -1 });
   const [kept, setKept] = useState(false);
   const [held, setHeld] = useState(false);
   const [turn, setTurn] = useState(0);
@@ -102,6 +104,18 @@ export function Agents() {
     return () => resized.disconnect();
   }, [choose, makeRoom]);
 
+  useEffect(() => {
+    const at = ({ clientX, clientY }: MouseEvent) => {
+      hand.current = { x: Math.floor(clientX), y: Math.floor(clientY) };
+    };
+    window.addEventListener("pointermove", at, { passive: true });
+    window.addEventListener("wheel", at, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", at);
+      window.removeEventListener("wheel", at);
+    };
+  }, []);
+
   const turning = near && visible && !reduced && !kept && !held;
   useEffect(() => {
     if (!turning) return;
@@ -150,10 +164,12 @@ export function Agents() {
               <div className="name" key={id}>
                 <label
                   className="name-tag"
-                  onPointerEnter={(event) => {
-                    if (event.pointerType !== "mouse") return;
+                  onPointerMove={({ clientX, clientY, pointerType }) => {
+                    const { x, y } = hand.current;
+                    const rests = x === Math.floor(clientX) && y === Math.floor(clientY);
+                    if (pointerType !== "mouse" || rests || kept) return;
                     setHeld(true);
-                    choose(index);
+                    if (index !== turn) choose(index);
                   }}
                 >
                   <input
@@ -164,11 +180,11 @@ export function Agents() {
                     defaultChecked={index === 0}
                     aria-describedby={`agent-${id}`}
                     // A hand on a name has picked it already, so a press on it changes nothing.
-                    onClick={() => setKept(true)}
-                    onChange={() => {
+                    onClick={() => {
                       setKept(true);
-                      choose(index);
+                      setHeld(false);
                     }}
+                    onChange={() => choose(index)}
                   />
                   <span className="name-mark">
                     <AgentTile agent={id} />

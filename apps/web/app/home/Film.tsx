@@ -608,6 +608,7 @@ export function Film() {
           data-chapter={STORY[on.chapter]?.name}
           data-moment={plays ? moment : undefined}
           data-plays={come ? "" : undefined}
+          data-held={come && !running ? "" : undefined}
         >
           {plays && begun
             ? null
