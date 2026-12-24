@@ -85,8 +85,12 @@ const STAND_MS = 3400;
 /** How long a hand rests on a name before it has picked it: one that passes over has not. */
 const REST_MS = 110;
 
-/** Has a picture ready to be drawn, whether it was wanted yet or not. */
-const ready = (picture: HTMLImageElement | undefined) => {
+/** How long the row waits for the picture of a name somebody has picked, in ms. */
+const LATE_MS = 900;
+
+/** Has the picture of a window ready to be drawn, whether it was wanted yet or not. */
+const ready = (row: HTMLElement | null, index: number) => {
+  const picture = row?.querySelectorAll("img")[index];
   if (!picture) return Promise.resolve();
   picture.loading = "eager";
   return picture.decode().catch(() => undefined);
@@ -124,7 +128,7 @@ export function Agents() {
   const near = useInView(part, { threshold: 0.3 });
   const soon = useInView(part, { rootMargin: "100% 0px" });
 
-  /** Gives a name its turn: its radio, and its window once that can be drawn. */
+  /** Gives a name its turn: its radio, and its window once that can be drawn or is really late. */
   const choose = useCallback((index: number, itself = false) => {
     const radio = names.current?.querySelectorAll("input")[index];
     if (!radio) return;
@@ -132,8 +136,8 @@ export function Agents() {
     names.current?.toggleAttribute("data-turned", true);
     wanted.current = index;
     setTurn(index);
-    const pictures = row.current?.querySelectorAll("img");
-    void ready(pictures?.[index]).then(() => {
+    const late = new Promise((resolve) => setTimeout(resolve, LATE_MS));
+    void Promise.race([ready(row.current, index), late]).then(() => {
       if (wanted.current !== index) return;
       windows.current?.go(index, { itself });
       const tag = radio.closest(".name");
@@ -169,12 +173,21 @@ export function Agents() {
     };
   }, [choose]);
 
+  // By itself the turn goes on to a name only when its window can be drawn.
   const turning = near && visible && !reduced && !kept && !held && !keyed && aimed < 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a hand on the windows starts it anew.
   useEffect(() => {
     if (!turning) return;
-    const timer = setTimeout(() => choose((turn + 1) % AGENTS.length, true), STAND_MS);
-    return () => clearTimeout(timer);
+    let over = false;
+    const next = (turn + 1) % AGENTS.length;
+    const timer = setTimeout(async () => {
+      await ready(row.current, next);
+      if (!over) choose(next, true);
+    }, STAND_MS);
+    return () => {
+      over = true;
+      clearTimeout(timer);
+    };
   }, [turning, turn, stirred, choose]);
 
   // A hand that rests on a name takes the turn.
@@ -209,10 +222,8 @@ export function Agents() {
     if (device.connection?.saveData) return;
     let gone = false;
     (async () => {
-      for (const picture of row.current?.querySelectorAll("img") ?? []) {
-        if (gone) return;
-        await ready(picture);
-      }
+      for (let index = 0; index < AGENTS.length && !gone; index += 1)
+        await ready(row.current, index);
     })();
     return () => {
       gone = true;

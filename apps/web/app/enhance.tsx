@@ -10,12 +10,10 @@ const MOVED = { "#shipped": "/changelog", "#themes": "/#colorways", "#rooftop": 
 /**
  * Inline boot script, the first thing in <head>. It sends an old link on before anything is drawn.
  * It marks the page as scripted so a picture that plays on arrival may wait for it, and removes the
- * mark again if the app never hydrates, so nothing stays hidden. A page that opens in its middle, at
- * a link's part or where a reload puts the reader back (the router's own list of places), is marked
- * [data-midway]: what is on screen there does not wait. The build hashes it into the static CSP
- * (scripts/headers.mjs).
+ * mark again if the app never hydrates, so nothing stays hidden. The build hashes it into the static
+ * CSP (scripts/headers.mjs).
  */
-export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);if(!("IntersectionObserver"in window))return;d.classList.add("js");try{if(l.hash||JSON.parse(sessionStorage.getItem("react-router-scroll-positions"))[history.state.key]>0)d.setAttribute("data-midway","")}catch(e){}setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
+export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
@@ -24,8 +22,9 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  * - a link to a part that is folded opens it;
  * - arrivals (docs/design/visual-language.md, Motion): a block marked [data-reveal] is marked
  *   [data-revealed] once it enters, or at once under reduced motion. A block that takes focus
- *   arrives then too, wherever it is. On a page that opened in its middle, what is on screen by
- *   then or above it has stood there all along and is no arrival any more.
+ *   arrives then too, wherever it is. Until the scripts come the page stands as it is printed,
+ *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
+ *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -41,13 +40,12 @@ export function Enhancements() {
   }, [hash]);
   useEffect(() => {
     const root = document.documentElement;
-    if (root.hasAttribute("data-midway")) {
+    if (!root.hasAttribute("data-ready")) {
       for (const block of document.querySelectorAll("[data-reveal]"))
         if (block.getBoundingClientRect().top < window.innerHeight)
           block.removeAttribute("data-reveal");
-      root.removeAttribute("data-midway");
+      root.setAttribute("data-ready", "");
     }
-    root.setAttribute("data-ready", "");
 
     const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
     let observer: IntersectionObserver | null = null;

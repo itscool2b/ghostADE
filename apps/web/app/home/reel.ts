@@ -34,7 +34,7 @@ const STILL_MS = 120;
 const LONG_STILL_MS = 360;
 
 export interface Reel {
-  /** Brings a window to the middle, as soon as what is moving has come to rest. */
+  /** Brings a window to the middle once what is moving has come to rest. A hand on the row goes first. */
   go(to: number, how?: { itself?: boolean }): void;
   /** Stands still where it belongs, now: the room has changed. */
   settle(): void;
@@ -60,6 +60,8 @@ export function reel(
   let flight: Animation | undefined;
   /** Where it is wanted once it has landed. */
   let next: { to: number; itself: boolean } | undefined;
+  /** The window asked for last, which may still be on its way or not here yet. */
+  let asked = first;
 
   const windowAt = (place: number) => ((place % count) + count) % count;
   const step = () => (windows[1]?.offsetLeft ?? 0) - (windows[0]?.offsetLeft ?? 0);
@@ -101,6 +103,8 @@ export function reel(
   };
 
   const go = (to: number, { itself = false }: { itself?: boolean } = {}) => {
+    if (dragging) return;
+    asked = to;
     if (flight) {
       next = to === windowAt(at) ? undefined : { to, itself };
       if (next) flight.updatePlaybackRate(HURRY);
@@ -174,9 +178,10 @@ export function reel(
     const to = flung ? (speed < 0 ? Math.ceil(place) : Math.floor(place)) : Math.round(place);
     row.style.transform = "";
     rest(to);
+    asked = windowAt(to);
     if (!on.calm()) slide(from, FLICK_MS, GLIDE);
     on.held(false);
-    on.picked(windowAt(to));
+    on.picked(asked);
   };
   let dropped = Number.NEGATIVE_INFINITY;
   /**
@@ -215,7 +220,8 @@ export function reel(
     swipe.by += deltaX;
     if (Math.abs(swipe.by) < SWEPT || dragging) return;
     Object.assign(swipe, { spent: true, weakest: strength, until: time + SWIPE_MS });
-    on.picked(windowAt((next?.to ?? at) + Math.sign(swipe.by)));
+    asked = windowAt(asked + Math.sign(swipe.by));
+    on.picked(asked);
   };
 
   lay(at - Math.floor(count / 2));

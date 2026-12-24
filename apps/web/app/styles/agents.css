@@ -115,15 +115,15 @@
   text-wrap: pretty;
   visibility: hidden;
 }
-.agents:has(.name:nth-child(1) :checked) .about :nth-child(1),
-.agents:has(.name:nth-child(2) :checked) .about :nth-child(2),
-.agents:has(.name:nth-child(3) :checked) .about :nth-child(3),
-.agents:has(.name:nth-child(4) :checked) .about :nth-child(4),
-.agents:has(.name:nth-child(5) :checked) .about :nth-child(5),
-.agents:has(.name:nth-child(6) :checked) .about :nth-child(6),
-.agents:has(.name:nth-child(7) :checked) .about :nth-child(7),
-.agents:has(.name:nth-child(8) :checked) .about :nth-child(8),
-.agents:has(.name:nth-child(9) :checked) .about :nth-child(9) {
+.agents:has(.name:nth-child(1) :checked) .about p:nth-child(1),
+.agents:has(.name:nth-child(2) :checked) .about p:nth-child(2),
+.agents:has(.name:nth-child(3) :checked) .about p:nth-child(3),
+.agents:has(.name:nth-child(4) :checked) .about p:nth-child(4),
+.agents:has(.name:nth-child(5) :checked) .about p:nth-child(5),
+.agents:has(.name:nth-child(6) :checked) .about p:nth-child(6),
+.agents:has(.name:nth-child(7) :checked) .about p:nth-child(7),
+.agents:has(.name:nth-child(8) :checked) .about p:nth-child(8),
+.agents:has(.name:nth-child(9) :checked) .about p:nth-child(9) {
   --on: 1;
   visibility: visible;
 }
@@ -215,10 +215,10 @@
     transition: transform 800ms var(--s-glide);
   }
   /* It rolls in as the reader comes to it. */
-  html.js:not([data-midway]) .reel[data-reveal] .reel-row {
+  html[data-ready] .reel[data-reveal] .reel-row {
     translate: var(--sp-52) 0;
   }
-  html.js .reel[data-reveal][data-revealed] .reel-row {
+  html[data-ready] .reel[data-revealed] .reel-row {
     translate: none;
     transition: translate var(--d-arrive) var(--s-expo);
   }

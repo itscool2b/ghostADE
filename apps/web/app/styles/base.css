@@ -11,7 +11,7 @@
 
 /*
  * What stands in until the page's own letters arrive, cut to their width and height, so a line
- * breaks where it will and nothing moves when they do.
+ * breaks where it will and nothing moves when they do. What will be heavy is heavy already.
  */
 @font-face {
   font-family: "Stand-in";
@@ -21,6 +21,18 @@
   descent-override: 24.2%;
   line-gap-override: 0%;
   /* The letters the page is written in. Any other script goes on to Geist. */
+  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2318;
+}
+@font-face {
+  font-family: "Stand-in";
+  font-weight: 600 900;
+  src:
+    local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"),
+    local("LiberationSans-Bold"), local("Helvetica Bold"), local("Helvetica-Bold");
+  size-adjust: 98%;
+  ascent-override: 98.2%;
+  descent-override: 25.4%;
+  line-gap-override: 0%;
   unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2318;
 }
 
@@ -768,16 +780,16 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 /*
  * What comes into view arrives once (enhance.tsx marks it): a block rises a little into place, and
  * a statement comes word by word, out of focus and then sharp. Nothing waits unseen without
- * scripts, under reduced motion, where a page opens in its middle (enhance.tsx), or for long: the
- * boot script takes its mark back if the page never starts.
+ * scripts, before they have come, or under reduced motion, and what is on screen by then does not
+ * wait either.
  */
 @media (prefers-reduced-motion: no-preference) {
-  html.js:not([data-midway]) [data-reveal="rise"] {
+  html[data-ready] [data-reveal="rise"] {
     opacity: 0;
     translate: 0 var(--sp-6);
   }
 
-  html.js [data-reveal="rise"][data-revealed] {
+  html[data-ready] [data-reveal="rise"][data-revealed] {
     opacity: 1;
     translate: none;
     transition:
@@ -785,11 +797,11 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
       translate var(--d-arrive) var(--s-expo) calc(var(--i, 0) * 2 * var(--s-stagger));
   }
 
-  html.js:not([data-midway]) [data-reveal="words"] .word-in {
+  html[data-ready] [data-reveal="words"] .word-in {
     opacity: 0;
   }
 
-  html.js [data-reveal="words"][data-revealed] .word-in {
+  html[data-ready] [data-reveal="words"][data-revealed] .word-in {
     opacity: 1;
     animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * 1.4 * var(--s-stagger))
       backwards;
