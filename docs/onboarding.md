@@ -90,14 +90,15 @@ folder or changes the person's files.
 
 ## Agents
 
-Settings, Agents is one list: a row per harness with its status, version and verified date, at most
+Settings, Agents is a list of the harnesses, those installed first, each with one line on how it
+stands, and beside it the one that is open: its status, version, account and verified date, at most
 one action (Install for the one-click installers, Update when a newer release is known, Sign in when
-its check found it needed) and a menu for the rest. Setup's compact rows show that action too. Opening
-Agents looks up maintenance metadata for installed agents and checks each one's sign-in with its own
-status command (owner, 17 November 2026: an agent that needed a sign-in did not say so until "Check
-sign-in" was found in a menu). It never updates or installs by itself. Sign in opens the terminal
-sheet, whose Start is a separate, explicit press, and the sign-in is checked again when the sheet
-closes.
+its check found it needed) and a menu for the rest. In setup a row keeps that action in reach and
+opens under itself. Opening Agents looks up maintenance metadata for installed agents and checks
+each one's sign-in with its own status command (owner, 17 November 2026: an agent that needed a
+sign-in did not say so until "Check sign-in" was found in a menu). It never updates or installs by
+itself. Sign in opens the terminal sheet, whose Start is a separate, explicit press, and the sign-in
+is checked again when the sheet closes.
 
 One-click installs are reviewed, version-pinned npm commands for Claude Code, Codex, Pi, OpenCode 1
 and Grok Build. Sign in runs the vendor's own login for Claude Code, Codex, Cursor, Grok Build,

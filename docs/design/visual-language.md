@@ -178,7 +178,7 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 
 ### The message box
 
-The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and the same blue, faint, while there is nothing to send. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
+The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and the same blue, faint, while there is nothing to send. While a turn runs and nothing is written, Stop stands in its place, in ink. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
 
 - **At the left**: a plus that opens everything that can go into a message and turns to a cross while it is open, the access level by name, and the workflow (a bare icon while it runs, "Plan" when it plans).
 - **At the right**: the agent (its mark, its name, and a dot when it cannot answer yet), the account (its initial in a ring of its fullest usage window), the model with its chosen thinking level, the microphone, Send.
@@ -330,9 +330,9 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **Settings** is one screen of pages with one anatomy: a statement, one grey line, then sections in the reading column. Its list has five groups split by hairlines, without labels; its search finds any row on any page. A choice shows at once, saves behind it, and goes back with a reason if the save fails. Nothing is disabled while it saves.
 
-- **Appearance** shows System, Light and Dark, and every theme, as small windows painted from the theme's own tokens (`ThemeWindow`).
+- **Appearance** shows System, Light and Dark, and every theme, as small windows painted from the theme's own tokens (`ThemeWindow`). A larger one over the themes tries on the one under the hand.
 - **Ghost's own tools** (Browser, Mobile, Game, Terminal) share one template, `ToolPage`: a card with the tool, how it stands and its switch, then what agents get.
-- **Agents** and **Customize** are cards of agents in the catalog's order; a row opens in place, and Customize opens the agent's own program under its row.
+- **Agents** is a list, those installed first, beside the one agent open: how it stands, its account, its one action and its details. In a narrow pane the agent follows the list. **Customize** is one card of the agents on this computer, and opens the agent's own program under its row.
 - **Remote access** ([remote-sessions.md](../remote-sessions.md)) is a drawing of how it stands beside its switch, then Devices, Bots and Automations as tabs with one action, then the account ([accounts.md](../accounts.md)). Linking a bot is four steps, and its address is shown once.
 
 ## Website composition
