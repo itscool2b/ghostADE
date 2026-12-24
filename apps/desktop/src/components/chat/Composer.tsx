@@ -8,6 +8,7 @@ import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
+import { holdsWords } from "../../lib/typed";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -162,23 +163,39 @@ ${value}`
     if (variableWasOpen.current && !variableOpen) input.current?.focus();
     variableWasOpen.current = variableOpen;
   }, [variableOpen]);
-  const [mentionItems, setMentionItems] = useState<FileMention[]>([]);
+  const [mentionsFound, setMentionsFound] = useState<{
+    readonly chat: string;
+    readonly query: string;
+    readonly items: readonly FileMention[];
+  } | null>(null);
   const [mentionError, setMentionError] = useState<string | null>(null);
   const mentionQuery =
     !menuClosed && contextApi ? text.match(/(?:^|\s)@([^\s]*)$/)?.[1] : undefined;
+  // Until the answer to the last letter is there, the files that still show what is typed stand:
+  // the list does not blink, and Enter takes none that was found for something else (lib/typed.ts).
+  const mentionItems =
+    mentionQuery !== undefined && mentionsFound && mentionsFound.chat === chatId
+      ? mentionsFound.items.filter(
+          (item) => mentionsFound.query === mentionQuery || holdsWords(item.path, mentionQuery),
+        )
+      : [];
   useEffect(() => {
-    setMentionItems([]);
     setMentionError(null);
-    if (!contextApi || !chatId || mentionQuery === undefined) return;
+    if (!contextApi || !chatId || mentionQuery === undefined) {
+      setMentionsFound(null);
+      return;
+    }
     let disposed = false;
     const timer = window.setTimeout(() => {
       void contextApi
         .mentions(chatId, mentionQuery)
         .then((items) => {
-          if (!disposed) setMentionItems(items);
+          if (!disposed) setMentionsFound({ chat: chatId, query: mentionQuery, items });
         })
         .catch((error) => {
-          if (!disposed) setMentionError(errorMessage(error));
+          if (disposed) return;
+          setMentionsFound(null);
+          setMentionError(errorMessage(error));
         });
     }, 120);
     return () => {
@@ -203,7 +220,7 @@ ${value}`
   const query = slashQuery(text);
   const matches = query === null || menuClosed ? [] : matchingCommands(commands, query);
   const menuOpen = matches.length > 0;
-  const mentionOpen = mentionItems.length > 0 && mentionQuery !== undefined;
+  const mentionOpen = mentionItems.length > 0;
   const empty =
     text.trim() === "" &&
     !context.attachments.length &&
@@ -244,7 +261,7 @@ ${value}`
   const chooseMention = (item: FileMention): void => {
     context.addMention(item.path);
     setText((value) => value.replace(/@[^\s]*$/, ""));
-    setMentionItems([]);
+    setMentionsFound(null);
     setActive(0);
     input.current?.focus();
   };

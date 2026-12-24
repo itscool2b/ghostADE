@@ -20,6 +20,26 @@ const openWork = async (page) => {
 };
 
 /**
+ * Types into a field and goes on before the page has had a moment: presses `key` in the same task,
+ * or waits `ms` and says which of `rows` stand. From out here every key comes after the page has
+ * settled, and what a list offers between a letter and its answer is never seen.
+ */
+const typeAtOnce = (field, text, { key, ms, rows }) =>
+  field.evaluate(
+    async (node, { text, key, ms, rows }) => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value").set.call(node, text);
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+      if (key)
+        node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      if (!rows) return null;
+      await new Promise((done) => setTimeout(done, ms));
+      return [...document.querySelectorAll(rows)].map((row) => row.textContent);
+    },
+    { text, key, ms, rows },
+  );
+
+/**
  * A reader's way to the top: their wheel, then the jump. Without the wheel a page of history that
  * is still settling (up to 200 ms, longer on a busy machine) puts its own reading position back.
  */
@@ -2642,7 +2662,24 @@ async function inspect(engine, launcher) {
     await page.locator('summary[aria-label="Add to message"]').click();
     await page.getByRole("button", { name: "Files and images", exact: true }).click();
     await page.getByText("interface-notes.md", { exact: true }).waitFor();
-    await page.getByTestId("composer-input").fill("Review @Sidebar");
+    // The list of files answers what is typed from its first letter on. It stands while the next
+    // one is looked up: it was empty between two letters, and Enter sent the message with half a
+    // name in it. And Enter takes a file of the word now typed, not the first of the one before.
+    const box = page.getByTestId("composer-input");
+    const files = ".composer-mentions button";
+    await box.fill("Review @s");
+    await page.locator(files).nth(2).waitFor();
+    assert.deepEqual(
+      await typeAtOnce(box, "Review @st", { ms: 60, rows: files }),
+      ["src/styles.css"],
+      "the files that still show what is typed did not stand while it was looked up",
+    );
+    await box.fill("Review @s");
+    await page.locator(files).nth(2).waitFor();
+    await typeAtOnce(box, "Review @styles", { key: "Enter" });
+    await page.getByRole("button", { name: "Remove mention src/styles.css" }).click();
+    assert.equal(await box.inputValue(), "Review ", "Enter did more than take the file");
+    await box.fill("Review @Sidebar");
     await page.getByRole("button", { name: "src/components/Sidebar.tsx", exact: true }).click();
     await page.getByRole("button", { name: "Changes", exact: true }).click();
     await page.getByRole("table", { name: "File line changes" }).waitFor();
@@ -2766,7 +2803,14 @@ async function inspect(engine, launcher) {
     assert.equal(await current.count(), 1, "Ctrl+N opened New chat behind the palette");
     assert.equal(await folded(), foldedBefore, "Ctrl+\\ folded the sidebar behind the palette");
     await page.getByRole("combobox", { name: "Search and commands" }).waitFor();
-    await page.keyboard.press("Escape");
+    // Enter runs what is typed for, though the chats found for the words before stand first in the
+    // list until the answer is there: it opened the first of those chats.
+    await typeAtOnce(page.getByRole("combobox", { name: "Search and commands" }), "new chat", {
+      key: "Enter",
+    });
+    await current.waitFor({ state: "detached" });
+    await page.keyboard.press("Control+1");
+    await current.waitFor();
     // Ctrl+N opens New chat and Ctrl+1 to Ctrl+9 open the sidebar's chats in their order.
     await page.keyboard.press("Control+n");
     await current.waitFor({ state: "detached" });

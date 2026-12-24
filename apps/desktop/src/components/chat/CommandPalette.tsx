@@ -5,6 +5,7 @@ import type { FileMention, SearchResults } from "../../bindings";
 import type { Transport } from "../../lib/chat/transport";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
+import { holdsWords } from "../../lib/typed";
 import { Modal } from "./Modal";
 
 export interface PaletteCommand {
@@ -22,6 +23,12 @@ export function commandMatches(command: PaletteCommand, query: string): boolean 
   if (command.searchOnly && query.trim() === "") return false;
   return `${command.title} ${command.detail}`.toLowerCase().includes(query.toLowerCase());
 }
+/** What a search found, and what was asked for it. */
+interface Found extends SearchResults {
+  readonly ask: string;
+  readonly files: readonly FileMention[];
+}
+const NOTHING = { chats: [], projects: [], files: [] };
 type Result = {
   id: string;
   title: string;
@@ -48,9 +55,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Scope>("All");
   const [archived, setArchived] = useState(false);
-  const [data, setData] = useState<SearchResults>({ chats: [], projects: [] });
-  const [files, setFiles] = useState<FileMention[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<Found>({ ...NOTHING, ask: "" });
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -58,38 +63,36 @@ export function CommandPalette({
   useEffect(() => {
     input.current?.focus();
   }, []);
+  const ask = JSON.stringify([scope === "Files" && chatId, archived, query]);
+  const answered = found.ask === ask;
+  const busy = !answered && scope !== "Commands";
   useEffect(() => {
-    let stale = false;
-    setBusy(true);
     setError(null);
-    setData({ chats: [], projects: [] });
-    setFiles([]);
+    if (scope === "Commands") return;
+    let stale = false;
+    const answer = (rows: Partial<Found>) => {
+      if (!stale) setFound({ ...NOTHING, ...rows, ask });
+    };
     const timer = setTimeout(() => {
-      const work =
+      const work: Promise<Partial<Found>> | undefined =
         scope === "Files"
-          ? chatId && transport.composer
-            ? transport.composer.mentions(chatId, query).then((value) => {
-                if (!stale) setFiles(value);
-              })
-            : Promise.resolve()
-          : scope === "Commands"
-            ? Promise.resolve()
-            : (transport.search?.search(query, archived).then((value) => {
-                if (!stale) setData(value);
-              }) ?? Promise.resolve());
-      void work
-        .catch((error) => {
-          if (!stale) setError(errorMessage(error));
-        })
-        .finally(() => {
-          if (!stale) setBusy(false);
-        });
+          ? chatId
+            ? transport.composer?.mentions(chatId, query).then((files) => ({ files }))
+            : undefined
+          : transport.search?.search(query, archived);
+      void (work ?? Promise.resolve({})).then(answer, (failure) => {
+        answer({});
+        if (!stale) setError(errorMessage(failure));
+      });
     }, 120);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [query, scope, archived, chatId, transport]);
+  }, [ask, query, scope, archived, chatId, transport]);
+  // Until the answer to what is typed is there, only what shows it stands: Enter once opened a
+  // chat of the search before (lib/typed.ts).
+  const stands = (...shown: (string | null)[]) => answered || holdsWords(shown.join(" "), query);
   const mention = (path: string) => {
     if (!chatId || !transport.composer) return;
     const draft = composerDraft(chatId, transport.composer);
@@ -107,43 +110,52 @@ export function CommandPalette({
   };
   const results: Result[] = [
     ...(scope === "All" || scope === "Chats"
-      ? data.chats.map(
-          (chat): Result => ({
-            id: `chat:${chat.id}`,
-            title: chat.title,
-            detail: chat.snippet ?? `${chat.project}${chat.archived ? " · Archived" : ""}`,
-            kind: "chat",
-            run: () => {
-              onChat(chat.id);
-              onClose();
-            },
-          }),
-        )
+      ? found.chats
+          .filter(
+            (chat) =>
+              (archived || !chat.archived) && stands(chat.title, chat.project, chat.snippet),
+          )
+          .map(
+            (chat): Result => ({
+              id: `chat:${chat.id}`,
+              title: chat.title,
+              detail: chat.snippet ?? `${chat.project}${chat.archived ? " · Archived" : ""}`,
+              kind: "chat",
+              run: () => {
+                onChat(chat.id);
+                onClose();
+              },
+            }),
+          )
       : []),
     ...(onProject && (scope === "All" || scope === "Projects")
-      ? data.projects.map(
-          (project): Result => ({
-            id: `project:${project.id}`,
-            title: project.name,
-            detail: "Its page: overview, chats, variables and settings",
-            kind: "project",
-            run: () => {
-              onProject(project.id);
-              onClose();
-            },
-          }),
-        )
+      ? found.projects
+          .filter((project) => stands(project.name))
+          .map(
+            (project): Result => ({
+              id: `project:${project.id}`,
+              title: project.name,
+              detail: "Its page: overview, chats, variables and settings",
+              kind: "project",
+              run: () => {
+                onProject(project.id);
+                onClose();
+              },
+            }),
+          )
       : []),
     ...(scope === "Files"
-      ? files.map(
-          (file): Result => ({
-            id: `file:${file.path}`,
-            title: file.path,
-            detail: "Add a file mention to the current draft",
-            kind: "file",
-            run: () => mention(file.path),
-          }),
-        )
+      ? found.files
+          .filter((file) => stands(file.path))
+          .map(
+            (file): Result => ({
+              id: `file:${file.path}`,
+              title: file.path,
+              detail: "Add a file mention to the current draft",
+              kind: "file",
+              run: () => mention(file.path),
+            }),
+          )
       : []),
     ...(scope === "All" || scope === "Commands"
       ? commands

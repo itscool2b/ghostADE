@@ -307,7 +307,11 @@ Before a change that people can see is merged:
    it. The keyboard goes to a web page only through what the person does in Ghost's own window,
    never because the page asks, and never while they type in the chat. A page of the browser is a
    window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
-   the focus: `BrowserPanel` then asks the keyboard back for it.
+   the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from
+   never offers what was found for other words: what was found carries the question it answers, and
+   until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
+   the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
+   makes it blink.
 10. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, and
     nothing dense fades over something dense. A list whose rows come and go stands beside a
     `MakeRoom` (`components/MakeRoom.tsx`), so the other rows glide to their places. What moves stays
