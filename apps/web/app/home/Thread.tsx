@@ -108,7 +108,7 @@ export function Thread() {
       places = perches.map((perch) => {
         // A part a narrow window leaves without its place has no box.
         if (!perch.offsetWidth) return null;
-        const part = perch.closest("[data-part]") ?? perch.closest("section") ?? perch;
+        const part = perch.closest("[data-ground]") ?? perch.closest("section") ?? perch;
         return { ...placeOf(perch), top: part.getBoundingClientRect().top - origin };
       });
     };
@@ -150,8 +150,7 @@ export function Thread() {
     const reading = () => {
       const line = -page.getBoundingClientRect().top + window.innerHeight * READING;
       let found = -1;
-      for (const [index, place] of places.entries())
-        if (place && place.top <= line) found = index;
+      for (const [index, place] of places.entries()) if (place && place.top <= line) found = index;
       return found < 0 ? places.findIndex(Boolean) : found;
     };
     /** From where it is, or from just outside the window when that is far away. */

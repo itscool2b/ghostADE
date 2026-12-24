@@ -16,6 +16,14 @@
 .app-stage {
   position: relative;
 }
+.ui {
+  color: var(--m-ink);
+  font-family: var(--g-sans);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: normal;
+  text-align: left;
+}
 .app {
   --edge: 7px;
   position: relative;
@@ -26,18 +34,12 @@
   padding: var(--edge);
   border-radius: 20px;
   background: rgb(var(--s-page-k) / 0.62);
-  color: var(--m-ink);
-  font-family: var(--g-sans);
-  font-size: 13px;
-  line-height: 20px;
-  letter-spacing: normal;
-  text-align: left;
   box-shadow: var(--m-float);
 }
-.app :where(p) {
+.ui :where(p) {
   margin: 0;
 }
-.app .glyph {
+.ui .glyph {
   color: var(--m-fg-3);
 }
 .app-side {
@@ -162,10 +164,11 @@
   min-height: 24px;
   color: var(--m-fg-2);
 }
-.app .mono {
+.ui .mono {
   font-size: 12.5px;
 }
 .app-step-meta {
+  flex: none;
   margin-left: auto;
   padding: 1px 9px;
   border-radius: 10px;
@@ -178,13 +181,13 @@
 .app-step-meta[data-tone="good"] {
   background: var(--s-green-bg);
 }
-.app [data-tone] {
+.ui [data-tone] {
   font-weight: 500;
 }
-.app [data-tone="bad"] {
+.ui [data-tone="bad"] {
   color: var(--m-red);
 }
-.app [data-tone="good"] {
+.ui [data-tone="good"] {
   color: var(--m-green);
 }
 .app-diff {
@@ -282,46 +285,46 @@
   border-radius: 50%;
   background: var(--m-accent);
 }
-.app .app-send .glyph {
+.ui .app-send .glyph {
   color: var(--m-ink);
   stroke-width: 1.5;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   /* What is still to come. Before the page has started the script's mark alone holds it back. */
-  .app [data-part]:not([data-in]),
-  html.js .app:not([data-started]) [data-part] {
+  .ui [data-part]:not([data-in]),
+  html.js .ui:not([data-started]) [data-part] {
     opacity: 0;
     translate: 0 10px;
   }
-  .app [data-part][data-in] {
+  .ui [data-part][data-in] {
     transition:
       opacity var(--d-swap) var(--s-swift),
       translate var(--d-slow) var(--s-expo);
   }
-  .app .app-asked[data-in] {
+  .ui .app-asked[data-in] {
     transition:
       opacity var(--d-fast) var(--s-swift),
       translate var(--d-slow) var(--s-expo),
       scale var(--d-slow) var(--s-expo);
   }
-  .app .app-asked:not([data-in]) {
+  .ui .app-asked[data-part]:not([data-in]) {
     translate: 0 260px;
     scale: 0.98;
   }
-  .app[data-started] .app-answer[data-in] > span {
+  .ui[data-started] .app-answer[data-in] > span {
     animation: app-word var(--d-soft) var(--s-swift) calc(var(--i) * 46ms) backwards;
   }
-  .app[data-started] .app-typed[data-on] {
+  .ui[data-started] .app-typed[data-on] {
     opacity: 1;
-    animation: app-type 1900ms steps(57, end) 200ms backwards;
+    animation: app-type calc(var(--chars) * 33ms) steps(var(--chars), end) 200ms backwards;
   }
   .app-send {
     transition:
       opacity var(--d-base) var(--s-swift),
       scale var(--d-press) var(--s-press);
   }
-  .app[data-started][data-beat="0"] .app-send {
+  .ui[data-started][data-beat="0"] .app-send {
     animation: app-ready 2300ms var(--s-swift) both;
   }
   .app-busy:not([data-done]) {

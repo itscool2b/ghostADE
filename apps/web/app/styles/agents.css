@@ -20,7 +20,7 @@
   color: var(--s-ink);
   font-family: var(--s-display);
   font-size: var(--t-8);
-  line-height: 1.13;
+  line-height: var(--l-6);
   letter-spacing: -0.036em;
 }
 .roll h2 {
@@ -187,7 +187,8 @@ html.js .name[data-pushed] .name-tag {
 @keyframes fan-in {
   from {
     opacity: 0;
-    transform: translate(calc(var(--i) * 34% + 22%), 58%) rotate(calc((var(--i) - 1) * 6deg + 22deg));
+    transform: translate(calc(var(--i) * 34% + 22%), 58%)
+      rotate(calc((var(--i) - 1) * 6deg + 22deg));
   }
 }
 @keyframes fan-out {
@@ -214,7 +215,7 @@ html.js .name[data-pushed] .name-tag {
     padding-bottom: calc(var(--foot) + var(--sp-16));
   }
   .roll {
-    line-height: 1.16;
+    line-height: var(--l-6);
   }
   .name-more {
     grid-template-columns: minmax(0, 1fr);

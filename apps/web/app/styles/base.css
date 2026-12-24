@@ -53,6 +53,7 @@
   --s-night-ink: #f2f4f8;
   --s-night-soft: #a9b0bb;
   --s-night-line: rgb(255 255 255 / 0.12);
+  --s-night-hover: rgb(255 255 255 / 0.1);
 
   --s-medium: 450;
   /* The serif, set large; Geist, for everything that is read or pressed. */
@@ -859,7 +860,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
   html.js [data-reveal="words"][data-revealed] .word-in {
     opacity: 1;
-    animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * 1.4 * var(--s-stagger)) backwards;
+    animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * 1.4 * var(--s-stagger))
+      backwards;
   }
 }
 

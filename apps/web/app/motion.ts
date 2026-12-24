@@ -62,6 +62,38 @@ export function useInView(
   return inView;
 }
 
+const TWENTIETHS = Array.from({ length: 21 }, (_, step) => step / 20);
+
+/**
+ * Whether something is well on screen: this share of it shows, or what shows of it fills most of
+ * the window, which is as much as a low window can give. It stays so until half of that is gone.
+ */
+export function useWellInView(ref: RefObject<Element | null>, share: number): boolean {
+  const [well, setWell] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setWell(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const { intersectionRatio, intersectionRect, rootBounds } = entry;
+        const filled = intersectionRect.height / (rootBounds?.height || window.innerHeight);
+        const shown = Math.max(intersectionRatio / share, filled / 0.6);
+        setWell((was) => shown >= (was ? 0.5 : 1));
+      },
+      { threshold: TWENTIETHS },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref, share]);
+  return well;
+}
+
 /**
  * Plays a scene once by itself, when it is well on screen and has its pictures, and answers with
  * the way to play it again. Each time it stands still for a moment first, to be read. Where motion
@@ -103,6 +135,8 @@ export interface Beats {
   readonly done: boolean;
   /** From the beginning. */
   readonly replay: () => void;
+  /** From one of them. */
+  readonly from: (beat: number) => void;
 }
 
 /**
@@ -114,14 +148,14 @@ export interface Beats {
 export function useBeats(
   scene: RefObject<Element | null>,
   times: readonly number[],
-  { threshold = 0.45, ready = true }: { threshold?: number; ready?: boolean } = {},
+  { share = 0.6, ready = true }: { share?: number; ready?: boolean } = {},
 ): Beats {
   const end = times.length;
   const [beat, setBeat] = useState(end);
   const [started, setStarted] = useState(false);
   const reduced = useReducedMotion();
   const visible = usePageVisible();
-  const near = useInView(scene, { threshold });
+  const near = useWellInView(scene, share);
   useEffect(() => {
     if (reduced || started || !near || !ready) return;
     setBeat(0);
@@ -132,15 +166,13 @@ export function useBeats(
     const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
     return () => clearTimeout(timer);
   }, [started, beat, end, visible, near, times]);
-  return {
-    beat,
-    started,
-    done: beat >= end,
-    replay: () => {
-      setStarted(true);
-      setBeat(0);
-    },
+  const from = (at: number) => {
+    // A step taken by hand where motion is not welcome is the finished picture at once.
+    if (reduced) return;
+    setStarted(true);
+    setBeat(at);
   };
+  return { beat, started, done: beat >= end, replay: () => from(0), from };
 }
 
 /** Drawings a second: on twos, as animation is, and on ones where it is quick. */

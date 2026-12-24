@@ -72,7 +72,12 @@ export function Agents() {
 
   useEffect(() => {
     const all = names.current?.querySelectorAll("input");
-    choose(Math.max(0, Array.from(all ?? []).findIndex((radio) => radio.checked)));
+    choose(
+      Math.max(
+        0,
+        Array.from(all ?? []).findIndex((radio) => radio.checked),
+      ),
+    );
   }, [choose]);
 
   const turning = near && visible && !reduced && !kept && !held;
@@ -119,7 +124,6 @@ export function Agents() {
           >
             {NAMES.map(({ id, label }, index) => (
               <div className="name" key={id} data-stage={id}>
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: Pointing previews what the radio inside it chooses. */}
                 <label
                   className="name-tag"
                   onPointerEnter={(event) => {
@@ -152,11 +156,7 @@ export function Agents() {
                   <p id={`agent-${id}`}>{note(id, label)}</p>
                   <div className="fan">
                     {VIEWS.map((view, place) => (
-                      <figure
-                        className="shot"
-                        key={view}
-                        style={{ "--i": place } as CSSProperties}
-                      >
+                      <figure className="shot" key={view} style={{ "--i": place } as CSSProperties}>
                         <img
                           src={pictureOf(id, view)}
                           width={pictures.agents.width}

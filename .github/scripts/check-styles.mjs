@@ -39,7 +39,7 @@
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
  * The website's own sheets (apps/web/app/styles) keep to the site's system, which its base.css
- * defines (docs/design/visual-language.md, "Website"). base, chrome, home, pages and admin fail on:
+ * defines (docs/design/visual-language.md, "Website"). The sheets that lay its pages out fail on:
  *
  * - a length in margin, padding or gap that is not a --sp-* step (0 and 1px hairlines pass);
  * - a radius that is not var(--r), var(--r-pill) or var(--r-xs) (0 and 50% pass);
@@ -47,7 +47,7 @@
  *   code set in a line, passes);
  * - a weight outside the site's text scale, 400, 500 and its Geist medium token.
  *
- * Those and mock.css (the app drawn in miniature, at the desktop's own measures)
+ * Those, and mock.css and scenes.css (the app drawn on the page, at the desktop's own measures),
  * fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
  * channels at an alpha passes), and everywhere on what blurs or glows: a blur or drop-shadow
  * filter, a backdrop filter, a soft shadow. One motion is allowed (owner, 8 December 2026, after
@@ -70,6 +70,11 @@ import { fileURLToPath } from "node:url";
  * everything else from the repository's root. An entry without a fragment covers its whole file.
  */
 export const ALLOWLIST = [
+  {
+    file: "apps/web/app/styles/chrome.css",
+    fragment: "font-weight: var(--g-weight-semibold)",
+    reason: "The name at the foot of every page is the logo's wordmark, in the logo's own weight.",
+  },
   {
     file: "components/chat/canvas.css",
     fragment: "font-size: var(--canvas-editor-size)",
@@ -383,9 +388,17 @@ function allowedBy(allowlist, file, text) {
 /** The website's stylesheets, from the repository's root. */
 const SITE_STYLES = "apps/web/app/styles";
 /** The sheets on the site's scales: spacing, radius, type and weight. */
-const SITE_SCALED = new Set(["admin.css", "base.css", "chrome.css", "home.css", "pages.css"]);
+const SITE_SCALED = new Set([
+  "admin.css",
+  "agents.css",
+  "base.css",
+  "chrome.css",
+  "home.css",
+  "pages.css",
+  "stories.css",
+]);
 /** The sheets held to the palettes and to nothing that blurs or glows. */
-const SITE_SHEETS = [...SITE_SCALED, "mock.css"].sort();
+const SITE_SHEETS = [...SITE_SCALED, "mock.css", "scenes.css"].sort();
 /** Where the site's palettes are defined: raw colours belong here and nowhere else. */
 const SITE_TOKEN_FILE = "base.css";
 /** A palette's channels at an alpha: rgb(var(--s-k) / 0.5). */

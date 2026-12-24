@@ -110,9 +110,11 @@
 }
 /* The ghost is set between two words, as tall as the letters and a little over. */
 .hero-ghost {
+  /* Its room in the line: a word's space before it, and hardly any after its round back. */
+  --room: 0 0.06em 0 0.24em;
   display: inline-block;
   width: 0.94em;
-  margin: 0 0.06em 0 0.24em;
+  margin: var(--room);
   vertical-align: -0.19em;
 }
 .hero-left,
@@ -124,6 +126,7 @@
   /* A space's width after the name, and the mark's own margin taken in at the line's start. */
   --plan-end: 0.28em;
   --plan-mark: -0.1em 0.3em;
+  --plan-start: 0.25em;
   margin-top: var(--sp-6);
   color: var(--s-soft);
   font-size: var(--t-5);
@@ -134,7 +137,7 @@
   display: inline-block;
   position: relative;
   white-space: nowrap;
-  padding-left: 0.25em;
+  padding-left: var(--plan-start);
 }
 .byo-lead {
   display: inline-block;

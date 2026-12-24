@@ -1,13 +1,12 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
-import { Away } from "../home/Away";
 import { Explore } from "../home/Explore";
-import { Factory } from "../home/Factory";
 import { Faq } from "../home/Faq";
 import { GetIt } from "../home/GetIt";
 import { Hero } from "../home/Hero";
 import { Shipped } from "../home/Shipped";
 import { AgentSprite } from "../home/Sprite";
+import { Stories } from "../home/Stories";
 import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
@@ -63,8 +62,7 @@ export default function Home() {
       <AgentSprite />
       <Hero />
       <Agents />
-      <Factory />
-      <Away />
+      <Stories />
       <Shipped />
       <Explore />
       <Faq />

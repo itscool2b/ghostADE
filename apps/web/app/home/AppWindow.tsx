@@ -3,6 +3,7 @@ import { type CSSProperties, useRef } from "react";
 import { useBeats } from "../motion";
 import { Glyph } from "./Glyph";
 import { SpriteMark } from "./Sprite";
+import { part, Replay, Typed } from "./scene";
 
 const ASKED = "The checkout total is a cent off. Find out why and fix it.";
 const ANSWER =
@@ -37,9 +38,6 @@ const DIFF = [
   ["", "13", "}"],
 ] as const;
 
-/** One of the window's parts, unseen until its beat has come. */
-const part = (here: boolean) => ({ "data-part": "", "data-in": here ? "" : undefined });
-
 function Step({
   icon,
   children,
@@ -72,11 +70,11 @@ function Step({
  */
 export function AppWindow() {
   const box = useRef<HTMLDivElement>(null);
-  const { beat, started, done, replay } = useBeats(box, TIMES, { threshold: 0.3 });
+  const { beat, started, done, replay } = useBeats(box, TIMES, { share: 0.3 });
   return (
     <div className="app-stage">
       <div
-        className="app"
+        className="ui app"
         ref={box}
         role="img"
         aria-label="Ghost on a computer. In the sidebar, two projects with five chats, two of them working. In the open chat Claude Code was asked why a checkout total is a cent off. It read a file, ran the tests, changed one line, ran them again and answered that all 12 pass."
@@ -177,9 +175,7 @@ export function AppWindow() {
               <span className="app-hint" data-gone={beat < SENT ? "" : undefined}>
                 Message Claude Code
               </span>
-              <span className="app-typed" data-on={beat < SENT ? "" : undefined}>
-                {ASKED}
-              </span>
+              <Typed on={beat < SENT}>{ASKED}</Typed>
             </p>
             <p className="app-tools">
               <Glyph name="plus" />
@@ -197,15 +193,7 @@ export function AppWindow() {
           </div>
         </div>
       </div>
-      <button
-        type="button"
-        className="replay"
-        data-on={started && done ? "" : undefined}
-        aria-label="Play the window again"
-        onClick={replay}
-      >
-        <Glyph name="replay" />
-      </button>
+      <Replay on={started && done} onClick={replay} />
     </div>
   );
 }

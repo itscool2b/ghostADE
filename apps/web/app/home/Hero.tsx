@@ -98,7 +98,12 @@ export function Hero() {
         <AppWindow />
       </div>
       <picture className="hero-cloud" aria-hidden="true">
-        <source media="(max-width: 767px)" srcSet="/art/cloud-small.webp" width={1200} height={230} />
+        <source
+          media="(max-width: 767px)"
+          srcSet="/art/cloud-small.webp"
+          width={1200}
+          height={230}
+        />
         <img src="/art/cloud.webp" width={2400} height={460} alt="" decoding="async" />
       </picture>
     </section>

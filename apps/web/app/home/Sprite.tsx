@@ -13,7 +13,13 @@ export function AgentTile({ agent }: { agent: AgentBrandId }) {
   const side = `${logoSide(100)}%`;
   return (
     <span className="g-agent-mark agent-tile" data-agent={agent} data-state="idle" data-logo="">
-      <svg className="g-agent-mark-logo" width={side} height={side} aria-hidden="true" focusable="false">
+      <svg
+        className="g-agent-mark-logo"
+        width={side}
+        height={side}
+        aria-hidden="true"
+        focusable="false"
+      >
         <use href={`#${symbolId(agent)}`} />
       </svg>
     </span>
