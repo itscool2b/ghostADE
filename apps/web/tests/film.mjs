@@ -53,23 +53,27 @@ async function stands(page, name) {
     `the words about ${name}`,
   );
   assert.deepEqual(await told(page), [`about-${name}`]);
+  // The file the browser took, at its own size: one chosen by its width tells the page another.
+  const file = await still.evaluateHandle((photo) =>
+    Object.assign(new Image(), { src: photo.currentSrc }),
+  );
+  await until(page, (one) => one.complete && one.naturalWidth > 0, file, "the file loads");
   assert.deepEqual(
-    await still.evaluate((photo) => {
+    await still.evaluate((photo, file) => {
       const frame = photo.closest(".film-frame").getBoundingClientRect();
       const box = photo.getBoundingClientRect();
       const names = document.querySelector(".film-names").getBoundingClientRect();
       const note = document.getElementById(`about-${photo.dataset.still}`).getBoundingClientRect();
-      const [, density] = /-(\d)\.webp$/.exec(photo.currentSrc) ?? [];
       const places = [0.06, 0.5, 0.94].flatMap((x) => [0.06, 0.5, 0.94].map((y) => [x, y]));
       return {
-        // Upright, on a phone, the frame shows the part of the window that matters.
+        // Upright, on a phone, it is a window that stands upright itself.
         covers:
           box.left <= frame.left + 1 &&
           box.top <= frame.top + 1 &&
           box.right >= frame.right - 1 &&
           box.bottom >= frame.bottom - 1,
-        whole: frame.height > frame.width || Math.abs(box.width - frame.width) < 1,
-        sharp: 1440 * Number(density) >= box.width * devicePixelRatio,
+        whole: Math.abs(box.width - frame.width) < 1 && Math.abs(box.height - frame.height) < 2,
+        sharp: file.naturalWidth >= Math.floor(box.width * devicePixelRatio),
         told: photo.alt.length > 60,
         covered: places.filter(
           ([x, y]) =>
@@ -81,7 +85,7 @@ async function stands(page, name) {
         // The names stand under the window, or beside it where the page is low.
         words: note.top >= names.bottom && (names.top >= frame.bottom || names.right <= frame.left),
       };
-    }),
+    }, file),
     { covers: true, whole: true, sharp: true, told: true, covered: [], words: true },
     `${name} stands there`,
   );
@@ -251,6 +255,8 @@ export async function filmFits(page, where) {
       const world = document.querySelector(".film-world")?.getBoundingClientRect();
       const names = [...document.querySelectorAll(".film-names label")];
       const boxes = names.map((name) => name.getBoundingClientRect());
+      // A finger needs 44 points of height; a mouse is served by a row of names closer together.
+      const least = matchMedia("(pointer: coarse)").matches || innerWidth < 768 ? 44 : 32;
       return {
         inside: frame.left >= 0 && frame.right <= window.innerWidth + 0.5,
         whole: box(".film").height <= window.innerHeight - box(".site-nav").height,
@@ -262,7 +268,7 @@ export async function filmFits(page, where) {
             world.right >= frame.right - 1 &&
             world.bottom >= frame.bottom - 1),
         small: names
-          .filter((_, i) => boxes[i].height < 44 || boxes[i].width < 24)
+          .filter((_, i) => boxes[i].height < least || boxes[i].width < 24)
           .map((name) => name.textContent),
         off: names
           .filter(
@@ -270,10 +276,10 @@ export async function filmFits(page, where) {
               boxes[i].left < 0 ||
               boxes[i].right > window.innerWidth + 0.5 ||
               (i > 0 &&
-                boxes[i].left < boxes[i - 1].right &&
+                boxes[i].left < boxes[i - 1].right - 0.5 &&
                 boxes[i].top < boxes[i - 1].bottom - 0.5) ||
               // On a phone the names are read out and not drawn.
-              (name.lastElementChild.clientWidth > 1 &&
+              (getComputedStyle(name.lastElementChild).clipPath === "none" &&
                 name.lastElementChild.scrollWidth > name.lastElementChild.clientWidth),
           )
           .map((name) => name.textContent),

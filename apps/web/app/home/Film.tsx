@@ -307,16 +307,23 @@ function useSize(node: RefObject<HTMLElement | null>): Size {
   return size;
 }
 
-/** The app is never drawn at more than this many times its size: its pictures end there. */
-const CLOSE = 1.5;
+/** The camera never goes so close that the app's words are larger than the page's own. */
+const CLOSE = 0.97;
+const [, , SIDEBAR] = four(PARTS.side.box);
 const within = (at: number, room: number) => Math.max(0, Math.min(at, Math.max(0, room)));
 
-/** What the camera shows of the window in a frame of this size, its middle where the story says. */
+/** What the camera shows of the window in a frame of this size: the story's look, and what is around it. */
 function framed([x, y, w]: Look, { width, height }: Size): Look {
-  const wide = Math.max(w, Math.min(reel.width, width / CLOSE));
   const ratio = width ? height / width : reel.height / reel.width;
+  let wide = Math.max(w, Math.min(reel.width, width / CLOSE));
+  // Between the sidebar and the window's edge a larger frame shows more of the panes, then both of
+  // them whole: never a strip of the sidebar, and never all of the chat but its first letters.
+  const panes = reel.width - SIDEBAR;
+  const inside = (x === SIDEBAR || x + w === reel.width) && x >= SIDEBAR && wide <= panes;
+  if (inside && wide > w && panes - wide < 100) wide = panes;
+  const from = inside ? SIDEBAR : 0;
   return [
-    within(x - (wide - w) / 2, reel.width - wide),
+    from + within(x - (wide - w) / 2 - from, reel.width - from - wide),
     within(y - ((wide - w) * ratio) / 2, reel.height - wide * ratio),
     wide,
   ];
@@ -341,8 +348,8 @@ function Picture({ name, size }: { name: PartName; size: Size }) {
     <img
       src={file(name, 2)}
       srcSet={files(name)}
-      // A browser takes the smaller of two files a little too soon for sharp letters.
-      sizes={`${Math.ceil((size.width / seen) * width * 1.1)}px`}
+      // A browser takes the smaller of two files until it lacks more than a fifth of the dots.
+      sizes={`${Math.ceil((size.width / seen) * width * 1.23)}px`}
       width={width}
       height={height}
       alt=""
@@ -573,6 +580,7 @@ const PLAIN: readonly MarkName[] = [
   "download",
   "seventh",
   "value",
+  "waiting",
   "command",
   "bone",
   "orchid",
@@ -826,7 +834,7 @@ function Still({ name, alt }: { name: string; alt: string }) {
   return (
     <picture>
       <source
-        media="(max-width: 767px)"
+        media="(max-width: 767px) and (max-aspect-ratio: 4/3)"
         srcSet={`/product/film/tall-${name}.webp`}
         width={TALL[name]?.[0]}
         height={TALL[name]?.[1]}
@@ -836,7 +844,7 @@ function Still({ name, alt }: { name: string; alt: string }) {
         data-still={name}
         src={file(part, 2)}
         srcSet={files(part)}
-        sizes="min(91vw, 1288px)"
+        sizes="min(92vw, 1104px)"
         width={reel.width}
         height={reel.height}
         alt={alt}

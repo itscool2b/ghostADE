@@ -23,7 +23,7 @@ import sharp from "sharp";
 
 const WIDTH = 1440;
 const HEIGHT = 900;
-/** Pixels to a point: drawn at up to nearly twice its size, on screens of up to three to one. */
+/** Pixels to a point: it is never drawn larger than it is, on screens of up to three to one. */
 const DENSITIES = [2, 3];
 /**
  * The upright windows, in the shape of a phone's frame: the app whole, and nearer without its
@@ -712,6 +712,7 @@ async function work(day) {
   await wait(900);
   // Its row in the sidebar is lit behind it, as far as the panel leaves it in sight.
   await see({ dashboard: await over(), "dashboard-row": box(8, 90, 120, 38) });
+  await mark("waiting", panel.locator(".dashboard-card-head").first());
   await still();
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });

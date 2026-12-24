@@ -87,12 +87,28 @@ export const COMING: Partial<Record<PartName, Coming>> = {
 };
 
 const WHOLE: Look = [0, 0, 1440];
-/** The chat and the terminal under it, without the sidebar. */
+/** The chat as it is at first, alone in the window. */
+const CHAT: Look = [464, 0, 976];
+/** The chat and what stands beside it and under it, without the sidebar: from the top, and to the foot. */
+const PANES: Look = [250, 0, 1190];
 const DESK: Look = [250, 156, 1190];
-/** A page over the window. */
-const SHEET: Look = [200, 15, 1040];
+/** The chat and the nearer part of what stands beside it, and so the terminal under it. */
+const NEARER: Look = [250, 0, 950];
+const FOOT: Look = [250, 337, 900];
+/** The sidebar and the chat. */
+const SIDE: Look = [0, 0, 868];
+/** A page over the window, and one field of it. */
+const SHEET: Look = [200, 24, 1040];
+const FIELDS: Look = [260, 28, 920];
 /** The themes in Settings, from the drawing over them to the agents' own. */
 const GALLERY: Look = [480, 0, 720];
+/** Settings, without the empty ground at its right. */
+const SETTINGS: Look = [0, 0, 1200];
+/** Upright, on a phone: one of the two panes that stand side by side, the whole of it. */
+const TALK: Look = [250, 0, 594];
+const PAGE: Look = [844, 0, 596];
+/** And the end of the chat's bar, with the buttons that open what stands beside it. */
+const BAR: Look = [690, 0, 750];
 
 /** The pointer goes to something and presses it. */
 const press = (hand: MarkName, ms: number, more: Partial<Moment> = {}): readonly Moment[] => [
@@ -149,19 +165,13 @@ export const CHAPTERS = [
     alt: "Ghost’s window: chats grouped by project, an answer from Claude Code and a development server running below it.",
     base: ["side", "chat"],
     moments: [
-      { ms: 1300, look: [WHOLE, [470, 0, 751]] },
+      { ms: 1300, look: [WHOLE, [475, 0, 737]] },
       {
         ms: 1500,
-        look: [
-          [480, 0, 960],
-          [500, 128, 470],
-        ],
+        look: [CHAT, [500, 128, 470]],
       },
       ...press("dock", 900, {
-        look: [
-          [250, 0, 1190],
-          [720, 0, 720],
-        ],
+        look: [CHAT, BAR],
       }),
       { ms: 2000, show: ["chat-docked", "terminal"], look: [DESK, [250, 313, 470]] },
     ],
@@ -175,17 +185,11 @@ export const CHAPTERS = [
     base: ["side", "chat-docked", "terminal"],
     moments: [
       ...press("globe", 1000, {
-        look: [
-          [480, 0, 960],
-          [970, 0, 470],
-        ],
+        look: [CHAT, BAR],
       }),
-      { ms: 1500, show: ["beside", "terminal-beside", "page"], look: [WHOLE, [842, 0, 598]] },
+      { ms: 1500, show: ["beside", "terminal-beside", "page"], look: [PANES, PAGE] },
       ...press("annotate", 1050, {
-        look: [
-          [640, 0, 800],
-          [862, 0, 560],
-        ],
+        look: [PANES, PAGE],
       }),
       { ms: 320, show: ["annotating"] },
       { ms: 720, hand: "heading", outline: ["heading", "Heading  515×125"] },
@@ -195,8 +199,8 @@ export const CHAPTERS = [
         hand: "download",
         outline: ["download", "Button  124×46"],
         look: [
-          [640, 150, 800],
-          [866, 230, 490],
+          [560, 130, 880],
+          [866, 190, 490],
         ],
       },
       { ms: 170, press: true },
@@ -208,10 +212,7 @@ export const CHAPTERS = [
         caret: null,
         hide: ["picked", "note", "noting", "note-ready", "note-text"],
         show: ["sent"],
-        look: [
-          [250, 60, 860],
-          [278, 0, 560],
-        ],
+        look: [NEARER, TALK],
       },
       { ms: 1300, show: ["read"] },
     ],
@@ -228,18 +229,12 @@ export const CHAPTERS = [
         ms: 1900,
         show: ["edited", "version"],
         lit: "version",
-        look: [
-          [250, 60, 1190],
-          [862, 170, 500],
-        ],
+        look: [PANES, [862, 170, 500]],
       },
       {
         ms: 1100,
         show: ["run", "run-tab"],
-        look: [
-          [230, 400, 800],
-          [250, 313, 470],
-        ],
+        look: [FOOT, [250, 313, 470]],
       },
       ...press("tests", 700),
       { ms: 380, show: ["tests"] },
@@ -261,19 +256,16 @@ export const CHAPTERS = [
     base: ["side", "page", "annotating", "version", "answered", "tests-ended"],
     moments: [
       ...press("changes", 1000, {
-        look: [
-          [240, 0, 960],
-          [380, 0, 470],
-        ],
+        look: [NEARER, TALK],
       }),
       {
         ms: 1500,
         show: ["beside-diff", "terminal-diff", "diff"],
-        look: [WHOLE, [868, 0, 572]],
+        look: [PANES, [868, 0, 572]],
       },
       ...press("seventh", 1050, {
         look: [
-          [640, 100, 800],
+          [560, 90, 880],
           [872, 130, 552],
         ],
       }),
@@ -282,7 +274,7 @@ export const CHAPTERS = [
         show: ["hovered", "comment"],
         caret: "comment-text",
         look: [
-          [640, 180, 800],
+          [560, 150, 880],
           [872, 160, 552],
         ],
       },
@@ -293,10 +285,7 @@ export const CHAPTERS = [
         caret: null,
         hide: ["hovered", "comment", "comment-ready", "comment-text"],
         show: ["posted", "posted-foot"],
-        look: [
-          [544, 340, 896],
-          [868, 185, 572],
-        ],
+        look: [DESK, [868, 185, 572]],
       },
     ],
   },
@@ -309,10 +298,7 @@ export const CHAPTERS = [
     base: REVIEWED,
     moments: [
       ...press("cadence", 1050, {
-        look: [
-          [0, 0, 960],
-          [0, 20, 470],
-        ],
+        look: [SIDE, [0, 20, 470]],
       }),
       { ms: 3000, show: ["project"], look: [SHEET, [276, 36, 600]] },
       ...press("chats", 850),
@@ -335,17 +321,11 @@ export const CHAPTERS = [
         hide: ["variables"],
         show: ["adding"],
         caret: "name-text",
-        look: [
-          [320, 90, 800],
-          [300, 110, 490],
-        ],
+        look: [FIELDS, [300, 110, 490]],
       },
       { ms: 760, show: ["name-ready", "name-text"] },
       ...press("value", 520, {
-        look: [
-          [320, 90, 800],
-          [634, 110, 500],
-        ],
+        look: [FIELDS, [634, 110, 500]],
       }),
       {
         ms: 1150,
@@ -374,23 +354,28 @@ export const CHAPTERS = [
     moments: [
       ...press("dashboard", 1050, {
         close: "added",
-        look: [
-          [0, 0, 960],
-          [0, 0, 470],
-        ],
+        look: [SIDE, [0, 0, 470]],
       }),
-      { ms: 1700, show: ["dashboard", "dashboard-row"], look: [WHOLE, [150, 36, 690]] },
       {
-        ms: 2100,
+        ms: 1700,
+        show: ["dashboard", "dashboard-row"],
         look: [
-          [130, 90, 900],
+          [0, 0, 912],
+          [150, 36, 690],
+        ],
+      },
+      {
+        ms: 2300,
+        hand: "waiting",
+        look: [
+          [110, 30, 1220],
           [146, 100, 470],
         ],
       },
       {
         ms: 1500,
         look: [
-          [150, 346, 800],
+          [110, 98, 1220],
           [146, 336, 420],
         ],
       },
@@ -398,7 +383,7 @@ export const CHAPTERS = [
         ms: 2700,
         glide: 2400,
         look: [
-          [492, 346, 800],
+          [420, 300, 912],
           [874, 336, 420],
         ],
       },
@@ -415,10 +400,7 @@ export const CHAPTERS = [
       ...press("search", 1000, {
         close: "dashboard",
         hide: ["dashboard-row"],
-        look: [
-          [0, 0, 960],
-          [0, 0, 470],
-        ],
+        look: [SIDE, [0, 0, 470]],
       }),
       {
         ms: 700,
@@ -430,13 +412,13 @@ export const CHAPTERS = [
       },
       ...typing,
       ...press("command", 560),
-      { ms: 900, hide: ["palette-5"], show: ["settings"], look: [WHOLE, GALLERY] },
-      ...tryOn("claude", 900, 620, undefined, { look: [[250, 56, 1190], GALLERY] }),
+      { ms: 900, hide: ["palette-5"], show: ["settings"], look: [SETTINGS, GALLERY] },
+      ...tryOn("claude", 900, 620, undefined, { look: [[364, 122, 960], GALLERY] }),
       ...tryOn("gruvbox", 360, 560, "claude"),
       ...tryOn("orchid", 560, 560, "gruvbox"),
       ...tryOn("bone", 420, 520, "orchid"),
       { ms: 170, press: true },
-      { ms: 3000, show: [["bone", "turn"]], cheer: true, look: [WHOLE, GALLERY] },
+      { ms: 3000, show: [["bone", "turn"]], cheer: true, look: [SETTINGS, GALLERY] },
       ...tryOn("aura", 620, 260),
       { ms: 170, press: true },
       { ms: 1500, show: [["settings", "turn"]] },
