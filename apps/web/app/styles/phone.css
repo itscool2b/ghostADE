@@ -6,10 +6,10 @@
  */
 .away {
   /* How wide the phone is, and one of its points: 390 across the glass and 14 at each side. */
-  --wide: clamp(286px, min(30.6vw, 38.6svh), 352px);
+  --wide: clamp(264px, min(24.2vw, 30svh), 276px);
   --pt: calc(var(--wide) / 418);
   /* The field over and under the phone. */
-  --air: calc(var(--wide) * 0.2);
+  --air: calc(var(--wide) * 0.19);
   --dark: var(--s-blue);
   --light: color-mix(in srgb, var(--s-mark) 70%, var(--s-ghost));
   --chapter-ink: var(--s-on-primary);
@@ -39,19 +39,19 @@
 }
 .away-head .title {
   color: inherit;
-  font-size: var(--t-7);
+  font-size: min(var(--t-7), 36px);
   line-height: var(--l-7);
   letter-spacing: var(--s-tracking-7);
 }
 .away-head .lead {
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-4);
   color: inherit;
   font-size: var(--t-0);
   line-height: var(--l-0);
   font-weight: 500;
 }
 .away-line {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
   max-width: var(--s-text);
   font-size: var(--t-2);
   line-height: var(--l-2);
@@ -63,9 +63,11 @@
   padding-bottom: calc(var(--wide) * 0.06);
 }
 .away .chapter p {
-  font-size: var(--t-3);
-  line-height: 22px;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   font-weight: 500;
+  /* Two lines or three, and no word alone on the last of them in any browser. */
+  text-wrap: balance;
 }
 .away .chapter-again {
   background: var(--s-on-primary);
@@ -346,7 +348,9 @@
     border-radius: calc(65 * var(--pt));
   }
 }
+/* The glass has a scale of its own (--pt), and not the one of the windows drawn on the page. */
 .handset-glass.ui {
+  zoom: 1;
   font-size: calc(15 * var(--pt));
   line-height: calc(24 * var(--pt));
 }
@@ -537,27 +541,22 @@ button.r-pill:disabled {
   align-items: center;
   height: calc(60 * var(--pt));
   box-sizing: border-box;
-  padding: 0 calc(20 * var(--pt)) 0 calc(24 * var(--pt));
+  padding: 0 calc(16 * var(--pt));
   border-bottom: 1px solid var(--m-line-faint);
   background: var(--m-surface);
 }
 .r-bar > .agent-tile {
-  margin: 0 calc(10 * var(--pt)) 0 calc(22 * var(--pt));
+  margin: 0 calc(10 * var(--pt)) 0 calc(16 * var(--pt));
 }
 .r-bar > .r-duo > b {
-  font-size: calc(16 * var(--pt));
   line-height: calc(22 * var(--pt));
-  font-weight: 600;
   letter-spacing: -0.01em;
-}
-.r-bar > .sign {
-  margin-left: calc(34 * var(--pt));
-}
-.r-bar > .sign:first-child {
-  margin-left: 0;
 }
 .r-bar > .r-duo + .sign {
   margin-left: calc(12 * var(--pt));
+}
+:is(.r-bar, .r-top) > .sign {
+  color: var(--m-fg-2);
 }
 /* It ends over the message box: what leaves it goes under there. */
 .r-talk {
@@ -572,8 +571,9 @@ button.r-pill:disabled {
   right: calc(16 * var(--pt));
   left: calc(16 * var(--pt));
 }
+/* Where the talk ends under the chat's bar, it ends between two of these. */
 .r-past {
-  bottom: calc(186 * var(--pt));
+  bottom: calc(174 * var(--pt));
   display: grid;
   gap: calc(12 * var(--pt));
 }
@@ -616,7 +616,7 @@ button.r-pill:disabled {
   align-items: center;
   gap: calc(8 * var(--pt));
   height: calc(20 * var(--pt));
-  padding: calc(10 * var(--pt)) 0 0 calc(8 * var(--pt));
+  padding: calc(10 * var(--pt)) 0 calc(10 * var(--pt)) calc(8 * var(--pt));
   color: var(--m-fg-3);
   font-size: calc(13 * var(--pt));
   line-height: calc(20 * var(--pt));
@@ -636,7 +636,7 @@ button.r-pill:disabled {
   display: grid;
   gap: calc(12 * var(--pt));
   box-sizing: border-box;
-  height: calc(140 * var(--pt));
+  height: calc(138 * var(--pt));
   padding: calc(14 * var(--pt)) calc(16 * var(--pt)) calc(16 * var(--pt));
   border-radius: calc(16 * var(--pt));
   background: var(--m-raised);
@@ -653,7 +653,7 @@ button.r-pill:disabled {
   font-weight: 500;
 }
 .r-ask-what {
-  font-size: calc(16 * var(--pt));
+  line-height: calc(22 * var(--pt));
   font-weight: 600;
 }
 .r-ask-ways {
@@ -689,13 +689,13 @@ button.r-pill:disabled {
   inset: min(0px, (100% - 44px) / 2) 0;
 }
 .r-ask[data-gone] {
-  translate: 0 calc(166 * var(--pt));
+  translate: 0 calc(164 * var(--pt));
 }
 .r-ask[data-gone="over"] {
   visibility: hidden;
 }
 .r-reply {
-  height: calc(140 * var(--pt));
+  height: calc(138 * var(--pt));
 }
 .r-reply:not([data-in]) {
   visibility: hidden;
@@ -847,7 +847,7 @@ button.r-pill:disabled {
   translate: 0 -100%;
 }
 .r-past[data-low] {
-  translate: 0 calc(150 * var(--pt));
+  translate: 0 calc(148 * var(--pt));
 }
 
 /* What the camera sees: the code Ghost shows on the computer. */
@@ -895,7 +895,8 @@ button.r-pill:disabled {
 }
 .r-dialog > b {
   font-size: calc(18 * var(--pt));
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.015em;
 }
 .r-dialog > svg {
   display: block;
@@ -952,14 +953,14 @@ button.r-pill:disabled {
 .r-sheet {
   position: absolute;
   inset: auto 0 0;
-  height: calc(470 * var(--pt));
+  height: calc(400 * var(--pt));
   border-radius: calc(38 * var(--pt)) calc(38 * var(--pt)) 0 0;
   background: var(--m-raised);
   box-shadow: var(--m-float);
 }
 /* It is only as high as what it says. */
 .r-sheet[data-low] {
-  translate: 0 calc(216 * var(--pt));
+  translate: 0 calc(146 * var(--pt));
 }
 .r-sheet:not([data-in]) {
   translate: 0 102%;
@@ -977,9 +978,9 @@ button.r-pill:disabled {
 .r-sheet-page > b {
   color: var(--m-ink);
   font-family: var(--s-display);
-  font-size: calc(28 * var(--pt));
-  line-height: calc(34 * var(--pt));
-  font-weight: 600;
+  font-size: calc(24 * var(--pt));
+  line-height: calc(30 * var(--pt));
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 .r-sheet-page > .r-pill {
@@ -1022,16 +1023,15 @@ button.r-pill:disabled {
   align-items: center;
   gap: calc(10 * var(--pt));
   height: calc(60 * var(--pt));
-  padding: 0 calc(20 * var(--pt)) 0 calc(18 * var(--pt));
+  padding: 0 calc(16 * var(--pt)) 0 calc(18 * var(--pt));
 }
 .r-top > .g-ghost {
   width: calc(32 * var(--pt));
   height: auto;
 }
 .r-top > .r-duo > b {
-  font-size: calc(20 * var(--pt));
+  font-size: calc(18 * var(--pt));
   line-height: calc(24 * var(--pt));
-  font-weight: 600;
   letter-spacing: -0.015em;
 }
 .r-top > .r-duo > span {
@@ -1475,17 +1475,17 @@ button.r-pill:disabled {
   12%,
   36%,
   60% {
-    translate: -3px;
+    translate: calc(-4 * var(--pt));
     rotate: -0.7deg;
   }
   24%,
   48%,
   72% {
-    translate: 3px;
+    translate: calc(4 * var(--pt));
     rotate: 0.7deg;
   }
   86% {
-    translate: -1px;
+    translate: calc(-1.4 * var(--pt));
     rotate: -0.2deg;
   }
 }
@@ -1518,7 +1518,7 @@ button.r-pill:disabled {
  */
 @media (max-width: 999px) {
   .away {
-    --wide: clamp(270px, 43vw, 352px);
+    --wide: clamp(232px, min(34vw, 42svh), 284px);
     --from: calc(50vw - var(--s-gutter) - var(--wide) / 2);
   }
   .away-in {
@@ -1598,15 +1598,15 @@ button.r-pill:disabled {
   }
 }
 /* One under the other. The shapes keep to the phone, whose drips hang down from under it. */
-@media (max-width: 699px) {
+@media (max-width: 599px) {
   .away {
-    --wide: clamp(262px, 76vw, 340px);
+    --wide: clamp(208px, min(66vw, 39svh), 284px);
     --from: 0px;
   }
   .away-in {
     grid-template: auto auto auto / minmax(0, 1fr);
     justify-items: center;
-    row-gap: calc(var(--wide) * 0.36);
+    row-gap: calc(var(--wide) * 0.3);
     padding-block: var(--sp-16);
   }
   .away-head,

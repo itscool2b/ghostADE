@@ -209,7 +209,6 @@ export function AnswerScreen() {
               Claude Code · {asks ? "Needs you" : runs ? "Working" : "Idle"}
             </span>
           </p>
-          <Sign name="more" />
           <Sign name="tune" />
         </div>
         <div className="r-talk">
