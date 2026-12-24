@@ -9,8 +9,8 @@ export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
 export { AGENT_LOGOS, type AgentLogo as AgentLogoData, agentLogo } from "./agentLogos";
-// BotMark has an entry of its own, @ghost/ui/bot-mark: its app icons are files, and the website,
-// which imports this one, must not carry them.
+// BotMark has an entry of its own, @ghost/ui/bot-mark: its app icons are files, and only what shows
+// them carries them.
 export { BOTS, type BotId, type BotKind, botNamed } from "./bots";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
 export { Ghost, type GhostHandle, GhostLine, type GhostProps } from "./Ghost";

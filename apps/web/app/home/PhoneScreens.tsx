@@ -561,7 +561,7 @@ const TELLING: readonly Moment[] = [
 function Icon({ bot }: { bot: BotId }) {
   return (
     <span className="r-app-icon">
-      <BotMark bot={bot} size={60} />
+      <BotMark bot={bot} size={60} lazy />
     </span>
   );
 }

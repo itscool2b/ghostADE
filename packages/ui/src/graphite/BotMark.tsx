@@ -10,6 +10,8 @@ export interface BotMarkProps {
   /** Width and height of the tile in px. Default 36. */
   readonly size?: number;
   readonly className?: string;
+  /** Fetched only once it is nearly in view, for a page that has it far down. */
+  readonly lazy?: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ const OPENCLAW = `data:image/svg+xml,${encodeURIComponent(openclaw)}`;
  * beside it. An app icon is the whole tile, its corners masked by the tile's as a launcher masks
  * them; OpenClaw's lobster sits on the same tile as the agent marks, with their clear space.
  */
-export function BotMark({ bot, size = 36, className }: BotMarkProps) {
+export function BotMark({ bot, size = 36, className, lazy }: BotMarkProps) {
   const box = Math.max(12, Math.min(64, Math.round(size)));
   const name = BOTS.find((kind) => kind.id === bot)?.name ?? "";
   const icon = APP_ICONS[bot];
@@ -47,6 +49,7 @@ export function BotMark({ bot, size = 36, className }: BotMarkProps) {
     >
       <img
         className="g-agent-mark-logo"
+        loading={lazy ? "lazy" : undefined}
         src={icon ?? OPENCLAW}
         alt=""
         width={side}
