@@ -64,8 +64,6 @@ export interface Chapter {
   readonly alt: string;
   /** The parts of the window that are there when it begins: what the chapter before it ended on. */
   readonly base: readonly PartName[];
-  /** The part of the still picture a phone shows. */
-  readonly near: Look;
   readonly moments: readonly Moment[];
 }
 
@@ -150,14 +148,13 @@ export const CHAPTERS = [
     copy: "Your chats, the answer and the terminal share one window.",
     alt: "Ghost’s window: chats grouped by project, an answer from Claude Code and a development server running below it.",
     base: ["side", "chat"],
-    near: [250, 0, 560],
     moments: [
-      { ms: 1300, look: [WHOLE, [484, 0, 720]] },
+      { ms: 1300, look: [WHOLE, [470, 0, 751]] },
       {
         ms: 1500,
         look: [
           [480, 0, 960],
-          [500, 60, 470],
+          [500, 128, 470],
         ],
       },
       ...press("dock", 900, {
@@ -173,10 +170,9 @@ export const CHAPTERS = [
     name: "browser",
     label: "Browser",
     title: "Point to a change.",
-    copy: "Annotate sends the agent your note, a screenshot and the HTML.",
+    copy: "Annotate sends the agent your note, screenshot and HTML.",
     alt: "Ghost’s Annotate tool on Cadence, an audio editor. The note on its Download button asks to show the size under it, with the version.",
     base: ["side", "chat-docked", "terminal"],
-    near: [862, 100, 560],
     moments: [
       ...press("globe", 1000, {
         look: [
@@ -227,7 +223,6 @@ export const CHAPTERS = [
     copy: "Start a server or run tests in the terminal below your chat.",
     alt: "The page shows the version and the size under its Download button, and the tests have passed in the terminal below the chat.",
     base: ["side", "terminal-beside", "page", "annotating", "sent", "read"],
-    near: [250, 313, 470],
     moments: [
       {
         ms: 1900,
@@ -264,7 +259,6 @@ export const CHAPTERS = [
     copy: "Comment on any line. Undo the changes you don’t want.",
     alt: "The changes to Download.tsx beside the chat, with a comment on line 7 that asks to round the size to whole megabytes.",
     base: ["side", "page", "annotating", "version", "answered", "tests-ended"],
-    near: [868, 60, 540],
     moments: [
       ...press("changes", 1000, {
         look: [
@@ -310,10 +304,9 @@ export const CHAPTERS = [
     name: "project",
     label: "Project",
     title: "See the whole project.",
-    copy: "Time worked, lines changed and tokens, across all its chats.",
+    copy: "Time worked, lines changed and tokens across its chats.",
     alt: "A project’s page shows its chats, turns, time worked, lines changed, tokens and activity over the last 30 days.",
     base: REVIEWED,
-    near: [276, 36, 600],
     moments: [
       ...press("cadence", 1050, {
         look: [
@@ -333,7 +326,6 @@ export const CHAPTERS = [
     copy: "Every chat in the project gets it, with no restart.",
     alt: "The project’s Variables tab shows its variables, including one masked secret and the one that has just been added.",
     base: [...REVIEWED, "project-chats"],
-    near: [276, 36, 600],
     moments: [
       ...press("variables", 800, { look: [SHEET, [276, 36, 600]] }),
       { ms: 1200, hide: ["project-chats"], show: ["variables"] },
@@ -379,7 +371,6 @@ export const CHAPTERS = [
     copy: "See who’s working and who needs your input.",
     alt: "The dashboard shows chats by status and a year of changes made by agents.",
     base: [...REVIEWED, "added"],
-    near: [150, 36, 690],
     moments: [
       ...press("dashboard", 1050, {
         close: "added",
@@ -420,7 +411,6 @@ export const CHAPTERS = [
     copy: "Every setting shows what it does before you choose it.",
     alt: "Settings in Bone, one of Ghost’s own colorways: a large preview over the tiles of all six, of Gruvbox and of every agent’s theme.",
     base: [...REVIEWED, "dashboard", "dashboard-row"],
-    near: GALLERY,
     moments: [
       ...press("search", 1000, {
         close: "dashboard",

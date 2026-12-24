@@ -568,6 +568,13 @@
     line-height: var(--l-4);
   }
 }
+/* Where some of the words take one row and some two, each has two, so that the page stays still. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .film-note {
+    align-content: center;
+    min-height: 2lh;
+  }
+}
 @media (max-width: 1023px) {
   .film-perch {
     width: 76px;
@@ -590,10 +597,6 @@
   .film-frame {
     aspect-ratio: 0.8;
     border-radius: var(--r-card);
-  }
-  .film-still {
-    width: calc(1440 / var(--w) * 100%);
-    translate: calc(var(--x) / -1440 * 100%) calc(var(--y) / -900 * 100%);
   }
   .film-foot {
     display: grid;

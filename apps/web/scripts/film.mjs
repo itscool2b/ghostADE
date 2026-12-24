@@ -9,9 +9,13 @@
  * against the whole window: a step that would show anything the app does not, or leave out anything
  * it does, fails.
  *
- * Writes public/product/film/<part>-2.webp and -3.webp (pixels to a point of the window), and
- * app/film.json: where each part lies, where the hand points, and where each typed letter and each
- * printed line ends. Run by product-images.mjs (`--only film`).
+ * The day is walked once more in an upright window, for the picture of each chapter's end that a
+ * phone shows where nothing moves: there the app itself lays its pages out so that no word is cut.
+ *
+ * Writes public/product/film/<part>-2.webp and -3.webp (pixels to a point of the window), the
+ * upright pictures as tall-<chapter>.webp, and app/film.json: where each part lies, where the hand
+ * points, where each typed letter and each printed line ends, and how many pixels each upright
+ * picture has. Run by product-images.mjs (`--only film`).
  */
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -21,6 +25,13 @@ const WIDTH = 1440;
 const HEIGHT = 900;
 /** Pixels to a point: drawn at up to nearly twice its size, on screens of up to three to one. */
 const DENSITIES = [2, 3];
+/**
+ * The upright windows, in the shape of a phone's frame: the app whole, and nearer without its
+ * sidebar, each as narrow as it is without shortening a word. They have more pixels than a phone of
+ * three to one draws them with.
+ */
+const UPRIGHT = { width: 760, height: 912, density: 2 };
+const NEARER = { width: 560, height: 672, density: 3 };
 /** When the day is. Every "2 minutes ago" and the year of edits are told from here. */
 const NOW = new Date("2026-12-22T15:42:10-05:00").getTime();
 const SECOND = 1000;
@@ -56,14 +67,15 @@ const SHIFTS = [
  */
 export async function film({ browser, url, out, data, png, only }) {
   const before = only ? JSON.parse(await readFile(data, "utf8")) : {};
-  const { parts = {}, marks = {}, ends = {} } = before;
+  const { parts = {}, marks = {}, ends = {}, tall = {} } = before;
   const states = [];
   if (png) await mkdir(png, { recursive: true });
   await mkdir(out, { recursive: true });
 
-  const shift = async (chapters) => {
+  const shift = async (chapters, upright = false) => {
+    let view = upright ? UPRIGHT : { width: WIDTH, height: HEIGHT };
     const context = await browser.newContext({
-      viewport: { width: WIDTH, height: HEIGHT },
+      viewport: { width: view.width, height: view.height },
       reducedMotion: "reduce",
       colorScheme: "light",
       locale: "en-US",
@@ -95,10 +107,10 @@ export async function film({ browser, url, out, data, png, only }) {
     const mine = () => chapters.includes(chapter);
 
     const densest = Math.max(...DENSITIES);
-    const at = async (density) => {
+    const at = async (density, { width, height } = view) => {
       await session.send("Emulation.setDeviceMetricsOverride", {
-        width: WIDTH,
-        height: HEIGHT,
+        width,
+        height,
         deviceScaleFactor: density,
         mobile: false,
       });
@@ -108,14 +120,14 @@ export async function film({ browser, url, out, data, png, only }) {
       await page.waitForTimeout(320);
       const { data: picture } = await session.send("Page.captureScreenshot", {
         format: "png",
-        clip: { x: 0, y: 0, width: WIDTH, height: HEIGHT, scale: 1 },
+        clip: { x: 0, y: 0, width, height, scale: 1 },
       });
       return Buffer.from(picture, "base64");
     };
     // A terminal measures its letters by the screen it is opened on: the same one in every shift.
     await at(densest);
 
-    const photograph = async () => {
+    const photograph = async (densities = DENSITIES) => {
       await page.evaluate(() => {
         if (
           document.activeElement instanceof HTMLElement &&
@@ -125,12 +137,20 @@ export async function film({ browser, url, out, data, png, only }) {
       });
       await page.waitForTimeout(120);
       const shots = {};
-      for (const density of DENSITIES) shots[density] = await at(density);
+      for (const density of densities) shots[density] = await at(density);
       return shots;
     };
 
     const day = {
       page,
+      upright,
+      /** The pointer goes where nothing is under it. */
+      away: () => page.mouse.move(view.width - 1, view.height - 1),
+      /** The upright window comes nearer, for the rest of the day. */
+      async nearer() {
+        view = NEARER;
+        await at(densest);
+      },
       /** The window as it is now, at its densest. */
       now: () => at(densest),
       /** A chapter begins with these parts of the window, all taken before. */
@@ -145,7 +165,7 @@ export async function film({ browser, url, out, data, png, only }) {
        */
       async see(taken, { gone = [], density = 2 } = {}) {
         shown = [...shown.filter((name) => !gone.includes(name)), ...Object.keys(taken)];
-        if (!mine()) return null;
+        if (upright || !mine()) return null;
         const shots = await photograph();
         const cuts = Object.entries(taken).map(([name, part]) => ({
           name,
@@ -165,12 +185,26 @@ export async function film({ browser, url, out, data, png, only }) {
         states.push({ label, shown: [...shown], shot: shots[density], density });
         return shots;
       },
-      /** The whole window as it is now, for whoever sees the page without the film. */
-      async still() {
-        if (!mine()) return;
+      /**
+       * The whole window as it is now, for whoever sees the page without the film. A phone shows the
+       * upright one, or the pane of the wide one that begins at `pane`, in a window of that shape.
+       */
+      async still(pane) {
+        if (!mine() || (upright && pane)) return;
+        const stand = async (shot, density, box) => {
+          const name = `tall-${chapter}`;
+          await cut(shot, density, { name, box }, resolve(out, `${name}.webp`));
+          tall[chapter] = box.slice(2).map((n) => n * density);
+        };
+        const { width, height, density } = view;
+        if (upright) {
+          const { [density]: shot } = await photograph([density]);
+          await stand(shot, density, box(0, 0, width, height));
+          return;
+        }
         const shots = await photograph();
         const name = `still-${chapter}`;
-        const whole = { box: box(0, 0, WIDTH, HEIGHT) };
+        const whole = { box: box(0, 0, width, height) };
         await Promise.all(
           DENSITIES.map((density) =>
             cut(
@@ -182,18 +216,29 @@ export async function film({ browser, url, out, data, png, only }) {
           ),
         );
         parts[name] = whole;
+        if (pane) {
+          const wide = width - pane;
+          const high = Math.round((wide * UPRIGHT.height) / UPRIGHT.width);
+          await stand(
+            await at(densest, { width, height: high }),
+            densest,
+            box(pane, 0, wide, high),
+          );
+        }
       },
       /** Remembers where something is, for the hand and for what is drawn over the pictures. */
       async mark(name, locator, within) {
-        if (!mine()) return;
+        if (upright || !mine()) return;
         const at = await locator.boundingBox();
         if (!at) throw new Error(`${name} is not on screen.`);
         marks[name] = [at.x, at.y, at.width, at.height].map((n) => Math.round(n * 100) / 100);
         if (within) await within(marks[name]);
       },
+      /** Where the words of a field lie. Nobody asks upright, where they may take two lines. */
+      words: async (field) => (upright ? { box: [], ends: [] } : line(field)),
       /** Where each letter of a part's words ends, and each printed line. */
       ends(name, list) {
-        if (mine()) ends[name] = list.map((n) => Math.round(n * 100) / 100);
+        if (!upright && mine()) ends[name] = list.map((n) => Math.round(n * 100) / 100);
       },
       async later(ms) {
         now += ms;
@@ -208,9 +253,13 @@ export async function film({ browser, url, out, data, png, only }) {
   };
 
   await Promise.all(
-    SHIFTS.map((chapters) => chapters.filter((name) => !only || only.includes(name)))
-      .filter((chapters) => chapters.length > 0)
-      .map(shift),
+    [...SHIFTS.map((chapters) => [chapters]), [SHIFTS.flat(), true]]
+      .map(([chapters, upright]) => [
+        chapters.filter((name) => !only || only.includes(name)),
+        upright,
+      ])
+      .filter(([chapters]) => chapters.length > 0)
+      .map(([chapters, upright]) => shift(chapters, upright)),
   );
 
   await Promise.all(
@@ -224,9 +273,10 @@ export async function film({ browser, url, out, data, png, only }) {
     ),
   );
   // A part that is no longer taken is no longer kept.
-  const kept = new Set(
-    Object.keys(parts).flatMap((name) => DENSITIES.map((d) => `${name}-${d}.webp`)),
-  );
+  const kept = new Set([
+    ...Object.keys(parts).flatMap((name) => DENSITIES.map((d) => `${name}-${d}.webp`)),
+    ...Object.keys(tall).map((name) => `tall-${name}.webp`),
+  ]);
   for (const file of await readdir(out)) if (!kept.has(file)) await rm(resolve(out, file));
 
   const sorted = (record) =>
@@ -240,6 +290,7 @@ export async function film({ browser, url, out, data, png, only }) {
       parts: sorted(parts),
       marks: sorted(marks),
       ends: sorted(ends),
+      tall: sorted(tall),
     })}\n`,
   );
   console.log(`film: ${Object.keys(parts).length} parts, ${states.length} moments proven`);
@@ -380,7 +431,8 @@ async function unwritten(field, then) {
   });
 }
 
-async function work({ page, now, open, see, still, mark, ends, later }) {
+async function work(day) {
+  const { page, upright, nearer, away, now, open, see, still, mark, words, ends, later } = day;
   const wait = (ms) => page.waitForTimeout(ms);
   const button = (name, exact = true) => page.getByRole("button", { name, exact });
 
@@ -395,7 +447,15 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
     "chat-docked": box(CHAT, 0, WIDTH - CHAT, FLOOR),
     terminal: box(CHAT, FLOOR, WIDTH - CHAT, HEIGHT - FLOOR),
   });
+  // Upright, a line of the answer would be half under the bar that says what was asked: the terminal
+  // stands a step lower, and the line is out in the open.
+  const edge = page.getByRole("separator", { name: "Resize terminal panel" });
+  if (upright) await edge.press("ArrowDown");
   await still();
+  if (upright) {
+    await button("Collapse sidebar").click();
+    await nearer();
+  }
 
   // The page it built opens beside the chat, and gets a note on its Download button.
   open("browser", ["side", "chat-docked", "terminal"]);
@@ -434,8 +494,8 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   );
   await page.evaluate(() => window.browserFixture.pick("button.download"));
   const note = page.getByTestId("browser-note");
-  const words = note.getByRole("textbox");
-  await words.waitFor();
+  const wish = note.getByRole("textbox");
+  await wish.waitFor();
   await wait(500);
   const picked = await page.locator(".browser-mark").boundingBox();
   const noted = await lifted(note);
@@ -456,13 +516,13 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
     held,
   );
   await mark("send-note", note.locator(".browser-note-send"));
-  await words.fill(NOTE);
-  await unwritten(words, () => see({ "note-ready": noted }, held));
-  const wish = await line(words);
-  await see({ "note-text": { box: wish.box } }, held);
-  ends("note-text", wish.ends);
+  await wish.fill(NOTE);
+  await unwritten(wish, () => see({ "note-ready": noted }, held));
+  const wished = await words(wish);
+  await see({ "note-text": { box: wished.box } }, held);
+  ends("note-text", wished.ends);
   await still();
-  await words.press("Enter");
+  await wish.press("Enter");
   await note.waitFor({ state: "detached" });
   await wait(500);
   const written = ["picked", "noting", "note", "note-ready", "note-text"];
@@ -489,6 +549,8 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
       Math.ceil(small.height) + 4,
     ),
   });
+  // Upright, the page lies over the chat and its terminal: it is put away for them.
+  if (upright) await page.getByTestId("chat-browser").click();
   await later(2 * SECOND);
   await page.evaluate(() => window.film.work("run"));
   await wait(500);
@@ -529,9 +591,11 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await mark("changes", button("Changes"));
   await button("Changes").click();
   await page.getByRole("table", { name: "File line changes" }).waitFor();
-  const edge = page.getByRole("separator", { name: "Resize Changes panel" });
-  await edge.focus();
-  for (let press = 0; press < 12; press += 1) await page.keyboard.press("ArrowLeft");
+  // It is made as wide as it gets, for the lines of code. Upright it has one width.
+  if (!upright) {
+    await page.getByRole("separator", { name: "Resize Changes panel" }).focus();
+    for (let press = 0; press < 12; press += 1) await page.keyboard.press("ArrowLeft");
+  }
   await wait(500);
   await see({
     "beside-diff": box(CHAT, 0, DIFF - CHAT, FLOOR),
@@ -554,27 +618,31 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await thought.fill(COMMENT);
   await mark("post", button("Add comment"));
   await unwritten(thought, () => see({ "comment-ready": room }));
-  const said = await line(thought);
+  const said = await words(thought);
   await see({ "comment-text": { box: said.box } });
   ends("comment-text", said.ends);
   await page.keyboard.press("Enter");
   await page.getByTestId("diff-comment").first().waitFor();
-  await page.mouse.move(WIDTH - 1, HEIGHT - 1);
+  await away();
   await wait(300);
   await see(
     { posted: room, "posted-foot": box(DIFF, 800, WIDTH - DIFF, HEIGHT - 800) },
     { gone: ["hovered", "comment", "comment-ready", "comment-text"] },
   );
-  await still();
+  // A phone shows the changes alone, whose lines are whole there, and later pages without them.
+  await still(DIFF);
+  if (upright) await button("Changes").click();
 
   // A project's page lies over the window: its numbers, then its chats.
   const reviewed = ["side", "beside-diff", "terminal-diff", "diff", "posted", "posted-foot"];
   open("project", reviewed);
   const name = button("cadence").first();
+  if (upright) await button("Expand sidebar").click();
   await mark("cadence", name);
   await name.click();
   const panel = page.locator(".overlay-panel");
   await panel.waitFor();
+  if (upright) await button("Collapse sidebar").evaluate((node) => node.click());
   await wait(700);
   const over = async () => ({
     ...(await piece(panel)),
@@ -613,20 +681,20 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await mark("value", second);
   await first.fill(VARIABLE[0]);
   await unwritten(first, () => see({ "name-ready": inner }));
-  const named = await line(first);
+  const named = await words(first);
   await see({ "name-text": { box: named.box } });
   ends("name-text", named.ends);
   await second.fill(VARIABLE[1]);
   await unwritten(second, () =>
     see({ "value-ready": inner }, { gone: ["name-ready", "name-text"] }),
   );
-  const valued = await line(second);
+  const valued = await words(second);
   await see({ "value-text": { box: valued.box } });
   ends("value-text", valued.ends);
   await mark("save", page.getByTestId("project-env-save"));
   await page.getByTestId("project-env-save").click();
   await fields.waitFor({ state: "detached" });
-  await page.mouse.move(WIDTH - 1, HEIGHT - 1);
+  await away();
   await wait(500);
   await see({ added: await over() }, { gone: ["adding", "value-ready", "value-text"] });
   const row = page.getByTestId("project-env-row").filter({ hasText: VARIABLE[0] });
@@ -654,7 +722,7 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await button("Search").click();
   const palette = page.locator(".command-palette");
   await palette.waitFor();
-  await page.mouse.move(WIDTH - 1, HEIGHT - 1);
+  await away();
   await wait(500);
   const asked = async () => ({ ...(await piece(palette)), over: await scrim(palette) });
   await see({ palette: await asked() });
@@ -697,9 +765,15 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await page.locator('html[data-palette="bone"][data-theme="light"]').waitFor();
   await wait(900);
   await see({ bone: all }, { gone: bone });
+  if (upright) await gallery.evaluate(toItsTop);
   await still();
   await point("aura");
 }
+
+/** Whatever an element is scrolled in goes to its top. */
+const toItsTop = (node) => {
+  for (let up = node; up; up = up.parentElement) up.scrollTop = 0;
+};
 
 /** What lies between the window and what stands over it. */
 const scrim = (dialog) =>

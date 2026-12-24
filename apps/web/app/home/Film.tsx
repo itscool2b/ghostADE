@@ -44,6 +44,7 @@ interface Part {
 const PARTS: Readonly<Record<PartName, Part>> = reel.parts;
 const MARKS: Readonly<Record<MarkName, readonly number[]>> = reel.marks;
 const ENDS: Readonly<Record<LineName, readonly number[]>> = reel.ends;
+const TALL: Readonly<Record<string, readonly number[]>> = reel.tall;
 const STORY: readonly Chapter[] = CHAPTERS;
 
 type Box = readonly [x: number, y: number, width: number, height: number];
@@ -667,9 +668,7 @@ export function Film() {
         >
           {plays && begun
             ? null
-            : STORY.map(({ name, alt, near: crop }) => (
-                <Still key={name} name={`still-${name}` as PartName} alt={alt} crop={crop} />
-              ))}
+            : STORY.map(({ name, alt }) => <Still key={name} name={name} alt={alt} />)}
           {plays ? (
             <>
               <p className="sr-only">{STORY[on.chapter]?.alt}</p>
@@ -821,21 +820,29 @@ function Outline({ mark, words }: { mark: MarkName; words: string }) {
   );
 }
 
-/** The picture a chapter ends on: the whole window, and on a phone the part of it that matters. */
-function Still({ name, alt, crop: [x, y, width] }: { name: PartName; alt: string; crop: Look }) {
+/** The picture a chapter ends on: the app's window, and on a phone one that stands upright. */
+function Still({ name, alt }: { name: string; alt: string }) {
+  const part = `still-${name}` as PartName;
   return (
-    <img
-      className="film-still"
-      data-still={name.slice("still-".length)}
-      src={file(name, 2)}
-      srcSet={files(name)}
-      sizes={`(max-width: 767px) ${Math.ceil((reel.width / width) * 89)}vw, min(91vw, 1288px)`}
-      width={reel.width}
-      height={reel.height}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      style={{ "--x": x, "--y": y, "--w": width } as CSSProperties}
-    />
+    <picture>
+      <source
+        media="(max-width: 767px)"
+        srcSet={`/product/film/tall-${name}.webp`}
+        width={TALL[name]?.[0]}
+        height={TALL[name]?.[1]}
+      />
+      <img
+        className="film-still"
+        data-still={name}
+        src={file(part, 2)}
+        srcSet={files(part)}
+        sizes="min(91vw, 1288px)"
+        width={reel.width}
+        height={reel.height}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+      />
+    </picture>
   );
 }
