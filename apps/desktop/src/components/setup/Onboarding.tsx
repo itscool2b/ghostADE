@@ -280,7 +280,7 @@ export function Onboarding({
     }
     setLeaving(true);
     void Promise.race([
-      picture.current?.fold() ?? pause(FOLD_MS),
+      picture.current?.fold() ?? pause(GONE_MS),
       // A window that is hidden meanwhile draws nothing, and nobody waits for it.
       pause(FOLD_MS * 2),
     ]).then(() => {
@@ -1034,6 +1034,8 @@ export function Onboarding({
 
 /** How long the picture takes to fold into the ghost, in ms. */
 const FOLD_MS = 340;
+/** How long the words take to go (onboarding.css, leaving), where there is no picture. */
+const GONE_MS = 180;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**

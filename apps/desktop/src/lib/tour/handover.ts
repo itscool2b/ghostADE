@@ -28,6 +28,9 @@ export interface GhostLeft {
 const KEPT_MS = 4_000;
 /** So long it waits to be taken over before it goes home alone. */
 const ALONE_MS = 400;
+/** How far it leans into a quick way, in degrees as the living one does, and what is quick, in px/s. */
+const LEAN = 13;
+const QUICK = 1_200;
 /** The window comes in round it (onboarding.css), and it is home by then. */
 const ARRIVING_MS = 1_200;
 
@@ -60,9 +63,17 @@ export function leaveGhost(at: GhostPlace, ghost?: GhostLeft): void {
   const node = ghost.body.cloneNode(true) as HTMLElement;
   node.className = "ghost-left";
   delete node.dataset.testid;
+  // A picture of the ghost has no life of its own, so what carries it leans it: its head goes first.
+  const carry = (across: number) => {
+    const by = LEAN * Math.tanh(across / QUICK);
+    (node.firstElementChild as HTMLElement | null)?.style.setProperty(
+      "rotate",
+      `${by.toFixed(2)}deg`,
+    );
+  };
   const flier = ghostFlier(
     node,
-    () => null,
+    () => ({ carry, face: () => {}, land: () => {} }),
     () => window.innerWidth,
   );
   flier.stand(at);

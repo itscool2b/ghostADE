@@ -57,9 +57,13 @@ describe("the ghost that stays in the window meanwhile", () => {
       if (on) marks.add(name);
       else marks.delete(name);
     };
+    const leans: string[] = [];
     const body = {
       cloneNode: () => {
         const node = {
+          firstElementChild: {
+            style: { setProperty: (_: string, by: string) => leans.push(by) },
+          },
           style: {} as Record<string, string>,
           dataset: { testid: "setup-ghost" } as Record<string, string>,
           className: "setup-ghost",
@@ -83,7 +87,12 @@ describe("the ghost that stays in the window meanwhile", () => {
       body: { append: (node: object) => inside.add(node) },
       documentElement: { toggleAttribute: mark },
     });
-    return { inside, marks, ghost: { body: body as unknown as HTMLElement, home: () => home } };
+    return {
+      inside,
+      marks,
+      leans,
+      ghost: { body: body as unknown as HTMLElement, home: () => home },
+    };
   }
 
   it("stands where setup had it until the tour takes it", () => {
@@ -102,11 +111,14 @@ describe("the ghost that stays in the window meanwhile", () => {
   });
 
   it("goes home by itself where nobody comes for it, and is found there", async () => {
-    const { inside, ghost } = page();
+    const { inside, leans, ghost } = page();
     leaveGhost(here, ghost);
     await vi.advanceTimersByTimeAsync(700);
     expect(inside.size).toBe(1);
+    // On its way to the left its head goes first, and it stands straight again at home.
+    expect(Math.min(...leans.map(Number.parseFloat))).toBeLessThan(-4);
     await vi.advanceTimersByTimeAsync(1_000);
+    expect(leans.at(-1)).toBe("0.00deg");
     expect(inside.size).toBe(0);
     expect(takeGhost()).toEqual(home);
   });
