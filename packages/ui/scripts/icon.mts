@@ -1,8 +1,8 @@
 /**
  * Draws Ghost's icons as pixels, from the one mark in src/graphite/logoPaths.ts, and writes the
- * files that hold them: PNG, ICO, ICNS and BMP. The desktop's icons (apps/desktop/scripts/
- * app-icons.mjs) and the website's favicons (apps/web/scripts/site-images.ts) come from here, so
- * there is one way an icon is drawn.
+ * files that hold them: PNG, ICO, ICNS, BMP and the SVG of a small icon. The desktop's icons
+ * (apps/desktop/scripts/app-icons.mjs) and the website's favicons (apps/web/scripts/site-images.ts)
+ * come from here, so there is one way an icon is drawn.
  *
  * A small icon is not the large one shrunk: its two eyes would run into one grey mark. On a tile up
  * to 48px wide the ghost stands on whole pixels and its eyes are set for that very size (`SMALL`).
@@ -115,27 +115,28 @@ const LEAN = 73.7 / 164.2;
  * Two leaning eyes, as they are set on pixels: the right one's right side, their top and their foot,
  * how wide a line across one is, and how far it is from one to the next.
  */
-export function eyes(
-  right: number,
-  top: number,
-  foot: number,
-  wide: number,
-  apart: number,
-): readonly [Shape, Shape] {
-  const steps = 16;
-  const angle = Math.atan(LEAN);
-  const radius = (wide * Math.cos(angle)) / 2;
-  const eye = (x: number): Shape => {
-    const upper: Point = [x - radius, top + radius];
-    const lower: Point = [upper[0] - (foot - top - 2 * radius) * LEAN, foot - radius];
-    const cap = ([cx, cy]: Point, turn: number) =>
-      Array.from({ length: steps + 1 }, (_, i): Point => {
-        const at = angle + (turn + i / steps) * Math.PI;
-        return [cx + Math.cos(at) * radius, cy + Math.sin(at) * radius];
-      });
-    return [[...cap(upper, -1), ...cap(lower, 0)]];
+export type Eyes = readonly [right: number, top: number, foot: number, wide: number, apart: number];
+
+/** Each eye as the line through its middle, from the top down, and how thick that line is. */
+function strokes([right, top, foot, wide, apart]: Eyes) {
+  const thick = wide * Math.cos(Math.atan(LEAN));
+  const line = (x: number): readonly [Point, Point] => {
+    const upper: Point = [x - thick / 2, top + thick / 2];
+    return [upper, [upper[0] - (foot - top - thick) * LEAN, foot - thick / 2]];
   };
-  return [eye(right - apart), eye(right)];
+  return { thick, lines: [line(right - apart), line(right)] as const };
+}
+
+/** The eyes as shapes: those lines with round ends. */
+export function eyes(...set: Eyes): readonly Shape[] {
+  const steps = 16;
+  const { thick, lines } = strokes(set);
+  const cap = ([cx, cy]: Point, turn: number) =>
+    Array.from({ length: steps + 1 }, (_, i): Point => {
+      const at = Math.atan(LEAN) + (turn + i / steps) * Math.PI;
+      return [cx + (Math.cos(at) * thick) / 2, cy + (Math.sin(at) * thick) / 2];
+    });
+  return lines.map(([upper, lower]) => [[...cap(upper, -1), ...cap(lower, 0)]]);
 }
 
 /** How much of each pixel a shape covers. What reaches past the picture is cut off. */
@@ -234,22 +235,26 @@ export function paint(
 }
 
 /** A small ghost by the width of its tile: its box, and its eyes. Each was set by eye. */
-const SMALL: Readonly<Record<number, readonly [Box, readonly [Shape, Shape]]>> = {
-  14: [{ x: 1, y: 1, width: 12, height: 11 }, eyes(11.4, 3, 7, 1.7, 3)],
-  16: [{ x: 1, y: 1, width: 14, height: 13 }, eyes(13.1, 4, 8, 1.8, 3.5)],
-  20: [{ x: 2, y: 2, width: 16, height: 15 }, eyes(15.4, 5, 10, 1.9, 4)],
-  24: [{ x: 2, y: 3, width: 20, height: 18 }, eyes(19, 6, 12, 2.2, 4)],
-  26: [{ x: 3, y: 4, width: 20, height: 18 }, eyes(20, 7, 13, 2.2, 4)],
-  28: [{ x: 3, y: 4, width: 22, height: 20 }, eyes(21, 8, 14, 2.6, 5)],
-  30: [{ x: 3, y: 4, width: 24, height: 22 }, eyes(23, 8, 15, 3, 5)],
-  32: [{ x: 3, y: 4, width: 26, height: 24 }, eyes(25, 9, 17, 3.2, 6)],
-  36: [{ x: 4, y: 5, width: 28, height: 26 }, eyes(28, 10, 18, 3.4, 6)],
-  40: [{ x: 4, y: 5, width: 32, height: 29 }, eyes(31, 11, 20, 3.8, 7)],
-  42: [{ x: 4, y: 5, width: 34, height: 31 }, eyes(33, 11, 21, 3.9, 7)],
-  48: [{ x: 5, y: 6, width: 38, height: 35 }, eyes(37, 13, 24, 4.4, 8)],
+const SMALL: Readonly<Record<number, readonly [Box, Eyes]>> = {
+  14: [{ x: 1, y: 1, width: 12, height: 11 }, [11.4, 3, 7, 1.7, 3]],
+  16: [{ x: 1, y: 1, width: 14, height: 13 }, [13.1, 4, 8, 1.8, 3.5]],
+  20: [{ x: 2, y: 2, width: 16, height: 15 }, [15.4, 5, 10, 1.9, 4]],
+  24: [{ x: 2, y: 3, width: 20, height: 18 }, [19, 6, 12, 2.2, 4]],
+  26: [{ x: 3, y: 4, width: 20, height: 18 }, [20, 7, 13, 2.2, 4]],
+  28: [{ x: 3, y: 4, width: 22, height: 20 }, [21, 8, 14, 2.6, 5]],
+  30: [{ x: 3, y: 4, width: 24, height: 22 }, [23, 8, 15, 3, 5]],
+  32: [{ x: 3, y: 4, width: 26, height: 24 }, [25, 9, 17, 3.2, 6]],
+  36: [{ x: 4, y: 5, width: 28, height: 26 }, [28, 10, 18, 3.4, 6]],
+  40: [{ x: 4, y: 5, width: 32, height: 29 }, [31, 11, 20, 3.8, 7]],
+  42: [{ x: 4, y: 5, width: 34, height: 31 }, [33, 11, 21, 3.9, 7]],
+  48: [{ x: 5, y: 6, width: 38, height: 35 }, [37, 13, 24, 4.4, 8]],
 };
 /** The widest tile with a drawing of its own. */
 const SMALL_MAX = 48;
+/** The sheet's tile has a corner of 0.225 of its width; a small one keeps a little more of itself. */
+const SMALL_RADIUS = 0.1875;
+/** How much of its tile's width the ghost takes on the sheet. */
+export const SHARE = 0.787;
 
 /** Where the ghost stands on a tile of the sheet's proportions, on whole pixels. */
 function standing(side: number, share: number): Box {
@@ -267,9 +272,8 @@ export function icon(size: number, tile = size): Picture {
   const shift = (box: Box): Box => ({ ...box, x: box.x + inset, y: box.y + inset });
   const on = (shape: Shape) =>
     shape.map((polygon) => polygon.map(([x, y]): Point => [x + inset, y + inset]));
-  const [box, own] = small ?? [standing(tile, 0.787), undefined];
-  // The sheet's corner; a small tile keeps a little more of its own.
-  const radius = tile * (small ? 0.1875 : 0.225);
+  const [box, set] = small ?? [standing(tile, SHARE), undefined];
+  const radius = tile * (small ? SMALL_RADIUS : 0.225);
   const ground = cover(rounded(tile, radius, inset, inset), size, size);
   const line = Math.max(1, tile * 0.004);
   const rim = small
@@ -284,9 +288,31 @@ export function icon(size: number, tile = size): Picture {
         ] as const,
       ];
   return paint(size, size, [ground, LOGO_TILE], ...rim, [
-    ghost(size, size, shift(box), own?.map(on)),
+    ghost(size, size, shift(box), set && eyes(...set).map(on)),
     LOGO_COLOR,
   ]);
+}
+
+/**
+ * The icon of a small tile as an SVG, which a tab's icon is where the browser takes one. It is drawn
+ * on that tile's own grid, so its edges stand on whole pixels at every multiple of the size.
+ */
+export function vector(tile: number): string {
+  const small = SMALL[tile];
+  if (!small) throw new Error(`no ghost is drawn for a tile of ${tile}px`);
+  const [box, set] = small;
+  const [across, down] = LOGO_VIEWBOX;
+  const { thick, lines } = strokes(set);
+  const n = (value: number, places = 2) => String(Number(value.toFixed(places)));
+  const at = ([x, y]: Point) => `${n(x)} ${n(y)}`;
+  const scale = `${n(box.width / across, 5)} ${n(box.height / down, 5)}`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tile}" viewBox="0 0 ${tile} ${tile}">` +
+    `<rect width="${tile}" height="${tile}" rx="${n(tile * SMALL_RADIUS)}" fill="${LOGO_TILE}"/>` +
+    `<path transform="translate(${box.x} ${box.y}) scale(${scale})" fill="${LOGO_COLOR}" d="${LOGO_OUTLINE_PATH}"/>` +
+    `<path stroke="${LOGO_TILE}" stroke-width="${n(thick)}" stroke-linecap="round" ` +
+    `d="${lines.map(([upper, lower]) => `M${at(upper)}L${at(lower)}`).join("")}"/></svg>`
+  );
 }
 
 /** For a home screen, which cuts its own corners: a whole square, the ghost `share` of it wide. */

@@ -21,8 +21,10 @@ launch, macOS Dock reopen and notification clicks restore and focus it. If tray 
 closing follows the normal guarded quit path instead of leaving an unreachable hidden application.
 On Linux a missing AppIndicator library counts as a failed installation: the shell checks for it
 first, since the tray would otherwise panic loading it.
-The tray shows a blue activity badge or amber attention badge and a count in its tooltip. macOS also
-gets a menu-bar count and Dock badge. The application icon remains colored on either system theme.
+The tray is the ghost on its dark tile, in the size the screen's scale asks for. A dot in its corner is
+white while agents work and amber when one needs you, with the count in its tooltip. macOS draws the
+ghost in the menu bar's own color, with the count beside it, and gets a Dock badge. The application
+icon keeps its colors on either system theme.
 
 Quit asks once when an agent is starting, working, stopping or awaiting an unresolved response.
 The existing unsaved-storage warning shares that confirmation. Cancel restores the window and leaves
