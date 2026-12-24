@@ -1,17 +1,20 @@
 /**
- * Writes the iPhone app's palettes, apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift, from
- * the desktop's themes, never by hand:
+ * Writes the iPhone app's palettes, apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift, and
+ * its launch screen's colour from the desktop's themes, never by hand:
  *   - Ghost (the case `aura`, its saved name) is the base palette itself: GRAPHITE_COLORS and
  *     GRAPHITE_LIGHT_COLORS (tokens.ts), plus the
  *     values only tokens.css declares (the ink ladder, tints, the brand plate). Light cascades over
  *     dark, as the stylesheet does.
  *   - Every other theme (Ghost's other colorways, the classics, then the agents') lays themeTokens()
  *     (themes.ts) over Ghost for each appearance, as themes.css does on the desktop.
- *   - The sent message's paper comes from apps/desktop/src/ui-tokens.css: fg-1 mixed into the
- *     pane, 10% in dark and 7% in light, with fg-1 for the words in both.
+ *   - The launch screen's colour (LaunchBackground in the asset catalog, which Info.plist names) is
+ *     Ghost's own window in each appearance, so the app opens on the colour it stands on.
+ *   - The sent message's paper comes from apps/desktop/src/ui-tokens.css: the accent's line mixed
+ *     into the pane, 15% in dark and 11% in light, with fg-1 for the words in both. The two shares
+ *     are read from there.
  *
- *   node apps/ios/scripts/write-palettes.mts          write the file
- *   node apps/ios/scripts/write-palettes.mts --check  fail when it is out of date (CI)
+ *   node apps/ios/scripts/write-palettes.mts          write the files
+ *   node apps/ios/scripts/write-palettes.mts --check  fail when they are out of date (CI)
  */
 import { readFileSync } from "node:fs";
 import {
@@ -24,10 +27,13 @@ import {
   GRAPHITE_COLORS,
   GRAPHITE_LIGHT_COLORS,
 } from "../../../packages/ui/src/graphite/tokens.ts";
-import { emit, finish, repo, swiftHeader, swiftString } from "./lib.mjs";
+import { emit, finish, repo, swiftHeader, swiftString, xcodeJson } from "./lib.mjs";
 
 const SCRIPT = "node apps/ios/scripts/write-palettes.mts";
 const OUTPUT = repo("apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift");
+const LAUNCH = repo(
+  "apps/ios/Ghost/Resources/Assets.xcassets/LaunchBackground.colorset/Contents.json",
+);
 
 type Appearance = "dark" | "light";
 type Tokens = Map<string, string>;
@@ -40,6 +46,31 @@ function declarations(css: string): Tokens {
   }
   return found;
 }
+
+/**
+ * How much of the accent the sent message's paper takes in each appearance, and that it is still the
+ * accent's line in the pane with fg-1 on it: ui-tokens.css has it once for dark (:root) and once for
+ * light.
+ */
+function paperShares(): Record<Appearance, number> {
+  const css = readFileSync(repo("apps/desktop/src/ui-tokens.css"), "utf8");
+  const papers = [...css.matchAll(/--ui-paper:\s*([^;]+);/g)].map((match) => match[1] ?? "");
+  const inks = [...css.matchAll(/--ui-paper-ink:\s*([^;]+);/g)].map((match) => match[1] ?? "");
+  const shares = papers.map((value) =>
+    Number(
+      /^color-mix\(in srgb, var\(--g-accent-line\) ([\d.]+)%, var\(--g-glass-layer\)\)$/.exec(
+        value.replace(/\s+/g, " ").trim(),
+      )?.[1],
+    ),
+  );
+  const [dark, light] = shares;
+  if (shares.length !== 2 || !(dark && dark < 100) || !(light && light < 100))
+    throw new Error("ui-tokens.css: --ui-paper is no longer the accent's line in the pane, twice");
+  if (inks.length !== 2 || inks.some((ink) => ink.trim() !== "var(--g-fg-1)"))
+    throw new Error("ui-tokens.css: --ui-paper-ink is no longer fg-1, twice");
+  return { dark: dark / 100, light: light / 100 };
+}
+const PAPER = paperShares();
 
 const tokensCss = readFileSync(repo("packages/ui/src/graphite/tokens.css"), "utf8");
 const LIGHT_SELECTOR = ':root[data-theme="light"]';
@@ -105,6 +136,8 @@ interface Field {
 
 const field = (name: string, token: string, doc: string): Field => ({ name, token, doc });
 
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
 /** Every colour a palette holds, in declaration order, with the token it comes from. */
 const FIELDS: readonly Field[] = [
   field("window", "window", "The opaque window under everything (`--g-window`)."),
@@ -130,7 +163,7 @@ const FIELDS: readonly Field[] = [
   field(
     "lineStrong",
     "line-strong",
-    "A strong line: control outlines and the agent tile's ring (`--g-line-strong`).",
+    "A strong line: control outlines, and an agent's tile while it is not installed (`--g-line-strong`).",
   ),
   field("fg1", "fg-1", "Primary text (`--g-fg-1`)."),
   field("fg2", "fg-2", "Secondary text (`--g-fg-2`)."),
@@ -153,8 +186,26 @@ const FIELDS: readonly Field[] = [
     "fill-primary-disabled",
     "A filled control that cannot act yet (`--g-fill-primary-disabled`).",
   ),
-  field("accent", "volt", "The theme's accent, volt: attention and focus (`--g-volt`)."),
+  field(
+    "ghost",
+    "ghost",
+    "The ghost's own light blue, the same in every theme and appearance (`--g-ghost`).",
+  ),
+  field(
+    "accent",
+    "volt",
+    "The theme's accent as words, deep enough on every layer to read (`--g-volt`).",
+  ),
   field("accentTint", "volt-tint", "A faint wash of the accent (`--g-volt-tint`)."),
+  field("accentFill", "accent", "The accent as a fill: Send, progress (`--g-accent`)."),
+  field("onAccent", "on-accent", "What stands on the accent's fill (`--g-on-accent`)."),
+  field(
+    "accentLine",
+    "accent-line",
+    "The accent as a dot, a bar or a thin line, deep enough to be seen (`--g-accent-line`).",
+  ),
+  field("chosen", "chosen", "The wash of what is chosen (`--g-chosen`)."),
+  field("chosenRim", "chosen-rim", "The edge of what is chosen (`--g-chosen-rim`)."),
   field("focus", "focus", "Focus rings (`--g-focus`)."),
   field("selection", "selection", "Selected text and rows (`--g-selection`)."),
   field("hover", "hover", "A solid row under the pointer (`--g-hover`)."),
@@ -188,9 +239,9 @@ const FIELDS: readonly Field[] = [
   ),
   {
     name: "paper",
-    doc: "The sent message's bubble: fg-1 mixed into the pane, 10% in dark and 7% in light.",
+    doc: `The sent message's bubble: the accent's line mixed into the pane, ${percent(PAPER.dark)} in dark and ${percent(PAPER.light)} in light.`,
     derive: (color, appearance) =>
-      mix(color("fg-1"), appearance === "dark" ? 0.1 : 0.07, color("glass-layer")),
+      mix(color("accent-line"), PAPER[appearance], color("glass-layer")),
   },
   {
     name: "onPaper",
@@ -367,8 +418,8 @@ ${names.join("\n")}
         }
     }
 
-    /// The agent whose mark Settings shows beside the theme; Ghost, its colorways and the
-    /// classics show Ghost's own wing.
+    /// The agent whose mark stands for the theme. Ghost, its colorways and the classics have none:
+    /// the ghost stands for them.
     public var agent: String? {
         switch self {
 ${agents.join("\n")}
@@ -394,4 +445,23 @@ ${palettes.join("\n\n")}
 `;
 
 emit(OUTPUT, swift);
+
+/** Ghost's window as an asset catalog's colour, for light and, marked so, for dark. */
+const launch = (["light", "dark"] as const).map((appearance) => {
+  const window = parse(GRAPHITE[appearance].get("window") ?? "", `${appearance} --g-window`);
+  if (window.alpha !== 1) throw new Error("the launch screen's colour must be opaque");
+  const part = (shift: number) =>
+    `0x${channel(window, shift).toString(16).toUpperCase().padStart(2, "0")}`;
+  return {
+    ...(appearance === "dark"
+      ? { appearances: [{ appearance: "luminosity", value: "dark" }] }
+      : {}),
+    color: {
+      "color-space": "srgb",
+      components: { alpha: "1.000", blue: part(0), green: part(8), red: part(16) },
+    },
+    idiom: "universal",
+  };
+});
+emit(LAUNCH, `${xcodeJson({ colors: launch, info: { author: "xcode", version: 1 } })}\n`);
 finish(SCRIPT);

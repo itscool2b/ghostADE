@@ -10,34 +10,35 @@ struct DrawingTests {
         for drawing in GhostDrawing.allCases {
             let box = drawing.viewBox
             #expect(box.width > 0 && box.height > 0, "\(drawing)")
-            #expect(!drawing.lines.isEmpty, "\(drawing)")
-            for line in drawing.lines {
+            #expect(!(drawing.behind + drawing.before).isEmpty, "\(drawing)")
+            for line in drawing.behind + drawing.before {
                 let bounds = try SVGPathParser.path(line.path).boundingRect
                 #expect(bounds.width > 0 || bounds.height > 0, "\(drawing)")
                 // The wobble moves a line about a unit at most: it never leaves the frame by more.
                 #expect(bounds.minX >= -2 && bounds.minY >= -2, "\(drawing): \(bounds)")
                 #expect(bounds.maxX <= box.width + 2 && bounds.maxY <= box.height + 2, "\(drawing): \(bounds)")
+                #expect((0...12).contains(line.turn), "\(drawing)")
             }
         }
+        #expect(GhostDrawing.lineWidth == 1.5 && GhostDrawing.width == 168)
     }
 
-    @Test("colour in a drawing is one small spot")
-    func spots() {
+    @Test("the ghost is at home in every drawing, inside its box and large enough for its own eyes")
+    func ghosts() {
         for drawing in GhostDrawing.allCases {
-            #expect(drawing.spots.count <= 1, "\(drawing)")
-            for spot in drawing.spots {
-                #expect(spot.radius > 0 && spot.radius <= 4, "\(drawing)")
-                #expect(spot.x > 0 && spot.x < drawing.viewBox.width && spot.y > 0 && spot.y < drawing.viewBox.height)
-            }
+            let (ghost, box) = (drawing.ghost, drawing.viewBox)
+            #expect(ghost.x >= 0 && ghost.x + ghost.width <= box.width, "\(drawing)")
+            #expect(ghost.y >= 0 && ghost.y + ghost.width / GhostLogo.aspectRatio <= box.height, "\(drawing)")
+            #expect(ghost.width * GhostDrawing.width / box.width > GhostLogo.smallEyesMaxWidth, "\(drawing)")
         }
-        #expect(GhostDrawing.lineWidth == 1.5)
+        #expect(GhostDrawing.bell.ghost.mood == .asleep)
     }
 
     @Test("draws at a size without failing")
     @MainActor
     func renders() throws {
         for drawing in GhostDrawing.allCases {
-            let renderer = ImageRenderer(content: HandDrawing(drawing).frame(width: 120, height: 72))
+            let renderer = ImageRenderer(content: HandDrawing(drawing, arrived: true).frame(width: 120, height: 72))
             renderer.scale = 2
             let image = try #require(renderer.cgImage, "\(drawing)")
             #expect(image.width == 240 && image.height == 144, "\(drawing)")

@@ -342,7 +342,7 @@ struct EmptyInbox: View {
     @Binding var newWork: Bool
     var body: some View {
         EmptyState(
-            drawing: .chat, title: "Nothing needs you",
+            drawing: .bell, title: "Nothing needs you",
             line: "No agent is working or waiting. Start one from here.",
             actionTitle: "New chat"
         ) { newWork = true }

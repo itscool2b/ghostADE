@@ -1,26 +1,31 @@
 public import CoreGraphics
-public import GhostTheme
+import GhostTheme
 public import SwiftUI
 
-/// The Ghost wing (logoPaths.ts): a flying wing seen from above with two eyes, fitted to the rect it
-/// is given and centred, far wider than tall. The eyes are holes whatever the fill rule. The small
-/// variant's larger eyes stay open at icon sizes: use it at `smallEyesMaxWidth` and below.
+/// The Ghost logo standing still (logoPaths.ts): the ghost in one flat colour, its eyes holes
+/// whatever the fill rule, fitted to the rect it is given and centred. It is a little wider than
+/// tall. Fill it with its own blue (`Palette.ghost`), or with whatever the system tints. Alive, it
+/// is `LivingGhost`.
 public struct GhostLogo: Shape {
+    /// Its eyes shut.
+    public var asleep: Bool
+    /// The small variant's eyes, which stay two at icon sizes: `smallEyesMaxWidth` and below.
     public var smallEyes: Bool
 
-    public init(smallEyes: Bool = false) {
+    public init(asleep: Bool = false, smallEyes: Bool = false) {
+        self.asleep = asleep
         self.smallEyes = smallEyes
     }
 
-    /// The wing for a drawn width: the small variant at `smallEyesMaxWidth` and below.
-    public init(width: CGFloat) {
-        self.init(smallEyes: width <= Self.smallEyesMaxWidth)
+    /// The ghost for a drawn width: with the small variant's eyes at `smallEyesMaxWidth` and below.
+    public init(width: CGFloat, asleep: Bool = false) {
+        self.init(asleep: asleep, smallEyes: width <= Self.smallEyesMaxWidth)
     }
 
-    /// Width over height of the wing's own box (1044 by 440).
+    /// Width over height of the ghost's own box (1092 by 1000).
     public static let aspectRatio: CGFloat = GhostLogoPaths.viewBox.width / GhostLogoPaths.viewBox.height
 
-    /// The widest the wing is drawn with the small variant's eyes.
+    /// The widest the ghost is drawn with the small variant's eyes.
     public static let smallEyesMaxWidth: CGFloat = GhostLogoPaths.smallMaxWidth
 
     public func path(in rect: CGRect) -> Path {
@@ -28,7 +33,6 @@ public struct GhostLogo: Shape {
         let k = min(rect.width / box.width, rect.height / box.height)
         let x = rect.midX - box.width * k / 2
         let y = rect.midY - box.height * k / 2
-        let unit = smallEyes ? Self.small : Self.full
         return unit.applying(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: x, ty: y))
     }
 
@@ -47,52 +51,72 @@ public struct GhostLogo: Shape {
         }
     }
 
-    /// The outline and eyes in the wing's own coordinates, as one even-odd shape normalised so
-    /// the default fill rule draws the eyes as holes too.
-    private static let full = unit(eyes: GhostLogoPaths.eyes)
-    private static let small = unit(eyes: GhostLogoPaths.smallEyes)
-
-    private static func unit(eyes: [String]) -> Path {
-        var path = Path()
-        for data in [GhostLogoPaths.outline] + eyes {
-            if let part = try? SVGPathParser.path(data) { path.addPath(part) }
+    private var unit: Path {
+        switch (asleep, smallEyes) {
+        case (false, false): Self.awake
+        case (false, true): Self.smallAwake
+        case (true, false): Self.sleeping
+        case (true, true): Self.smallSleeping
         }
-        return path.normalized(eoFill: true)
+    }
+
+    private static let awake = unit(.rest, small: false)
+    private static let smallAwake = unit(.rest, small: true)
+    private static let sleeping = unit(.asleep, small: false)
+    private static let smallSleeping = unit(.asleep, small: true)
+
+    /// The ghost in its own coordinates, normalised so the default fill rule draws the eyes as
+    /// holes too.
+    private static func unit(_ pose: GhostPose, small: Bool) -> Path {
+        SVGPathParser.path(pose.steps(small: small)).normalized(eoFill: true)
     }
 }
 
-/// "Ghost" in Geist 600 with tight tracking (-0.035em), after the wing (Logo.tsx's Wordmark). The
-/// wing is not quite twice as wide as the type is tall, about as tall as a lowercase letter, and
-/// centred on the type. It reads as "Ghost".
+/// "Ghost ADE" as the owner's sheet sets it (Logo.tsx's Wordmark): the ghost in its own blue and
+/// the lettering in the ink of the words, beside each other or stacked. The lettering is an outline
+/// and not type, so the name looks the same everywhere.
 public struct Wordmark: View {
     private let size: CGFloat
-    private let mark: Bool
+    private let stacked: Bool
     @Environment(\.ghostPalette) private var palette
 
-    /// The word at `size` points (10 to 320), with the wing before it unless `mark` is false.
-    public init(size: CGFloat = 16, mark: Bool = true) {
+    /// The name lettered at `size` points, with the ghost before it, or above it when `stacked`.
+    public init(size: CGFloat = 16, stacked: Bool = false) {
         self.size = size
-        self.mark = mark
+        self.stacked = stacked
     }
 
     public var body: some View {
-        let fontSize = size.isFinite ? max(10, min(320, size)) : 16
-        HStack(alignment: .center, spacing: 0.375 * fontSize) {
-            if mark {
-                let width = CGFloat(max(8, min(1024, PixelGeometry.jsRound(Double(fontSize) * 1.9))))
-                let height = CGFloat(max(4, PixelGeometry.jsRound(Double(width * GhostLogoPaths.viewBox.height / GhostLogoPaths.viewBox.width))))
-                GhostLogo(width: width)
-                    .fill(Color(palette.fg1))
-                    .frame(width: width, height: height)
-            }
-            Text(verbatim: "Ghost")
-                .font(GhostFont.fixed(fontSize, weight: .semibold))
-                .tracking(-0.035 * fontSize)
-                .lineLimit(1)
-                .fixedSize()
+        let width = size * (stacked ? 2.9 : 1.9)
+        let layout =
+            stacked
+            ? AnyLayout(VStackLayout(spacing: 0.43 * size))
+            : AnyLayout(HStackLayout(spacing: 0.375 * size))
+        layout {
+            GhostLogo(width: width)
+                .fill(Color(palette.ghost))
+                .frame(width: width, height: width / GhostLogo.aspectRatio)
+            Lettering()
+                .fill(Color(palette.fg1))
+                .frame(width: size * GhostLogoPaths.wordmarkWidth / Lettering.em, height: size)
         }
-        .foregroundStyle(Color(palette.fg1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Ghost"))
+        .accessibilityLabel(Text(verbatim: "Ghost ADE"))
+        .accessibilityAddTraits(.isImage)
     }
+}
+
+/// The lettering in a box one em high, on the line the sheet gives it.
+private struct Lettering: Shape {
+    static let em: CGFloat = 1000
+    /// How far above the line it stands on its box begins, in the same units.
+    private static let above: CGFloat = 855
+
+    func path(in rect: CGRect) -> Path {
+        let k = rect.height / Self.em
+        return Self.unit.applying(
+            CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: rect.minX, ty: rect.minY + Self.above * k))
+    }
+
+    private static let unit = (try? SVGPathParser.path(GhostLogoPaths.wordmark)) ?? Path()
 }

@@ -1,13 +1,14 @@
 /**
- * Writes the agents' marks and Ghost's wing for the iPhone app from the desktop's own sources, so
- * nothing is copied by hand:
+ * Writes the agents' marks, the ghost and its lettering for the iPhone app from the desktop's own
+ * sources, so nothing is copied by hand:
  *   - Sources/GhostMarks/AgentLogos.generated.swift: every stored mark (agentLogos.ts and the SVG
  *     files it imports) as its viewBox, the square AgentLogo.tsx draws it in, its shapes with their
  *     fills, fill rule and opacity, its optical scale and the Hermes turn.
  *   - Sources/GhostMarks/AgentBrands.generated.swift: brand ids and names and their aliases
  *     (brand.ts), two-letter codes (AgentMark.tsx), the agents whose white marks sit on the brand
  *     plate (graphite.css), and the state labels screen readers hear (orb/states.ts).
- *   - Sources/GhostMarks/GhostLogoPaths.generated.swift: the wing (logoPaths.ts).
+ *   - Sources/GhostMarks/GhostLogoPaths.generated.swift: the ghost and "Ghost ADE" as the owner's
+ *     sheet letters it (logoPaths.ts).
  *   - Tests/GhostMarksTests/MarkGoldens.generated.swift: agentCode, getBrand and logoSide on samples,
  *     for the Swift ports to match.
  *
@@ -44,8 +45,10 @@ interface Logo {
   readonly turn?: { readonly angle: number; readonly frame: string };
 }
 
-/** The only path commands the stored marks may use, which SVGPathParser reads. */
+/** The only path commands the stored marks and the ghost may use, which SVGPathParser reads. */
 const PATH_COMMANDS = /^[MLHVCZmlhvcz0-9eE.,+\-\s]*$/;
+/** The lettering is type turned into an outline, so it has quadratic curves instead. */
+const LETTER_COMMANDS = /^[MLQZ0-9.\-\s]*$/;
 
 function numbers(text: string, count: number, what: string): number[] {
   const values = text
@@ -277,32 +280,48 @@ for (const d of [paths.LOGO_OUTLINE_PATH, ...paths.LOGO_EYE_PATHS, ...paths.LOGO
 if (paths.LOGO_PATH !== paths.LOGO_OUTLINE_PATH + paths.LOGO_EYE_PATHS.join("")) {
   throw new Error("logoPaths.ts: LOGO_PATH is no longer the outline and the eyes");
 }
+if (!LETTER_COMMANDS.test(paths.WORDMARK_PATH))
+  throw new Error("logoPaths.ts: the lettering uses commands beyond M L Q Z");
+// The ghost's blue is a token on the phone as everywhere (Palette.ghost): the two must be one.
+const ghostBlue = /--g-ghost:\s*([^;]+);/.exec(
+  readFileSync(repo("packages/ui/src/graphite/tokens.css"), "utf8"),
+)?.[1];
+if (ghostBlue !== paths.LOGO_COLOR)
+  throw new Error("tokens.css: --g-ghost is no longer the logo's own blue");
 emit(
   repo("apps/ios/GhostKit/Sources/GhostMarks/GhostLogoPaths.generated.swift"),
   `${swiftHeader(SCRIPT, "packages/ui/src/graphite/logoPaths.ts", CHECK)}
 import CoreGraphics
 
-/// The Ghost wing: a flying wing seen from above, with two eyes. One even-odd shape whose holes are
-/// the eyes.
+/// The Ghost logo: a ghost leaning into its flight, with three feet and two eyes cut right through
+/// it. One even-odd shape whose holes are the eyes, and the lettering that stands beside it.
 enum GhostLogoPaths {
-    /// The wing's coordinate space; it fills the width and sits centred in the height.
+    /// The ghost's coordinate space, which it fills.
     static let viewBox = CGSize(width: ${swiftNumber(width)}, height: ${swiftNumber(height)})
 
-    /// The outline, without its eyes.
+    /// The outline, without its eyes: nine curves, from the left flank round the feet.
     static let outline = ${swiftString(paths.LOGO_OUTLINE_PATH)}
 
-    /// The two eyes, left then right.
+    /// The two eyes, left then right: capsules that lean with the ghost.
     static let eyes = [
 ${paths.LOGO_EYE_PATHS.map((d: string) => `        ${swiftString(d)},`).join("\n")}
     ]
 
-    /// The small variant's eyes, half again as large, which stay open at icon sizes.
+    /// The small variant's eyes: a little larger, with twice the room between them, so at icon sizes
+    /// they stay two.
     static let smallEyes = [
 ${paths.LOGO_SMALL_EYE_PATHS.map((d: string) => `        ${swiftString(d)},`).join("\n")}
     ]
 
-    /// The widest the wing is drawn with the small variant's eyes.
+    /// The widest the ghost is drawn with the small variant's eyes.
     static let smallMaxWidth: CGFloat = ${swiftNumber(paths.LOGO_SMALL_MAX)}
+
+    /// "Ghost ADE" as an outline, so the name looks the same everywhere and never waits for a font.
+    /// One em is 1000 units and the line it stands on is y 0.
+    static let wordmark = ${swiftString(paths.WORDMARK_PATH)}
+
+    /// How wide the lettering is, in the same units.
+    static let wordmarkWidth: CGFloat = ${swiftNumber(paths.WORDMARK_WIDTH)}
 }
 `,
 );

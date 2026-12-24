@@ -31,7 +31,7 @@ struct ChangesView: View {
                 }
                 if let changes {
                     if changes.files.isEmpty {
-                        EmptyState(drawing: .notes, title: "Nothing changed", line: changes.unavailable)
+                        EmptyState(drawing: .changes, title: "Nothing changed", line: changes.unavailable)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }

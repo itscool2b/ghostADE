@@ -175,8 +175,9 @@ struct GroupTitle: View {
     }
 }
 
-/// An empty list or screen, as the desktop's `.g-empty`: one of the desktop's drawings, a heading,
-/// at most one line and at most one action (glass: an empty screen asks nothing of the person).
+/// An empty list or screen, as the desktop's `.g-empty`: one of the desktop's drawings with the
+/// ghost at home in it, a heading, at most one line and at most one action (glass: an empty screen
+/// asks nothing of the person).
 struct EmptyState: View {
     @Environment(\.style) private var style
     let drawing: GhostDrawing
@@ -189,8 +190,8 @@ struct EmptyState: View {
     var body: some View {
         VStack(spacing: 6) {
             HandDrawing(drawing)
-                .frame(width: 112)
-                .padding(.bottom, 10)
+                .frame(width: GhostDrawing.width)
+                .padding(.bottom, 12)
             Text(title)
                 .ghostFont(.ui(15, weight: .medium, relativeTo: .subheadline))
                 .foregroundStyle(style.fg1)

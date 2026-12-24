@@ -52,7 +52,7 @@ struct TonightView: View {
                         // action stays a plain row.
                         if let snapshot, snapshot.queued.isEmpty {
                             EmptyState(
-                                drawing: .plan, title: "Nothing queued",
+                                drawing: .clock, title: "Nothing queued",
                                 line: "Queue a task and \(computer.hostName) starts it tonight.",
                                 actionTitle: "Queue a task", actionImage: "moon.stars"
                             ) { queueing = true }

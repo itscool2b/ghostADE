@@ -94,7 +94,7 @@ struct SearchView: View {
                         line: scope == .archived ? "Archived chats show here." : nil)
                 } else {
                     EmptyState(
-                        drawing: .notes, title: "No results for \u{201C}\(query)\u{201D}",
+                        drawing: .search, title: "No results for \u{201C}\(query)\u{201D}",
                         line: "Check the spelling or try a new search.")
                 }
             }
@@ -189,8 +189,9 @@ enum SearchScope: String, CaseIterable, Identifiable {
     /// The desktop's drawing an empty list of this kind is drawn with.
     var drawing: GhostDrawing {
         switch self {
-        case .all, .needsYou: .chat
+        case .all: .chat
         case .working: .agents
+        case .needsYou: .bell
         case .archived: .notes
         }
     }

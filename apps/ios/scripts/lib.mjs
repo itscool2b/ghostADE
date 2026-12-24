@@ -1,5 +1,6 @@
 // Shared by the iPhone app's generators: where the repository is, writing a generated file or,
-// with --check, failing when the committed one differs, and a few Swift literal helpers.
+// with --check, failing when the committed one differs, and a few helpers for Swift literals and
+// asset catalogs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
@@ -93,6 +94,19 @@ export function swiftRawString(text) {
 export function swiftNumber(value) {
   if (!Number.isFinite(value)) throw new Error(`not a finite number: ${value}`);
   return Object.is(value, -0) ? "0" : String(value);
+}
+
+/** Asset catalog JSON as Xcode writes it: sorted keys, `" : "`, two-space indents. */
+export function xcodeJson(value, indent = "") {
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    return `[\n${value.map((item) => `${inner}${xcodeJson(item, inner)}`).join(",\n")}\n${indent}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return `{\n${keys.map((key) => `${inner}${JSON.stringify(key)} : ${xcodeJson(value[key], inner)}`).join(",\n")}\n${indent}}`;
+  }
+  return JSON.stringify(value);
 }
 
 /** The header every generated Swift file starts with. */

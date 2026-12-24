@@ -24,6 +24,10 @@ struct SVGPathParserTests {
             .curve(to: p(5, 6), control1: p(1, 2), control2: p(3, 4)),
             .curve(to: p(8, 9), control1: p(6, 7), control2: p(7, 8)),
         ])
+        #expect(try SVGPathParser.commands("M0 0Q1 2 3 4 5 6 7 8q1 1 2 2z") == [
+            .move(p(0, 0)), .quad(to: p(3, 4), control: p(1, 2)), .quad(to: p(7, 8), control: p(5, 6)),
+            .quad(to: p(9, 10), control: p(8, 9)), .close,
+        ])
     }
 
     @Test("reads SVG's number grammar as the stored marks write it")
@@ -48,6 +52,7 @@ struct SVGPathParserTests {
         func points(_ command: SVGPathParser.Command) -> [CGPoint] {
             switch command {
             case .move(let point), .line(let point): [point]
+            case .quad(let to, let control): [to, control]
             case .curve(let to, let c1, let c2): [to, c1, c2]
             case .close: []
             }
@@ -62,7 +67,7 @@ struct SVGPathParserTests {
 
     @Test("refuses what it does not read")
     func refusals() throws {
-        for bad in ["L1 1", "1 1", "M1", "M1 1 Z 2 2", "M1 1A1 1 0 0 1 2 2", "M1 1Q1 1 2 2", "M1,,1", "M1 1L.", "M1 1L1e"] {
+        for bad in ["L1 1", "1 1", "M1", "M1 1 Z 2 2", "M1 1A1 1 0 0 1 2 2", "M1 1S1 1 2 2", "M1 1T2 2", "M1,,1", "M1 1L.", "M1 1L1e"] {
             #expect(throws: SVGPathParser.Failure.self, "\(bad)") { try SVGPathParser.commands(bad) }
         }
         #expect(try SVGPathParser.commands("").isEmpty)
@@ -130,34 +135,53 @@ struct AgentLogoTests {
     }
 }
 
-@Suite("The Ghost wing")
+@Suite("The Ghost logo")
 struct GhostLogoTests {
-    @Test("fits the rect it is given at the wing's own proportion, centred")
+    @Test("fits the rect it is given at the ghost's own proportion, centred")
     func fits() {
-        let rect = CGRect(x: 0, y: 0, width: 200, height: 200)
-        let bounds = GhostLogo().path(in: rect).boundingRect
-        #expect(abs(bounds.width - 200) < 1)
-        #expect(abs(bounds.midY - 100) < 6)
-        #expect(abs(GhostLogo.aspectRatio - 1044.0 / 440.0) < 1e-12)
-        #expect(GhostLogo.smallEyesMaxWidth == 40)
-        #expect(GhostLogo(width: 40).smallEyes)
-        #expect(!GhostLogo(width: 41).smallEyes)
+        for logo in [GhostLogo(), GhostLogo(smallEyes: true), GhostLogo(asleep: true)] {
+            let bounds = logo.path(in: CGRect(x: 0, y: 0, width: 200, height: 300)).boundingRect
+            #expect(abs(bounds.width - 200) < 1)
+            #expect(abs(bounds.height - 200 / GhostLogo.aspectRatio) < 1)
+            #expect(abs(bounds.midX - 100) < 1 && abs(bounds.midY - 150) < 1)
+        }
+        #expect(abs(GhostLogo.aspectRatio - 1092.0 / 1000.0) < 1e-12)
+        #expect(GhostLogo.smallEyesMaxWidth == 24)
+        #expect(GhostLogo(width: 24).smallEyes)
+        #expect(!GhostLogo(width: 25).smallEyes)
+        #expect(GhostLogo(width: 18, asleep: true).asleep)
     }
 
-    @Test("draws the eyes as holes under either fill rule, larger in the small variant")
+    @Test("draws the eyes as holes under either fill rule: further apart when small, arcs asleep")
     func eyes() {
-        let rect = CGRect(x: 0, y: 0, width: 1044, height: 440)
+        let rect = CGRect(x: 0, y: 0, width: 1092, height: 1000)
         let full = GhostLogo().path(in: rect)
         let small = GhostLogo(smallEyes: true).path(in: rect)
-        let body = CGPoint(x: 522, y: 300)
-        let eye = CGPoint(x: 470, y: 205)
-        let smallEyeOnly = CGPoint(x: 395, y: 215)
+        let asleep = GhostLogo(asleep: true).path(in: rect)
+        let body = p(640, 640)
+        let eyes = [p(640, 360), p(827, 360)]
+        let smallEyeOnly = p(548, 400)
+        let underTheLids = p(620, 400)
         for eoFill in [false, true] {
-            #expect(full.contains(body, eoFill: eoFill))
-            #expect(!full.contains(eye, eoFill: eoFill))
+            for ghost in [full, small, asleep] { #expect(ghost.contains(body, eoFill: eoFill)) }
+            for eye in eyes {
+                #expect(!full.contains(eye, eoFill: eoFill))
+                #expect(!small.contains(eye, eoFill: eoFill))
+                #expect(asleep.contains(eye, eoFill: eoFill))
+            }
             #expect(full.contains(smallEyeOnly, eoFill: eoFill))
             #expect(!small.contains(smallEyeOnly, eoFill: eoFill))
-            #expect(small.contains(body, eoFill: eoFill))
+            #expect(!asleep.contains(underTheLids, eoFill: eoFill))
         }
+    }
+
+    @Test("sets the name beside the ghost and under it in the sheet's proportions")
+    @MainActor
+    func wordmark() throws {
+        let beside = try #require(ImageRenderer(content: Wordmark(size: 20)).cgImage)
+        // The ghost is 38 wide, the gap 7.5 and the lettering 96.64.
+        #expect(abs(beside.width - 142) <= 2 && abs(beside.height - 35) <= 1)
+        let stacked = try #require(ImageRenderer(content: Wordmark(size: 20, stacked: true)).cgImage)
+        #expect(abs(stacked.width - 97) <= 1 && abs(stacked.height - 82) <= 2)
     }
 }

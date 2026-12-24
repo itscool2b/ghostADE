@@ -53,17 +53,18 @@ struct RenderTests {
         #expect(image.width == 24 && image.height == 24)
         let levels = PixelGeometry.loaderFrame(0)
         for (index, cell) in PixelGeometry.loaderRects(size: 24).enumerated() {
-            let color = PixelLoader.cellColor(level: levels[index], tone: .neutral, palette: dark)
+            let color = PixelLoader.cellColor(level: levels[index], tone: .accent, palette: dark)
             #expect(image.matches(cell.x + 1, cell.y + 1, color), "cell \(index): \(image.pixel(cell.x + 1, cell.y + 1))")
         }
+        #expect(PixelLoader.cellColor(level: 3, tone: .accent, palette: light) == light.accentLine)
         #expect(image.matches(4, 12, dark.surface3))
-        #expect(image.matches(0, 12, dark.lineStrong))
+        #expect(image.matches(0, 12, dark.rim.over(dark.surface3)))
     }
 
     @Test("puts the waiting and error dots in the logo's place, centred")
     func dots() throws {
         let waiting = try Bitmap(AgentMark(agent: "pi", state: .waiting, size: 24), palette: dark, size: 24)
-        #expect(waiting.matches(12, 12, dark.accent), "\(waiting.pixel(12, 12))")
+        #expect(waiting.matches(12, 12, dark.accentLine), "\(waiting.pixel(12, 12))")
         #expect(waiting.matches(12, 3, dark.surface3))
         let error = try Bitmap(AgentMark(agent: "pi", state: .error, size: 24), palette: dark, size: 24)
         #expect(error.matches(12, 12, dark.red))
@@ -90,6 +91,19 @@ struct RenderTests {
         #expect(ghostCursor.matches(2, 12, light.brandPlate))
         let ghostClaude = try Bitmap(AgentMark(agent: "claude", state: .thinking, size: 24, ghost: true), palette: light, size: 24)
         #expect(ghostClaude.pixel(2, 12).a == 0)
+    }
+
+    @Test("draws the ghost in its own blue in both appearances, its eyes holes, alive or still")
+    func ghost() throws {
+        for palette in [dark, light] {
+            for view in [AnyView(LivingGhost(calm: true)), AnyView(GhostLogo().fill(Color(palette.ghost)))] {
+                let image = try Bitmap(view.frame(width: 109, height: 100), palette: palette, size: 109)
+                #expect(image.width == 109 && image.height == 100)
+                #expect(image.matches(64, 64, RGBA(hex: 0x8cc3ff)), "\(image.pixel(64, 64))")
+                #expect(image.pixel(64, 36).a == 0 && image.pixel(83, 36).a == 0)
+                #expect(image.pixel(2, 2).a == 0)
+            }
+        }
     }
 
     @Test("draws Grok's mark in the foreground, and nothing for an agent without a mark")
