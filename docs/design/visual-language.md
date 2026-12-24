@@ -425,7 +425,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening. A wait is put into words after 300.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
 - **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.
-- **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px. **A button gives** one pixel.
+- **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px and does not grow: under a scale WebKit draws its held answers short of its foot. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
 - **Loops** are few, share one clock, and stop when hidden or off screen. Nothing loops beside text that is being read.
 - **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. What is on screen as the scripts come goes on standing, at the top of the page or in its middle, and only what lies below still arrives. What is heavy, like the phone, rises solid and never fades in.
