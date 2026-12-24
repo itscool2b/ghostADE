@@ -75,7 +75,7 @@ public struct LivingGhost: View {
     }
 
     /// How many times as large as the ghost what it is drawn on is, for its stars to fly over.
-    private static let reach: CGFloat = 2.5
+    private nonisolated static let reach: CGFloat = 2.5
 
     private func alive(_ size: CGSize) -> some View {
         let blue = Color(palette.ghost)

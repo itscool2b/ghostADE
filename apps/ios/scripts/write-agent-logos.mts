@@ -322,6 +322,12 @@ ${paths.LOGO_SMALL_EYE_PATHS.map((d: string) => `        ${swiftString(d)},`).jo
 
     /// How wide the lettering is, in the same units.
     static let wordmarkWidth: CGFloat = ${swiftNumber(paths.WORDMARK_WIDTH)}
+
+    /// How the sheet sets the two together, in em of the lettering: how wide the ghost is and how
+    /// far the name is from it, before the words and over them. Over them the distance is to the
+    /// top of the capitals.
+    static let before = (ghost: CGFloat(${swiftNumber(paths.LOCKUP.before.ghost)}), gap: CGFloat(${swiftNumber(paths.LOCKUP.before.gap)}))
+    static let over = (ghost: CGFloat(${swiftNumber(paths.LOCKUP.over.ghost)}), gap: CGFloat(${swiftNumber(paths.LOCKUP.over.gap)}))
 }
 `,
 );

@@ -1,6 +1,6 @@
 // Writes the iPhone app icon, apps/ios/Ghost/Resources/Assets.xcassets/AppIcon.appiconset, drawn by
-// packages/ui/scripts/icon.mts as every other icon of Ghost's is: the ghost as large on its tile as
-// on the owner's sheet. Each is 1024 square and full bleed, for iOS cuts the corners:
+// packages/ui/scripts/icon.mts as every other icon of Ghost's is: the ghost as large and as high on
+// its tile as on the owner's sheet. Each is 1024 square and full bleed, for iOS cuts the corners:
 //   AppIcon.png         the ghost in its own light blue on white, with no alpha channel, as the App
 //                       Store requires.
 //   AppIcon-Dark.png    the same ghost on the sheet's near black, which iOS shows in dark.
@@ -11,8 +11,9 @@
 //
 // The check compares the pixels, for another zlib may pack the same ones into other bytes.
 import { join } from "node:path";
-import { ghost, paint, pixels, png, SHARE } from "../../../packages/ui/scripts/icon.mts";
+import { ghost, paint, pixels, png } from "../../../packages/ui/scripts/icon.mts";
 import {
+  APP_ICON,
   LOGO_COLOR,
   LOGO_TILE,
   LOGO_VIEWBOX,
@@ -24,11 +25,12 @@ const CATALOG = repo("apps/ios/Ghost/Resources/Assets.xcassets");
 const ICONSET = join(CATALOG, "AppIcon.appiconset");
 const SIZE = 1024;
 
-/** The ghost in the middle of the icon, its edges on whole pixels. */
-const x = Math.round((SIZE * (1 - SHARE)) / 2);
+/** The ghost where the sheet has it, its edges on whole pixels. */
+const x = Math.round((SIZE * (1 - APP_ICON.ghost)) / 2);
 const width = SIZE - 2 * x;
 const height = Math.round((width * LOGO_VIEWBOX[1]) / LOGO_VIEWBOX[0]);
-const mark = ghost(SIZE, SIZE, { x, y: Math.round((SIZE - height) / 2), width, height });
+const y = Math.round((SIZE - height) / 2 + SIZE * APP_ICON.low);
+const mark = ghost(SIZE, SIZE, { x, y, width, height });
 const whole = new Float64Array(SIZE * SIZE).fill(1);
 
 /** Whether two PNGs hold the same picture. */

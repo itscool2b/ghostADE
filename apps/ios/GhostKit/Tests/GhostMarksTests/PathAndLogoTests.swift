@@ -178,10 +178,17 @@ struct GhostLogoTests {
     @Test("sets the name beside the ghost and under it in the sheet's proportions")
     @MainActor
     func wordmark() throws {
-        let beside = try #require(ImageRenderer(content: Wordmark(size: 20)).cgImage)
-        // The ghost is 38 wide, the gap 7.5 and the lettering 96.64.
-        #expect(abs(beside.width - 142) <= 2 && abs(beside.height - 35) <= 1)
-        let stacked = try #require(ImageRenderer(content: Wordmark(size: 20, stacked: true)).cgImage)
-        #expect(abs(stacked.width - 97) <= 1 && abs(stacked.height - 82) <= 2)
+        let name: CGFloat = GhostLogoPaths.wordmarkWidth / 1000
+        let before = GhostLogoPaths.before
+        let beside = try #require(ImageRenderer(content: Wordmark(size: 100)).cgImage)
+        let wide: CGFloat = 100 * (before.ghost + before.gap + name)
+        let high: CGFloat = 100 * before.ghost / GhostLogo.aspectRatio
+        #expect(abs(CGFloat(beside.width) - wide) <= 2 && abs(CGFloat(beside.height) - high) <= 2)
+        // Over the name the gap is to its capitals, which begin 0.145 em down in their box.
+        let over = GhostLogoPaths.over
+        let stacked = try #require(ImageRenderer(content: Wordmark(size: 100, stacked: true)).cgImage)
+        let ghost: CGFloat = over.ghost / GhostLogo.aspectRatio
+        let tall: CGFloat = 100 * (ghost + over.gap - 0.145 + 1)
+        #expect(abs(CGFloat(stacked.width) - 100 * name) <= 2 && abs(CGFloat(stacked.height) - tall) <= 2)
     }
 }

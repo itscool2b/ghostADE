@@ -87,11 +87,12 @@ public struct Wordmark: View {
     }
 
     public var body: some View {
-        let width = size * (stacked ? 2.9 : 1.9)
+        let sheet = stacked ? GhostLogoPaths.over : GhostLogoPaths.before
+        let width = size * sheet.ghost
         let layout =
             stacked
-            ? AnyLayout(VStackLayout(spacing: 0.43 * size))
-            : AnyLayout(HStackLayout(spacing: 0.375 * size))
+            ? AnyLayout(VStackLayout(spacing: size * (sheet.gap - Lettering.capitals)))
+            : AnyLayout(HStackLayout(spacing: size * sheet.gap))
         layout {
             GhostLogo(width: width)
                 .fill(Color(palette.ghost))
@@ -111,6 +112,8 @@ private struct Lettering: Shape {
     static let em: CGFloat = 1000
     /// How far above the line it stands on its box begins, in the same units.
     private static let above: CGFloat = 855
+    /// How far under the top of its box the capitals begin, in em: they are 0.71 high.
+    static let capitals: CGFloat = 0.145
 
     func path(in rect: CGRect) -> Path {
         let k = rect.height / Self.em
