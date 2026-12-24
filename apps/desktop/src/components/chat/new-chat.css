@@ -1084,7 +1084,7 @@
  * what is behind them.
  */
 .new-chat > :is(.new-chat-card, .new-chat-context, .new-chat-below),
-.new-chat-wing {
+.new-chat-ghost {
   animation: g-enter var(--g-dur-row) var(--g-ease-reveal) backwards;
 }
 
@@ -1096,14 +1096,14 @@
   animation-delay: calc(var(--g-stagger-row) * 2);
 }
 
-/* A wing that flew here from the start screen has arrived already. */
-:root[data-wing-flight] .new-chat-wing {
+/* A ghost that flew here from the start screen has arrived already. */
+.new-chat-ghost[data-flown] {
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .new-chat > :is(.new-chat-card, .new-chat-context, .new-chat-below),
-  .new-chat-wing,
+  .new-chat-ghost,
   .new-chat-word,
   .new-chat-agent[data-found] .g-agent-mark {
     animation: none;
@@ -1123,6 +1123,7 @@
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
     .new-chat > :is(.new-chat-card, .new-chat-context, .new-chat-below),
+    .new-chat-ghost,
     .new-chat-word,
     .new-chat-agent[data-found] .g-agent-mark
   ) {

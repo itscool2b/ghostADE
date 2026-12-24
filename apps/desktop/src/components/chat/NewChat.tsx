@@ -63,6 +63,9 @@ const emptyWorkspace = () => EMPTY_WORKSPACE;
 
 /** How fast the ghost comes up from the start screen, in pixels a second, and for how long, in ms. */
 const RISE = { speed: 420, time: 340 } as const;
+/** Whether the ghost is on its way here from the start screen (flyGhost). */
+const ghostFlies = () =>
+  typeof document !== "undefined" && document.documentElement.hasAttribute("data-ghost-flight");
 
 /** How fast an example is written into the message box, in ms a letter. */
 const LETTER_MS = 28;
@@ -488,20 +491,21 @@ export function NewChat({
       example.current = null;
     };
   }, [written]);
-  // From the start screen the ghost is carried up here (flyGhost); either way it is set down.
+  // From the start screen the ghost is carried up here; from anywhere else it rises into place with
+  // the rest of the page (new-chat.css). Either way it is set down.
   const ghost = useRef<GhostHandle>(null);
+  const [flown] = useState(ghostFlies);
   useEffect(() => {
-    const flying = document.documentElement.hasAttribute("data-ghost-flight");
-    if (flying) ghost.current?.carry(0, -RISE.speed);
+    if (flown) ghost.current?.carry(0, -RISE.speed);
     const landing = setTimeout(
       () => {
         ghost.current?.carry(0, 0);
         ghost.current?.land();
       },
-      flying ? RISE.time : 0,
+      flown ? RISE.time : 0,
     );
     return () => clearTimeout(landing);
-  }, []);
+  }, [flown]);
   // Every way a chat is made ends here: it opens as chosen, Chat for agents without a terminal,
   // and a chat that opens as Chat sends the words it was started with (its view sends them, and
   // keeps them in its message box if they cannot go).
@@ -689,7 +693,7 @@ export function NewChat({
        * wayyyy sleeker"). The message box's own words say what to do, so no sentence repeats them.
        */}
       <header className="new-chat-hero">
-        <div className="new-chat-ghost">
+        <div className="new-chat-ghost" data-flown={flown ? "" : undefined}>
           <Ghost ref={ghost} look />
         </div>
         <h1 className="new-chat-title">
