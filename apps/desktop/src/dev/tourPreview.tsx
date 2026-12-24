@@ -5,8 +5,9 @@
  * `&offer` lets the screen offer the tour by itself, as the app does; `&go` opens the topic list;
  * `&seen=a,b` starts from a profile that has seen those stops; `&nochats` is a profile without a
  * chat; `&arrive` flies the ghost in as setup's end does; `&stopped` has every chat's agent stopped,
- * so one opened by hand would start it. `window.tourFixture` reports what the profile has seen, which
- * controls the tour names and what was really done, for `scripts/check-tour.mjs`.
+ * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn.
+ * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
+ * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
@@ -67,13 +68,16 @@ declare global {
       readonly stops: readonly string[];
       readonly topics: readonly { id: string; stops: readonly string[] }[];
       readonly notToured: Readonly<Record<string, string>>;
-      /** What the window really did: messages sent, agents started, chats made, shells opened. */
-      readonly acts: () => Readonly<Record<"sent" | "started" | "created" | "shells", number>>;
+      /** What the window really did: sent, started, stopped (a turn), created, and shells now open. */
+      readonly acts: () => Readonly<
+        Record<"sent" | "started" | "stopped" | "created" | "shells", number>
+      >;
     };
   }
 }
 
 const params = new URLSearchParams(location.search);
+const working = params.has("working");
 const historyDemo = params.has("history");
 const sidebar = params.has("sidebar") || historyDemo;
 const folder = (id: string, project: string, name: string): ProjectFolder => ({
@@ -108,7 +112,7 @@ const chats = params.has("nochats")
         title: "Fix the checkout total",
         updated_at: Date.now() - 4 * 60_000,
         folder: "C:/Projects/storefront",
-        status: params.has("stopped") ? "stopped" : "ready",
+        status: params.has("stopped") ? "stopped" : working ? "running" : "ready",
         agent_id: "claude",
         agent_name: "Claude Code",
       }),
@@ -203,7 +207,16 @@ const agents = [
   agent("codex", "Codex", "0.162.0"),
   agent("grok", "Grok Build", "1.4.2"),
 ];
-const acts = { sent: 0, started: 0, created: 0 };
+const acts = { sent: 0, started: 0, stopped: 0, created: 0 };
+/** A turn under way, for the chat whose agent is at work. */
+const underWay = [
+  ev.turnStarted("tour-more"),
+  ev.user("tour-more.u", "Check the receipts from last month too."),
+  ev.message("tour-more-answer", "Reading last month’s receipts."),
+];
+const stopTurn = async () => {
+  acts.stopped += 1;
+};
 /** Shells opened and not closed again. */
 const shells = () => {
   const { terminalPanelFixture } = window as { terminalPanelFixture?: { calls(): string[] } };
@@ -254,7 +267,8 @@ let browser: FixtureBrowser | null = null;
 let mobile: FakeMobile | null = null;
 let game: FakeGame | null = null;
 
-function Preview() {
+/** The fixture's window, on its own and after setup (firstRunPreview.tsx). */
+export function TourWindow() {
   const [fixture] = useState(() => {
     browser ??= new FixtureBrowser();
     mobile ??= new FakeMobile();
@@ -271,13 +285,16 @@ function Preview() {
         attach: async (id) => {
           const chat = chats.find((entry) => entry.id === id);
           if (!chat) throw new Error("Unknown fixture chat.");
+          const busy = chat.status === "running";
+          const events = busy ? [...answered, ...underWay] : answered;
           return attachResult(
             id,
-            answered.length,
-            historyPage(id, items(numbered(answered.map((event) => [null, event])))),
+            events.length,
+            historyPage(id, items(numbered(events.map((event) => [null, event])))),
             {
               chat,
-              session: sessionInfo({ status: chat.status === "ready" ? "ready" : "stopped" }),
+              session: sessionInfo({ status: chat.status }),
+              open_turn_id: busy ? "tour-more" : null,
             },
           );
         },
@@ -291,6 +308,8 @@ function Preview() {
         start: async () => {
           acts.started += 1;
         },
+        interrupt: stopTurn,
+        forceStop: stopTurn,
       }),
     );
     const api: WorkspaceApi = {
@@ -438,7 +457,8 @@ function Preview() {
   );
 }
 
-export function mountTourPreview(container: HTMLElement): void {
+/** What the window leans on outside React. */
+export function prepareTourPreview(): void {
   if (sidebar) {
     // Each example chat has one finished turn. New projects start empty.
     projectOverviewApi.read = async (projectId) => {
@@ -485,9 +505,13 @@ export function mountTourPreview(container: HTMLElement): void {
     notToured: NOT_TOURED,
     acts: () => ({ ...acts, shells: shells() }),
   };
+}
+
+export function mountTourPreview(container: HTMLElement): void {
+  prepareTourPreview();
   createRoot(container).render(
     <StrictMode>
-      <Preview />
+      <TourWindow />
     </StrictMode>,
   );
 }

@@ -746,7 +746,9 @@ export function ChatsScreen({
       </aside>
       <main
         className="chat-main"
-        onInputCapture={touring.used}
+        // Not as it is captured: what the tour then draws would put a field back to what it held
+        // before the letter you typed.
+        onInput={touring.used}
         onPasteCapture={touring.used}
         onDropCapture={touring.used}
       >

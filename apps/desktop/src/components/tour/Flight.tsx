@@ -1,6 +1,7 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
 import type { GhostHandle } from "@ghost/ui/graphite";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { SetupApi } from "../../lib/setup";
 import type { TourStop, TourTopic } from "../../lib/tour/stops";
 import { useTourKeys } from "./keys";
@@ -189,12 +190,14 @@ export function Flight({
         found.node.scrollIntoView({ block: "nearest", inline: "nearest" });
         visited.current.add(stop.id);
         mark(found.node);
-        setTarget(found.name);
-        // What it asks is on the card before that is measured.
         watching.current = tried.current.has(stop.id)
           ? null
           : watcher(stop.id, () => latest.current.sent());
-        setFar(tried.current.has(stop.id) ? "done" : (watching.current?.() ?? null));
+        // What it asks is on the card before that is measured.
+        flushSync(() => {
+          setTarget(found.name);
+          setFar(tried.current.has(stop.id) ? "done" : (watching.current?.() ?? null));
+        });
         stage.card = body;
         stage.go(
           () => aimAt(stop, body),
@@ -238,6 +241,12 @@ export function Flight({
   useEffect(() => {
     if (!placed || leaving) return;
     let since = 0;
+    /** How far you are with what was asked. Done is done, whatever is opened or closed after it. */
+    const note = () => {
+      const state = watching.current?.();
+      if (state) setFar(state);
+      if (state === "done") watching.current = null;
+    };
     const look = () => {
       const found = findControl(at.stop);
       if (found) {
@@ -252,13 +261,12 @@ export function Flight({
         }
       }
       stage.look();
-      const state = watching.current?.();
-      if (state) setFar(state);
-      // Done is done, whatever is opened or closed after it.
-      if (state === "done") watching.current = null;
+      note();
     };
     let frame = 0;
     const soon = () => {
+      // At once as well: a list opened and closed again within a frame was opened all the same.
+      note();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(look);
     };
