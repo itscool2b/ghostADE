@@ -28,6 +28,8 @@ const install = installFixture();
 
 const params = new URLSearchParams(location.search);
 const missing = params.has("missing");
+// `?found=9` finds that many of the nine, for the picture at its fullest.
+const found = params.get("found");
 // `?broken` shows Cursor found but unusable, so the calm failure state can be seen.
 const broken = params.has("broken");
 const agents: AgentEntry[] = [
@@ -40,7 +42,7 @@ const agents: AgentEntry[] = [
   "omp",
   "opencode",
   "pi",
-].map((id, index) => ({
+].map((id, index, all) => ({
   id,
   name:
     [
@@ -58,7 +60,7 @@ const agents: AgentEntry[] = [
   availability:
     broken && id === "cursor"
       ? { state: "broken", reason: "The cursor-agent found here did not report a version." }
-      : missing || !["claude", "codex", "pi"].includes(id)
+      : missing || !(found ? all.slice(0, Number(found)) : ["claude", "codex", "pi"]).includes(id)
         ? { state: "missing", reason: "Not installed in this fixture." }
         : {
             state: "ready",

@@ -5,10 +5,11 @@
  *
  * The four steps are walked through with reduced motion, by the pointer and by the keyboard: a reload
  * in the middle, a save that fails, an assistant linked, a phone offered, a repository cloned. The look
- * is chosen on the first page and turns the window at once. With motion, the first launch draws the
- * ghost while the page already works, the ghost lands where the page keeps its place, and it is handed
- * on where it last stood when setup closes. The window setup opens (`?preview=first-run`) is filmed
- * frame by frame: there is one ghost in every one, all the way home to the sidebar's foot.
+ * is chosen on the first page and turns the window at once. In the picture no words lie on a tile,
+ * however many agents there are. With motion, the first launch draws the ghost while the page already
+ * works, the ghost lands where the page keeps its place, and it is handed on where it last stood when
+ * setup closes. The window setup opens (`?preview=first-run`) is filmed frame by frame: there is one
+ * ghost in every one, all the way home to the sidebar's foot.
  * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit] [--only motion,window]
  */
 import assert from "node:assert/strict";
@@ -23,7 +24,7 @@ import { chromium, webkit } from "playwright";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 
-const PARTS = ["walk", "look", "clone", "motion", "window", "projects"];
+const PARTS = ["walk", "look", "fullest", "clone", "motion", "window", "projects"];
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
@@ -593,6 +594,56 @@ class Setup {
     await page.getByRole("heading", { name: "Workspace ready" }).waitFor();
     await shown("light");
     assert.equal((await page.evaluate(preferences)).appearance, "light");
+    await context.close();
+  }
+
+  /* --------------------------------------------------------------- the picture at its fullest */
+
+  /** However many agents a computer has, the words under the phone and the project lie on no tile. */
+  async fullest() {
+    const { engine } = this;
+    const context = await this.profile();
+    await Promise.all(
+      ["missing", "found=5", "found=9"].map(async (agents) => {
+        const page = await this.page(context);
+        await page.goto(`${url}/?preview=setup&${agents}`);
+        await page.getByRole("button", { name: "Get started" }).click();
+        await page.getByRole("button", { name: "Continue", exact: true }).click();
+        await page.getByRole("button", { name: "Extras, step 4 of 4" }).click();
+        await page.getByRole("heading", { name: "Optional tools" }).waitFor();
+        for (const [width, height] of [
+          [1440, 900],
+          [960, 640],
+        ]) {
+          await this.resize(page, width, height);
+          await settled(page);
+          const gaps = await page.evaluate(() => {
+            const box = (node) => node.getBoundingClientRect();
+            const tiles = [...document.querySelectorAll(".setup-map [data-tile]")];
+            return [...document.querySelectorAll(".setup-map-label")].map((words) => {
+              const mine = box(words);
+              const others = tiles.filter((tile) => !tile.contains(words)).map(box);
+              return Math.min(
+                ...others.map((tile) =>
+                  Math.max(
+                    tile.left - mine.right,
+                    mine.left - tile.right,
+                    tile.top - mine.bottom,
+                    mine.top - tile.bottom,
+                  ),
+                ),
+              );
+            });
+          });
+          assert.equal(gaps.length, 2, "the phone and the project have their words");
+          assert.ok(
+            gaps.every((gap) => gap >= 6),
+            `${engine}: ${agents} at ${width}x${height}: words lie on a tile (${gaps})`,
+          );
+        }
+        await page.close();
+      }),
+    );
     await context.close();
   }
 

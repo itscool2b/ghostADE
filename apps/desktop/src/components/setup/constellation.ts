@@ -43,6 +43,9 @@ const BOW = 9;
 /** The agents' half of the ring: how far apart they like to stand, and how far the row may reach. */
 const AGENTS = { middle: 90, apart: 32, reach: 128 } as const;
 const BOTS = { middle: 270, apart: 34, reach: 110 } as const;
+/** The phone and the project stand this much above the ghost's sides: their words hang under them,
+ *  and a full row of agents comes up to there. */
+const ABOVE = 10;
 
 const spot = (angle: number, far: number): Spot => {
   const turned = (angle * Math.PI) / 180;
@@ -70,8 +73,8 @@ export function constellation(agents: number, bots: number) {
   return {
     agents: row(agents, AGENTS),
     bots: row(bots, BOTS),
-    phone: place(180),
-    project: place(0),
+    phone: place(180 + ABOVE),
+    project: place(-ABOVE),
   };
 }
 

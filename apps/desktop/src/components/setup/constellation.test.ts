@@ -40,6 +40,28 @@ describe("setup's picture", () => {
     }
   });
 
+  // setup-map.css: 8px under the tile, a line of 16px and at most 120px of it. The picture is 400px
+  // wide, and 300px in the smallest window.
+  it("has room for the words under the phone and the project, however many agents there are", () => {
+    for (const wide of [400, 300]) {
+      const unit = wide / PICTURE;
+      for (let agents = 0; agents <= 9; agents += 1) {
+        const places = constellation(agents, 4);
+        for (const named of [places.phone, places.project]) {
+          const foot = named.y + named.tile / 2 + (8 + 16) / unit;
+          for (const other of [...places.agents, ...places.bots]) {
+            const beside = Math.abs(other.x - named.x) >= other.tile / 2 + 60 / unit;
+            const above = other.y + other.tile / 2 < named.y;
+            expect(
+              beside || above || other.y - other.tile / 2 - foot >= 6 / unit,
+              `${agents} agents, ${wide}px`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
   it("draws the agents under the ghost from left to right and the assistants over it", () => {
     const { agents, bots, phone, project } = constellation(5, 4);
     for (const [index, place] of agents.entries()) {
