@@ -10,6 +10,11 @@ import { paints } from "./painted.mjs";
  */
 export async function goesAlong(page, { button, popup, start, what }) {
   await page.evaluate(paints);
+  // At rest first: it sets off in the frame after what was done to it, and that may be still to come.
+  await page.evaluate(() => window.painted());
+  await page.waitForFunction(
+    () => !document.querySelector(".g-dialog[open]").hasAttribute("data-gliding"),
+  );
   const glides = await page.evaluate(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
   await page.evaluate(
     ([button, popup, glides]) => {
