@@ -215,6 +215,8 @@
   --s-swift: cubic-bezier(0.4, 0, 0.2, 1);
   /* A scroll moves it: slow to leave and slow to land, with nothing sudden between. */
   --s-draw: cubic-bezier(0.4, 0, 0.3, 1);
+  /* The film's camera: it eases off, and takes its time to settle. */
+  --s-camera: cubic-bezier(0.5, 0, 0.12, 1);
   /* Past its place, and back: what is set down with a little life. */
   --s-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 

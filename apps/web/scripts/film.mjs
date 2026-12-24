@@ -230,20 +230,38 @@ export async function film({ browser, url, out, data, png, only }) {
     Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));
   await writeFile(
     data,
-    `${JSON.stringify(
-      {
-        width: WIDTH,
-        height: HEIGHT,
-        densities: DENSITIES,
-        parts: sorted(parts),
-        marks: sorted(marks),
-        ends: sorted(ends),
-      },
-      null,
-      1,
-    )}\n`,
+    `${told({
+      width: WIDTH,
+      height: HEIGHT,
+      densities: DENSITIES,
+      parts: sorted(parts),
+      marks: sorted(marks),
+      ends: sorted(ends),
+    })}\n`,
   );
   console.log(`film: ${Object.keys(parts).length} parts, ${states.length} moments proven`);
+}
+
+/** JSON as the repository's formatter writes it: a list of numbers on as few lines as it needs. */
+function told(value, indent = "") {
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    const whole = `[${value.join(", ")}]`;
+    if (whole.length < 80) return whole;
+    const lines = [""];
+    for (const [at, number] of value.entries()) {
+      const next = `${number}${at < value.length - 1 ? "," : ""}`;
+      const line = lines.at(-1);
+      if (line && inner.length + line.length + 1 + next.length > 100) lines.push(next);
+      else lines[lines.length - 1] = line ? `${line} ${next}` : next;
+    }
+    return `[\n${lines.map((line) => inner + line).join("\n")}\n${indent}]`;
+  }
+  if (typeof value !== "object") return JSON.stringify(value);
+  const lines = Object.entries(value).map(
+    ([name, held]) => `${inner}${JSON.stringify(name)}: ${told(held, inner)}`,
+  );
+  return `{\n${lines.join(",\n")}\n${indent}}`;
 }
 
 // ------------------------------------------------------------------------------ the day
@@ -272,6 +290,21 @@ async function piece(locator) {
       .filter((one) => !one.includes("inset"))
       .join(", "),
   };
+}
+
+/**
+ * Takes away the shade an element throws on what is round it, which the page draws itself: what
+ * lies there is photographed without it. Answers with the element as a piece, its shade told.
+ */
+async function lifted(locator) {
+  const taken = await piece(locator);
+  await locator.evaluate((node) => {
+    node.style.boxShadow = getComputedStyle(node)
+      .boxShadow.split(/,(?![^(]*\))/)
+      .filter((one) => one.includes("inset"))
+      .join(",");
+  });
+  return taken;
 }
 
 /** Where a field's words lie: the box of its line, and where each letter ends in it. */
@@ -402,6 +435,7 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
   await words.waitFor();
   await wait(500);
   const picked = await page.locator(".browser-mark").boundingBox();
+  const noted = await lifted(note);
   const number = 12;
   // That picture is the page dot for dot only where it was taken, at three to a point.
   const held = { density: 3 };
@@ -413,17 +447,17 @@ async function work({ page, now, open, see, still, mark, ends, later }) {
         Math.ceil(picked.width) + 2 * number,
         Math.ceil(picked.height) + 2 * number,
       ),
-      note: await piece(note),
+      note: noted,
       noting: box(976, 8, 456, 40),
     },
     held,
   );
   await mark("send-note", note.locator(".browser-note-send"));
   await words.fill(NOTE);
-  await unwritten(words, async () => see({ "note-ready": await piece(note) }, held));
-  const noted = await line(words);
-  await see({ "note-text": { box: noted.box } }, held);
-  ends("note-text", noted.ends);
+  await unwritten(words, () => see({ "note-ready": noted }, held));
+  const wish = await line(words);
+  await see({ "note-text": { box: wish.box } }, held);
+  ends("note-text", wish.ends);
   await still();
   await words.press("Enter");
   await note.waitFor({ state: "detached" });

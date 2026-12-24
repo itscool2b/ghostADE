@@ -1,0 +1,573 @@
+/*
+ * The film (home/Film.tsx): a day in the app, played in the app's own window. The pictures lie where
+ * they were taken, on a ground of 1440 by 900 points that the camera moves over, so they keep their
+ * whole points whatever is shown of them. A picture moves only as it does in the app: a pane from
+ * the window's edge, a note up from its place, a page unrolling from its head.
+ */
+.features {
+  position: relative;
+  padding-top: clamp(var(--sp-16), 7vw, var(--sp-32));
+}
+.features-head {
+  margin-bottom: clamp(var(--sp-16), 5vw, var(--sp-20));
+  text-align: center;
+}
+
+.film {
+  /* As large as the window can show whole, with its chapters and their words under it. */
+  --edge: clamp(var(--sp-3), 1.9vw, var(--sp-10));
+  --fits: calc((100svh - var(--s-nav-h) - var(--sp-36)) * 1.6);
+  /* Its edge on the page is the page's, whatever the window in it wears. */
+  --float: var(--m-float);
+  position: relative;
+  width: min(100% - 2 * var(--edge), max(var(--fits), 860px), 1600px);
+  margin-inline: auto;
+}
+.film-stage {
+  position: relative;
+  transform-origin: 50% 0;
+}
+.film-perch {
+  position: absolute;
+  z-index: 1;
+  right: 7%;
+  bottom: calc(100% - 7px);
+  width: 104px;
+}
+.film-frame {
+  /* How long the window takes to turn from dark to light. */
+  --round: 1250ms;
+  position: relative;
+  aspect-ratio: 1.6;
+  overflow: clip;
+  border-radius: var(--r-stage);
+  box-shadow: var(--float);
+}
+/* The ground between its pictures, which may part by a hair at a size of their own. */
+.film-frame[data-plays]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--m-window);
+}
+/* What a picture of the whole window covers goes once it does: its dark would show round the
+   corners of a light one. */
+.film-frame:has([data-turned])::before,
+.film-take[data-turned] .film-part:not([data-coming="turn"]) {
+  visibility: hidden;
+  transition: visibility 0s var(--round);
+}
+
+/* ------------------------------------------------------------------ the picture without the film */
+
+.film-still {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  width: 100%;
+  height: auto;
+  max-width: none;
+}
+.film:has([value="window"]:checked) [data-still="window"],
+.film:has([value="browser"]:checked) [data-still="browser"],
+.film:has([value="terminal"]:checked) [data-still="terminal"],
+.film:has([value="changes"]:checked) [data-still="changes"],
+.film:has([value="project"]:checked) [data-still="project"],
+.film:has([value="environment"]:checked) [data-still="environment"],
+.film:has([value="dashboard"]:checked) [data-still="dashboard"],
+.film:has([value="appearance"]:checked) [data-still="appearance"] {
+  display: block;
+}
+
+/* ------------------------------------------------------------------------------ the camera */
+
+.film-fit,
+.film-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1440px;
+  height: 900px;
+  transform-origin: 0 0;
+}
+.film-fit {
+  transform: scale(var(--k));
+}
+.film-world {
+  transition: transform var(--glide) var(--s-camera);
+}
+.film-take {
+  position: absolute;
+  inset: 0;
+}
+.film-take[data-state="next"] {
+  visibility: hidden;
+}
+.film-take[data-state="on"] {
+  animation: film-cut 160ms linear backwards;
+}
+/* The first one is there at once, over the printed picture. */
+.film-take[data-first] {
+  animation: none;
+}
+@keyframes film-cut {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------------------ its pictures */
+
+.film-part {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  transition: opacity 180ms linear;
+}
+.film-part img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.film-part[data-in] {
+  opacity: 1;
+}
+.film-part[data-coming="cut"] {
+  transition-duration: 60ms;
+}
+/* What a page over the window leaves is gone only once the next one stands. */
+.film-part[data-gone] {
+  transition: opacity 140ms linear;
+}
+.film-part[data-gone][data-over] {
+  transition: opacity 120ms linear 180ms;
+}
+.film-part:is([data-coming="right"], [data-coming="up"]):not([data-base]) {
+  opacity: 1;
+  translate: 100% 0;
+  transition: translate 560ms var(--s-glide);
+}
+.film-part[data-coming="up"]:not([data-base]) {
+  translate: 0 100%;
+}
+.film-part:is([data-coming="right"], [data-coming="up"])[data-in] {
+  translate: none;
+}
+.film-part[data-coming="pop"]:not([data-base]) {
+  transform-origin: 14% 0;
+  scale: 0.92;
+  translate: 0 -8px;
+  transition:
+    opacity 140ms linear,
+    scale 420ms var(--s-spring),
+    translate 420ms var(--s-spring);
+}
+.film-part[data-coming="pop"][data-in] {
+  scale: none;
+  translate: none;
+}
+.film-part[data-coming="unroll"]:not([data-base]) {
+  clip-path: inset(0 0 calc(100% - 64px) 0 round 20px);
+  transition:
+    opacity 200ms linear,
+    clip-path 460ms var(--s-glide);
+}
+.film-part[data-coming="unroll"]:is([data-in], [data-gone]) {
+  clip-path: inset(0 0 0 0 round 20px);
+}
+/* The window turns from where the pointer pressed, as the app does. */
+.film-part[data-coming="turn"] {
+  opacity: 1;
+  clip-path: circle(0 at var(--turn));
+  transition: clip-path var(--round) var(--s-draw);
+}
+.film-part[data-coming="turn"][data-in] {
+  clip-path: circle(1260px at var(--turn));
+}
+.film-part:is([data-coming="type"], [data-coming="print"]) {
+  opacity: 1;
+  transition: none;
+}
+.film-part[data-coming] [data-words],
+.film-part > span {
+  display: block;
+  height: 100%;
+}
+.film-part > span:not([data-words]) {
+  visibility: hidden;
+}
+.film-part:is([data-coming="type"], [data-coming="print"])[data-gone] {
+  opacity: 0;
+}
+/* The caret of the field that is typed in. */
+.film-part > i {
+  position: absolute;
+  top: 14%;
+  left: 0;
+  width: 1.5px;
+  height: 72%;
+  background: var(--m-mark);
+  opacity: 0;
+}
+.film-part > i[data-on] {
+  opacity: 1;
+}
+.film-part > i[data-on][data-waits] {
+  animation: film-caret 1060ms steps(2, jump-none) infinite;
+}
+@keyframes film-caret {
+  to {
+    opacity: 0;
+  }
+}
+.film-shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 200ms linear;
+}
+.film-shade[data-in] {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------------------ the pointer */
+
+/* It takes its way across and its way down at paces of their own, so it goes in an arc. */
+.film-hand {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transition:
+    translate var(--reach) cubic-bezier(0.5, 0, 0.14, 1),
+    opacity var(--d-base) linear;
+}
+.film-hand[data-on] {
+  opacity: 1;
+}
+.film-hand > span {
+  position: absolute;
+  scale: calc(var(--w) / 1440 / var(--k));
+  transition:
+    translate var(--reach) cubic-bezier(0.34, 0, 0.2, 1),
+    scale var(--glide) var(--s-camera);
+}
+.film-hand svg {
+  position: absolute;
+  display: block;
+  width: 27px;
+  max-width: none;
+  translate: -14.5% -10%;
+  overflow: visible;
+  fill: var(--s-ink);
+  stroke: var(--s-bg);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  transform-origin: 14.5% 10%;
+  transition: scale var(--d-press) var(--s-press);
+}
+.film-hand[data-down] svg {
+  scale: 0.82;
+  transition-duration: 90ms;
+}
+/* A ring where it presses. */
+.film-hand > span::before {
+  content: "";
+  position: absolute;
+  inset: -17px;
+  border: 2px solid var(--m-accent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.film-hand[data-down] > span::before {
+  animation: film-ring 460ms var(--s-out);
+}
+@keyframes film-ring {
+  from {
+    opacity: 0.9;
+    scale: 0.3;
+  }
+  to {
+    opacity: 0;
+    scale: 1.15;
+  }
+}
+/* What it rests on. */
+.film-hit {
+  position: absolute;
+  background: rgb(var(--s-page-k) / 0.1);
+  animation: film-cut 140ms linear calc(var(--reach) - 170ms) backwards;
+}
+.film-hit[data-light] {
+  background: rgb(var(--s-k) / 0.05);
+}
+.film-hit[data-down] {
+  background: rgb(var(--s-page-k) / 0.18);
+}
+.film-hit[data-light][data-down] {
+  background: rgb(var(--s-k) / 0.1);
+}
+/* What has just come about. */
+.film-glint {
+  position: absolute;
+  background: color-mix(in srgb, var(--m-accent) 24%, transparent);
+  opacity: 0;
+  animation: film-glint 1700ms var(--s-swift) 260ms;
+}
+@keyframes film-glint {
+  18% {
+    opacity: 1;
+  }
+}
+/* Annotate's outline and what it says of the part, as the app draws them on a page. */
+.film-outline {
+  --ends: 2px 8px;
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--m-accent);
+  border-radius: var(--r-xs);
+  outline: 1px solid var(--m-on-accent);
+  background: color-mix(in srgb, var(--m-accent) 12%, transparent);
+}
+.film-outline b {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -2px;
+  padding: var(--ends);
+  border-radius: var(--r-pill);
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  font-size: 0.6875em;
+  line-height: var(--l-1);
+  font-weight: 500;
+  white-space: pre;
+}
+
+/* ------------------------------------------------------------------------------ its chapters */
+
+.film-names {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.film-names label {
+  display: grid;
+  align-content: center;
+  gap: var(--sp-3);
+  min-height: var(--sp-14);
+  border-radius: var(--r-xs);
+  color: var(--s-faint);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.film-names label:is(:hover, :has(:checked)) {
+  color: var(--s-ink);
+}
+.film-names label:has(:focus-visible) {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+.film-line {
+  display: block;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--s-line);
+  overflow: clip;
+}
+.film-names label:hover .film-line {
+  background: var(--s-pale);
+}
+.film-names label:has(:checked) .film-line:empty {
+  background: var(--s-mark);
+}
+.film-line i {
+  display: block;
+  height: 100%;
+  background: var(--s-mark);
+  transform-origin: 0 50%;
+  animation: film-line linear both;
+}
+.film-line i[data-hold] {
+  animation-play-state: paused;
+}
+@keyframes film-line {
+  from {
+    transform: scaleX(0);
+  }
+}
+.film-say {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--s-target);
+  align-items: start;
+  gap: var(--sp-6);
+  margin-top: var(--sp-4);
+}
+.film-notes {
+  display: grid;
+}
+.film-note {
+  grid-area: 1 / 1;
+  color: var(--s-soft);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  letter-spacing: var(--s-tracking-6);
+  text-wrap: pretty;
+  opacity: 0;
+  visibility: hidden;
+}
+.film-note strong {
+  color: var(--s-ink);
+  font-weight: 500;
+}
+.film:has([value="window"]:checked) #about-window,
+.film:has([value="browser"]:checked) #about-browser,
+.film:has([value="terminal"]:checked) #about-terminal,
+.film:has([value="changes"]:checked) #about-changes,
+.film:has([value="project"]:checked) #about-project,
+.film:has([value="environment"]:checked) #about-environment,
+.film:has([value="dashboard"]:checked) #about-dashboard,
+.film:has([value="appearance"]:checked) #about-appearance {
+  opacity: 1;
+  visibility: visible;
+}
+.film-hold {
+  display: grid;
+  place-items: center;
+  width: var(--s-target);
+  height: var(--s-target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--s-bg);
+  color: var(--s-ink);
+  box-shadow: inset 0 0 0 1px var(--s-rim);
+  cursor: pointer;
+}
+.film-hold:hover {
+  background: var(--s-chosen);
+}
+.film-hold:focus-visible {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+.film-hold .glyph {
+  width: 18px;
+  height: 18px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .film-names label,
+  .film-line {
+    transition:
+      color var(--d-fast) var(--s-swift),
+      background-color var(--d-fast) var(--s-swift);
+  }
+  .film-note {
+    translate: 0 var(--sp-3);
+    transition:
+      opacity 120ms linear,
+      translate 0s 120ms,
+      visibility 0s 120ms;
+  }
+  .film:has([value="window"]:checked) #about-window,
+  .film:has([value="browser"]:checked) #about-browser,
+  .film:has([value="terminal"]:checked) #about-terminal,
+  .film:has([value="changes"]:checked) #about-changes,
+  .film:has([value="project"]:checked) #about-project,
+  .film:has([value="environment"]:checked) #about-environment,
+  .film:has([value="dashboard"]:checked) #about-dashboard,
+  .film:has([value="appearance"]:checked) #about-appearance {
+    translate: none;
+    transition:
+      opacity var(--d-base) linear 100ms,
+      translate var(--d-slow) var(--s-expo) 100ms,
+      visibility 0s 100ms;
+  }
+  .film-hold {
+    transition:
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .film-hold:active {
+    scale: 0.92;
+  }
+}
+
+/* It comes up to its size as it comes onto the screen, and stands there before the ghost lands. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .film {
+      view-timeline: --film block;
+    }
+    .film-stage {
+      animation: film-grow var(--s-draw) both;
+      animation-timeline: --film;
+      animation-range: entry 0% entry 52%;
+    }
+  }
+}
+@keyframes film-grow {
+  from {
+    scale: 0.84;
+  }
+}
+
+/* On a low window its words are smaller, so that all of it can stand there at once. */
+@media (max-height: 1000px) {
+  .film-note {
+    font-size: var(--t-5);
+    line-height: var(--l-5);
+  }
+}
+@media (max-width: 1023px) {
+  .film-perch {
+    width: 76px;
+    bottom: calc(100% - 5px);
+  }
+}
+/* On a phone the frame stands upright, and the chapters are lines to press. */
+@media (max-width: 767px) {
+  .features-head {
+    margin-bottom: var(--sp-20);
+    text-align: start;
+  }
+  .film {
+    width: min(100% - 2 * var(--edge), 520px);
+  }
+  .film-frame {
+    aspect-ratio: 0.8;
+    border-radius: var(--r-stage);
+  }
+  .film-still {
+    width: calc(1440 / var(--w) * 100%);
+    translate: calc(var(--x) / -1440 * 100%) calc(var(--y) / -900 * 100%);
+  }
+  .film-names {
+    gap: var(--sp-1);
+    margin-inline: var(--sp-2);
+  }
+  .film-names label {
+    min-height: var(--s-target);
+  }
+  .film-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .film-say {
+    margin-top: var(--sp-2);
+    margin-inline: var(--sp-2);
+  }
+  .film-note {
+    font-size: var(--t-5);
+    line-height: var(--l-5);
+  }
+}

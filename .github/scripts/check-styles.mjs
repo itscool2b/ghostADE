@@ -389,6 +389,7 @@ const SITE_SCALED = new Set([
   "base.css",
   "chrome.css",
   "close.css",
+  "film.css",
   "games.css",
   "home.css",
   "lists.css",
