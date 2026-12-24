@@ -81,7 +81,7 @@ const groups: readonly Group[] = [
           "No. Ghost never reads, stores or proxies agent credentials. Each agent signs in through its own flow and keeps its own keys.",
       },
       {
-        question: "Can my agents use my project's secrets?",
+        question: "Can my agents use my project’s secrets?",
         answer:
           "Yes. Ghost seals secrets locally and shares them only with chats in that project. Agents can read them even when the transcript hides them. Add only what they need.",
       },
