@@ -59,7 +59,7 @@ export const meta = () => [
 /** The markup also serves as the complete, script-free product tour. */
 export default function Home() {
   return (
-    <main id="main" className="home">
+    <main id="main" className="home" data-acts="">
       <AgentSprite />
       <Hero />
       <Agents />

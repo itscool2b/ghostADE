@@ -28,8 +28,11 @@
   padding-bottom: var(--sp-8);
   border-bottom: 1px solid var(--rule);
 }
-/* One filled button in a view: a page that has its own needs none here, and a tool wants none. */
-main:is([data-layout="tool"], :has(.btn-primary)) + .site-footer .footer-call {
+/*
+ * One filled button in a view: a page that has its own needs none here, and a tool wants none. The
+ * page says so itself. Asked with :has(), every small change in it restyled the page whole.
+ */
+main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   display: none;
 }
 .footer-main {

@@ -90,7 +90,7 @@ function Zero() {
  */
 export function ErrorPage({ missing }: { missing: boolean }) {
   return (
-    <main id="main" className="page error-page">
+    <main id="main" className="page error-page" data-acts="">
       <div className="wrap center-head">
         <div className="error-code" aria-hidden="true">
           {missing ? <span>4</span> : null}

@@ -224,6 +224,7 @@ export default function Download() {
   return (
     <Page
       wide
+      acts={Boolean(release)}
       title="Download Ghost ADE."
       lead={
         release

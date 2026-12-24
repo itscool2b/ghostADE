@@ -93,6 +93,7 @@ export function Page({
   action,
   beside,
   wide = false,
+  acts = false,
   children,
 }: {
   title: string;
@@ -103,10 +104,17 @@ export function Page({
   action?: ReactNode;
   beside?: ReactNode;
   wide?: boolean;
+  /** It has a filled button of its own, so the foot shows none (footer.css). */
+  acts?: boolean;
   children: ReactNode;
 }) {
   return (
-    <main id="main" className="page" data-layout={wide ? "wide" : "document"}>
+    <main
+      id="main"
+      className="page"
+      data-layout={wide ? "wide" : "document"}
+      data-acts={acts ? "" : undefined}
+    >
       <div className="wrap page-column">
         <header className={wide ? "page-head center-head" : "page-head"}>
           {art ? (

@@ -450,6 +450,19 @@ test("every ghost in the HTML is the logo, whole, on every page", async () => {
     assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="boil/, `/${path}`);
   }
 });
+test("a page with a filled button of its own says so, and its foot then shows none", async () => {
+  for (const path of allPages) {
+    const html = await pageHtml(path);
+    const [main] = /<main\b[^>]*>[\s\S]*?<\/main>/.exec(html) ?? [];
+    assert.ok(main, `/${path} has a main part`);
+    assert.equal(
+      /^<main\b[^>]* data-acts=""/.test(main),
+      /class="btn btn-primary\b/.test(main),
+      `/${path}: data-acts goes with a filled button`,
+    );
+  }
+});
+
 test("every picture of the app is in the build, dot for dot as the app draws it", async () => {
   // Owner, 23 December 2026: every picture of the app is of the highest quality. So each is as many
   // whole pixels to a point of the window as it says, and is stored without losing any (webpSize).
