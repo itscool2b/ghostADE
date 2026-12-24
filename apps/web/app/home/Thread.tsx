@@ -58,17 +58,24 @@ export function Perch({ className = "", empty = false }: { className?: string; e
   );
 }
 
-/** How far down the window the reader is taken to be reading. */
+/** How far down the window the reader is taken to be reading, as a share of it and at most in px. */
 const READING = 0.5;
+const DEEPEST = 640;
+/** The page's bar, in px: a ghost under it is not in sight. */
+const BAR = 64;
+/** How much further in than just in sight a perch has to be for the ghost to come to it, in px. */
+const IN = 30;
 /** What a perch has to be nearer than the one it is on by, in shares of the window, to be worth it. */
 const NEARER = 0.2;
-/** How much of the window's top and foot a perch may be in and still not be in sight. */
-const HEAD = 0.1;
-const FOOT = 0.06;
 /** Faster than this, in windows a second, the reader is not reading but on the way somewhere. */
-const RUSH = 1.6;
+const RUSH = 1.2;
 /** How long the page has stood still when that is over, in ms. */
 const STILL = 110;
+
+const frame = () => new Promise<number>(requestAnimationFrame);
+/** The ghost that stands at a perch, whose own box may reach further than that (Sitter). */
+const standing = (perch: HTMLElement) =>
+  (perch.querySelector(".g-ghost") ?? perch).getBoundingClientRect();
 
 /**
  * The page's thread: one ghost. As the reader goes down the page it twirls out of the part they
@@ -104,12 +111,24 @@ export function Thread() {
     const own = (perch: HTMLElement) => perch.hasAttribute("data-own");
     const residentAt = (perch?: HTMLElement) => perch && residents.get(perch);
 
-    /** How far a perch is from where the reader is, in windows. Out of sight, no way is as far. */
+    /**
+     * How far a perch is from the reader, in windows: from the line they are reading, and twice as
+     * far as its part is from it, so that the part being read comes first. No way is as far as to
+     * one whose ghost is not all in sight.
+     */
     const far = (perch: HTMLElement) => {
       const { top, height, width } = perch.getBoundingClientRect();
-      const at = (top + height / 2) / window.innerHeight;
+      const middle = top + height / 2;
+      const ghost = standing(perch);
+      // At the top of the page there is no further in.
+      const room = perch === want ? 0 : Math.min(IN, window.scrollY);
       // A part a narrow window leaves without its place has no box.
-      return width > 0 && at >= HEAD && at <= 1 - FOOT ? Math.abs(at - READING) : Infinity;
+      if (!width || ghost.top < BAR + room) return Infinity;
+      if (Math.max(ghost.bottom, middle) > window.innerHeight - room) return Infinity;
+      const line = Math.min(window.innerHeight * READING, DEEPEST);
+      const part = perch.closest("section")?.getBoundingClientRect();
+      const beside = part ? Math.max(0, part.top - line, line - part.bottom) : 0;
+      return (Math.abs(middle - line) + 2 * beside) / window.innerHeight;
     };
     /** The perch in sight that is nearest to the reader. It keeps to the one it is for if it can. */
     const nearest = () => {
@@ -124,19 +143,39 @@ export function Thread() {
     const stand = () => {
       if (on?.offsetWidth && !own(on)) ghost.stand(poseIn(page, on));
     };
+    /** Waits for a trick at a perch. Once it has been scrolled out of sight, the rest is for nobody. */
+    const seen = async (perch: HTMLElement, trick: Promise<void> | undefined | void) => {
+      let over = false;
+      const lost = async () => {
+        while (!over && !gone) {
+          const { top, bottom } = standing(perch);
+          if (bottom < BAR || top > window.innerHeight) return;
+          await frame();
+        }
+      };
+      await Promise.race([trick, lost()]);
+      over = true;
+    };
     /** Out of the part it is in, and into the one the reader has come to by then. */
     const move = async () => {
       if (moving) return;
       moving = true;
       while (!gone && want !== on) {
-        if (on) await (own(on) ? residentAt(on)?.leave() : live.current?.vanish());
+        if (on && own(on)) await seen(on, residentAt(on)?.leave());
+        else if (on) {
+          await seen(on, live.current?.vanish());
+          void live.current?.vanish(true);
+        }
         on = undefined;
         if (gone || rushing) break;
         on = want;
-        if (on && own(on)) await residentAt(on)?.enter(false);
-        else {
+        if (on && own(on)) await seen(on, residentAt(on)?.enter(false));
+        else if (on) {
           stand();
-          await live.current?.appear();
+          // The browser tells it that it is in sight a frame later. Unseen, it would not pop up but be there.
+          await frame();
+          await frame();
+          await seen(on, live.current?.appear());
         }
       }
       moving = false;
@@ -147,12 +186,12 @@ export function Thread() {
       void move();
     };
 
-    let frame = 0;
+    let turn = 0;
     let calm: ReturnType<typeof setTimeout> | undefined;
-    let last = { y: window.scrollY, at: 0 };
+    let last = { y: window.scrollY, at: performance.now() };
     const onScroll = () => {
-      frame ||= requestAnimationFrame((at) => {
-        frame = 0;
+      turn ||= requestAnimationFrame((at) => {
+        turn = 0;
         const y = window.scrollY;
         const windows = Math.abs(y - last.y) / window.innerHeight;
         rushing = windows / Math.max(8, at - last.at) > RUSH / 1000;
@@ -193,7 +232,7 @@ export function Thread() {
       gone = true;
       ghost.halt();
       traveller = null;
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(turn);
       clearTimeout(calm);
       resized.disconnect();
       window.removeEventListener("scroll", onScroll);
