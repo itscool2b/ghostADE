@@ -112,7 +112,7 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 
 Where a whole page or list is empty, and at the head of Remote access, stands a drawing by hand: the thing the page is about in the boiling line, 160 by 96, with the ghost at home in it as its one spot of colour. The kit is `packages/ui/src/art`; the desktop's drawings are `components/art/Drawings.tsx`, styled by `art.css`.
 
-A drawing draws itself once as it arrives. Its lines boil only while what it shows is live, or under the hand. The words beside it say what it shows. It never stands in a row, a control or a list that has rows in it.
+Where the ghost looks over something, that thing hides its whole hem: a hem that shows by a hair reads as bitten. A drawing draws itself once as it arrives. Its lines boil only while what it shows is live, or under the hand. The words beside it say what it shows. It never stands in a row, a control or a list that has rows in it.
 
 ### Colour
 
@@ -347,7 +347,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
 - **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
-- **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached. Targets are 44px. No motion takes the wheel.
+- **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached, with a ring in the strong blue, in ink on the blue field. Targets are 44px. No motion takes the wheel.
 - **Not on it**: an eyebrow, a glow or a halo, a sky or clouds, a serif, a frame of lines round a section, a badge, a stock picture, a claim the app does not keep.
 
 ### The parts, in order
@@ -405,7 +405,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. The desktop's rule against translucency does not reach the app's chrome; leave it.
 - **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too.
 - **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status words are the remote page's.
-- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the flat ghost, drawings traced through their first take and drawn still, Timeless Sans and Geist Mono with Dynamic Type.
+- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The launch screen is Ghost's own window in each appearance.
 - **Large text** follows Dynamic Type to the accessibility sizes. A sheet's words scroll over its buttons rather than being cut.
 - **Motion** is iOS's own springs, a zoom from a row into its chat, numbers that roll, and haptics only where something happened. Reduce Motion stills it, and Reduce Transparency makes the glass solid.
 

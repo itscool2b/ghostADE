@@ -305,9 +305,9 @@ pnpm --filter @ghost/desktop check:settings
 pnpm --filter @ghost/desktop check:setup
 pnpm --filter @ghost/desktop check:fixtures
 pnpm --filter @ghost/desktop exec node scripts/check-setup-actions.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-profile-status.mjs
+pnpm --filter @ghost/desktop exec node scripts/check-sidebar-footer.mjs
 pnpm --filter @ghost/desktop exec node scripts/check-chat-auth.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-library.mjs
+pnpm --filter @ghost/desktop exec node scripts/check-plugin-library.mjs
 pnpm --filter @ghost/desktop exec node scripts/check-folder-resolution.mjs
 pnpm --filter @ghost/desktop exec node scripts/check-repository-publication.mjs
 pnpm --filter @ghost/desktop exec node scripts/check-workspace-removal.mjs
