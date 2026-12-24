@@ -13,6 +13,7 @@
 use std::io::Write;
 use std::path::Path;
 
+use ghost_core::onboarding::ThemePreference;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -43,6 +44,9 @@ pub struct WhatsNewStatus {
     /// What was recorded last; none before the first record, including on copies from before
     /// this card existed.
     pub seen: Option<WhatsNewSeen>,
+    /// The theme an update took this profile off because it was the default and the default
+    /// changed; the card says so and offers it back. None once a theme has been chosen.
+    pub moved_from: Option<ThemePreference>,
 }
 
 fn unavailable() -> AppError {
@@ -85,6 +89,10 @@ pub fn whats_new_status(
     Ok(WhatsNewStatus {
         current: app.package_info().version.to_string(),
         seen: read(dir),
+        moved_from: state
+            .setup_service()
+            .and_then(|service| service.moved_from().ok())
+            .flatten(),
     })
 }
 

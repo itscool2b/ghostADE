@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ghost_core::onboarding::{
-    OnboardingStore, SetupAction, SetupError, SetupPreferences, SetupSnapshot,
+    OnboardingStore, SetupAction, SetupError, SetupPreferences, SetupSnapshot, ThemePreference,
 };
 use tauri::{AppHandle, State};
 
@@ -38,6 +38,11 @@ impl SetupService {
     /// The saved preferences, without marking the boot seen (that is the interface's to do).
     pub fn preferences(&self) -> Result<SetupPreferences, AppError> {
         self.with_store(|store| Ok(store.preferences()))
+    }
+
+    /// The theme an update took this profile off ([`OnboardingStore::moved_from`]).
+    pub fn moved_from(&self) -> Result<Option<ThemePreference>, AppError> {
+        self.with_store(|store| Ok(store.moved_from()))
     }
 
     /// Serialize applying runtime settings with writes, and always use the latest saved values.
@@ -125,10 +130,18 @@ pub async fn setup_apply(
     lease.apply_current_preferences(|preferences| {
         crate::general_preferences::apply(&app, &preferences.general);
         if look_changed {
-            crate::appearance::apply(&app, preferences.appearance, preferences.theme);
+            crate::appearance::choose(&app, preferences.appearance, preferences.theme);
         }
     })?;
     Ok(snapshot)
+}
+
+/// The page has finished turning to the look a `setup_apply` gave it. On glass the window waits for
+/// this before it turns light under the page (`appearance::choose`).
+#[tauri::command]
+#[specta::specta]
+pub fn look_settled(app: AppHandle) {
+    crate::appearance::settled(&app);
 }
 
 #[cfg(test)]

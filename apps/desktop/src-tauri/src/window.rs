@@ -295,16 +295,29 @@ fn caption_colors(palette: ThemePreference, theme: tauri::Theme) -> [u32; 2] {
     })
 }
 
-/// Repaint native chrome and opaque fallback windows in the profile's theme (`palette`) and the
-/// appearance in effect, without altering glass or window geometry.
+/// Repaint native chrome and the ground behind the page in the profile's theme (`palette`) and the
+/// appearance in effect, without altering the material or window geometry. The ground is what shows
+/// until a page has painted: as the window opens, and while a page loads again.
 pub fn paint_appearance(
     window: &WebviewWindow,
     theme: tauri::Theme,
     palette: ThemePreference,
     opaque: bool,
 ) {
-    if opaque && let Err(error) = window.set_background_color(Some(window_color(palette, theme))) {
-        tracing::debug!(%error, "the window background could not follow appearance");
+    if opaque {
+        if let Err(error) = window.set_background_color(Some(window_color(palette, theme))) {
+            tracing::debug!(%error, "the window background could not follow appearance");
+        }
+    } else {
+        // The page's own ground, over the window's material. macOS has no such layer: there the
+        // page alone covers it.
+        #[cfg(windows)]
+        {
+            let view: &tauri::Webview = window.as_ref();
+            if let Err(error) = view.set_background_color(Some(ground(palette, theme))) {
+                tracing::debug!(%error, "the page's ground could not follow appearance");
+            }
+        }
     }
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
@@ -312,12 +325,23 @@ pub fn paint_appearance(
     }
 }
 
-/// The caption's colours: solid on an opaque window, to match the page painted under it; on a
-/// glass window the system's own, so the window's material runs up through the title bar and the
-/// two read as one sheet of glass.
+/// What stands between a page and the window's material: in light the window's own colour, for light
+/// is opaque in every theme (owner's plan, 23 December 2026: a true white, with none of the desktop
+/// in it); in dark nothing, so the material shows.
+#[cfg(any(windows, test))]
+const fn ground(palette: ThemePreference, theme: tauri::Theme) -> Color {
+    match theme {
+        tauri::Theme::Dark => Color(0, 0, 0, 0),
+        _ => window_color(palette, theme),
+    }
+}
+
+/// The caption's colours: solid on an opaque window and in light, to match the page painted under
+/// it; on a dark glass window the system's own, so the window's material runs up through the title
+/// bar and the two read as one sheet of glass.
 #[cfg(any(windows, test))]
 fn caption_paint(palette: ThemePreference, theme: tauri::Theme, opaque: bool) -> [u32; 2] {
-    if opaque {
+    if opaque || !matches!(theme, tauri::Theme::Dark) {
         caption_colors(palette, theme)
     } else {
         [SYSTEM_COLOR; 2]
@@ -621,20 +645,33 @@ mod tests {
         assert_eq!(seen.len(), ThemePreference::NAMES.len() * 2);
     }
 
-    /// A glass window gives its caption back to the system, so the material runs through it.
+    /// Glass is for dark: there the window gives its caption back to the system and leaves its page
+    /// clear, so the material runs through both. Light is opaque in every theme, and so is a window
+    /// with no material.
     #[test]
-    fn a_glass_caption_is_the_systems_and_an_opaque_one_is_painted() {
-        for palette in [ThemePreference::Aura, ThemePreference::Obsidian] {
-            for theme in [tauri::Theme::Dark, tauri::Theme::Light] {
+    fn only_a_dark_window_on_glass_shows_its_material() {
+        use tauri::Theme::{Dark, Light};
+        for name in ThemePreference::NAMES {
+            let palette: ThemePreference =
+                serde_json::from_value(serde_json::Value::String(name.to_owned())).unwrap();
+            for (theme, opaque) in [(Dark, true), (Light, true), (Light, false)] {
                 assert_eq!(
-                    super::caption_paint(palette, theme, true),
-                    super::caption_colors(palette, theme)
-                );
-                assert_eq!(
-                    super::caption_paint(palette, theme, false),
-                    [super::SYSTEM_COLOR, super::SYSTEM_COLOR]
+                    super::caption_paint(palette, theme, opaque),
+                    super::caption_colors(palette, theme),
+                    "{name}"
                 );
             }
+            assert_eq!(
+                super::caption_paint(palette, Dark, false),
+                [super::SYSTEM_COLOR, super::SYSTEM_COLOR],
+                "{name}"
+            );
+            assert_eq!(super::ground(palette, Dark).3, 0, "{name}");
+            assert_eq!(
+                super::ground(palette, Light),
+                super::window_color(palette, Light),
+                "{name}"
+            );
         }
     }
 
