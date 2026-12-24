@@ -444,10 +444,12 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Whole pixels, or it is wider than it is high. */
 .r-dot {
+  --d: round(7 * var(--pt), 1px);
   flex: none;
-  width: calc(7 * var(--pt));
-  height: calc(7 * var(--pt));
+  width: var(--d);
+  height: var(--d);
   border-radius: 50%;
   background: var(--m-mark);
 }
@@ -519,8 +521,7 @@ button.r-pill:disabled {
   border-radius: calc(5.5 * var(--pt));
 }
 .agent-tile > .r-dot {
-  width: calc(10 * var(--pt));
-  height: calc(10 * var(--pt));
+  --d: round(10 * var(--pt), 1px);
 }
 .agent-tile > svg:not(.g-agent-mark-logo) {
   width: 100%;
@@ -1039,8 +1040,8 @@ button.r-pill:disabled {
   gap: calc(6 * var(--pt));
 }
 .r-top i {
-  width: calc(6 * var(--pt));
-  height: calc(6 * var(--pt));
+  width: round(6 * var(--pt), 1px);
+  height: round(6 * var(--pt), 1px);
   border-radius: 50%;
   background: var(--m-green);
 }
@@ -1221,8 +1222,8 @@ button.r-pill:disabled {
   font-weight: 500;
 }
 .r-task-foot > i {
-  width: calc(8 * var(--pt));
-  height: calc(8 * var(--pt));
+  width: round(8 * var(--pt), 1px);
+  height: round(8 * var(--pt), 1px);
   border-radius: 50%;
   background: var(--m-mark);
 }
@@ -1693,9 +1694,12 @@ button.r-pill:disabled {
   }
 }
 
-/* High contrast has no field of blue, so its words are not white either. */
+/* High contrast has no field of blue, so its words are not white either. The phone is a picture. */
 @media (forced-colors: active) {
   .away {
     color: CanvasText;
+  }
+  .handset {
+    forced-color-adjust: none;
   }
 }
