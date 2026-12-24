@@ -234,7 +234,7 @@
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-10));
+  scroll-margin-top: var(--sp-4);
 }
 .prose h2:first-child {
   margin-top: 0;
@@ -365,11 +365,11 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-12) var(--sp-5);
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
+  scroll-margin-top: var(--sp-2);
 }
 .installer-group {
   min-width: 0;
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
+  scroll-margin-top: var(--sp-2);
 }
 /* It stands over the columns, outside their box. */
 .installers > .thread {
@@ -625,7 +625,7 @@ html:has(.archive) {
   column-gap: var(--sp-5);
   align-items: start;
   border-top: 1px solid var(--s-line);
-  scroll-margin-top: var(--sp-40);
+  scroll-margin-top: var(--sp-4);
 }
 .archive .rail {
   position: sticky;
@@ -671,7 +671,7 @@ html:has(.archive) {
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-7);
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
+  scroll-margin-top: var(--sp-2);
 }
 .release-month > h2:focus {
   outline: none;
@@ -711,7 +711,7 @@ html:has(.archive) {
   grid-template-columns: minmax(0, 1fr) max-content;
   align-items: baseline;
   gap: var(--sp-6);
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-16));
+  scroll-margin-top: var(--sp-10);
 }
 .change p {
   max-width: 68ch;
