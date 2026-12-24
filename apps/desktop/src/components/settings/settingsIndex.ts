@@ -118,7 +118,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Welcome and setup",
     words: "onboarding run setup again first project",
   },
-  { page: "general", title: "Tour", words: "walkthrough guide show me around wing help" },
+  { page: "general", title: "Tour", words: "walkthrough guide show me around ghost help" },
   { page: "voice", title: "Read aloud", words: "speak speech tts text to speech listen audio" },
   { page: "voice", title: "Voice", words: "speaker narrator accent read aloud sound" },
   { page: "appearance", title: "Mode", words: "appearance dark light system night day" },

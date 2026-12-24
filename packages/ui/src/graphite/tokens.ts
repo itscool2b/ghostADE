@@ -205,7 +205,6 @@ export const GRAPHITE_DURATIONS = {
   land: 360,
   spring: 420,
   hover: 4800,
-  blink: 5600,
 } as const;
 
 /** Staggers in ms, mirroring `--g-stagger*`. */

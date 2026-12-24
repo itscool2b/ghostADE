@@ -30,7 +30,8 @@ import { AgentMark, Ghost, Keycap, Wordmark } from "@ghost/ui/graphite";
 | `@ghost/ui/graphite-tokens.css` | the `--g-*` variables alone |
 | `@ghost/ui/themes.css` | every theme but Ghost's own, which is the tokens themselves |
 | `@ghost/ui/art` | `Boil`, the hand-drawn line that moves, for the drawings in empty places |
-| `@ghost/ui`, `@ghost/ui/orbit` | two earlier looks, kept for the Design Lab only |
+| `@ghost/ui` | the agents' names and colors, whether motion is welcome, the springs; and the first look's orb and glass, which only the Design Lab and the app's stress test still draw |
+| `@ghost/ui/orbit` | an earlier look, kept for the Design Lab |
 
 "Graphite" and `--g-` are the names the look was first built under. They stay, and nobody reads them
 in the product.
@@ -59,9 +60,9 @@ message box or a transcript, and it is never a loader (that is `PixelLoader`).
 ## Tokens and themes
 
 - `graphite/tokens.css` holds Ghost's own look, light and dark: the colors, the type roles, the radii,
-  the spacing and the motion. Timeless Sans is the typeface; code is Geist Mono. `tokens.ts` mirrors
-  the colors for code, and `tokens.test.ts` keeps the two in step, checks the contrast on every
-  layer and refuses blur.
+  the spacing and the motion. Timeless Sans is the typeface, Geist stands in for the scripts it
+  lacks, and code is Geist Mono. `tokens.ts` mirrors the colors and the times for code, and
+  `tokens.test.ts` keeps the two in step, checks the contrast on every layer and refuses blur.
 - `graphite/themes.ts` is the source of every other theme: the colorways, the classics and one for
   each agent. A theme changes colors and nothing else, and the ghost keeps its blue in all of them.
   `themes.css` is written from it, and `themes.test.ts` fails on drift or on contrast.
@@ -70,9 +71,9 @@ message box or a transcript, and it is never a loader (that is `PixelLoader`).
 
 ## Marks that are not ours
 
-`AgentMark`, `AgentLogo`, `ModelMark` and `BotMark` (`@ghost/ui/bot-mark`) show the published logos of
-the agents, the model makers and the assistants, or an agent's two-letter code where its maker allows
-no use of the logo. They belong to their owners and are not covered by Ghost's license. Their sources
+`AgentMark`, `AgentLogo`, `ModelMark` and `BotMark` (`@ghost/ui/bot-mark`) show the logos of the
+agents, the model makers and the assistants as their makers publish them; an agent without one shows
+a two-letter code. They belong to their owners and are not covered by Ghost's license. Their sources
 and terms are in [brand-marks.md](../../third-party/brand-marks.md). Timeless Sans has
 [terms of its own](src/fonts/timeless-sans/README.md) too.
 

@@ -414,7 +414,6 @@
   --g-dur-arrive: 1100ms;
   --g-dur-land: 360ms;
   --g-dur-hover: 4800ms;
-  --g-dur-blink: 5600ms;
   --g-stagger: 0ms;
   --g-stagger-letter: 0ms;
   --g-stagger-row: 0ms;
@@ -772,7 +771,6 @@
     --g-dur-land: 0ms;
     --g-dur-spring: 0ms;
     --g-dur-hover: 0ms;
-    --g-dur-blink: 0ms;
     --g-stagger: 0ms;
     --g-stagger-letter: 0ms;
     --g-stagger-row: 0ms;
@@ -807,7 +805,6 @@
   --g-dur-land: 0ms;
   --g-dur-spring: 0ms;
   --g-dur-hover: 0ms;
-  --g-dur-blink: 0ms;
   --g-stagger: 0ms;
   --g-stagger-letter: 0ms;
   --g-stagger-row: 0ms;

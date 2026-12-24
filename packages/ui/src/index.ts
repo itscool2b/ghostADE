@@ -1,9 +1,8 @@
 /**
- * @ghost/ui: the Aura design system shared by the desktop app and onghost.dev.
- *
- * Consumed as TypeScript source (no build step). Import the stylesheets once at the app root:
- *   import "@ghost/ui/fonts.css";
- *   import "@ghost/ui/tokens.css";
+ * What Ghost's design system had before its present look (@ghost/ui/graphite), of which the app still
+ * uses the agents' names and colors, whether motion is welcome, and the springs. The orb, the field
+ * and the glass are the first look's, drawn in the Design Lab and in the app's stress test alone;
+ * their stylesheets are @ghost/ui/fonts.css and @ghost/ui/tokens.css.
  */
 
 export {

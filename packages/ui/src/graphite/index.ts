@@ -1,6 +1,7 @@
 /**
- * Aura's shared foundation retains the Graphite import path for compatibility. Production
- * styling follows docs/design/visual-language.md. Import the stylesheet once at the app root:
+ * Ghost's design system: the ghost, the marks, the shared parts and the plain functions behind them.
+ * How they are used is docs/design/visual-language.md. "Graphite" is the name the look was first
+ * built under. Import the stylesheet once at the app root:
  *   import "@ghost/ui/graphite.css"; // or graphite-tokens.css for the variables alone
  */
 
@@ -94,4 +95,3 @@ export {
   type GraphiteColor,
   relativeLuminance,
 } from "./tokens";
-export { Wing, type WingProps } from "./Wing";

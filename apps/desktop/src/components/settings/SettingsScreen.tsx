@@ -199,7 +199,7 @@ export function SettingsScreen({
   readonly info: AppInfo;
   readonly onBack: () => void;
   readonly onSetup: () => void;
-  /** Takes the tour: back to the chats, where the wing flies it. */
+  /** Takes the tour: back to the chats, where the ghost flies it. */
   readonly onTour?: () => void;
   readonly onDiagnostics: () => void;
   readonly setup?: SetupApi;
