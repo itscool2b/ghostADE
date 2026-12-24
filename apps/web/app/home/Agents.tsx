@@ -6,20 +6,25 @@ import { AGENT_OPTIONS, AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
 import { Perch, watch } from "./Thread";
 
-/** As people would say them, the ones most of them have first. */
-const ORDER: readonly AgentBrandId[] = [
-  "claude-code",
-  "codex",
-  "cursor",
-  "grok",
-  "opencode",
-  "antigravity",
-  "pi",
-  "oh-my-pi",
-  "hermes",
-  "generic",
+/** As people would say them, the ones most of them have first, and what is seen in each one's window. */
+const SHOWN: readonly (readonly [AgentBrandId, string])[] = [
+  [
+    "claude-code",
+    "Claude Code says how it made a waveform faster, with the code and the file it changed.",
+  ],
+  ["codex", "Codex has a plan of four steps, to accept or to change."],
+  ["cursor", "Cursor has edited a file. The new lines stand under the old ones."],
+  ["grok", "Grok Build has fixed fifteen links and asks before it runs a command."],
+  ["opencode", "OpenCode has built a page. Its server runs in the terminal under the chat."],
+  ["antigravity", "Antigravity explains what an import does with a diagram."],
+  ["pi", "Pi is writing the release notes, and two more messages wait in line for it."],
+  ["oh-my-pi", "oh-my-pi asks which key should play and pause, with two answers to choose from."],
+  ["hermes", "Hermes has read a week of feedback and sums it up in a table."],
+  ["generic", "The menu that hands a chat from one agent to another, with all that are installed."],
 ];
-const NAMES = ORDER.flatMap((id) => AGENT_OPTIONS.filter((option) => option.id === id));
+const NAMES = SHOWN.flatMap(([id, shown]) =>
+  AGENT_OPTIONS.filter((option) => option.id === id).map((option) => ({ ...option, shown })),
+);
 
 /** A name as the statement says it: the word its mark stands with, and the rest. */
 function said(agent: AgentBrandId, name: string): [string, string] {
@@ -236,18 +241,14 @@ export function Agents() {
       </div>
       <div className="reel" ref={room} data-reveal="reel">
         <div className="reel-row" ref={row}>
-          {NAMES.map(({ id, label }) => (
+          {NAMES.map(({ id, shown }) => (
             <label className="reel-window" key={id} htmlFor={`pick-${id}`}>
               <img
                 src={pictureOf(id, 1350)}
                 srcSet={`${pictureOf(id, 1350)} 1350w, ${pictureOf(id, 1800)} 1800w`}
                 sizes="min(900px, 84vw, 78.7vh)"
                 {...WINDOW}
-                alt={
-                  id === "generic"
-                    ? "Settings lists the agents on this computer, those installed first."
-                    : `A chat with ${label} in Ghost, in ${label}’s own theme.`
-                }
+                alt={shown}
                 loading="lazy"
                 decoding="sync"
                 draggable={false}

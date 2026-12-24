@@ -126,6 +126,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/filmPreview").then(({ mountFilmPreview }) =>
           mountFilmPreview(container),
         );
+      else if (mode === "agent-windows")
+        void import("./dev/agentWindowsPreview").then(({ mountAgentWindowsPreview }) =>
+          mountAgentWindowsPreview(container),
+        );
       else if (mode === "scenes")
         void import("./dev/scenesPreview").then(({ mountScenesPreview }) =>
           mountScenesPreview(container),

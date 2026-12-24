@@ -3,9 +3,11 @@
  *
  * - film: the film on the home page, public/product/film and app/film.json (film.mjs).
  * - agents: the app at work with each agent, in that agent's own theme and always in light
- *   (home/Agents.tsx), public/product/agents. Each shows something else: a finished chat, a plan,
- *   a question, the terminal. For any agent that speaks ACP it is Ghost's own theme and Settings'
- *   list of agents. Each is taken at the two widths the page picks from.
+ *   (home/Agents.tsx), public/product/agents. All are chats of one workspace
+ *   (apps/desktop/src/dev/agentWindowsPreview.tsx) and each shows something else: a finished answer,
+ *   a plan, an edit, a permission, the terminal, a diagram, waiting messages, a question, a table.
+ *   For any agent that speaks ACP it is Ghost's own theme and the menu that hands a chat from one
+ *   agent to another. Each is taken at the two widths the page picks from.
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
  *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
  *   page's opening in miniature: the lockup, the statement with its ghost, and under them the
@@ -35,7 +37,6 @@ import {
   open,
   photographer,
   preview,
-  rename,
   rest,
   root,
   sitting,
@@ -59,20 +60,20 @@ const WINDOW = { width: 900, height: 640 };
 const SHARP = [1.5, 2];
 
 /**
- * An agent (home/Sprite.tsx names the ids), its theme, the preview that connects a chat to it, and
- * what is done there before the picture.
+ * An agent (home/Sprite.tsx names the ids), its theme, whose chat it is in the workspace they share
+ * (apps/desktop/src/dev/agentWindowsPreview.tsx), and what is done there before the picture.
  */
 const AGENTS = [
-  ["claude-code", "claude", "settled&connection=claude"],
-  ["codex", "codex", "plan&connection=codex"],
-  ["cursor", "cursor", "rich-answer&connection=cursor", diagram],
-  ["grok", "grok", "permission&connection=grok-stream"],
-  ["opencode", "opencode", "terminal-panel&agent=1&tabs=0&height=220&connection=opencode", dev],
-  ["antigravity", "antigravity", "tasks&connection=agy-stream"],
-  ["pi", "pi", "tool-details&connection=pi", compacted],
-  ["oh-my-pi", "oh_my_pi", "queue-working&connection=omp"],
-  ["hermes", "hermes", "settled&connection=hermes"],
-  ["generic", "aura", "settings&page=agents"],
+  ["claude-code", "claude", "claude"],
+  ["codex", "codex", "codex"],
+  ["cursor", "cursor", "cursor", edited],
+  ["grok", "grok", "grok"],
+  ["opencode", "opencode", "opencode", serving],
+  ["antigravity", "antigravity", "antigravity"],
+  ["pi", "pi", "pi"],
+  ["oh-my-pi", "oh_my_pi", "omp"],
+  ["hermes", "hermes", "hermes"],
+  ["generic", "aura", "any", offered],
 ];
 
 const { url, stop } =
@@ -98,13 +99,13 @@ async function agents() {
   const todo = [...AGENTS];
   const take = async () => {
     for (let next = todo.shift(); next; next = todo.shift()) {
-      const [agent, palette, query, stage] = next;
+      const [agent, palette, chat, stage] = next;
       const page = await sitting(browser, WINDOW, "light");
-      await open(page, `${url}/?preview=${query}&theme=light&palette=${palette}`, {
-        composer: agent !== "generic",
-      });
+      await open(
+        page,
+        `${url}/?preview=agent-windows&agent=${chat}&theme=light&palette=${palette}`,
+      );
       await stage?.(page);
-      await rename(page);
       await rest(page);
       // Ghost's own theme is the base palette, which the root leaves unnamed.
       const worn = palette === "aura" ? ":not([data-palette])" : `[data-palette="${palette}"]`;
@@ -121,28 +122,24 @@ async function agents() {
   await Promise.all([take(), take(), take(), take()]);
 }
 
-/** The terminal under the chat, on the development server the agent started. */
-async function dev(page) {
+/** The edit opened, so its lines are seen. */
+async function edited(page) {
+  await page.getByTestId("tool-group").filter({ hasText: "src/export.ts" }).click();
+  await page.locator(".chat-diff").waitFor();
+  await page.waitForTimeout(700);
+}
+/** The server's terminal under the chat, low enough for all that was said above it. */
+async function serving(page) {
   await page.locator(".terminal-panel-tab", { hasText: "pnpm dev" }).first().click();
-  // Up a little from the end, where the code's own heading comes out whole from under the question.
-  await scrollTo(page, 28);
+  const edge = page.locator(".terminal-panel-resizer");
+  for (let step = 0; step < 3; step++) await edge.press("ArrowDown");
+  await page.waitForTimeout(700);
 }
-/** The answer's code and its sum, with the diagram under them. */
-async function diagram(page) {
-  await scrollTo(page, 262);
-}
-/** The fixture's line about the context names Claude Code, whichever agent it stands for. */
-async function compacted(page) {
-  await page.getByText("compacted the conversation").evaluate((line) => {
-    line.textContent = line.textContent?.replace("Claude Code", "Pi") ?? "";
-  });
-}
-/** The transcript, this far up from its end. */
-async function scrollTo(page, up) {
-  await page.getByTestId("transcript").evaluate((transcript, left) => {
-    transcript.scrollTop = transcript.scrollHeight - transcript.clientHeight - left;
-  }, up);
-  await page.waitForTimeout(600);
+/** The menu of the agents this chat can go on with. */
+async function offered(page) {
+  await page.getByTestId("agent-pill").click();
+  await page.getByTestId("agent-pill-choice").first().waitFor();
+  await page.waitForTimeout(700);
 }
 
 /**
