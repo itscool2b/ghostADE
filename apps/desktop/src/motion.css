@@ -115,11 +115,25 @@
 /*
  * The window turns to another look from where the hand is (lib/turn.ts): pictures of the old look
  * and the new one lie over each other whole, and the script cuts the one on top to a circle. A press
- * goes to the page itself meanwhile, and the ghost stays in the picture instead of flying.
+ * meanwhile ends the turn and goes on to the page, and the ghost stays in the picture instead of
+ * flying.
  */
 :root[data-turn]::view-transition {
   background: var(--turn-ground, transparent);
   pointer-events: none;
+}
+
+/*
+ * A dark page on glass gives way to a light one: the page itself stays clear until the turn is over,
+ * so the glass, and then the ground that takes its place, stays behind what is left of the dark
+ * picture. The light picture brings its own ground along.
+ */
+:root[data-turn-glass] body {
+  background: transparent;
+}
+
+:root[data-turn-glass]::view-transition-new(root) {
+  background: var(--ui-window-tint);
 }
 
 :root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-old(root),

@@ -1,5 +1,11 @@
 import { THEME_IDS } from "@ghost/ui/graphite";
-import type { AppearancePreference, TextSizePreference, ThemePreference } from "../bindings";
+import {
+  type AppearancePreference,
+  commands,
+  type TextSizePreference,
+  type ThemePreference,
+} from "../bindings";
+import { afterPaint } from "./ready";
 import { turn } from "./turn";
 
 export type ResolvedAppearance = "light" | "dark";
@@ -81,12 +87,16 @@ export function resolveAppearance(
 
 type Media = Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">;
 
-/** The OS subscription stays live, but an explicit preference never follows OS changes. */
+/**
+ * The OS subscription stays live, but an explicit preference never follows OS changes. `follow` shows
+ * a change that comes from there, by calling `change`.
+ */
 export function createAppearanceController(
   media: Media,
   initial: AppearancePreference,
   apply: (resolved: ResolvedAppearance) => void,
   persist: (preference: AppearancePreference) => void = () => {},
+  follow: (resolved: ResolvedAppearance, change: () => void) => void = (_, change) => change(),
 ) {
   let preference = initial;
   let resolved = resolveAppearance(preference, media.matches);
@@ -99,7 +109,11 @@ export function createAppearanceController(
     apply(resolved);
     for (const listener of listeners) listener();
   };
-  media.addEventListener("change", update);
+  const heard = () => {
+    const next = resolveAppearance(preference, media.matches);
+    if (next !== resolved) follow(next, update);
+  };
+  media.addEventListener("change", heard);
   return {
     preference: () => preference,
     resolved: () => resolved,
@@ -115,7 +129,7 @@ export function createAppearanceController(
       };
     },
     dispose: () => {
-      media.removeEventListener("change", update);
+      media.removeEventListener("change", heard);
       listeners.clear();
     },
   };
@@ -175,6 +189,9 @@ export function initializeAppearance(): void {
         /* Keep the in-memory choice. */
       }
     },
+    // What System means is known only once the window follows it, which is after the press: the
+    // window turns here then. A change nobody has just asked for simply happens (turn.ts).
+    (resolved, change) => void turn({ appearance: resolved, theme }, change, true),
   );
 }
 
@@ -195,8 +212,18 @@ export function setAppearancePreference(preference: AppearancePreference): void 
 }
 
 /**
+ * Tells the window once the page covers it. It waits for that before it turns light behind the page
+ * and round it (Rust's `appearance::choose`), and follows by itself soon after if it never hears.
+ */
+const letWindowFollow = (covers: Promise<void>) =>
+  covers
+    .then(() => afterPaint())
+    .then(() => commands.lookSettled())
+    .catch(() => undefined);
+
+/**
  * Paints an appearance and a theme together: the window turns to them from the press, and this
- * settles once it has (turn.ts).
+ * settles once they cover it (turn.ts).
  */
 export function setLook(appearance: AppearancePreference, next: ThemePreference): Promise<void> {
   initializeAppearance();
@@ -204,8 +231,12 @@ export function setLook(appearance: AppearancePreference, next: ThemePreference)
     setAppearancePreference(appearance);
     setThemePreference(next);
   };
+  const look = { appearance: resolve(appearance), theme: next };
   // What System means is known only once the window follows it, so there the window goes first.
-  return turn({ appearance: resolve(appearance), theme: next }, change, appearance === "system");
+  const turned = turn(look, change, appearance === "system");
+  // Said as soon as the page covers it: a choice is painted before it is saved.
+  if (look.appearance === "light") void letWindowFollow(turned);
+  return turned;
 }
 
 /**

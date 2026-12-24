@@ -97,6 +97,31 @@ describe("appearance preferences", () => {
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
 
+  it("tells the window of a look that is light, System's too, and never of a dark one", async () => {
+    vi.resetModules();
+    const os = system(false);
+    const invoke = vi.fn(async (_command: string) => null);
+    vi.stubGlobal("requestAnimationFrame", (paint: () => void) => setTimeout(paint, 0));
+    vi.stubGlobal("window", {
+      location: { search: "" },
+      matchMedia: () => os.media,
+      __TAURI_INTERNALS__: { invoke },
+    });
+    vi.stubGlobal("document", { documentElement: { dataset: {}, style: {} } });
+    const { setLook } = await import("./appearance");
+    const told = async (...look: Parameters<typeof setLook>) => {
+      invoke.mockClear();
+      await setLook(...look);
+      await new Promise((painted) => setTimeout(painted, 20));
+      return invoke.mock.calls.map(([command]) => command);
+    };
+    expect(await told("light", "aura")).toEqual(["look_settled"]);
+    expect(await told("system", "bone")).toEqual(["look_settled"]);
+    os.change(true);
+    expect(await told("system", "moss")).toEqual([]);
+    expect(await told("dark", "moss")).toEqual([]);
+  });
+
   it("previews a theme from the query or the last one chosen, and keeps a new choice", async () => {
     vi.resetModules();
     vi.stubEnv("DEV", true);
@@ -183,6 +208,31 @@ describe("appearance preferences", () => {
     expect(apply).toHaveBeenLastCalledWith("dark");
     expect(persist.mock.calls).toEqual([["light"], ["system"]]);
     appearance.dispose();
+  });
+
+  it("hands over a change of the system's to be shown, and only that", () => {
+    const os = system(false);
+    const apply = vi.fn();
+    const shown: { to: string; change: () => void }[] = [];
+    const controller = createAppearanceController(
+      os.media,
+      "light",
+      apply,
+      () => {},
+      (to, change) => shown.push({ to, change }),
+    );
+    // An explicit choice applies at once, and a system that says what is shown already says nothing.
+    controller.set("dark");
+    expect(apply.mock.calls).toEqual([["light"], ["dark"]]);
+    os.change(true);
+    controller.set("system");
+    expect(shown).toEqual([]);
+    os.change(false);
+    expect(shown.map(({ to }) => to)).toEqual(["light"]);
+    expect(controller.resolved()).toBe("dark");
+    shown[0]?.change();
+    expect(controller.resolved()).toBe("light");
+    expect(apply).toHaveBeenLastCalledWith("light");
   });
 
   it("notifies live views after the root theme changes and releases listeners", () => {

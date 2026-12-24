@@ -40,14 +40,20 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
   const ends: (() => void)[] = [];
   // A turn that is cut short is over at once.
   const skipTransition = vi.fn(() => ends.shift()?.());
+  const cancel = vi.fn();
   const root = {
     dataset: { theme: "dark", glass } as Record<string, string>,
     style: { setProperty: vi.fn(), removeProperty: vi.fn() },
-    animate: vi.fn(),
+    animate: vi.fn(() => ({ cancel })),
   };
   const said: Record<string, string> = { "--g-dur-ink": ink, "--g-window": "#0b0d12" };
   const style = { getPropertyValue: (name: string) => said[name] ?? "ease-out" };
-  vi.stubGlobal("getComputedStyle", () => style);
+  // Reading a style draws the page as it is then: what the root says at each reading.
+  const drawn: Record<string, string>[] = [];
+  vi.stubGlobal("getComputedStyle", () => {
+    drawn.push({ ...root.dataset });
+    return style;
+  });
   vi.stubGlobal("window", {
     innerWidth: 300,
     innerHeight: 400,
@@ -58,6 +64,8 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     documentElement: root,
     visibilityState: "visible",
     activeElement: null,
+    // What the page shows at a point; while pictures of it move, the root alone (watchPresses).
+    elementFromPoint: vi.fn(() => null),
     startViewTransition: (update: () => void) => {
       const ready = new Promise<void>((resolve) => {
         shots.push(() => {
@@ -76,8 +84,14 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
   return {
     ...module,
     root,
+    drawn,
+    cancel,
     skipTransition,
-    press: () => heard.get("pointerdown")?.({ clientX: 300, clientY: 400 }),
+    /** A press on `target`, or with none on the page's own ground. */
+    press: (target?: object) =>
+      heard.get("pointerdown")?.({ clientX: 300, clientY: 400, target: target ?? {} }),
+    /** The click of that press, let go at the same point. */
+    click: (target: object) => heard.get("click")?.({ clientX: 300, clientY: 400, target }),
     shoot: () => shots.shift()?.(),
     finish: () => ends.shift()?.(),
   };
@@ -129,24 +143,195 @@ describe("the window turning", () => {
     expect(root.dataset.turning).toBeUndefined();
   });
 
-  it("gives a dark page its own ground when the light window is already behind its glass", async () => {
-    const ground = ["--turn-ground", "#0b0d12"];
-    const choose = async (glass: string, to: ReturnType<typeof look>, ahead: boolean) => {
+  it("takes its circle along, which would cut a picture out of the next turn", async () => {
+    const { turn, press, shoot, finish, root, cancel } = await page();
+    press();
+    const turned = turn(look("light"), () => {});
+    shoot();
+    await vi.waitFor(() => expect(root.animate).toHaveBeenCalledTimes(1));
+    expect(cancel).not.toHaveBeenCalled();
+    finish();
+    await turned;
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  // About as dark as a dark page on its glass.
+  const ground = ["--turn-ground", "rgb(from #0b0d12 r g b / 85%)"];
+
+  it("gives a dark page a ground when the light window is already behind its glass", async () => {
+    const choose = async (glass: string, to: ReturnType<typeof look>) => {
       const { turn, press, shoot, finish, root } = await page({ glass });
       press();
-      const turned = turn(to, () => {}, ahead);
+      const turned = turn(to, () => {}, true);
+      const first = [...root.style.setProperty.mock.calls];
       shoot();
       finish();
       await turned;
-      return root.style;
+      return { first, removed: root.style.removeProperty.mock.calls };
     };
-    const system = await choose("mica", look("light"), true);
-    expect(system.setProperty.mock.calls).toEqual([ground]);
-    expect(system.removeProperty).toHaveBeenCalledWith("--turn-ground");
-    // An explicit light look has the window wait, and without glass nothing is behind the page.
-    expect((await choose("mica", look("light"), false)).setProperty).not.toHaveBeenCalled();
-    expect((await choose("none", look("light"), true)).setProperty).not.toHaveBeenCalled();
-    expect((await choose("mica", look("dark", "claude"), true)).setProperty).not.toHaveBeenCalled();
+    const system = await choose("mica", look("light"));
+    expect(system.first).toEqual([ground]);
+    expect(system.removed).toEqual([["--turn-ground"]]);
+    // Without glass nothing is behind the page, and a dark look needs none.
+    expect((await choose("none", look("light"))).first).toEqual([]);
+    expect((await choose("mica", look("dark", "claude"))).first).toEqual([]);
+  });
+
+  it("keeps the glass behind a dark page until the light covers it, then lets the window follow", async () => {
+    const { turn, press, shoot, finish, root, drawn } = await page({ glass: "mica" });
+    vi.useFakeTimers();
+    try {
+      press();
+      let mayFollow = false;
+      void turn(look("light"), () => {}).then(() => {
+        mayFollow = true;
+      });
+      // The old picture is still to be taken, with the page's own ground in it.
+      expect(root.dataset.turnGlass).toBeUndefined();
+      shoot();
+      expect(root.dataset.turnGlass).toBe("");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(root.dataset.turnGlass).toBe("");
+      expect(root.style.setProperty).not.toHaveBeenCalled();
+      expect(mayFollow).toBe(false);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(root.style.setProperty.mock.calls).toEqual([ground]);
+      expect(mayFollow).toBe(true);
+      // The light picture keeps the ground it brought until the turn is over: the page's own would
+      // ease in under it, and the window show through meanwhile.
+      expect(root.dataset.turnGlass).toBe("");
+      expect(root.dataset.turn).toBe("grow");
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(root.style.removeProperty).toHaveBeenCalledWith("--turn-ground");
+      // Then the page has its ground at once, drawn while nothing eases.
+      expect(drawn.at(-1)).toEqual({ theme: "dark", glass: "mica", turning: "" });
+      expect(root.dataset).toEqual({ theme: "dark", glass: "mica" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets the window follow one light theme to another as it comes to the window's edge", async () => {
+    const { turn, press, shoot, root } = await page({ glass: "mica" });
+    root.dataset.theme = "light";
+    vi.useFakeTimers();
+    try {
+      press();
+      let mayFollow = false;
+      void turn(look("light", "claude"), () => {}).then(() => {
+        mayFollow = true;
+      });
+      shoot();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mayFollow).toBe(false);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(mayFollow).toBe(true);
+      // Both lie on a ground of their own.
+      expect(root.dataset.turnGlass).toBeUndefined();
+      expect(root.style.setProperty).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves nothing of a turn that a second choice cuts short", async () => {
+    const { turn, press, shoot, root } = await page({ glass: "mica" });
+    vi.useFakeTimers();
+    try {
+      press();
+      void turn(look("light"), () => {
+        root.dataset.theme = "light";
+      });
+      shoot();
+      await vi.advanceTimersByTimeAsync(100);
+      void turn(look("dark"), () => {
+        root.dataset.theme = "dark";
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(root.dataset).toEqual({ theme: "dark", glass: "mica" });
+      expect(root.style.setProperty).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A control of the page, inside `parent`: what it is asked and what it is sent. */
+  const control = (parent: object | null = null) => {
+    const self = {
+      parentElement: parent,
+      inside: new Set<object | null>(),
+      contains: (other: object | null) => other === self || self.inside.has(other),
+      focus: vi.fn(),
+      closest: vi.fn(() => self),
+      dispatchEvent: vi.fn(),
+    };
+    return self;
+  };
+
+  /** Turning to light, with `under` where the hand is; what the press ends has a click of its own. */
+  async function pressed(under: ReturnType<typeof control>, up = under) {
+    class Click {
+      constructor(
+        readonly type: string,
+        readonly from: object,
+      ) {}
+    }
+    vi.stubGlobal("MouseEvent", Click);
+    const turning = await page();
+    turning.press();
+    void turning.turn(look("light"), () => {});
+    turning.shoot();
+    const at = vi.mocked(document.elementFromPoint);
+    at.mockReturnValue(under as unknown as Element);
+    // The webview shows pictures of the page, and the press meets the root.
+    turning.press(turning.root);
+    expect(turning.skipTransition).toHaveBeenCalledTimes(1);
+    at.mockReturnValue(up as unknown as Element);
+    turning.click(turning.root);
+    return turning;
+  }
+
+  it("passes a press on the moving pictures to what lies under them, once", async () => {
+    const button = control();
+    const { root, click } = await pressed(button);
+    expect(button.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(button.dispatchEvent).toHaveBeenCalledTimes(1);
+    expect(button.dispatchEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "click", from: expect.objectContaining({ clientX: 300 }) }),
+    );
+    // Another click on the root is not this press's.
+    click(root);
+    expect(button.dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a press let go elsewhere to what holds both, as any click", async () => {
+    const list = control();
+    const [first, second] = [control(list), control(list)];
+    list.inside.add(first).add(second);
+    await pressed(first, second);
+    expect(first.dispatchEvent).not.toHaveBeenCalled();
+    expect(second.dispatchEvent).not.toHaveBeenCalled();
+    expect(list.dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a press alone that met the page itself, or that no turn was in the way of", async () => {
+    const { turn, press, shoot, click, root, skipTransition } = await page();
+    press();
+    void turn(look("light"), () => {});
+    shoot();
+    const button = control();
+    vi.mocked(document.elementFromPoint).mockReturnValue(button as unknown as Element);
+    press(button);
+    click(button);
+    expect(skipTransition).not.toHaveBeenCalled();
+    expect(button.dispatchEvent).not.toHaveBeenCalled();
+    const still = await page();
+    vi.mocked(document.elementFromPoint).mockReturnValue(button as unknown as Element);
+    still.press(still.root);
+    still.click(still.root);
+    expect(button.dispatchEvent).not.toHaveBeenCalled();
+    expect(root).not.toBe(still.root);
   });
 
   it("uncovers the last look asked for before the page changed", async () => {
@@ -173,7 +358,7 @@ describe("the window turning", () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
-  it("says when the window shows the look: at once, or as the turn to it ends", async () => {
+  it("says when the look covers the window: at once, or as the turn to it ends", async () => {
     const { turn, press, shoot, finish, root } = await page();
     expect(await settled(turn(look("light"), () => {}))).toBe(true);
     press();

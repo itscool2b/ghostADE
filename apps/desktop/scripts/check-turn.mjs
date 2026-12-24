@@ -1,0 +1,145 @@
+/**
+ * Browser fixture evidence that no press is lost while the window turns to another look, or while the
+ * ghost flies from the start screen into New chat (lib/turn.ts). The webview shows pictures of the page
+ * then, and a press meets the root instead of the control under it. It ends the pictures and does what
+ * it was meant to: a second look or theme chosen in a hurry is chosen, with the keyboard where any
+ * press leaves it, and a press during the flight opens what it was made on. Nothing of the first turn
+ * is left.
+ *
+ * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
+ * on a slow machine too. An engine without view transitions changes at once and passes the same way.
+ * Usage: node scripts/check-turn.mjs [--server URL] [--engines chromium,webkit]
+ */
+import assert from "node:assert/strict";
+import { parseArgs } from "node:util";
+import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
+
+const { values } = parseArgs({
+  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+});
+const url = values.server ?? process.env.CHECK_URL ?? "http://localhost:1448";
+
+/** How long the turn and the flight take from now on. */
+const lasting = (page, time) =>
+  page.evaluate((said) => {
+    for (const name of ["--g-dur-ink", "--g-dur-flight"])
+      document.documentElement.style.setProperty(name, said);
+  }, time);
+
+/** A press as a hand makes it: on the place, whatever is met there. */
+async function press(page, control) {
+  await control.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await control.boundingBox();
+  await page.mouse.click(x + width / 2, y + height / 2);
+}
+
+/** Waits until the page is only a picture of itself, where the engine makes any. */
+const pictured = (page) =>
+  page.waitForFunction(
+    () =>
+      typeof document.startViewTransition !== "function" ||
+      document
+        .getAnimations()
+        .some(
+          ({ effect, playState }) =>
+            playState === "running" && effect?.pseudoElement?.startsWith("::view-transition"),
+        ),
+  );
+
+/** Whether a press at the middle of the window meets nothing but the root. */
+const covered = (page) =>
+  page.evaluate(
+    () =>
+      typeof document.startViewTransition !== "function" ||
+      document.elementFromPoint(innerWidth / 2, innerHeight / 2) === document.documentElement,
+  );
+
+async function inspect(engine, launcher) {
+  const browser = await launcher.launch();
+  const errors = [];
+  const open = async (query) => {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 900 },
+      colorScheme: "light",
+    });
+    patience(page, 12000);
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${url}/?${query}`);
+    return page;
+  };
+  try {
+    const page = await open("preview=settings&page=appearance");
+    const mode = (name) => page.getByTestId(`appearance-${name}`);
+    const theme = (id) => page.getByTestId(`theme-${id}`);
+    await mode("dark").waitFor();
+    const holdsKeys = (choice) =>
+      choice.locator("input").evaluate((input) => input === document.activeElement);
+    // An ordinary press first. WebKit gives the keyboard to no radio that is pressed.
+    await lasting(page, "0ms");
+    await press(page, mode("light"));
+    const usual = await holdsKeys(mode("light"));
+    /** Chooses one look, and another while the window still turns to it. */
+    const hurry = async (first, second, there) => {
+      await lasting(page, "20s");
+      await press(page, first);
+      await pictured(page);
+      assert.ok(await covered(page), `${engine}: the check has the page behind its pictures`);
+      await lasting(page, "20ms");
+      await press(page, second);
+      await page.waitForFunction(there);
+      assert.equal(await holdsKeys(second), usual, `${engine}: the keyboard after the press`);
+      await page.waitForFunction(() => {
+        const { turn, turning, turnGlass } = document.documentElement.dataset;
+        return turn === undefined && turning === undefined && turnGlass === undefined;
+      });
+      assert.ok(!(await covered(page)), `${engine}: the page answers again`);
+    };
+    await hurry(mode("dark"), mode("light"), () => {
+      const root = document.documentElement;
+      const chosen = document.querySelector('[data-testid="appearance-light"] input').checked;
+      return root.dataset.theme === "light" && chosen;
+    });
+    await hurry(mode("dark"), theme("moss"), () => {
+      const root = document.documentElement;
+      const chosen = document.querySelector('[data-testid="theme-moss"] input').checked;
+      return root.dataset.theme === "dark" && root.dataset.palette === "moss" && chosen;
+    });
+    await hurry(theme("claude"), theme("bone"), () => {
+      const root = document.documentElement;
+      const chosen = document.querySelector('[data-testid="theme-bone"] input').checked;
+      return root.dataset.palette === "bone" && chosen;
+    });
+    await page.close();
+
+    // The ghost on its way from the start screen: the rest of the window is not waiting for it.
+    const start = await open("preview=launch");
+    const ghost = start.locator(".launch-art");
+    await ghost.waitFor();
+    await lasting(start, "20s");
+    await press(start, start.getByRole("button", { name: "New chat", exact: true }).first());
+    await pictured(start);
+    const search = start.getByRole("button", { name: "Search", exact: true });
+    await press(start, search);
+    await start.waitForFunction(() =>
+      document.querySelector(
+        "dialog[open], [role=dialog], [aria-label=Search][aria-expanded=true]",
+      ),
+    );
+    assert.equal(await start.locator("html").getAttribute("data-ghost-flight"), null);
+    await start.close();
+
+    assert.deepEqual(errors, [], `${engine}: no page error`);
+    console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
+  } finally {
+    await browser.close();
+  }
+}
+
+const launchers = { chromium, webkit };
+await Promise.all(
+  values.engines.split(",").map((engine) => {
+    if (!launchers[engine]) throw new Error(`Unknown engine: ${engine}`);
+    return inspect(engine, launchers[engine]);
+  }),
+);

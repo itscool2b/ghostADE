@@ -239,8 +239,8 @@ export const commands = {
 	setupSnapshot: () => typedError<SetupSnapshot, AppError>(__TAURI_INVOKE("setup_snapshot")),
 	setupApply: (revision: number, action: SetupAction) => typedError<SetupSnapshot, AppError>(__TAURI_INVOKE("setup_apply", { revision, action })),
 	/**
-	 *  The page has finished turning to the look a `setup_apply` gave it. On glass the window waits for
-	 *  this before it turns light under the page (`appearance::choose`).
+	 *  The page covers the window with the light look it was given. The window waits for this before it
+	 *  turns light behind the page and round it (`appearance::choose`).
 	 */
 	lookSettled: () => __TAURI_INVOKE<void>("look_settled"),
 	/**

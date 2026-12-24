@@ -37,20 +37,63 @@ export const turnReach = (at: Point, width: number, height: number): number =>
 /** Long enough for a save to answer; after this the change is not what the hand has just done. */
 const FRESH = 1500;
 
+/**
+ * The part of a turn after which a look that grows covers all but the window's last corner, its whole
+ * top edge with it. The window follows then, so its title bar turns as the page comes to it.
+ */
+const COVERED = 0.6;
+
 let press: { readonly at: number; readonly point: Point | null } | null = null;
+/** What a press came down on while pictures of the page moved over it. */
+let under: Element | null = null;
 /** What the turn on its way will do once the webview has its picture of the old look. */
 let waiting: (() => void) | null = null;
 let running: ViewTransition | null = null;
-/** Settles once the window shows the last look it was given: at once, or as its turn ends. */
+/** Settles once the page covers the window with the last look it was given: at once, or in its turn. */
 let shown: Promise<void> = Promise.resolve();
 
-/** Remembers the last press: where the pointer came down, or that it was a key. */
+/** What takes the keyboard when it is pressed. */
+const TAKES_FOCUS =
+  "a[href], button, input, select, summary, textarea, [contenteditable], [tabindex]";
+
+/** The click of a press that came down on `down`: for it, or for what holds it and where it ended. */
+function passOn(click: MouseEvent, down: Element): void {
+  const up = document.elementFromPoint(click.clientX, click.clientY);
+  let meant: Element | null = down;
+  while (meant && !meant.contains(up)) meant = meant.parentElement;
+  if (!meant || meant === document.documentElement) return;
+  meant.closest<HTMLElement>(TAKES_FOCUS)?.focus({ preventScroll: true });
+  meant.dispatchEvent(new MouseEvent("click", click));
+}
+
+/**
+ * Remembers the last press: where the pointer came down, or that it was a key.
+ *
+ * While pictures of the page move, in a turn or in the ghost's flight to New chat, the webview has a
+ * press meet the root and nothing on it, whatever `pointer-events` says. Such a press ends them, and
+ * its click goes on to what lay under it, so a second choice made in a hurry is never lost.
+ */
 export function watchPresses(page: Window = window): void {
   const listen = { capture: true, passive: true };
   page.addEventListener(
     "pointerdown",
-    ({ clientX: x, clientY: y }) => {
+    ({ clientX: x, clientY: y, target }) => {
       press = { at: performance.now(), point: { x, y } };
+      under = null;
+      if (target !== document.documentElement) return;
+      const moving = document.activeViewTransition ?? running;
+      if (!moving) return;
+      moving.skipTransition();
+      under = document.elementFromPoint(x, y);
+    },
+    listen,
+  );
+  page.addEventListener(
+    "click",
+    (event) => {
+      const down = under;
+      under = null;
+      if (down && event.target === document.documentElement) passOn(event, down);
     },
     listen,
   );
@@ -77,8 +120,8 @@ const milliseconds = (value: string) =>
 
 /**
  * Paints a look by calling `change`, turning the window to it where that is welcome. Settles once
- * the window shows it whole; painting the same look again settles with the turn that is on its way.
- * `ahead` says that the window behind the page has followed the choice already.
+ * the window behind the page may follow, for the look covers it; painting the same look again settles
+ * with the turn that is on its way. `ahead` says that the window has followed the choice already.
  */
 export function turn(to: Look, change: () => void, ahead = false): Promise<void> {
   // The last look asked for before the page changes is the one this turn uncovers.
@@ -106,21 +149,26 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
   const easing = style.getPropertyValue("--g-ease").trim();
   waiting = change;
   root.dataset.turn = kind;
-  // Light is behind a dark page on glass by now: the picture of the old look keeps a ground of its own.
-  if (ahead && kind === "grow" && appearance === "dark" && glass !== "none")
-    root.style.setProperty("--turn-ground", style.getPropertyValue("--g-window"));
+  // The picture of a dark page is clear where the glass was. The glass stays behind it for as long as
+  // the window does; once light is there instead, the picture gets a ground about as dark (motion.css).
+  const leaves = kind === "grow" && appearance === "dark" && glass !== "none";
+  const night = style.getPropertyValue("--g-window").trim();
+  const ground = () => root.style.setProperty("--turn-ground", `rgb(from ${night} r g b / 85%)`);
+  if (leaves && ahead) ground();
   const transition = start.call(document, () => {
     const last = waiting;
     waiting = null;
     // Nothing fades to the new look on its own while the window turns to it (motion.css).
     root.dataset.turning = "";
+    if (leaves && !ahead) root.dataset.turnGlass = "";
     last?.();
   });
   running = transition;
   const settled = () => {
     delete root.dataset.turning;
   };
-  transition.ready.then(() => {
+  let circle: Animation | undefined;
+  const covered = transition.ready.then(async () => {
     settled();
     if (kind === "fade") return;
     const at = `at ${from.x}px ${from.y}px`;
@@ -128,7 +176,7 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
       `circle(0px ${at})`,
       `circle(${turnReach(from, window.innerWidth, window.innerHeight)}px ${at})`,
     ];
-    root.animate(
+    circle = root.animate(
       { clipPath: kind === "grow" ? circles : circles.reverse() },
       {
         duration,
@@ -137,12 +185,24 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
         pseudoElement: `::view-transition-${kind === "grow" ? "new" : "old"}(root)`,
       },
     );
+    if (kind !== "grow") return;
+    await new Promise((later) => setTimeout(later, duration * COVERED));
+    if (leaves && running === transition) ground();
   }, settled);
   const over = () => {
+    // Its last frame would hold for the next turn's pictures as well, and cut one of them away.
+    circle?.cancel();
     running = null;
     delete root.dataset.turn;
     root.style.removeProperty("--turn-ground");
+    if (root.dataset.turnGlass === undefined) return;
+    // The page takes its own ground back at once: while it faded in, the window would show through.
+    root.dataset.turning = "";
+    delete root.dataset.turnGlass;
+    void getComputedStyle(document.body).backgroundColor;
+    delete root.dataset.turning;
   };
-  shown = transition.finished.then(over, over);
+  const done = transition.finished.then(over, over);
+  shown = kind === "grow" ? Promise.race([covered, done]) : done;
   return shown;
 }

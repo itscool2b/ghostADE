@@ -1,32 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SetupAction } from "../bindings";
 
-const { invoke, turned } = vi.hoisted(() => ({
+const { invoke, turns } = vi.hoisted(() => ({
   invoke: vi.fn(async (_command: string, _args?: object): Promise<unknown> => null),
-  turned: { over: () => {} },
+  /** What says that a look covers the window, for each one painted, in their order. */
+  turns: [] as (() => void)[],
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
-vi.mock("./appearance", () => ({
-  applySetupAppearance: () =>
-    new Promise<void>((over) => {
-      turned.over = over;
-    }),
+vi.mock("./turn", () => ({
+  turn: (_to: object, change: () => void) => {
+    change();
+    return new Promise<void>((covers) => {
+      turns.push(covers);
+    });
+  },
 }));
 // Two frames, or the timer that stands in for them, in one tick.
 vi.mock("./ready", () => ({ afterPaint: () => Promise.resolve() }));
 
+import { setLook } from "./appearance";
 import { type SetupApi, saveChange, setupApi } from "./setup";
 
-const answers = (settled: () => Promise<unknown>) =>
-  invoke.mockImplementation(async (command: string) => {
-    if (command === "look_settled") return settled();
-    return { preferences: { revision: 1, general: {} } };
-  });
+const saved = (appearance: string) => ({
+  preferences: { revision: 1, appearance, theme: "aura", general: {} },
+});
 const told = () => invoke.mock.calls.filter(([command]) => command === "look_settled").length;
 const due = () => new Promise((later) => setTimeout(later, 0));
 
 beforeEach(() => {
-  answers(async () => null);
+  turns.length = 0;
+  invoke.mockImplementation(async (command) =>
+    command === "look_settled" ? null : saved("light"),
+  );
 });
 afterEach(() => {
   invoke.mockReset();
@@ -73,35 +78,50 @@ describe("saving one change", () => {
 });
 
 describe("the window following its page", () => {
-  const look: readonly SetupAction[] = [
-    { type: "appearance", value: "light" },
-    { type: "theme", value: "aura" },
-  ];
+  const light: SetupAction = { type: "appearance", value: "light" };
 
-  it.each(look)("hears of a chosen $type once the page shows it whole", async (action) => {
-    await setupApi.apply(1, action);
+  it("hears once the page covers it in light, whether or not the disk has the choice", async () => {
+    let written = () => {};
+    invoke.mockImplementation(async (command) => {
+      if (command !== "setup_apply") return null;
+      await new Promise<void>((disk) => {
+        written = disk;
+      });
+      return saved("light");
+    });
+    // Settings and setup paint a choice, then save it.
+    void setLook("light", "aura");
+    const save = setupApi.apply(1, light);
     await due();
     expect(told()).toBe(0);
-    turned.over();
+    turns[0]?.();
     await due();
     expect(told()).toBe(1);
+    // And again with the answer, should the window have started to wait only after the first.
+    written();
+    await save;
+    turns[1]?.();
+    await due();
+    expect(told()).toBe(2);
   });
 
-  it("hears of nothing else, not even of the look a profile opens in", async () => {
-    await setupApi.snapshot();
-    turned.over();
-    await setupApi.apply(1, { type: "text_size", value: "compact" });
-    turned.over();
+  it("is not told of a dark look, where it goes first", async () => {
+    invoke.mockImplementation(async () => saved("dark"));
+    void setLook("dark", "aura");
+    await setupApi.apply(1, { type: "appearance", value: "dark" });
+    for (const covers of turns) covers();
     await due();
+    expect(turns).toHaveLength(2);
     expect(told()).toBe(0);
   });
 
   it("costs the choice nothing when it cannot be told", async () => {
-    answers(async () => {
-      throw new Error("no such command");
+    invoke.mockImplementation(async (command) => {
+      if (command === "look_settled") throw new Error("no such command");
+      return saved("light");
     });
-    await setupApi.apply(1, { type: "appearance", value: "light" });
-    turned.over();
+    await setupApi.apply(1, light);
+    turns[0]?.();
     await due();
     expect(told()).toBe(1);
   });

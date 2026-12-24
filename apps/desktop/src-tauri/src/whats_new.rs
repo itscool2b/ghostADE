@@ -79,9 +79,11 @@ fn write(dir: &Path, seen: &WhatsNewSeen) -> std::io::Result<()> {
 }
 
 /// The version running now and what the window recorded last.
+// Async, for it reads the preferences: a save holds them until the disk has them, and the window's
+// own thread must not wait for that.
 #[tauri::command]
 #[specta::specta]
-pub fn whats_new_status(
+pub async fn whats_new_status(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<WhatsNewStatus, AppError> {
