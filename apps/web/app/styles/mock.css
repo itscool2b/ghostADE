@@ -1,0 +1,447 @@
+/*
+ * The app, drawn on the page at the desktop's own measures in Ghost light (home/AppWindow.tsx).
+ * Everything it will hold has its place from the start, so nothing moves the rest as it comes: a
+ * part fades up into its own room. The sidebar has no ground of its own and takes the sky's colour.
+ */
+.glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.app-stage {
+  position: relative;
+}
+.app {
+  --edge: 7px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  box-sizing: border-box;
+  height: 700px;
+  padding: var(--edge);
+  border-radius: 20px;
+  background: rgb(var(--s-page-k) / 0.62);
+  color: var(--m-ink);
+  font-family: var(--g-sans);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: normal;
+  text-align: left;
+  box-shadow: var(--m-float);
+}
+.app :where(p) {
+  margin: 0;
+}
+.app .glyph {
+  color: var(--m-fg-3);
+}
+.app-side {
+  position: relative;
+  padding: 12px 14px 12px 9px;
+  min-width: 0;
+}
+.app-dots {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px 20px;
+}
+.app-dots i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgb(var(--m-k) / 0.13);
+}
+.app-new,
+.app-folder,
+.app-chat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+}
+.app-new {
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: rgb(var(--s-page-k) / 0.72);
+  box-shadow: 0 0 0 1px var(--m-ring);
+}
+.app-project + .app-project {
+  margin-top: 14px;
+}
+.app-chat {
+  margin-left: 20px;
+  gap: 8px;
+  color: var(--m-fg-2);
+}
+.app-chat > span:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-chat[data-open] {
+  background: rgb(var(--s-page-k) / 0.86);
+  color: var(--m-ink);
+}
+.app-when {
+  color: var(--m-fg-3);
+  font-size: 12px;
+}
+.app-busy {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--m-mark);
+}
+.app-busy[data-done] {
+  background: var(--m-green);
+}
+.app-ghost {
+  position: absolute;
+  bottom: 40px;
+  left: 18px;
+  width: 27px;
+}
+.app-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--m-surface);
+  box-shadow: 0 0 0 1px var(--m-ring);
+}
+.app-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  font-weight: 500;
+}
+.app-where {
+  color: var(--m-fg-3);
+  font-weight: 400;
+}
+.app-turn,
+.app-box {
+  width: min(100% - 40px, 640px);
+  margin-inline: auto;
+}
+.app-turn {
+  flex: 1;
+  padding-top: 14px;
+}
+.app-turn .app-asked {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 20px auto;
+  padding: 9px 14px;
+  border-radius: 18px;
+  background: var(--m-paper);
+  font-size: 14.5px;
+  line-height: 22px;
+}
+.app-work {
+  display: grid;
+  gap: 10px;
+}
+.app-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  color: var(--m-fg-2);
+}
+.app .mono {
+  font-size: 12.5px;
+}
+.app-step-meta {
+  margin-left: auto;
+  padding: 1px 9px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.app-step-meta[data-tone="bad"] {
+  background: var(--s-red-bg);
+}
+.app-step-meta[data-tone="good"] {
+  background: var(--s-green-bg);
+}
+.app [data-tone] {
+  font-weight: 500;
+}
+.app [data-tone="bad"] {
+  color: var(--m-red);
+}
+.app [data-tone="good"] {
+  color: var(--m-green);
+}
+.app-diff {
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--m-line);
+}
+.app-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--m-line-faint);
+}
+.app-diff pre {
+  margin: 0;
+  padding: 6px 0;
+  font-family: var(--g-mono);
+  font-size: 12.5px;
+  line-height: 24px;
+}
+.app-diff pre > span {
+  display: block;
+  padding-left: 12px;
+}
+.app-diff pre i {
+  display: inline-block;
+  width: 32px;
+  color: var(--m-fg-3);
+  font-style: normal;
+}
+.app-diff [data-kind="add"] {
+  background: var(--m-add-bg);
+}
+.app-diff [data-kind="del"] {
+  background: var(--m-del-bg);
+}
+.app-turn .app-answer {
+  margin-top: 18px;
+  font-size: 14.5px;
+  line-height: 23px;
+}
+.app-box {
+  box-sizing: border-box;
+  margin-bottom: 16px;
+  padding: 12px 10px 10px 16px;
+  border-radius: 20px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+}
+.app-field {
+  position: relative;
+  min-height: 24px;
+  font-size: 14.5px;
+  line-height: 24px;
+}
+.app-hint {
+  color: var(--m-fg-3);
+}
+.app-typed {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+  opacity: 0;
+}
+.app-hint[data-gone] {
+  opacity: 0;
+}
+.app-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin-top: 10px;
+  color: var(--m-fg-2);
+}
+.app-tools > .glyph + .glyph {
+  margin-left: 6px;
+}
+.app-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.app-send {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--m-accent);
+}
+.app .app-send .glyph {
+  color: var(--m-ink);
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* What is still to come. Before the page has started the script's mark alone holds it back. */
+  .app [data-part]:not([data-in]),
+  html.js .app:not([data-started]) [data-part] {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  .app [data-part][data-in] {
+    transition:
+      opacity var(--d-swap) var(--s-swift),
+      translate var(--d-slow) var(--s-expo);
+  }
+  .app .app-asked[data-in] {
+    transition:
+      opacity var(--d-fast) var(--s-swift),
+      translate var(--d-slow) var(--s-expo),
+      scale var(--d-slow) var(--s-expo);
+  }
+  .app .app-asked:not([data-in]) {
+    translate: 0 260px;
+    scale: 0.98;
+  }
+  .app[data-started] .app-answer[data-in] > span {
+    animation: app-word var(--d-soft) var(--s-swift) calc(var(--i) * 46ms) backwards;
+  }
+  .app[data-started] .app-typed[data-on] {
+    opacity: 1;
+    animation: app-type 1900ms steps(57, end) 200ms backwards;
+  }
+  .app-send {
+    transition:
+      opacity var(--d-base) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .app[data-started][data-beat="0"] .app-send {
+    animation: app-ready 2300ms var(--s-swift) both;
+  }
+  .app-busy:not([data-done]) {
+    animation: app-busy 1700ms ease-in-out infinite alternate;
+  }
+  .app-busy {
+    transition: background-color var(--d-swap) var(--s-swift);
+  }
+  :is([data-off], [data-hidden]) .app-busy {
+    animation-play-state: paused;
+  }
+}
+@keyframes app-word {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes app-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes app-ready {
+  0%,
+  20% {
+    opacity: 0.4;
+  }
+  40%,
+  92% {
+    opacity: 1;
+    scale: 1;
+  }
+  98% {
+    scale: 0.86;
+  }
+}
+@keyframes app-busy {
+  from {
+    opacity: 0.35;
+  }
+}
+
+/* A scene's round button for once more, at its corner; it comes when the scene has ended. */
+.replay {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--s-bg);
+  color: var(--s-ink);
+  box-shadow: 0 0 0 1px var(--s-rim);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+}
+.replay[data-on] {
+  opacity: 1;
+  visibility: visible;
+}
+.replay:hover {
+  background: var(--s-chosen);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .replay {
+    transition:
+      opacity var(--d-base) var(--s-swift),
+      visibility var(--d-base),
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .replay:active {
+    scale: 0.92;
+  }
+  .replay .glyph {
+    transition: rotate var(--d-slow) var(--s-expo);
+  }
+  .replay:hover .glyph {
+    rotate: -60deg;
+  }
+}
+@media (pointer: coarse) {
+  .replay {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app {
+    grid-template-columns: 212px minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .app {
+    display: block;
+    height: 640px;
+    border-radius: 18px;
+  }
+  .app-side {
+    display: none;
+  }
+  .app-pane {
+    height: 100%;
+    border-radius: 12px;
+  }
+  .app-turn,
+  .app-box {
+    width: calc(100% - 24px);
+  }
+  .app-tools-text {
+    display: none;
+  }
+}

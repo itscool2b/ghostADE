@@ -1,11 +1,11 @@
-import { useCallback, useRef } from "react";
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
+import { type CSSProperties, useCallback, useRef } from "react";
 import { type Platform, usePlatform } from "../platform";
-import { GitHubMark, REPOSITORY } from "../repo";
 import { SectionLink } from "../ui";
+import { AppWindow } from "./AppWindow";
 import { announcement } from "./Shipped";
-import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
+import { Sky } from "./Sky";
 import { Subscriptions } from "./Subscriptions";
-import { Wing, type WingHandle } from "./Wing";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -40,99 +40,72 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
   );
 }
 
-const capabilities = [
-  ["Switch agents mid-chat", " and take your messages, commands and edits with you.", "#agents"],
-  ["Run agents in parallel", " with a separate Git worktree for each chat.", "#factory"],
-  ["Review every change", " from the desktop or a paired phone.", "#remote"],
-] as const;
-
-function AgentStrip() {
-  return (
-    <nav className="agent-strip" aria-label="Supported coding agents" data-zone="">
-      <div className="agent-window">
-        <div className="agent-track">
-          {/* A second lap covers the seam. Only the first is in the reading and tab order. */}
-          {[false, true].map((repeat) => (
-            <div className="agent-lap" key={String(repeat)} aria-hidden={repeat || undefined}>
-              {AGENT_OPTIONS.map(({ id, label }) => (
-                <SectionLink
-                  href="#all-agents"
-                  key={id}
-                  tabIndex={repeat ? -1 : undefined}
-                  onClick={() =>
-                    document
-                      .querySelector<HTMLInputElement>(`input[name="agent"][value="${id}"]`)
-                      ?.click()
-                  }
-                >
-                  <AgentGlyph agent={id} size={32} />
-                  {id === "generic" ? "Any ACP agent" : label}
-                </SectionLink>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    </nav>
-  );
-}
-
-export function DownloadActions() {
+/** The one filled button of a view: Ghost for the visitor's own system, once that is known. */
+export function DownloadAction() {
   const platform = usePlatform();
   return (
-    <>
-      <a className="btn btn-primary btn-lg" href="/download">
-        {platform && <SystemGlyph platform={platform} />}
-        {platform ? `Download for ${platform}` : "Download Ghost"}
-      </a>
-      <a className="btn btn-quiet btn-lg" href={REPOSITORY}>
-        <GitHubMark />
-        GitHub
-      </a>
-    </>
+    <a className="btn btn-primary btn-lg" href="/download">
+      {platform && <SystemGlyph platform={platform} />}
+      {platform ? `Download for ${platform}` : "Download Ghost"}
+    </a>
   );
 }
 
-/** How long the wing keeps its eyes on a plan that has just rolled in, in seconds. */
-const GLANCE = 1.1;
+/** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
+const GLANCE = 1.4;
 
+const at = (place: number) => ({ "--w": place }) as CSSProperties;
+
+/**
+ * The opening: a painted sky, the statement with the ghost set between its words, one button, and
+ * the app at work in front of it all, standing in a bank of cloud that goes down into the page.
+ */
 export function Hero() {
-  const wing = useRef<WingHandle>(null);
-  const glance = useCallback((line: Element) => wing.current?.watch(line, GLANCE), []);
+  const ghost = useRef<GhostHandle>(null);
+  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
-    <section className="hero wrap" id="top" aria-labelledby="hero-title">
-      <SectionLink className="announcement" href="#shipped">
-        <span>{announcement}</span>
-        <span className="btn btn-quiet btn-sm">
-          See what’s new <span aria-hidden="true">›</span>
-        </span>
-      </SectionLink>
-      <div className="hero-grid">
-        <div className="hero-copy">
-          <h1 id="hero-title" className="hero-title">
-            Many agents.
-            <br /> One window.
-          </h1>
-          <Subscriptions onRoll={glance} />
-          <div className="hero-actions">
-            <DownloadActions />
-          </div>
+    <section className="hero" id="top" aria-labelledby="hero-title" data-zone="">
+      <Sky name="sky" />
+      <div className="wrap hero-copy">
+        <h1 id="hero-title" className="hero-title">
+          <span className="word-in" style={at(0)}>
+            Many
+          </span>{" "}
+          <span className="word-in" style={at(1)}>
+            agents.
+          </span>
+          <br />{" "}
+          <span className="hero-left">
+            <span className="word-in" style={at(3)}>
+              One
+            </span>
+          </span>
+          <span className="hero-ghost">
+            <span>
+              <Ghost ref={ghost} look />
+            </span>
+          </span>{" "}
+          <span className="hero-right">
+            <span className="word-in" style={at(4)}>
+              window.
+            </span>
+          </span>
+        </h1>
+        <Subscriptions onRoll={glance} />
+        <div className="hero-actions">
+          <DownloadAction />
         </div>
-        <div className="hero-wing" aria-hidden="true">
-          <Wing ref={wing} />
-        </div>
-        <nav aria-label="What Ghost does" className="capabilities">
-          {capabilities.map(([title, copy, url]) => (
-            <SectionLink href={url} key={url}>
-              {title}
-              <span className="capability-detail">
-                <span>{copy}</span>
-              </span>
-            </SectionLink>
-          ))}
-        </nav>
+        <SectionLink className="announcement" href="#shipped">
+          {announcement} <span aria-hidden="true">›</span>
+        </SectionLink>
       </div>
-      <AgentStrip />
+      <div className="wrap hero-window">
+        <AppWindow />
+      </div>
+      <picture className="hero-cloud" aria-hidden="true">
+        <source media="(max-width: 767px)" srcSet="/art/cloud-small.webp" width={1200} height={230} />
+        <img src="/art/cloud.webp" width={2400} height={460} alt="" decoding="async" />
+      </picture>
     </section>
   );
 }

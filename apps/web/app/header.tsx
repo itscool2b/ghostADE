@@ -175,11 +175,29 @@ export function SiteHeader() {
       document.addEventListener(type, close, { signal: controller.signal });
     return () => controller.abort();
   }, []);
+  // Over the painted sky the bar has no ground of its own until the page has moved.
+  const sky = path === "/";
+  useEffect(() => {
+    const header = bar.current;
+    if (!header || !sky) return;
+    const moved = () => header.toggleAttribute("data-moved", window.scrollY > 24);
+    moved();
+    window.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", moved);
+      header.removeAttribute("data-moved");
+    };
+  }, [sky]);
   return (
-    <header ref={bar} className="site-nav" data-body-action={inBody ? "" : undefined}>
+    <header
+      ref={bar}
+      className="site-nav"
+      data-sky={sky ? "" : undefined}
+      data-body-action={inBody ? "" : undefined}
+    >
       <div className="wrap nav-bar">
         <a className="nav-home" href="/" aria-label="Ghost home">
-          <Wordmark size={18} />
+          <Wordmark size={19} />
         </a>
         <Navigation path={path} />
         <div className="nav-end">

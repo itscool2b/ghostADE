@@ -1,9 +1,12 @@
-/* onghost.dev, in the order the page is built: system, chrome, ink and paper, the home
-   page, and the inner pages. The remote page brings its own (remote.css), with the desktop's
-   themes. */
+/* onghost.dev, in the order the page is built: type, system, chrome, the drawings, the app
+   drawn on the page, the home page, and the inner pages. The remote page brings its own
+   (remote.css), with the desktop's themes. */
+@import "@fontsource-variable/source-serif-4/opsz.css";
 @import "./base.css";
 @import "./chrome.css";
 @import "./paper.css";
+@import "./old.css";
+@import "./mock.css";
 @import "./home.css";
 @import "./pages.css";
 @import "./admin.css";

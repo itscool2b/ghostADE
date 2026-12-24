@@ -18,7 +18,7 @@ export const PLANS: readonly { agent: AgentBrandId; name: string }[] = [
 
 /** How long a plan stands before the next one rolls in. */
 const STAND_MS = 2600;
-/** The first one waits for the wing to finish drawing itself. */
+/** The first one waits for the ghost to have come down between the words. */
 const FIRST_MS = 2100;
 /** The slot closed: the sentence on its own. */
 const CLOSED = { now: -1, past: -1 };
@@ -70,7 +70,9 @@ export function Subscriptions({ onRoll }: { onRoll: (line: Element) => void }) {
       <span className="sr-only">
         Bring your own subscription: {PLANS.map(({ name }) => name).join(", ")}.
       </span>
-      <span aria-hidden="true">Bring your own</span>
+      <span className="byo-lead" aria-hidden="true">
+        Bring your own
+      </span>
       <span className="byo-slot" aria-hidden="true">
         {PLANS.map(({ agent, name }, index) => (
           <span

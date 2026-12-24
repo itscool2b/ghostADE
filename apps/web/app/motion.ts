@@ -93,6 +93,56 @@ export function useScene(
   return () => setPlays(plays + 1);
 }
 
+/** Where a scene is before it has begun, and once all of it has happened. */
+export interface Beats {
+  /** How many beats have gone by. The page is printed, and rests, with all of them gone. */
+  readonly beat: number;
+  /** Whether it has begun to play by itself or by hand. Until then it is the printed page. */
+  readonly started: boolean;
+  /** Whether it stands at its end. */
+  readonly done: boolean;
+  /** From the beginning. */
+  readonly replay: () => void;
+}
+
+/**
+ * A scene in beats: `times` says how long each one lasts, in ms. It plays once by itself when it is
+ * well on screen, holds where it is while it is off screen or the tab is hidden, and stays at its
+ * end. The printed page has every beat gone; a page with scripts keeps what is to come unseen until
+ * then ([data-started] in the stylesheet). Where motion is not welcome it never plays by itself.
+ */
+export function useBeats(
+  scene: RefObject<Element | null>,
+  times: readonly number[],
+  { threshold = 0.45, ready = true }: { threshold?: number; ready?: boolean } = {},
+): Beats {
+  const end = times.length;
+  const [beat, setBeat] = useState(end);
+  const [started, setStarted] = useState(false);
+  const reduced = useReducedMotion();
+  const visible = usePageVisible();
+  const near = useInView(scene, { threshold });
+  useEffect(() => {
+    if (reduced || started || !near || !ready) return;
+    setBeat(0);
+    setStarted(true);
+  }, [reduced, started, near, ready]);
+  useEffect(() => {
+    if (!started || beat >= end || !visible || !near) return;
+    const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
+    return () => clearTimeout(timer);
+  }, [started, beat, end, visible, near, times]);
+  return {
+    beat,
+    started,
+    done: beat >= end,
+    replay: () => {
+      setStarted(true);
+      setBeat(0);
+    },
+  };
+}
+
 /** Drawings a second: on twos, as animation is, and on ones where it is quick. */
 export const TWOS = 12;
 export const ONES = 24;

@@ -10,6 +10,7 @@ import {
   useRouteError,
 } from "react-router";
 import "@ghost/ui/graphite.css";
+import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url";
 import "./styles/index.css";
 import { BOOT_SCRIPT, Enhancements } from "./enhance";
 import { ErrorPage, FAILED_META, MISSING_META } from "./error-page";
@@ -17,7 +18,7 @@ import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
-const PREVIEW_ALT = "Many agents. One window. A chat in Ghost is ready to switch to Codex.";
+const PREVIEW_ALT = "Many agents. One window. Ghost at work on a task, under a painted sky.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
@@ -25,27 +26,31 @@ export function Layout({ children }: { children: ReactNode }) {
   // wears the paired computer's own theme and appearance.
   const tool = path === "/remote" || path.startsWith("/remote/");
   return (
-    // The site is always dark (owner, 25 November 2026, and again on 26 November: "actually make it
-    // dark mode"): pinned on the root, so the shared tokens do not turn light under a light system,
+    // The site is always white (owner, 23 December 2026: "Restart the website with a really nice
+    // white theme"): pinned on the root, so the shared tokens do not turn dark under a dark system,
     // with no switch and nothing stored.
     <html
       lang="en"
       className="g-root"
-      data-theme={tool ? undefined : "dark"}
+      data-theme={tool ? undefined : "light"}
       // The hashed boot script marks the root as scripted before React arrives.
       suppressHydrationWarning
     >
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="color-scheme" content={tool ? "dark light" : "dark"} />
+        <meta name="color-scheme" content={tool ? "light dark" : "light"} />
         {/* Remote starts here too. Its paired computer supplies the bar colour in useLook. */}
-        <meta name="theme-color" content={tool ? "#131211" : "#000000"} />
+        <meta name="theme-color" content="#ffffff" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {!tool && <link rel="manifest" href="/manifest.json" />}
+        {/* The statements are set in it, the first of them before anything else is read. */}
+        {!tool && (
+          <link rel="preload" as="font" type="font/woff2" href={serif} crossOrigin="anonymous" />
+        )}
         {/* Link previews: the opening of the home page in miniature (public/og.jpg, made by
             scripts/product-images.mjs); each page adds its own title, line and address (meta.ts). */}
         <meta property="og:site_name" content={SITE_NAME} />

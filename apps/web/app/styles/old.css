@@ -1,0 +1,1882 @@
+/* The page, including the wing, has a complete still state in prerendered HTML. */
+.home {
+  --story-space: var(--sp-52);
+  overflow-wrap: anywhere;
+}
+.home .title,
+.trust .heading {
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-display-tracking);
+  font-weight: var(--s-medium);
+}
+@media (max-width: 639px) {
+  .home {
+    --story-space: var(--sp-40);
+  }
+}
+
+/* A twelve-column grid pairs a wide photograph and a short explanation. */
+.story,
+.shipped,
+.get {
+  margin-top: var(--story-space);
+}
+.story .title {
+  max-width: 18ch;
+  margin-bottom: var(--sp-12);
+}
+.story-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--sp-5);
+}
+.story-media {
+  position: relative;
+  grid-column: 1 / span 8;
+}
+.story-copy {
+  grid-column: 10 / -1;
+}
+.story-copy p {
+  color: var(--s-soft);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  letter-spacing: -0.04em;
+  font-weight: var(--s-medium);
+  text-wrap: pretty;
+}
+.story-copy strong {
+  color: var(--s-ink);
+  font-weight: inherit;
+}
+.story-copy a {
+  text-decoration: none;
+}
+.story-copy a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: var(--sp-1);
+}
+@media (pointer: coarse) {
+  .story-copy li a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--s-target);
+  }
+}
+.story-copy ul {
+  list-style: none;
+  display: grid;
+  gap: var(--sp-2);
+  padding: 0;
+  margin-top: var(--sp-10);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+}
+.factory .title {
+  margin-left: calc((100% + var(--sp-5)) / 3);
+}
+.factory .story-media {
+  grid-column: 5 / -1;
+}
+.factory .story-copy {
+  grid-row: 1;
+  grid-column: 1 / span 3;
+}
+.story > .expand,
+.agents .expand {
+  margin-top: var(--sp-6);
+}
+:where(.factory) .expand > summary {
+  margin-left: calc((100% + var(--sp-5)) / 3);
+}
+/*
+ * A chat, and the menu that hands it to another agent (Handoff.tsx). The rows are laid over the
+ * menu's own photograph; the pictures of the chat follow the one that is chosen.
+ */
+.handoff-window {
+  position: relative;
+  display: grid;
+  border-radius: var(--r);
+  background: var(--s-bg);
+}
+.handoff-window > .shot {
+  grid-area: 1 / 1;
+}
+.handoff-window > .handoff-foot {
+  align-self: end;
+}
+.handoff-foot::after {
+  display: none;
+}
+.handoff-menu {
+  position: absolute;
+  top: 17.5%;
+  right: -5%;
+  width: 36%;
+  border-radius: var(--r-md);
+  background: var(--s-card);
+  box-shadow: 0 0 0 1px var(--s-bg);
+}
+.handoff-hand {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+/* The photograph's five rows, under its heading. */
+.handoff-menu label {
+  position: absolute;
+  inset-inline: 1.6%;
+  top: calc(23.4% + 15.24% * var(--i));
+  height: 15.24%;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.handoff-menu label:hover {
+  background: var(--m-fill);
+}
+.handoff-menu label:has(:focus-visible) {
+  outline: 2px solid var(--s-ink);
+  outline-offset: -2px;
+}
+.handoff-menu input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.handoff-menu label > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--reach);
+  height: 100%;
+  overflow: visible;
+  fill: var(--s-ink);
+  pointer-events: none;
+}
+/*
+ * One goal, dealt out over the board (Goal.tsx). Places on a picture come from the script that took
+ * it, in hundredths of the picture: the ring's, the board's first card's, and every other card's.
+ * The window grows from the empty board's height to the full one's. The workers' card hangs from its
+ * foot, over the part of the board that stays empty.
+ */
+.goal {
+  --corner: 1.87cqw;
+  --late: 1250ms;
+  padding-bottom: 13%;
+  container-type: inline-size;
+}
+.goal-window {
+  --tall: var(--board);
+  --short: var(--typed);
+  position: relative;
+  aspect-ratio: var(--tall);
+}
+.goal-window > * {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.goal-frame {
+  height: calc(100cqw / var(--tall));
+  overflow: hidden;
+  border-radius: var(--corner);
+  background: var(--m-surface);
+}
+.goal-frame::after {
+  z-index: 4;
+}
+.goal-frame > .shot {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: 0;
+}
+.goal-frame > .shot::after {
+  display: none;
+}
+.goal-ring,
+.goal-frame > i,
+.goal-tasks,
+.goal-tasks > picture {
+  --px: var(--x, 0);
+  --py: var(--y, 0);
+  --pw: var(--w, 0);
+  --ph: var(--h, 0);
+}
+.goal-ring {
+  position: absolute;
+  z-index: 3;
+  left: calc((var(--px) - 0.12 * var(--pw)) * 1cqw);
+  top: calc((var(--py) - 0.28 * var(--ph)) * 1cqw / var(--short));
+  width: calc(1.24 * var(--pw) * 1cqw);
+  height: calc(1.56 * var(--ph) * 1cqw / var(--short));
+  overflow: visible;
+  fill: var(--s-ink);
+}
+/* Nothing of a card is seen until it is out from under the box the goal was typed in. */
+.goal-tasks {
+  --out: var(--slot);
+  --before: 0;
+  --first-x: var(--px);
+  --first-y: var(--py);
+  inset: 0;
+  isolation: isolate;
+  clip-path: inset(calc(var(--out) * 1cqw / var(--tall)) -10% -10%);
+}
+.goal-frame > i,
+.goal-tasks > picture {
+  position: absolute;
+  left: calc(var(--px) * 1cqw);
+  top: calc(var(--py) * 1cqw / var(--tall));
+  width: calc(var(--pw) * 1cqw);
+  height: calc(var(--ph) * 1cqw / var(--tall));
+}
+/* A card's place, bare for as long as the card is on its way there. */
+.goal-frame > i {
+  z-index: 3;
+  visibility: hidden;
+  background: var(--m-surface);
+  outline: 1px solid var(--m-surface);
+}
+.goal-tasks > picture {
+  z-index: var(--i);
+  overflow: hidden;
+  border-radius: var(--r);
+  outline: 1px solid var(--m-surface);
+}
+.goal-tasks img {
+  position: absolute;
+  left: calc(var(--px) * -1cqw);
+  top: calc(var(--py) * -1cqw / var(--tall));
+  width: 100cqw;
+  max-width: none;
+}
+.goal-press {
+  display: none;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner);
+  background: none;
+  cursor: pointer;
+}
+html.js .goal-press {
+  display: block;
+}
+.goal-press:focus-visible {
+  outline: 2px solid var(--s-ink);
+  outline-offset: var(--sp-1);
+}
+.goal-team {
+  position: absolute;
+  right: -3%;
+  bottom: 0;
+  width: 56%;
+  border-radius: var(--r-md);
+  background: var(--s-card);
+  box-shadow: 0 0 0 6px var(--s-bg);
+}
+.goal:is([data-goal="typed"], [data-goal="sending"]) .goal-frame {
+  height: calc(100cqw / var(--short));
+}
+.goal:is([data-goal="typed"], [data-goal="sending"]) .goal-team {
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal-frame {
+    transition: height var(--d-rail) var(--s-out) var(--d-down);
+  }
+  .goal[data-goal="sent"] .goal-team {
+    transition:
+      opacity var(--d-swap) var(--s-swift) var(--late),
+      translate var(--d-slow) var(--s-out) var(--late),
+      visibility 0ms var(--late);
+  }
+  html.js .goal:not([data-goal]) .goal-frame {
+    height: calc(100cqw / var(--short));
+  }
+  html.js .goal:not([data-goal]) .goal-team {
+    opacity: 0;
+    visibility: hidden;
+  }
+  html.js .goal:not([data-goal="sent"]) .goal-team {
+    translate: 0 var(--sp-6);
+  }
+  .goal-tasks > picture {
+    animation: deal 900ms calc(var(--d-press) + (var(--i) - var(--before)) * 150ms) both;
+  }
+  .goal-frame > i {
+    animation: bare calc(var(--late) + var(--d-swap)) var(--d-down);
+  }
+  /* Every card is in its place, and the picture under them takes over. */
+  .goal-tasks {
+    animation: dealt var(--d-base) linear calc(var(--late) + var(--d-soft)) both;
+  }
+}
+@keyframes bare {
+  from,
+  to {
+    visibility: visible;
+  }
+}
+/* Out of the goal, down into To do, and on to its own lane. */
+@keyframes deal {
+  from {
+    translate: calc((var(--first-x) - var(--px)) / var(--pw) * 100%)
+      calc((var(--out) - var(--py)) / var(--ph) * 100% - 112%);
+    rotate: -3deg;
+    animation-timing-function: var(--s-out);
+  }
+  42% {
+    translate: calc((var(--first-x) - var(--px)) / var(--pw) * 100%)
+      calc((var(--first-y) - var(--py)) / var(--ph) * 100%);
+    rotate: 0deg;
+    animation-timing-function: var(--s-glide);
+  }
+}
+@keyframes dealt {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+/*
+ * One chat on the computer and on the phone in front of it (Answer.tsx). The hand's line and the
+ * wing are behind them both, on the page's own black: they come from behind the phone and go down
+ * behind the window. --edge is the window's top edge and --out how far the phone stands out past it,
+ * which the line follows.
+ */
+.answer {
+  --edge: 8.5%;
+  --out: 4%;
+  --phone: 31%;
+  --peek: 45%;
+  --wing: 14.2%;
+  --phone-corner: 12% / 5.55%;
+  aspect-ratio: 1000 / 700;
+}
+.answer > * {
+  position: absolute;
+}
+.answer-air {
+  top: 0;
+  left: var(--out);
+  width: 100%;
+  overflow: visible;
+  fill: var(--s-ink);
+}
+.answer-line {
+  opacity: 0.85;
+}
+.answer-window,
+.answer-phone {
+  display: grid;
+}
+.answer-window {
+  inset: var(--edge) 0 auto;
+  border-radius: var(--r);
+  background: var(--s-bg);
+  mask-image: linear-gradient(var(--s-bg) 88%, transparent);
+}
+.answer-phone {
+  top: 0;
+  right: calc(-1 * var(--out));
+  width: var(--phone);
+  border-radius: var(--phone-corner);
+  background: var(--s-bg);
+  box-shadow:
+    0 0 0 6px var(--s-bg),
+    0 0 0 7px var(--s-line-strong);
+}
+.answer-window > .shot,
+.answer-phone > * {
+  grid-area: 1 / 1;
+}
+.answer-phone > .shot {
+  border-radius: inherit;
+  overflow: hidden;
+}
+.answer-phone > .shot::after {
+  display: none;
+}
+.answer-ring {
+  width: 100%;
+  overflow: visible;
+  fill: var(--s-ink);
+  z-index: 3;
+}
+.answer-press {
+  display: none;
+  z-index: 4;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+html.js .answer-press {
+  display: block;
+}
+.answer-press:focus-visible {
+  outline: 2px solid var(--s-ink);
+  outline-offset: 11px;
+}
+/* The wing looks out over the edge of the window it went down behind. */
+.answer-peek {
+  top: var(--edge);
+  left: var(--peek);
+  width: var(--wing);
+}
+.answer-peek .wing {
+  translate: 0 -43%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .answer[data-answer="answered"] .answer-air {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .answer:not([data-live]) .answer-air {
+    opacity: 0;
+  }
+  .answer-peek .wing {
+    animation: peek var(--d-rail) var(--s-expo) var(--d-slow) backwards;
+  }
+}
+@keyframes peek {
+  from {
+    translate: 0 8%;
+  }
+}
+/*
+ * Two pictures in one place, as it was and as it is: the answer's, the handoff's and the goal's.
+ * The first stays. What is to change in it is wiped (the insets, measured on the pictures), and the
+ * second comes in over it, so what they share never blinks and no word is read through another.
+ * Whoever but Codex takes the chat's next turn has the window's foot over it.
+ */
+.before-after {
+  --later: 0ms;
+  --is: 0;
+  --seen: hidden;
+  --wipe: var(--d-press) var(--s-swift) calc(var(--later) + var(--d-down));
+  --come: var(--d-down) var(--s-swift) var(--later);
+  isolation: isolate;
+}
+.before-after::before,
+.answer-window::after,
+.answer-phone::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  background: var(--m-surface);
+  opacity: var(--is);
+}
+.before-after > figure ~ figure {
+  z-index: 2;
+  opacity: var(--is);
+  visibility: var(--seen);
+}
+.answer[data-answer="answered"] .before-after,
+.goal:not([data-goal="typed"], [data-goal="sending"]) .before-after,
+.handoff:not(:has([value="claude-code"]:checked)) .before-after {
+  --is: 1;
+  --seen: visible;
+  --wipe: var(--d-down) var(--s-swift) var(--later);
+  --come: var(--d-press) var(--s-swift) calc(var(--later) + var(--d-down));
+}
+.answer-ring,
+.goal-ring {
+  opacity: calc(1 - var(--is));
+}
+.handoff:not(:has([value="cursor"]:checked)) .handoff-window > :nth-child(3),
+.handoff:not(:has([value="opencode"]:checked)) .handoff-window > :nth-child(4),
+.handoff:not(:has([value="pi"]:checked)) .handoff-window > :nth-child(5),
+.handoff-menu label:not(:has(:checked)) > svg {
+  visibility: hidden;
+}
+.handoff-window::before {
+  inset: 7.5% 2% 3.5% 26%;
+}
+.answer-window::before {
+  inset: 12.5% 2% 3% 26%;
+}
+/* The sidebar's list, and the words under the chat's name on the phone. */
+.answer-window::after {
+  inset: 29% 75.5% 36% 1%;
+  background: var(--m-window);
+}
+.answer-phone::before {
+  inset: 7% 0 0;
+  border-radius: inherit;
+}
+.answer-phone::after {
+  inset: 1.2% 28% 93.4% 17%;
+}
+.goal-frame::before {
+  inset: 5.2cqw 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The phone hears back from the computer, and the chat hears of the choice. */
+  .answer[data-answer="answered"] .answer-phone {
+    --later: var(--d-press);
+  }
+  .handoff-window {
+    --later: var(--d-base);
+  }
+  .before-after::before,
+  .answer-window::after,
+  .answer-phone::after,
+  .answer-ring,
+  .goal-ring {
+    transition: opacity var(--wipe);
+  }
+  .before-after > figure ~ figure {
+    transition:
+      opacity var(--come),
+      visibility 0ms calc(var(--later) + var(--d-down));
+  }
+  /* The hand has not come yet. */
+  html.js .handoff:not([data-live]) .before-after,
+  html.js .goal:not([data-goal]) .before-after {
+    --is: 0;
+    --seen: hidden;
+  }
+  html.js .answer[data-answer="asking"] .answer-ring,
+  html.js .goal:not([data-goal="sending"], [data-goal="sent"]) .goal-ring,
+  html.js .handoff:not([data-live]) label > svg {
+    visibility: hidden;
+  }
+}
+.worker-examples,
+.away .spec {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-8);
+  margin-top: var(--sp-8);
+}
+.worker-examples .shot {
+  margin-top: var(--sp-5);
+}
+.worker-examples p,
+:where(.expand) > .disclosure-content > p {
+  color: var(--s-soft);
+  max-width: 65ch;
+}
+.away .spec {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1023px) {
+  .story-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-8);
+  }
+  .factory .title,
+  :where(.factory) .expand > summary {
+    margin-left: 0;
+  }
+  .story-copy p {
+    max-width: 32ch;
+  }
+  .story-media {
+    width: 100%;
+  }
+  .answer {
+    --out: 0%;
+  }
+  .handoff-menu,
+  .goal-team {
+    right: 1%;
+  }
+}
+@media (max-width: 767px) {
+  .worker-examples,
+  .away .spec {
+    grid-template-columns: 1fr;
+  }
+  .story .title {
+    margin-bottom: var(--sp-8);
+  }
+  /* The menu hangs under the end of the chat, clear of the message box it changes, and the
+     workers under the last of the tasks. */
+  .handoff-menu,
+  .goal-team {
+    position: relative;
+    inset: auto;
+    width: 90%;
+    margin: calc(-1 * var(--sp-3)) 0 0 auto;
+  }
+  .goal {
+    --corner: var(--r);
+    --late: 950ms;
+    padding-bottom: 0;
+  }
+  .goal-window {
+    --tall: var(--small-board);
+    --short: var(--small-typed);
+  }
+  .goal-ring,
+  .goal-frame > i,
+  .goal-tasks,
+  .goal-tasks > picture {
+    --px: var(--small-x, 0);
+    --py: var(--small-y, 0);
+    --pw: var(--small-w, 0);
+    --ph: var(--small-h, 0);
+  }
+  .goal-tasks {
+    --out: var(--small-slot);
+    --before: 2;
+  }
+  .goal [data-large] {
+    display: none;
+  }
+  /* Their pictures are of the chat alone, and nearly all of it changes. */
+  .handoff-window::before,
+  .goal-frame::before {
+    inset: 0;
+    border-radius: inherit;
+  }
+  .answer-window::before {
+    inset: 11.5% 2% 2%;
+  }
+  .answer-window::after {
+    display: none;
+  }
+  .answer {
+    --edge: 16.8%;
+    --phone: 60%;
+    --peek: 13%;
+    --wing: 18.6%;
+    aspect-ratio: 1000 / 1370;
+    max-width: 440px;
+    margin-top: var(--sp-6);
+  }
+}
+
+/*
+ * Recently shipped: the releases as a list, and the window each one changed in a deck that runs
+ * back into the dark, newest in front, and on into empty frames. --sel is the release in front and
+ * --peek the one under the pointer; every window works out its place from its own number (--i), so
+ * choosing one moves the whole deck.
+ */
+.shipped {
+  --sel: 0;
+  --peek: -1;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: 1fr auto auto;
+  column-gap: var(--sp-5);
+}
+.shipped:has(.release:nth-child(2) :checked) {
+  --sel: 1;
+}
+.shipped:has(.release:nth-child(3) :checked) {
+  --sel: 2;
+}
+.shipped:has(.release:nth-child(4) :checked) {
+  --sel: 3;
+}
+.shipped:has(.release:nth-child(5) :checked) {
+  --sel: 4;
+}
+@media (hover: hover) {
+  .shipped:has(:is(.release, .deck-window):nth-child(1):hover) {
+    --peek: 0;
+  }
+  .shipped:has(:is(.release, .deck-window):nth-child(2):hover) {
+    --peek: 1;
+  }
+  .shipped:has(:is(.release, .deck-window):nth-child(3):hover) {
+    --peek: 2;
+  }
+  .shipped:has(:is(.release, .deck-window):nth-child(4):hover) {
+    --peek: 3;
+  }
+  .shipped:has(:is(.release, .deck-window):nth-child(5):hover) {
+    --peek: 4;
+  }
+}
+/* The words stay above a window on its way past. */
+.shipped > :not(.deck-stage) {
+  grid-column: 1 / span 4;
+  margin-right: var(--sp-5);
+  z-index: 1;
+}
+.shipped .title {
+  align-self: start;
+  max-width: 9ch;
+}
+.release-name {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-block: var(--sp-2);
+  color: var(--s-soft);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: var(--s-medium);
+  letter-spacing: -0.04em;
+  cursor: pointer;
+}
+.release-name:is(:hover, :has(:checked)) {
+  color: var(--s-ink);
+}
+.release-name:has(:focus-visible) {
+  outline: 2px solid var(--s-ink);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+.release-name input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.release-name time {
+  flex: none;
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.release-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.release:has(:checked) .release-more {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.release-more > div {
+  overflow: hidden;
+}
+.release-more p {
+  max-width: 40ch;
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: pretty;
+}
+.release-more .text-link {
+  margin-block: var(--sp-3) var(--sp-5);
+}
+.releases-all {
+  justify-self: start;
+  margin-top: var(--sp-6);
+}
+.deck-stage {
+  grid-column: 5 / -1;
+  grid-row: 1 / -1;
+  align-self: end;
+  container-type: inline-size;
+}
+/*
+ * The point the deck runs back to is above it, so the top of each window shows over the next. A
+ * flat window further off is only a smaller one, drawn in toward that point, so the deck needs no
+ * 3D: a window's size comes from how far it stands from the reader (--far). The one in front stands
+ * at 148, each one behind it 15 further off, and one that has flown past 34 nearer.
+ */
+.deck {
+  --room: 21cqw;
+  position: relative;
+  isolation: isolate;
+  padding-top: var(--room);
+}
+.deck-window {
+  --d: calc(var(--i) - var(--sel));
+  --behind: max(var(--d), 0);
+  --near: max(1 - max(var(--i) - var(--peek), var(--peek) - var(--i)), 0);
+  --far: calc(148 + var(--behind) * 15 - min(var(--behind) - var(--d), 2) * 34);
+  position: absolute;
+  inset: var(--room) 0 0;
+  z-index: calc(20 - var(--i));
+  border-radius: var(--r);
+  background: var(--s-bg);
+  opacity: calc(1 + var(--d));
+  transform-origin: calc(50% + var(--look-x, 0) * 24cqw) -62cqw;
+  transform: scale(calc(148 / var(--far)));
+  translate: 0 calc(var(--near) * min(var(--behind), 1) * -1cqw);
+}
+.deck-window:first-child {
+  position: relative;
+  inset: auto;
+}
+.deck-window::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: var(--s-bg);
+  opacity: calc(var(--behind) * 0.14 - var(--near) * 0.14);
+  pointer-events: none;
+}
+.deck-window:is(label) {
+  display: block;
+  cursor: pointer;
+}
+.deck-window > span.shot {
+  position: absolute;
+  inset: 0;
+}
+/* A window that has flown past is gone, whatever lies where it went. */
+.shipped:has(.release:nth-child(2) :checked) .deck-window:nth-child(-n + 1),
+.shipped:has(.release:nth-child(3) :checked) .deck-window:nth-child(-n + 2),
+.shipped:has(.release:nth-child(4) :checked) .deck-window:nth-child(-n + 3),
+.shipped:has(.release:nth-child(5) :checked) .deck-window:nth-child(-n + 4) {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .release-name {
+    transition: color var(--d-press) var(--s-swift);
+  }
+  .release-more {
+    transition:
+      grid-template-rows var(--d-rail) var(--s-expo),
+      visibility var(--d-rail);
+  }
+  .release-more > div {
+    opacity: 0;
+    transition: opacity var(--d-base) var(--s-swift);
+  }
+  .release:has(:checked) .release-more > div {
+    opacity: 1;
+  }
+  .deck-window {
+    will-change: transform;
+    transition:
+      transform var(--d-slow) var(--s-expo),
+      translate var(--d-swap) var(--s-press),
+      opacity var(--d-press) var(--s-out);
+  }
+  /* The one in front is drawn on the page's own pixels, so its words are as sharp as the page's. */
+  .shipped:has(.release:nth-child(1) :checked) .deck-window:nth-child(1),
+  .shipped:has(.release:nth-child(2) :checked) .deck-window:nth-child(2),
+  .shipped:has(.release:nth-child(3) :checked) .deck-window:nth-child(3),
+  .shipped:has(.release:nth-child(4) :checked) .deck-window:nth-child(4),
+  .shipped:has(.release:nth-child(5) :checked) .deck-window:nth-child(5) {
+    will-change: auto;
+  }
+  .deck-window::before {
+    transition: opacity var(--d-slow) var(--s-expo);
+  }
+  /* It arrives as one window, then the rest slide out from behind it. */
+  html.js .deck-stage:not([data-revealed]) .deck-window {
+    transform: none;
+  }
+  html.js .deck-stage[data-revealed] .deck-window {
+    animation: deck-back var(--d-arrive) var(--s-expo) calc(var(--i) * var(--s-stagger)) backwards;
+  }
+}
+@keyframes deck-back {
+  from {
+    transform: none;
+  }
+}
+@media (max-width: 1023px) {
+  .shipped {
+    display: flex;
+    flex-direction: column;
+  }
+  .shipped > :not(.deck-stage) {
+    margin-right: 0;
+  }
+  .shipped .title {
+    max-width: none;
+  }
+  .deck-stage {
+    order: 1;
+    align-self: stretch;
+    margin-block: var(--sp-6) var(--sp-8);
+  }
+  .releases,
+  .releases-all {
+    order: 2;
+  }
+  .releases-all {
+    align-self: start;
+  }
+}
+.extras {
+  margin-top: var(--story-space);
+  border-bottom: 1px solid var(--s-line);
+}
+.expand > summary {
+  min-height: var(--s-target);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+  color: var(--s-soft);
+}
+.expand[open] > summary,
+.expand > summary:hover {
+  color: var(--s-ink);
+}
+.story .expand > summary,
+.get .expand > summary {
+  width: fit-content;
+}
+.extras > .expand {
+  border-top: 1px solid var(--s-line);
+}
+.extras > .expand > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--sp-5);
+  padding-block: var(--sp-8);
+}
+.explore-label {
+  color: var(--s-ink);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: var(--s-medium);
+  letter-spacing: -0.04em;
+}
+.explore-copy {
+  font-weight: 400;
+  color: var(--s-soft);
+}
+
+@media (max-width: 767px) {
+  .extras > .expand > summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--sp-2) var(--sp-3);
+    padding-block: var(--sp-6);
+  }
+  .explore-label {
+    font-size: var(--t-4);
+    line-height: var(--l-4);
+    letter-spacing: -0.02em;
+  }
+  .explore-copy {
+    grid-area: 2 / 2;
+  }
+  .extras .disclosure-icon {
+    grid-area: 1 / 3;
+  }
+}
+.extras .section {
+  padding-block: var(--sp-10) var(--sp-16);
+}
+.extras .wrap {
+  width: 100%;
+}
+.extras :is(.games, .trust) .title,
+.extras .heading {
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  letter-spacing: -0.04em;
+}
+.close-text {
+  text-align: center;
+}
+.close-text .lead {
+  margin: var(--sp-4) auto 0;
+}
+/*
+ * Five small wings in formation over the words (Flock.tsx), drawn as the hero's is (paper.css).
+ * They come in from past the page's edge.
+ */
+.flock {
+  --flock: 100%;
+  width: var(--flock);
+  max-width: none;
+  margin: 0 calc((100% - var(--flock)) / 2) var(--sp-8);
+  overflow: visible;
+  fill: var(--s-ink);
+}
+.flock-line {
+  opacity: 0.85;
+}
+@media (max-width: 767px) {
+  .flock {
+    --flock: 148%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .flock:not([data-drawn]) {
+    opacity: 0;
+  }
+}
+.close-actions {
+  justify-content: center;
+}
+.get .expand {
+  margin-top: var(--sp-4);
+}
+.get .expand > summary {
+  margin: auto;
+}
+.home .section-head {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  gap: var(--sp-12);
+}
+.home .section-head .lead {
+  max-width: 42ch;
+}
+.roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 2fr);
+  gap: var(--sp-2) var(--sp-6);
+  border-block: 1px solid var(--s-line);
+  margin-block: var(--sp-16);
+  padding-block: var(--sp-12);
+}
+.candidate {
+  display: contents;
+}
+.choice {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-height: var(--s-target);
+  gap: var(--sp-2);
+  color: var(--s-soft);
+  letter-spacing: var(--s-tracking);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.choice input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--s-ink);
+  outline-offset: 4px;
+  border-radius: var(--r-xs);
+}
+.choice:is(:hover, :has(:checked)) {
+  color: var(--s-ink);
+}
+.die {
+  flex: none;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.choice .stroke {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: var(--sp-3);
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.choice:has(:checked) .stroke {
+  stroke-dashoffset: 0;
+}
+.sample {
+  grid-column: 3;
+  grid-row: 1 / 6;
+  align-self: start;
+  visibility: hidden;
+  min-width: 0;
+}
+.candidate:has(:checked) .sample {
+  visibility: visible;
+}
+.sample blockquote {
+  margin: 0;
+  padding: var(--sp-4);
+  font-family: var(--g-sans);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  letter-spacing: var(--s-serif-tight);
+  max-width: 23ch;
+  text-wrap: pretty;
+}
+.turn-summary {
+  font-family: var(--g-sans);
+  margin-top: var(--sp-3);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  color: var(--s-soft);
+  letter-spacing: normal;
+}
+.transfer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-12);
+  align-items: center;
+}
+.transfer article {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-6);
+  align-items: center;
+}
+.transfer .thread-sketch {
+  width: 100%;
+  stroke-width: 1.7;
+}
+.plan-art {
+  --wide: 26%;
+  --left: 37%;
+  --top: 5%;
+}
+.transfer h3 {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: 500;
+  text-wrap: balance;
+}
+.transfer p {
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  color: var(--s-soft);
+  margin-top: var(--sp-2);
+  text-wrap: pretty;
+}
+.features > .title {
+  max-width: 18ch;
+  margin-bottom: var(--sp-12);
+}
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: auto repeat(7, min-content);
+  column-gap: var(--sp-5);
+  align-content: center;
+}
+.feature-option {
+  display: contents;
+}
+.feature-caption,
+.feature-screen {
+  display: none;
+}
+.feature-label {
+  position: relative;
+  grid-column: 10 / -1;
+  display: flex;
+  align-items: center;
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+  min-height: var(--sp-8);
+  cursor: pointer;
+}
+.feature-label input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.feature-label:has(:checked),
+.feature-label:hover,
+.feature-label:focus-within {
+  color: var(--s-ink);
+}
+.feature-label::before {
+  content: "";
+  position: absolute;
+  right: calc(100% + var(--sp-3));
+  width: 2px;
+  height: var(--sp-4);
+  background: currentColor;
+  transform: scaleY(0);
+}
+.feature-label:has(:checked)::before {
+  transform: scaleY(1);
+}
+.feature-label:has(:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+.feature-label:has(:checked) ~ .feature-screen {
+  grid-column: 1 / span 8;
+  grid-row: 1 / span 8;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1.56;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: center;
+  container-type: inline-size;
+  justify-items: center;
+  align-items: center;
+  mask-image: linear-gradient(var(--s-bg) 88%, transparent);
+}
+.feature-screen .shot {
+  width: min(100%, calc(64cqw * var(--shot-ratio, 1)));
+}
+.feature-label:has(:checked) ~ .feature-caption {
+  grid-column: 10 / -1;
+  grid-row: 1;
+  align-self: end;
+  display: block;
+  min-height: calc(var(--l-5) * 4);
+  color: var(--s-soft);
+  font-size: var(--t-5);
+  letter-spacing: -0.04em;
+  line-height: var(--l-5);
+  font-weight: var(--s-medium);
+  margin-bottom: var(--sp-6);
+}
+.feature-caption strong {
+  color: var(--s-ink);
+  font-weight: inherit;
+}
+.feature-library {
+  border-top: 1px solid var(--s-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-12);
+  margin-top: var(--sp-20);
+  padding-top: var(--sp-10);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  color: var(--s-soft);
+}
+.feature-library h3 {
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: 500;
+  color: var(--s-ink);
+  margin-bottom: var(--sp-6);
+}
+.feature-library ul {
+  display: grid;
+  gap: var(--sp-4);
+  list-style: none;
+  padding: 0;
+}
+.feature-library strong {
+  color: var(--s-ink);
+  font-weight: var(--s-medium);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .feature-label {
+    transition: color var(--d-fast) var(--s-swift);
+  }
+  .feature-label::before {
+    transition: transform var(--d-press) var(--s-press);
+  }
+  html.js .feature-screen .shot,
+  html.js .feature-caption {
+    animation: turn-in var(--d-swap) var(--s-out);
+  }
+}
+@media (pointer: coarse) {
+  .feature-label {
+    min-height: var(--s-target);
+  }
+}
+@media (max-width: 1023px) {
+  .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    column-gap: var(--sp-4);
+  }
+  .feature-label:has(:checked) ~ .feature-screen {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    mask-image: none;
+  }
+  .feature-label:has(:checked) ~ .feature-caption {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-block: var(--sp-8) var(--sp-4);
+    min-height: calc(var(--l-5) * 3);
+  }
+  .feature-label {
+    grid-column: auto;
+    padding-left: var(--sp-3);
+    min-height: var(--s-target);
+  }
+  .feature-label::before {
+    left: 0;
+    right: auto;
+  }
+  .feature-library {
+    gap: var(--sp-6);
+  }
+}
+@media (max-width: 767px) {
+  .features > .title {
+    margin-bottom: var(--sp-8);
+  }
+  .feature-library {
+    grid-template-columns: 1fr;
+    gap: var(--sp-8);
+    margin-top: var(--sp-10);
+  }
+  .feature-library h3 {
+    margin-bottom: var(--sp-3);
+  }
+}
+@media (max-width: 374px) {
+  .feature-label:has(:checked) ~ .feature-caption {
+    min-height: calc(var(--l-5) * 4);
+  }
+}
+.trust-card h3 {
+  font-weight: var(--s-medium);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  letter-spacing: -0.04em;
+}
+.trust-card p {
+  margin-top: var(--sp-2);
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .choice {
+    transition: color var(--d-press) var(--s-swift);
+  }
+  .choice .die {
+    transition: transform var(--d-press) var(--s-press);
+  }
+  .choice:active .die {
+    transform: scale(0.9);
+    transition-duration: var(--d-down);
+  }
+  .choice .stroke {
+    transition: stroke-dashoffset var(--d-swap) var(--s-glide);
+  }
+  .candidate:has(:checked) .sample {
+    animation: turn-in var(--d-soft) var(--s-out) both;
+  }
+  @keyframes turn-in {
+    from {
+      transform: translateY(var(--sp-1));
+      opacity: 0.6;
+    }
+  }
+}
+/* Play the jump across the page.  */
+.scene-grid {
+  display: grid;
+  align-items: center;
+  gap: var(--sp-6);
+}
+.games .scene-grid {
+  justify-items: center;
+  text-align: center;
+}
+.games .scene-text {
+  display: contents;
+}
+.games .title-line {
+  display: inline;
+}
+@media (max-width: 767px) {
+  .games .title-line {
+    display: block;
+  }
+}
+.games .lead {
+  max-width: 55ch;
+  text-wrap: balance;
+}
+.scene-art {
+  container-type: inline-size;
+  min-width: 0;
+  position: relative;
+  width: 100%;
+}
+.games .scene-art {
+  max-width: 760px;
+  grid-row: 3;
+  aspect-ratio: 560 / 300;
+}
+.scene-drawing {
+  --line: 1.3;
+  stroke-width: calc(var(--line) * 1px);
+}
+@container (max-width: 460px) {
+  .scene-drawing {
+    --line: 2.2;
+  }
+  .scene-drawing :is(text, .label) {
+    display: none;
+  }
+}
+.games .replay {
+  display: none;
+  min-height: var(--s-target);
+  grid-row: 5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.js .games .replay {
+    display: inline-flex;
+    visibility: hidden;
+  }
+  html.js .scene-art[data-painted] ~ .replay {
+    visibility: visible;
+  }
+}
+.spec {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: var(--sp-6) 0 0;
+}
+.spec h3 {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.spec p {
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  color: var(--s-soft);
+  margin-top: var(--sp-1);
+  text-wrap: pretty;
+}
+.games .spec {
+  grid-row: 6;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-10);
+  text-align: left;
+}
+.spec li {
+  border-top: 1px solid var(--s-line);
+  padding-top: var(--sp-5);
+}
+.trust-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--sp-12);
+}
+.trust-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.trust-card h3,
+.trust-card p {
+  padding-right: var(--sp-12);
+}
+.trust-art {
+  order: -1;
+  margin-bottom: var(--sp-6);
+}
+.faq {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--sp-5);
+  align-items: start;
+  margin-top: var(--sp-32);
+}
+.faq-heading {
+  grid-column: 1 / span 5;
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-8));
+}
+.faq-heading .title {
+  max-width: 16ch;
+  text-wrap: balance;
+  margin-bottom: var(--sp-6);
+}
+.faq-list {
+  grid-column: 6 / -1;
+  display: grid;
+  gap: var(--sp-12);
+}
+.faq-group h3 {
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: var(--s-medium);
+  letter-spacing: -0.04em;
+  padding-bottom: var(--sp-5);
+  border-bottom: 1px solid var(--s-line);
+}
+.faq-item {
+  border-bottom: 1px solid var(--s-line);
+}
+
+.faq-item > summary {
+  gap: var(--sp-4);
+  padding: var(--sp-5) 0;
+  color: var(--s-ink);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: var(--s-medium);
+  letter-spacing: var(--s-tracking);
+}
+.faq-answer > p {
+  max-width: 640px;
+  padding-bottom: var(--sp-6);
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+
+.faq-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-6);
+}
+
+.get-cards {
+  max-width: var(--s-narrow);
+  margin: var(--sp-20) auto 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--s-line);
+}
+.get-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-6) 0;
+  border-top: 1px solid var(--s-line);
+}
+.close-actions .text-link {
+  min-height: var(--s-target);
+}
+.get-actions .btn {
+  font-weight: 400;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--s-line-strong);
+}
+.get-actions .btn:hover {
+  background: var(--s-quiet);
+}
+
+/* A system's glyph, drawn by hand: 24 units across 36px, a line of a pixel and a half. */
+.get-glyph {
+  width: 36px;
+  stroke-width: 1;
+}
+
+.get-name h3 {
+  color: var(--s-ink);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+
+.get-name p {
+  margin-top: var(--sp-2);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+
+.get-actions {
+  justify-content: end;
+  max-width: 390px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .get-actions .btn {
+    min-height: var(--s-target);
+  }
+}
+
+.get-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-6);
+  margin-top: var(--sp-8);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-in {
+    animation: none;
+  }
+}
+@media (max-width: 1023px) {
+  .home .section-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-4);
+  }
+  .choice {
+    font-size: var(--t-3);
+    line-height: var(--l-3);
+  }
+  .transfer article {
+    grid-template-columns: 1fr;
+    gap: var(--sp-4);
+  }
+  .transfer article > :first-child {
+    width: 100%;
+    max-width: 230px;
+    margin: auto;
+  }
+  .transfer {
+    align-items: start;
+  }
+  .transfer .thread-sketch {
+    height: 110px;
+    align-items: center;
+  }
+  .trust-card h3,
+  .trust-card p {
+    padding-right: var(--sp-5);
+  }
+  .faq {
+    grid-template-columns: 1fr;
+    gap: var(--sp-10);
+    margin-top: var(--sp-20);
+  }
+  .faq-heading {
+    grid-column: 1;
+    position: static;
+  }
+  .faq-heading .title {
+    margin-bottom: var(--sp-4);
+  }
+  .faq-list {
+    grid-column: 1;
+    gap: var(--sp-10);
+  }
+}
+@media (max-width: 767px) {
+  .roster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-3);
+    margin-block: var(--sp-6);
+    padding-block: var(--sp-6);
+  }
+  .choice {
+    font-family: var(--g-sans);
+    letter-spacing: -0.02em;
+    font-size: var(--t-3);
+    line-height: var(--l-3);
+    gap: var(--sp-1);
+  }
+  .die {
+    width: var(--sp-7);
+    scale: 0.88;
+  }
+  .choice .stroke {
+    bottom: 0;
+  }
+  .sample {
+    grid-column: 1 / -1;
+    grid-row: 6;
+    align-self: start;
+  }
+  .sample blockquote {
+    padding: var(--sp-3) 0;
+    font-size: var(--t-5);
+    line-height: var(--l-5);
+  }
+  .transfer,
+  .games .spec,
+  .trust-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transfer {
+    gap: var(--sp-8);
+  }
+  .trust-cards {
+    gap: var(--sp-6);
+    margin-top: var(--sp-6);
+  }
+  .trust-card {
+    display: grid;
+    grid-template-columns: 30% 1fr;
+    gap: 0 var(--sp-4);
+  }
+  .trust-art {
+    grid-row: span 2;
+    align-self: center;
+    margin: 0;
+  }
+  .trust-card h3 {
+    font-size: var(--t-4);
+    line-height: var(--l-4);
+  }
+  .trust-card :is(h3, p) {
+    padding: 0;
+  }
+  .games .spec {
+    gap: var(--sp-5);
+  }
+  .faq-item > summary {
+    padding: var(--sp-4) 0;
+  }
+  .close-actions {
+    gap: var(--sp-2) var(--sp-4);
+  }
+  .get-cards {
+    margin-top: var(--sp-12);
+  }
+  .get-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--sp-4);
+  }
+  .get-actions {
+    grid-column: 1 / -1;
+    justify-content: start;
+  }
+}
+.reel {
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(100%, 640px);
+  min-width: 0;
+  padding: var(--sp-8) var(--sp-4);
+  border: 0;
+  margin: 0;
+  gap: var(--sp-3);
+  grid-row: 4;
+  align-items: center;
+}
+.reel legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.reel > .sheet {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.reel label {
+  position: relative;
+  min-height: var(--s-target);
+  border: 1px solid var(--s-line-strong);
+  border-radius: var(--r);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.reel input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.reel label:is(:hover, :has(:checked)) {
+  border-color: var(--s-ink);
+  background: var(--s-card);
+}
+.reel label:has(:focus-visible) {
+  outline: 2px solid var(--s-ink);
+  outline-offset: 4px;
+}
+@media (forced-colors: active) {
+  .sheet,
+  .choice .stroke {
+    stroke: currentColor;
+  }
+  .choice:has(:checked) {
+    text-decoration: underline;
+  }
+  .reel label:has(:checked) {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+}
+.games .pose {
+  opacity: 0;
+}
+.games:not(:has(.reel :checked)) .pose-3,
+.games:has([value="0"]:checked) .pose-0,
+.games:has([value="1"]:checked) .pose-1,
+.games:has([value="2"]:checked) .pose-2,
+.games:has([value="3"]:checked) .pose-3 {
+  opacity: 1;
+}
+
+.rooftop {
+  display: none;
+  width: min(100%, 720px);
+  gap: var(--sp-3);
+  grid-row: 7;
+  justify-items: center;
+  margin-top: var(--sp-6);
+}
+html[data-ready] .rooftop {
+  display: grid;
+}
+.rooftop h3 {
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: var(--s-medium);
+  letter-spacing: -0.04em;
+}
+.rooftop-screen {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--s-line);
+  background: var(--s-card);
+  border-radius: var(--r-md);
+  touch-action: manipulation;
+}
+.rooftop-screen canvas {
+  width: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.rooftop-screen > span {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--s-card);
+  border-radius: var(--r-pill);
+  font-size: var(--t-2);
+}
+.rooftop-actions {
+  display: flex;
+  gap: var(--sp-3);
+}

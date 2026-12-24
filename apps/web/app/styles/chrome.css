@@ -1,39 +1,59 @@
+/*
+ * The bar and the foot. The bar is white; over the home page's painted sky it has no ground until
+ * the page moves, and while the page is in its one dark part it wears the dark.
+ */
 .site-nav {
   position: sticky;
   top: 0;
   z-index: 60;
   box-sizing: border-box;
   height: var(--s-nav-h);
-  background-color: var(--s-bg);
+  color: var(--s-ink);
   view-transition-name: site-nav;
 }
 
-.site-nav::after {
+.site-nav::before {
   content: "";
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 1px;
-  background-color: var(--s-line);
+  z-index: -1;
+  inset: 0;
+  background-color: var(--s-bg);
+  box-shadow: 0 1px 0 var(--s-line);
   pointer-events: none;
 }
 
-/* At the very top the bar has no rule; it draws in as the page moves. */
+.site-nav[data-sky] {
+  margin-bottom: calc(-1 * var(--s-nav-h));
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) {
-    .site-nav::after {
-      animation: nav-rule linear both;
-      animation-timeline: scroll(root);
-      animation-range: 0 var(--sp-16);
-    }
+  .site-nav,
+  .site-nav::before {
+    transition:
+      color var(--d-swap) var(--s-swift),
+      background-color var(--d-swap) var(--s-swift),
+      opacity var(--d-base) var(--s-swift);
   }
 }
 
-@keyframes nav-rule {
-  from {
-    opacity: 0;
-  }
+html.js .site-nav[data-sky]:not([data-moved], :has(details[open]))::before {
+  opacity: 0;
+}
+
+/* In the dark part the bar takes the dark's own inks. */
+.site-nav[data-night] {
+  --s-bg: var(--s-night);
+  --s-ink: var(--s-night-ink);
+  --s-soft: var(--s-night-soft);
+  --s-line: var(--s-night-line);
+  --s-rim: var(--s-night-line);
+  --s-quiet: transparent;
+  --s-quiet-hover: rgb(255 255 255 / 0.1);
+  --s-primary: var(--s-night-ink);
+  --s-primary-hover: #ffffff;
+  --s-on-primary: var(--s-night);
+  --s-hover: rgb(255 255 255 / 0.1);
+  --g-fg-1: var(--s-night-ink);
 }
 
 .nav-bar,
@@ -46,29 +66,39 @@
   align-items: center;
 }
 .nav-bar {
-  gap: var(--sp-8);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  height: 100%;
 }
 .nav-home,
 .footer-signature {
   text-decoration: none;
 }
-.nav-links {
-  gap: var(--sp-6);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  color: var(--s-soft);
+.nav-home {
+  justify-self: start;
 }
-.nav-bar,
-.nav-bar > .nav-links,
-.nav-group,
-.nav-group summary {
-  height: 100%;
+.nav-home .g-wordmark {
+  color: inherit;
+}
+.nav-links {
+  gap: var(--sp-1);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+}
+.nav-group {
+  position: relative;
+}
+.nav-bar > .nav-links :is(summary, a:not(.nav-panel a)) {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding-inline: var(--sp-4);
+  border-radius: var(--r-pill);
 }
 .nav-links a:where(:not(.btn)),
 .nav-group summary,
 .footer-links a {
   text-decoration: none;
-  transition: color var(--d-fast) var(--s-swift);
 }
 .site-nav summary {
   cursor: pointer;
@@ -80,81 +110,98 @@
 .nav-group summary {
   gap: var(--sp-2);
 }
-.nav-links :is(a:not(.btn), summary):is(:hover, :focus-visible, [aria-current]),
-.nav-group[open] > summary,
-.footer-links a:is(:hover, :focus-visible) {
-  color: var(--s-ink);
+.nav-bar > .nav-links :is(summary, a:not(.nav-panel a)):is(:hover, :focus-visible, [aria-current]),
+.nav-bar > .nav-links .nav-group[open] > summary {
+  background-color: var(--s-hover, rgb(var(--s-k) / 0.06));
 }
 .nav-group summary::after {
   content: "";
-  width: var(--sp-1);
-  height: var(--sp-1);
-  border-right: 1px solid;
-  border-bottom: 1px solid;
+  width: 5px;
+  height: 5px;
+  border-right: 1.3px solid;
+  border-bottom: 1.3px solid;
+  opacity: 0.6;
   transform: translateY(-1px) rotate(45deg);
   transition: transform var(--d-press) var(--s-press);
 }
 .nav-group[open] summary::after {
-  transform: rotate(225deg);
+  transform: translateY(1px) rotate(225deg);
 }
-.nav-panel,
-.nav-sheet {
+/* A menu hangs under the word that opens it. */
+.nav-bar > .nav-links .nav-panel {
   position: absolute;
-  inset: 100% 0 auto;
-  padding: var(--sp-3) 0 var(--sp-8);
-  background: var(--s-bg);
-  border-bottom: 1px solid var(--s-line);
-  max-height: calc(100dvh - var(--s-nav-h));
-  overflow: auto;
+  top: 100%;
+  left: 50%;
   box-sizing: border-box;
+  width: 420px;
+  margin-left: -210px;
+  padding: var(--sp-2) 0 0;
+}
+.nav-panel .wrap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-3);
+  border-radius: var(--r-card);
+  background: var(--s-bg);
+  box-shadow: var(--m-pop);
+}
+.site-nav[data-night] .nav-panel .wrap {
+  box-shadow: 0 0 0 1px var(--s-night-line);
+}
+.nav-panel a {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+  color: var(--s-ink);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+}
+.nav-panel a:is(:hover, :focus-visible) {
+  background-color: var(--s-hover, var(--s-chosen));
+}
+.nav-panel p {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  color: var(--s-faint);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+}
+.site-nav[data-night] .nav-panel p {
+  color: var(--s-soft);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .nav-links :is(summary, a) {
+    transition: background-color var(--d-fast) var(--s-swift);
+  }
   :is(.nav-bar > .nav-links .nav-group, .nav-menu)::details-content {
     transition: content-visibility var(--d-press) allow-discrete;
   }
   .nav-bar > .nav-links .nav-group > .nav-panel,
   .nav-menu > .nav-sheet {
     opacity: 0;
-    translate: 0 calc(-1 * var(--sp-2));
     pointer-events: none;
+    transform-origin: 50% 0;
     transition:
       opacity var(--d-press) var(--s-swift),
-      translate var(--d-base) var(--s-out);
+      transform var(--d-base) var(--s-expo);
+  }
+  .nav-bar > .nav-links .nav-group > .nav-panel {
+    transform: translateY(-6px) scale(0.97);
+  }
+  .nav-menu > .nav-sheet {
+    transform: translateY(calc(-1 * var(--sp-2)));
   }
   .nav-bar > .nav-links .nav-group[open] > .nav-panel,
   .nav-menu[open] > .nav-sheet {
     opacity: 1;
-    translate: none;
+    transform: none;
     pointer-events: auto;
   }
 }
-.nav-panel .wrap {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 256px));
-  gap: var(--sp-6);
-}
-.nav-panel a {
-  font-weight: var(--s-medium);
-  display: block;
-  color: var(--s-ink);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  letter-spacing: -0.04em;
-  padding-block: var(--sp-1);
-}
-.nav-panel p {
-  margin-bottom: var(--sp-2);
-}
-.nav-links .nav-panel a:not(.btn):is(:hover, :focus-visible) {
-  color: var(--s-soft);
-}
 .nav-end {
-  margin-left: auto;
-  gap: var(--sp-3);
-}
-.nav-end .btn {
-  border-radius: var(--r-xs);
-  padding-inline: var(--sp-3);
+  justify-self: end;
+  gap: var(--sp-2);
 }
 .nav-menu {
   display: none;
@@ -166,7 +213,8 @@
 }
 .nav-menu-bar {
   stroke: currentColor;
-  stroke-width: 1.3;
+  stroke-width: 1.4;
+  stroke-linecap: round;
   transform-origin: center;
   transition: transform var(--d-press) var(--s-press);
 }
@@ -185,15 +233,16 @@
 .nav-menu[open] .nav-menu-bar:last-child {
   transform: rotate(-45deg) translateY(-2.5px);
 }
+
 .site-footer {
+  position: relative;
   padding-block: var(--s-section) var(--sp-10);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
 }
 .footer-links {
   display: flex;
   gap: var(--sp-6);
-  border-top: 1px solid var(--s-line);
   padding-top: var(--sp-12);
 }
 .footer-links .footer-top {
@@ -204,8 +253,8 @@
   rotate: -90deg;
 }
 .footer-top .arrow {
-  width: var(--sp-5);
-  height: var(--sp-5);
+  width: var(--sp-4);
+  height: var(--sp-4);
 }
 .footer-cols {
   flex: 1;
@@ -214,13 +263,12 @@
   gap: var(--sp-10) var(--sp-6);
 }
 .footer-heading {
-  font-weight: 500;
+  color: var(--s-faint);
 }
 .footer-cols ul {
   list-style: none;
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
   padding: 0;
-  color: var(--s-soft);
 }
 .footer-cols a {
   display: inline-flex;
@@ -228,34 +276,33 @@
   min-height: var(--sp-8);
   gap: var(--sp-1);
   background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
-  transition:
-    color var(--d-fast) var(--s-swift),
-    background-size var(--d-swap) var(--s-out);
+  transition: background-size var(--d-swap) var(--s-out);
 }
 .footer-cols a:is(:hover, :focus-visible) {
   background-size: 100% 1px;
 }
+/* The lockup at the size of the page, in the owner's sheet's proportions. */
 .footer-signature {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--sp-6);
+  --name: min(15.6vw, 214px);
+  display: flex;
   align-items: center;
-  margin-block: var(--sp-16);
+  gap: calc(var(--name) * 0.375);
+  width: fit-content;
+  margin: var(--sp-24) auto var(--sp-20);
 }
-.footer-signature .g-wordmark-text {
+.footer-ghost {
+  flex: none;
+  width: calc(var(--name) * 1.9);
+}
+.footer-name {
+  --t-9: var(--name);
   color: var(--s-ink);
-  --t-9: var(--g-web-wordmark);
-  --l-9: 0.85;
   font-size: var(--t-9);
-  font-weight: 500;
-  letter-spacing: var(--g-web-wordmark-tracking);
+  font-weight: var(--g-weight-semibold);
+  letter-spacing: -0.035em;
+  --l-9: 1;
   line-height: var(--l-9);
-  translate: -0.04em 0;
-}
-/* The hero's wing (paper.css), banked toward the word. It rolls when the word is pointed at. */
-.footer-signature .wing {
-  width: min(80%, 460px);
-  justify-self: end;
+  white-space: nowrap;
 }
 .footer-legal {
   border-top: 1px solid var(--s-line);
@@ -268,58 +315,70 @@
   line-height: var(--l-1);
   color: var(--s-faint);
 }
+
 @media (max-width: 880px) {
+  .nav-bar {
+    grid-template-columns: 1fr auto;
+  }
   .nav-bar > .nav-links,
   .nav-end > .btn {
     display: none;
   }
   .nav-menu {
     display: block;
+    margin-right: calc(-1 * var(--sp-3));
   }
   .nav-sheet {
+    position: absolute;
+    inset: 100% 0 auto;
+    box-sizing: border-box;
     height: calc(100dvh - var(--s-nav-h));
-    background: var(--s-card);
-    padding: var(--sp-6);
+    overflow: auto;
+    padding: var(--sp-6) var(--s-gutter);
+    background: var(--s-bg);
   }
   .nav-sheet .nav-links {
     display: grid;
     gap: var(--sp-1);
-    font-size: var(--t-5);
-    line-height: var(--l-5);
+    font-family: var(--s-display);
+    font-size: var(--t-6);
+    line-height: var(--l-6);
+    letter-spacing: var(--s-serif-tight);
   }
   .nav-sheet :is(summary, .nav-links > a) {
-    min-height: var(--s-target);
+    display: flex;
+    align-items: center;
+    min-height: var(--sp-14);
   }
   .nav-sheet summary {
     justify-content: space-between;
-    height: auto;
-  }
-  .nav-panel {
-    min-height: 0;
-    position: static;
-    background: none;
-    border: none;
-    padding: 0;
-    max-height: none;
   }
   .nav-panel .wrap {
-    padding-block: var(--sp-3);
-    width: 100%;
     grid-template-columns: 1fr;
     gap: 0;
+    padding: 0 0 var(--sp-4);
+    border-radius: 0;
+    box-shadow: none;
+    font-family: var(--g-sans);
+    letter-spacing: normal;
   }
   .nav-panel p {
     display: none;
   }
   .nav-panel a {
-    font-size: var(--t-0);
-    padding-left: var(--sp-3);
-    line-height: var(--l-5);
+    display: flex;
+    align-items: center;
+    min-height: var(--s-target);
+    padding: 0;
+    color: var(--s-soft);
+    font-size: var(--t-4);
   }
   .nav-sheet .btn {
     width: 100%;
     margin-top: var(--sp-3);
-    min-height: var(--s-target);
+    min-height: var(--sp-12);
+    font-family: var(--g-sans);
+    letter-spacing: normal;
   }
   .nav-sheet .nav-links .btn {
     margin-top: var(--sp-6);
@@ -338,29 +397,8 @@
     top: var(--sp-10);
     right: 0;
   }
-}
-/* There is no room beside the word, so the wing flies over it. Its air goes by behind the letters. */
-@media (max-width: 767px) {
   .footer-signature {
-    grid-template-columns: 1fr;
-    margin-bottom: var(--sp-12);
-  }
-  .footer-signature .g-wordmark-text {
-    --t-9: 34vw;
-    position: relative;
-    z-index: 1;
-  }
-  .footer-signature .wing {
-    order: -1;
-    width: 72%;
-  }
-}
-/* A small wing keeps its weight beside the letters. */
-@media (max-width: 1023px) {
-  .footer-signature .wing-ink {
-    stroke: var(--s-ink);
-    stroke-width: 2.5;
-    stroke-linejoin: round;
+    margin-block: var(--sp-16) var(--sp-12);
   }
 }
 @media (pointer: coarse) {

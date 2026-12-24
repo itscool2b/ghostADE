@@ -4,7 +4,7 @@ import { counted } from "../counted";
 import type { ArtifactKind } from "../release-types";
 import { Arrow, Boil, Disclosure } from "../ui";
 import { Flock } from "./Flock";
-import { DownloadActions } from "./Hero";
+import { DownloadAction } from "./Hero";
 import { boxPath } from "./lines";
 
 /** In the order the heading names them. */
@@ -49,7 +49,7 @@ export function GetIt() {
             </h2>
             <p className="lead">Free and MIT licensed for Windows, macOS and Linux.</p>
             <div className="close-actions" data-reveal="soft">
-              <DownloadActions />
+              <DownloadAction />
             </div>
           </Flock>
         </div>

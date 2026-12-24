@@ -1,90 +1,107 @@
 /*
  * onghost.dev. See docs/design/visual-language.md, Website composition.
- * Marketing surfaces are black. Product pictures keep their desktop palette.
- * --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r* corners
- * and --d-* duration. Keep the product surfaces (--m-*) and small agent accents
- * (--st-accent) in step with packages/ui. No glow or blur at rest.
+ * The page is white, with one light blue ghost and large serif statements. Its colours are the
+ * desktop's own light theme (packages/ui, tokens.css), so the page and the app it shows are one
+ * thing. --s-* names colour and layout, --sp-* space, --t-* and --l-* type, --r* corners and
+ * --d-* duration; --m-* is the app where it is drawn on the page. The painted sky stands twice,
+ * at the opening and at the close; everything between is plain white. Nothing glows, and nothing
+ * rests blurred.
  */
 
 :root {
-  /* The website's black: the page, a card a step off it, a panel inside a card, a raised field. */
-  --s-bg: #000000;
-  --s-card: #0a0a0a;
-  --s-panel: #141414;
-  --s-raised: #1f1f1f;
-  --s-ink: #ededed;
-  --s-soft: #a1a1a1;
-  --s-faint: #919191;
-  --s-line: #262626;
-  --s-line-strong: #383838;
-  /* The site's one blue: the news arrow on the home page. */
-  --s-accent: #6888bf;
-  --s-art: rgb(255 255 255 / 0.2);
-  --s-art-strong: rgb(255 255 255 / 0.78);
-  --s-primary: #ededed;
-  --s-primary-hover: #cccccc;
-  --s-on-primary: #0a0a0a;
-  --s-quiet: #0a0a0a;
-  --s-quiet-hover: #1f1f1f;
+  /* The page, a card a step off it, a panel inside a card, and what is raised over the page. */
+  --s-bg: #ffffff;
+  --s-card: #f7fafe;
+  --s-panel: #eff5fc;
+  --s-raised: #ffffff;
+  --s-ink: #0b0d12;
+  --s-soft: #434b58;
+  --s-faint: #5b6472;
+  /* Between the words of a sentence, never a word itself. */
+  --s-pale: #c3ccd8;
+  --s-line: #e0e8f1;
+  --s-line-strong: #7f8a99;
+  --s-rim: rgb(18 58 114 / 0.14);
+  /*
+   * The ghost's blue. It is too light for words and thin lines on white: --s-blue is the blue that
+   * can be read, --s-mark the one a line is drawn in, --s-chosen the wash under what is chosen.
+   */
+  --s-ghost: #8cc3ff;
+  --s-blue: #1a65c4;
+  --s-mark: #3d8fec;
+  --s-chosen: #e4f1ff;
+  --s-focus: #2f7fe0;
+  --s-accent: var(--s-blue);
+  --s-art: rgb(16 42 82 / 0.07);
+  --s-art-strong: rgb(11 13 18 / 0.86);
+  /* The button that acts is ink. Blue stays small. */
+  --s-primary: #0b0d12;
+  --s-primary-hover: #262c37;
+  --s-on-primary: #ffffff;
+  --s-quiet: #ffffff;
+  --s-quiet-hover: #eff5fc;
   /* Ink and page as channels, for rings, fills and shades at an alpha. */
-  --s-k: 255 255 255;
-  --s-dark-k: 0 0 0;
-  --s-selection: rgb(255 255 255 / 0.22);
-  --s-green: #5fd598;
-  --s-red: #fd7772;
-  /*
-   * The agents' own colours, where used ([data-stage] below, --st-accent;
-   * static.test.mjs holds the two equal): use each colour sparingly. It is a
-   * spot beside an agent's name, the line of its turn in a chat, or a small shape in a drawing.
-   */
-  --c-clay: #d97757;
-  --c-ice: #e9eef4;
-  --c-lavender: #b3a8ff;
-  --c-periwinkle: #c6cdf0;
-  --c-bone: #ecece8;
-  --c-phosphor: #3bdb75;
-  --c-pink: #ff6cc4;
-  --s-green-bg: #1f2a22;
-  --s-red-bg: #2a2222;
+  --s-k: 11 13 18;
+  --s-page-k: 255 255 255;
+  --s-selection: #cfe5ff;
+  --s-green: #0f6b3a;
+  --s-red: #b3231f;
+  --s-green-bg: #e9f6ef;
+  --s-red-bg: #fdeeee;
+  /* The one part of the page that turns dark: the app's own night. */
+  --s-night: #08090b;
+  --s-night-ink: #f2f4f8;
+  --s-night-soft: #a9b0bb;
+  --s-night-line: rgb(255 255 255 / 0.12);
 
-  --s-serif-tight: -0.032em;
   --s-medium: 450;
-  --s-display-tracking: -0.06em;
+  /* The serif, set large; Geist, for everything that is read or pressed. */
+  --s-display: var(--g-display);
+  --s-display-tracking: -0.032em;
+  --s-serif-tight: -0.022em;
   --s-tracking: -0.014em;
-  --s-engraving: rgb(246 245 243 / 0.12);
 
   /*
-   * Product frames and details, in the desktop's Void dark palette (packages/ui, themes.css). static.test.mjs holds
-   * each of these equal to the desktop's token; the paper is the desktop's own mix, a tenth of
-   * the ink over the pane.
+   * The app drawn on the page, in Ghost light. static.test.mjs holds each of these equal to the
+   * desktop's token; the paper is the desktop's own mix, 11% of the accent line over the pane.
    */
-  --m-k: 255 255 255;
-  --m-ink: #ffffff;
-  --m-on-ink: #000000;
-  --m-window: #000000;
-  --m-surface: #080808;
-  --m-raised: #121212;
-  --m-code: #0d0d0d;
-  --m-line: #232323;
-  --m-rim: rgb(255 255 255 / 0.08);
-  --m-rim-strong: rgb(255 255 255 / 0.14);
-  --m-ring: rgb(255 255 255 / 0.07);
-  --m-fg-3: #999999;
-  --m-frame: rgb(255 255 255 / 0.09);
-  --m-fill: rgb(255 255 255 / 0.06);
-  --m-fill-hover: rgb(255 255 255 / 0.1);
-  --m-card: rgb(255 255 255 / 0.04);
-  --m-selected: rgb(255 255 255 / 0.08);
-  --m-paper: #212121;
-  --m-paper-ink: #ffffff;
-  --m-float: 0 1px 2px rgb(0 0 0 / 0.3);
-  --m-pop: 0 0 0 1px rgb(255 255 255 / 0.07), 0 16px 40px -12px rgb(0 0 0 / 0.55);
-  --m-green: #5fd598;
-  --m-red: #fd7772;
-  --m-add-bg: rgb(95 213 152 / 0.1);
-  --m-del-bg: rgb(253 119 114 / 0.1);
-  --m-amber: #e7cc76;
-  --m-amber-bg: #2c281d;
+  --m-k: 11 13 18;
+  --m-ink: #0b0d12;
+  --m-on-ink: #ffffff;
+  --m-window: #ffffff;
+  --m-surface: #ffffff;
+  --m-raised: #ffffff;
+  --m-code: #f7fafe;
+  --m-line: #e0e8f1;
+  --m-line-faint: #eef3f9;
+  --m-rim: rgb(18 58 114 / 0.08);
+  --m-rim-strong: rgb(18 58 114 / 0.14);
+  --m-ring: rgb(16 42 82 / 0.07);
+  --m-fg-2: #434b58;
+  --m-fg-3: #5b6472;
+  --m-fill: rgb(24 96 190 / 0.05);
+  --m-fill-hover: rgb(24 96 190 / 0.08);
+  --m-card: rgb(24 96 190 / 0.035);
+  --m-selected: #e4f1ff;
+  --m-accent: #8cc3ff;
+  --m-mark: #3d8fec;
+  --m-blue: #1a65c4;
+  --m-paper: #eaf3fd;
+  --m-paper-ink: #0b0d12;
+  --m-green: #0f6b3a;
+  --m-red: #b3231f;
+  --m-add-bg: rgb(15 107 58 / 0.08);
+  --m-del-bg: rgb(179 35 31 / 0.08);
+  --m-amber: #8a4a00;
+  --m-amber-bg: #fdf3e6;
+  --m-control: 0 1px 3px rgb(16 42 82 / 0.14);
+  --m-pop:
+    0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
+    0 4px 8px -4px rgb(16 42 82 / 0.08);
+  /* A window over the page: the ring of the app's own layers, and the shade under it. */
+  --m-float:
+    0 0 0 1px rgb(16 42 82 / 0.07), 0 32px 64px -24px rgb(16 42 82 / 0.2),
+    0 12px 24px -12px rgb(16 42 82 / 0.1);
 
   /* Space: one scale on a 4px grid. */
   --sp-1: 4px;
@@ -106,41 +123,39 @@
   --sp-40: 160px;
   --sp-52: 208px;
 
-  /* Geist display sizes and the text scale. */
+  /* The text scale, then the statements: a story's heading, a page's title, a part's, the opening. */
   --t-1: 13px;
   --l-1: 18px;
   --t-2: 14px;
   --l-2: 20px;
   --t-3: 15px;
   --l-3: 24px;
-  --t-4: 17px;
-  --l-4: 28px;
   --t-0: 16px;
   --l-0: 24px;
-  --t-5: 24px;
-  --l-5: 32px;
-  --t-6: 34px;
-  --l-6: 40px;
-  --t-7: 48px;
-  --l-7: 52px;
-  --t-8: 56px;
-  --l-8: 56px;
-  --t-9: 64px;
-  --l-9: 64px;
+  --t-4: 18px;
+  --l-4: 28px;
+  --t-5: 22px;
+  --l-5: 30px;
+  --t-6: clamp(26px, 2.5vw, 34px);
+  --l-6: 1.16;
+  --t-7: clamp(38px, 4.4vw, 60px);
+  --l-7: 1.06;
+  --t-8: clamp(40px, 5.6vw, 84px);
+  --l-8: 1.03;
+  --t-9: clamp(46px, 7.6vw, 118px);
+  --l-9: 1.02;
 
-  /* Corners: a mark, a field, a vignette, a card, and the pill. */
+  /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
   --r-xs: 6px;
   --r: 8px;
   --r-md: 12px;
-  --r-card: 12px;
+  --r-card: 16px;
+  --r-stage: 24px;
   --r-pill: 999px;
 
   /* Time and easing. */
-  --s-fold: 32px;
-  --s-feed: 64px;
   --s-stagger: 42ms;
   --s-roll: 24ms;
-  --s-bank: 6deg;
   --s-boil: 540ms;
   --s-button-lift: 2px;
   --s-button-press: 0.97;
@@ -155,107 +170,73 @@
   --d-word: 980ms;
   --d-arrive: 1100ms;
   --d-draw: 2000ms;
-  --d-agents: 48000ms;
   /* An arrival: quick to leave, long to land. */
   --s-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Arrive fast, land softly. */
   --s-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Travel and settle without a bounce: the rail's glide. */
+  /* Travel and settle without a bounce. */
   --s-glide: cubic-bezier(0.32, 0.72, 0, 1);
   /* A press: a pill gives under the finger and springs back. */
   --s-press: cubic-bezier(0.25, 1, 0.5, 1);
   /* A colour change under the hand. */
   --s-swift: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Past its place, and back: what is set down with a little life. */
+  --s-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
-  /* Layout: a reading column inside fluid gutters, a document column inside it, the bar. */
-  --s-max: 1400px;
+  /* Layout: the page's column inside fluid gutters, a document column inside it, the bar. */
+  --s-max: 1312px;
   --s-narrow: 920px;
-  --s-text: 680px;
-  --s-gutter: var(--sp-6);
-  --s-section: clamp(var(--sp-36), 14vw, 208px);
+  --s-text: 640px;
+  --s-gutter: clamp(20px, 4.5vw, 64px);
+  --s-section: clamp(112px, 15vw, 232px);
   --s-break: clamp(var(--sp-20), 8vw, var(--sp-32));
   --s-nav-h: 64px;
   --s-target: 44px;
-  /* The field radius in the miniature app. */
-  --s-radius: var(--r);
-  color-scheme: dark;
+  color-scheme: light;
 }
 
-@media (max-width: 1023px) {
-  :root {
-    --t-9: 48px;
-    --l-9: 54px;
-    --t-8: 48px;
-    --l-8: 52px;
-  }
-}
-@media (max-width: 639px) {
-  :root {
-    --t-9: min(48px, 12vw);
-    --l-9: 1.12;
-    --t-8: 32px;
-    --l-8: 40px;
-    --t-7: 36px;
-    --l-7: 40px;
-    --t-6: 28px;
-    --l-6: 34px;
-    --t-4: 16px;
-    --l-4: 26px;
-  }
-}
-
-/* Drawings use theme accents with neutral inks in place of yellow metals. */
+/*
+ * An agent's colour, for the small things that stand for it on white: a spot, a line, a mark. It is
+ * the line of that agent's own light theme in the app; static.test.mjs holds the two equal.
+ */
 [data-stage="claude-code"] {
-  --st-accent: #d97757;
+  --st-accent: #a1461f;
 }
 
 [data-stage="codex"] {
-  --st-accent: #e9eef4;
+  --st-accent: #2557d6;
 }
 
 [data-stage="pi"] {
-  --st-accent: var(--s-art-strong);
+  --st-accent: #8a4f00;
 }
 
 [data-stage="antigravity"] {
-  --st-accent: #b3a8ff;
+  --st-accent: #4a3ad6;
 }
 
 [data-stage="cursor"] {
-  --st-accent: #c6cdf0;
+  --st-accent: #3b4a8f;
 }
 
 [data-stage="grok"] {
-  --st-accent: #ecece8;
+  --st-accent: #000000;
 }
 
 [data-stage="opencode"] {
-  --st-accent: #3bdb75;
+  --st-accent: #0d6b35;
 }
 
 [data-stage="oh-my-pi"] {
-  --st-accent: #ff6cc4;
+  --st-accent: #a3146f;
 }
 
 [data-stage="hermes"] {
-  --st-accent: var(--s-faint);
+  --st-accent: #7a5512;
 }
 
 [data-stage="generic"] {
-  --st-accent: #f6f5f3;
-}
-
-/* The remote client and owner tools retain their original surfaces. */
-:root:has(.remote, .admin-root) {
-  --s-bg: #131211;
-  --s-card: #181716;
-  --s-panel: #1f1e1c;
-  --s-raised: #232220;
-  --s-ink: #ffffff;
-  --s-soft: #9e9e9e;
-  --s-line: #2b2927;
-  --s-line-strong: #3d3a37;
-  --s-dark-k: 19 18 17;
+  --st-accent: #3d8fec;
 }
 
 /* Cross-document view transitions: pages cross-fade and the bar stays put. */
@@ -397,7 +378,7 @@ svg {
 }
 
 :where(.g-root) :focus-visible {
-  outline: 2px solid var(--s-ink);
+  outline: 2px solid var(--s-focus);
   outline-offset: 3px;
 }
 
@@ -416,17 +397,23 @@ svg {
 /* --------------------------------------------------------------------------- typography */
 
 /*
- * Headings are one ink. A second sentence takes its own line (.title-line).
- * Medium, tight, standing on their own; no label above them.
+ * A statement is the serif, set large and light, in one ink; it stands on its own, with no label
+ * above it. A second sentence takes its own line (.title-line).
  */
 .title,
 .page-title {
   color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  font-weight: 400;
+  letter-spacing: var(--s-display-tracking);
+  text-wrap: balance;
+}
+
+.page-title {
   font-size: var(--t-7);
   line-height: var(--l-7);
-  font-weight: 500;
-  letter-spacing: -0.012em;
-  text-wrap: balance;
 }
 
 .title-line,
@@ -435,13 +422,14 @@ svg {
   text-wrap: balance;
 }
 
-/* A part's heading at the section size, left on its column. */
+/* A part's heading inside a section. */
 .heading {
   color: var(--s-ink);
+  font-family: var(--s-display);
   font-size: var(--t-6);
   line-height: var(--l-6);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 400;
+  letter-spacing: var(--s-serif-tight);
   text-wrap: balance;
 }
 
@@ -495,7 +483,7 @@ svg {
 
 /* -------------------------------------------------------------------------- calls to act */
 
-/* Shared compact actions and larger landing page pills. */
+/* The pill: small in the bar and beside things, larger where a page acts. */
 .btn {
   position: relative;
   display: inline-flex;
@@ -519,7 +507,6 @@ svg {
 /* A quick downstroke and a longer return. Only the status pill moves over the game. */
 @media (prefers-reduced-motion: no-preference) {
   .btn,
-  .reel label,
   .rooftop-screen > span {
     transition:
       color var(--d-fast) var(--s-swift),
@@ -532,15 +519,12 @@ svg {
 
   @media (hover: hover) and (pointer: fine) {
     .btn:not(:disabled, [aria-disabled="true"]):hover,
-    .announcement:hover .btn,
-    .reel label:hover,
     .rooftop-screen:enabled:hover > span {
       translate: 0 calc(-1 * var(--s-button-lift));
     }
 
     /* Keep the original hit area while the face lifts and compresses. */
-    .btn:not(:disabled, [aria-disabled="true"]):is(:hover, :active)::before,
-    .reel label:is(:hover, :active)::before {
+    .btn:not(:disabled, [aria-disabled="true"]):is(:hover, :active)::before {
       content: "";
       position: absolute;
       z-index: -1;
@@ -550,8 +534,6 @@ svg {
   }
 
   .btn:not(:disabled, [aria-disabled="true"]):active,
-  .announcement:active .btn,
-  .reel label:active,
   .rooftop-screen:enabled:active > span {
     translate: none;
     scale: var(--s-button-press);
@@ -649,8 +631,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 }
 
 .btn-lg {
-  height: var(--sp-10);
-  padding: 0 var(--sp-5);
+  height: var(--s-target);
+  padding: 0 var(--sp-6);
   font-size: var(--t-0);
   line-height: var(--l-0);
 }
@@ -672,7 +654,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
 .btn-quiet {
   background-color: var(--s-quiet);
-  box-shadow: inset 0 0 0 1px var(--s-line-strong);
+  box-shadow: inset 0 0 0 1px var(--s-rim);
   color: var(--s-ink);
 }
 
@@ -820,7 +802,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
 /*
  * A picture of the app: the real desktop window or one of its panes, its corners rounded and edged
- * with a hairline drawn over it, so a dark picture still reads on the dark page.
+ * with a hairline drawn over it, so a white picture still reads on the white page.
  */
 .shot {
   position: relative;
@@ -845,36 +827,47 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 1px var(--s-engraving),
-    inset 0 1px 0 var(--s-art);
+  box-shadow: inset 0 0 0 1px var(--m-rim-strong);
   pointer-events: none;
 }
 
 /* -------------------------------------------------------------------------------- arrivals */
 
-/* The text is already readable before hydration. Only the three display statements
-   and the final action take a small breath as they come into view. */
+/*
+ * What comes into view arrives once (enhance.tsx marks it): a block rises a little into place, and
+ * a statement comes word by word, out of focus and then sharp. Nothing waits unseen without
+ * scripts, under reduced motion, or for long: the boot script takes its mark back if the page
+ * never starts.
+ */
 @media (prefers-reduced-motion: no-preference) {
-  html.js [data-reveal="soft"][data-revealed]:not(:focus-within) {
-    animation: arrive-soft var(--d-soft) var(--s-out) both;
+  html.js [data-reveal="rise"] {
+    opacity: 0;
+    translate: 0 var(--sp-6);
+  }
+
+  html.js [data-reveal="rise"][data-revealed] {
+    opacity: 1;
+    translate: none;
+    transition:
+      opacity var(--d-slow) var(--s-swift) calc(var(--i, 0) * 2 * var(--s-stagger)),
+      translate var(--d-arrive) var(--s-expo) calc(var(--i, 0) * 2 * var(--s-stagger));
+  }
+
+  html.js [data-reveal="words"] .word-in {
+    opacity: 0;
   }
 
   html.js [data-reveal="words"][data-revealed] .word-in {
-    animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * var(--s-stagger)) both;
-  }
-}
-
-@keyframes arrive-soft {
-  from {
-    opacity: 0.75;
+    opacity: 1;
+    animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * 1.4 * var(--s-stagger)) backwards;
   }
 }
 
 @keyframes word-in {
   from {
-    opacity: 0.72;
-    transform: translateY(var(--sp-1));
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(0.16em);
   }
 }
 
@@ -899,20 +892,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   animation-play-state: paused !important;
 }
 
-.studio {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+/* The ghost stands in whatever box it is given, and never in the way of a hand. */
+.ghost {
+  display: block;
   pointer-events: none;
-  z-index: 5;
-}
-:where([data-model]:has(> .studio)) {
-  position: relative;
-}
-[data-model] > .studio {
-  position: absolute;
-}
-[data-model][data-painted] > .boil {
-  opacity: var(--ink-opacity, 0);
 }

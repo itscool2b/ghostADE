@@ -1,5 +1,4 @@
-import { Wordmark } from "@ghost/ui/graphite";
-import { Wing } from "./home/Wing";
+import { Ghost } from "@ghost/ui/graphite";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
@@ -41,11 +40,14 @@ const COLUMNS: readonly { heading: string; links: readonly { href: string; text:
   },
 ];
 
+/** The lockup, as wide as the page: the ghost alive, and the name. */
 function Signature() {
   return (
-    <a className="footer-signature" href="/" aria-label="Ghost home" data-reveal="soft">
-      <Wordmark mark={false} />
-      <Wing bank={-9} />
+    <a className="footer-signature" href="/" aria-label="Ghost home" data-reveal="rise">
+      <span className="footer-ghost">
+        <Ghost look />
+      </span>
+      <span className="footer-name">Ghost ADE</span>
     </a>
   );
 }
