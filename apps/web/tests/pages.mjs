@@ -170,6 +170,33 @@ export async function thanksGlad(page, base) {
   await page.locator("main .g-ghost-stars").waitFor({ state: "detached" });
 }
 
+/** A link to a part the home page no longer has goes where that part went, and Back goes past it. */
+export async function linksMoved(page, base) {
+  for (const [from, to] of [
+    ["shipped", "/changelog"],
+    ["themes", "/#colorways"],
+    ["rooftop", "/#games"],
+  ]) {
+    await visit(page, `${base}/privacy`);
+    await page.goto(`${base}/#${from}`, { waitUntil: "commit" });
+    await page.waitForURL(`${base}${to}`);
+    const part = new URL(page.url()).hash;
+    if (part)
+      await until(
+        page,
+        (part) => {
+          const top = document.querySelector(part).getBoundingClientRect().top;
+          const bar = document.querySelector(".site-nav").getBoundingClientRect().bottom;
+          return top >= bar - 1 && top < window.innerHeight / 2;
+        },
+        part,
+        `#${from} arrives at ${part}`,
+      );
+    await page.goBack();
+    await page.waitForURL(`${base}/privacy`);
+  }
+}
+
 /** Not one of them goes on in a tab nobody looks at. */
 export const pageStirs = (page, within) =>
   changes(page, "main, main *", ["d", "transform", "data-at", "hidden", "class"], within);

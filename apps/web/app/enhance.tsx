@@ -4,22 +4,25 @@ import { useLocation } from "react-router";
 import { useReducedMotion } from "./motion";
 import { openDestination } from "./ui";
 
+/** Links to parts the home page no longer has, as they stand in old posts, and where they go now. */
+const MOVED = { "#shipped": "/changelog", "#themes": "/#colorways", "#rooftop": "/#games" };
+
 /**
- * Inline boot script, the first thing in <head>. It marks the page as scripted so a picture that
- * plays on arrival may wait for it, and removes the mark again if the app never hydrates, so
- * nothing stays hidden. The build hashes it into the static CSP (scripts/headers.mjs).
+ * Inline boot script, the first thing in <head>. It sends an old link on before anything is drawn.
+ * It marks the page as scripted so a picture that plays on arrival may wait for it, and removes the
+ * mark again if the app never hydrates, so nothing stays hidden. The build hashes it into the static
+ * CSP (scripts/headers.mjs).
  */
-export const BOOT_SCRIPT =
-  '(function(){var d=document.documentElement;if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();';
+export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
 /**
- * The page-wide motion layer (docs/design/visual-language.md, Motion):
- * - arrivals: a block marked [data-reveal] is marked [data-revealed] once it enters, or at once
- *   under reduced motion. A block that takes focus arrives then too, wherever it is;
- * - zones: [data-zone] sections hold their ambient loops while offscreen, and the page holds them
- *   all while its tab is hidden ([data-hidden] on the root).
+ * What every page does once its scripts have come:
+ * - a link to a part that is folded opens it;
+ * - arrivals (docs/design/visual-language.md, Motion): a block marked [data-reveal] is marked
+ *   [data-revealed] once it enters, or at once under reduced motion. A block that takes focus
+ *   arrives then too, wherever it is.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -93,27 +96,11 @@ export function Enhancements() {
       onScroll();
     }
 
-    // Zones with ambient motion (the ring of agents, a scene's loops) hold it while offscreen, and
-    // the whole page holds it while its tab is hidden.
-    let zones: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== "undefined") {
-      zones = new IntersectionObserver((entries) => {
-        for (const entry of entries)
-          entry.target.toggleAttribute("data-off", !entry.isIntersecting);
-      });
-      for (const zone of document.querySelectorAll("[data-zone]")) zones.observe(zone);
-    }
-    const onVisibility = () => root.toggleAttribute("data-hidden", document.hidden);
-    onVisibility();
-    document.addEventListener("visibilitychange", onVisibility);
-
     return () => {
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("focusin", onFocus);
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      zones?.disconnect();
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [reduced]);
   return null;

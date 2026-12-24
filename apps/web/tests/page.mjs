@@ -72,13 +72,10 @@ export const changes = (page, selector, attributeFilter, within) =>
 export const redrawn = (page, selector, within) => changes(page, selector, ["d"], within);
 
 /** Puts the page out of sight, as another tab in front of it does, or brings it back. */
-export async function hide(page, hidden) {
-  const held = await page.evaluate((hidden) => {
+export const hide = (page, hidden) =>
+  page.evaluate((hidden) => {
     const state = hidden ? "hidden" : "visible";
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
     document.dispatchEvent(new Event("visibilitychange"));
-    return document.documentElement.hasAttribute("data-hidden");
   }, hidden);
-  assert.equal(held, hidden);
-}

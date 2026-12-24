@@ -196,10 +196,18 @@ export async function agentsTurn(page) {
   await settled(page);
 }
 
-/** Under a finger, which picks no name before it presses one: any name, and one that was in turn before. */
+/**
+ * Under a finger, which picks no name before it presses one: the window beside, then the name that
+ * was in turn until then, and any other.
+ */
 export async function agentsTapped(page) {
+  await bring(page, ".reel");
   await roster(page, "claude-code");
-  for (const id of ["cursor", "claude-code", "hermes", "cursor"]) {
+  const { width } = page.viewportSize();
+  const { y, height } = await page.locator(".reel").boundingBox();
+  await page.touchscreen.tap(width - 3, y + height / 2);
+  await roster(page, "codex");
+  for (const id of ["claude-code", "hermes", "cursor"]) {
     await nameOf(page, id).tap();
     await roster(page, id);
   }

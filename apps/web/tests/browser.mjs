@@ -30,6 +30,7 @@ import {
 import { bring, changes, eventually, hide, PATIENT, REST, settled, toTop, until } from "./page.mjs";
 import {
   downloadLives,
+  linksMoved,
   pageStirs,
   placesTaken,
   railFollows,
@@ -897,7 +898,7 @@ async function restsUnseen(page, where) {
           const said = new Set();
           const nameOf = (node) => node.className.baseVal ?? node.className;
           const unseen = (node) => {
-            if (document.documentElement.hasAttribute("data-hidden")) return true;
+            if (document.hidden) return true;
             const part = node.closest("section, footer") ?? node;
             const { top, bottom } = part.getBoundingClientRect();
             return bottom < 0 || top > window.innerHeight;
@@ -1186,6 +1187,7 @@ async function others({ open, base }) {
     await hide(page, false);
   }
   await zeroStrays(page, base);
+  await linksMoved(page, base);
   assert.deepEqual(failures, []);
 }
 

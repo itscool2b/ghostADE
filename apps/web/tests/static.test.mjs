@@ -292,7 +292,7 @@ test("every place of the home page that was ever linked is there once", async ()
 test("the home page names every agent, and shows the app with each of them", async () => {
   const home = await pageHtml("");
   assert.equal(
-    words(/<div class="roll"[^>]*>([\s\S]*?)<div class="about">/.exec(home)?.[1]),
+    words(/<div class="roll"[^>]*>([\s\S]*?)<div class="about"[^>]*>/.exec(home)?.[1]),
     "Ghost runs the agents you already use: Claude Code, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, oh-my-pi, Hermes.",
   );
   assert.match(home, /role="radiogroup" aria-label="Agents Ghost runs"/);
