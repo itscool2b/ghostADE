@@ -225,10 +225,14 @@ its switch, and stops in a chat wait for a chat. Controls that a particular chat
 are passed over and left out of the count.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
-`node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) flies every stop against
-`?preview=tour` in both engines and both appearances, and fails when a stop's control is missing
-or when a control of the sidebar or of the chat's header has neither a stop nor a reason. A new
-surface that should be held to the same rule is added to that check's list of controls.
+`node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) takes the tour against
+`?preview=tour` as a person would, in both engines. Every stop is flown in both appearances: the
+ring on its control, the ghost and the card off the box that is part of, the scene playing. Every
+step a card asks for is done on the real control, with nothing sent and no agent started. What was
+open is put back, and what a person did stays. It fails when a control of the sidebar or of the
+chat's header has neither a stop nor a reason; a new surface that should be held to the same rule is
+added to its list of controls. `--only tries,keys` runs some of its parts, `--engines chromium`
+one engine.
 
 How it is built, in `components/tour/`: `useTour.ts` says when the tour is offered, what a flight
 brings up in the window and what its end puts back. `Tour.tsx` holds the offer, the chapters and the

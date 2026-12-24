@@ -165,7 +165,7 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 - **Radii**: 8px tooltips; 10px fields and rows; 14px panes and menus; 16px cards, toasts and the sent message; 20px the message box and dialogs; and a pill for every button, chip, tab, segmented control, switch and picker. Corners inside corners stay concentric.
 - **Space** is one scale: 2 4 6 8 12 16 20 24 32 40 48 64 80 96 128 160.
 - **Heights** come from one scale. Whatever stands from 24 to 68px tall is a control (24, 28 or 32), a row (30; 40 with two lines or a control of its own; 44 in a card with a name alone; 60 with a name and its line; 68 led by a tile), a tile (36, or 32), a tab (36), a band (44, or 52 at the window's top), or a sum of one of them and the spacing steps.
-- **Icons** are Lucide's at a stroke of 1.5, 1.75 at 14px and under, by one rule in `graphite.css`. They rest in the third text colour and take ink under the hand.
+- **Icons** are Lucide's at a stroke of 1.5, 1.75 at 14px and under, by one rule in `graphite.css`. They rest in the third text colour and take ink under the hand. Stop is a filled square, wherever something can be stopped.
 
 ### Controls, menus and dialogs
 
@@ -206,7 +206,7 @@ Styling:
 - **Shared parts only.** A page is made of the parts under [Shared foundation](#shared-foundation). A part that is missing is added there, once, and never drawn a second time beside the page that needs it.
 - **Every state is drawn**: loading, empty, error, off, busy and done, long text, and the smallest window (960 by 640).
 - **Both appearances, three themes**: Ghost, one other colorway and one agent's theme, light and dark.
-- **Keyboard and focus.** Everything is reached in reading order, and focus shows.
+- **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, and the line under the head of a page that scrolls by keys.
 - **A still form.** What moves is whole and readable without motion.
 - **Opened and looked at** before it is called done.
 
@@ -239,7 +239,7 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | `.g-state` | a flat dot and a few words: green works, amber waits, red failed, grey is off or not yet |
 | `.g-chip` | a quiet pill of words beside a name |
 | `.g-empty` | a dashed slot where rows will be: a drawing, what the list holds, and the one action that fills it |
-| `.g-notice` | something to know before going on, said once as one tinted block; no stripe down its side |
+| `.g-notice` | something to know before going on, said once as one tinted block; what failed leads with the same mark everywhere; no stripe down its side |
 | `.g-fold` | fine print under one line until it is wanted |
 | `.g-tabs`, `.g-segmented` | a row of choices, the chosen one a flat pill; tabs have no track and may hold a count |
 | `.g-choice`, `-picture` | a choice among a few, each a card with its name and one line, or its picture |
@@ -288,7 +288,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **Setup** ([onboarding.md](../onboarding.md)) is four steps on the window's own ground, with no card round them: Welcome, Agents, Project, Extras, in one row at the top with Skip setup at its end. On the first launch the ghost draws itself in the middle of the window and flies into the greeting, "Welcome to Ghost ADE". Light, Dark or System is chosen there from three pictures of the window, and the window turns from the one pressed. From the second step the words stand at the left and one picture at the right, on a quiet ground: the ghost in the middle of a ring, each agent it finds flying in round it to its place, and a line running in as something is joined. The heading and the button that goes on never move. At the end the picture folds into the ghost, which stays in the window and hands over to the tour.
 
-**The tour** is the ghost showing you round. It flies from the sidebar's foot to one control after another and looks at it, and a light goes ahead of it: a thin mist over the rest of the window, clear over the control and whatever that has opened, and one firm line in the theme's own colour round the control's corners. The ghost and its card keep off the control, the box it is part of and the list it opens. The window stays usable under it. A card beside the ghost holds a small moving scene, a seam that says how far along the tour is, a heading, a sentence or two, and Back and Next. Some steps ask you to do the thing on the real control, see that you did, and tick themselves. It is walked in chapters, each with a ring that closes as it is walked, and one goes on where it was left. It never sends a message, starts an agent or keeps what it changed, and Escape ends it. Every feature people can see has a stop in `lib/tour/stops.ts` in the same change; stop ids never change.
+**The tour** is the ghost showing you round. It flies from the sidebar's foot to one control after another and looks at it, and a light goes ahead of it: a thin mist over the rest of the window, clear over the control and whatever that has opened, and one firm line in the theme's own colour round the control's corners. The ghost and its card keep off the control, the box it is part of and the list it opens. The window stays usable under it. A card beside the ghost holds a small moving scene, a seam that says how far along the tour is, a heading, a sentence or two, and Back and Next. Some steps ask you to do the thing on the real control, see that you did, and tick themselves. It is walked in chapters, each with a ring that closes as it is walked, and one goes on where it was left. It never sends a message or starts an agent. What it opened is put back, what you did yourself stays, and Escape ends it. Every feature people can see has a stop in `lib/tour/stops.ts` in the same change; stop ids never change.
 
 **What's new** is the card the window opens on after an update. The ghost comes up behind it and twirls once. The card has one statement, how many changes there are since which version, then the changelog's own lines, newest first, with Full changelog and the one filled answer, Got it. The update that brings a new look opens on a picture of it, offers it in one click to a profile on another theme, gives the earlier theme back as easily, and offers the new tour. Never during setup, and never dismissed by the click that brought the window forward.
 
@@ -344,7 +344,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 24px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
 - **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
 - **Heavy headings.** Statements are solid ink at 650 (`--s-heavy`), tight, sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
-- **One window a part.** Every part fits a window of 1142 by 1272, and very nearly one of 1440 by 900.
+- **One window a part.** Every part fits a window of 1142 by 1272. In one of 1440 by 900 only the opening runs on, its app window standing on the page below the edge, and the library by a little.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
 - **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
@@ -405,8 +405,8 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 
 - **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. In light a card is white with an edge, and a list's rows, which have none, are a solid step off the white they stand on. The desktop's rule against translucency does not reach the app's chrome; leave it.
 - **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too.
-- **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status words are the remote page's.
-- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The launch screen is Ghost's own window in each appearance.
+- **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status is a dot and the remote page's words, in ink.
+- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The ghost lives at the welcome, the lock, pairing, a computer that is away and the end of Settings. On the widgets it stands in its own blue, asleep while nothing works and nothing asks. The launch screen is Ghost's own window in each appearance.
 - **Large text** follows Dynamic Type to the accessibility sizes. A sheet's words scroll over its buttons rather than being cut.
 - **Motion** is iOS's own springs, a zoom from a row into its chat, numbers that roll, and haptics only where something happened. Reduce Motion stills it, and Reduce Transparency makes the glass solid.
 
@@ -428,7 +428,7 @@ Reduced motion, from the system or from Settings > Appearance, removes movement 
 
 1. `pnpm check`, which includes the style gate, then `pnpm build`.
 2. Look at it: `node apps/desktop/scripts/shots.mjs --label <name>` pictures every preview surface into `target/shots/<name>` (`--themes`, `--palette <id>`, `--only`), and `diff-shots.mjs <a> <b>` sets two runs against each other. Take the second run twice to learn what differs between any two.
-3. The checks for what was touched: `check:chat`, `check:setup`, `check:tour`, `check:settings` and `check:customization` in `apps/desktop`, `check-layout.mjs` in both engines, both appearances and both window sizes (`--glass worst` for the worst material behind the sidebar), and `pnpm --filter @ghost/web test:browser` for the site.
+3. The checks for what was touched: `check:chat`, `check:setup`, `check:tour`, `check:settings` and `check:customization` in `apps/desktop`, `check-layout.mjs` in both engines, both appearances and both window sizes (`--glass worst` for the worst material behind the sidebar), and `pnpm --filter @ghost/web test:browser` for the site, which asks the page for the rulings on its look too (`tests/look.mjs`).
 4. The website at 1440, 1142, 768 and 390 wide, in Chromium and WebKit, without JavaScript and under reduced motion.
 5. Previews take `&glass=acrylic` and `&backdrop=worst` to imitate the window's material. A browser fixture never proves the native window: check materials, menus and title controls on Windows and macOS themselves, and say which of the two a result is.
 
