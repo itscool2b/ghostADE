@@ -809,7 +809,8 @@
   opacity: 0;
   visibility: hidden;
 }
-.replay[data-on] {
+/* Pressed by a key, it stays under it. */
+.replay:is([data-on], :focus-visible) {
   opacity: 1;
   visibility: visible;
 }

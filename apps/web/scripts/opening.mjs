@@ -10,8 +10,6 @@ import {
   LOGO_COLOR,
   LOGO_PATH,
   LOGO_VIEWBOX,
-  WORDMARK_PATH,
-  WORDMARK_WIDTH,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { DENSITY, open, photographer, rest, root, sitting, web } from "./studio.mjs";
 
@@ -19,8 +17,7 @@ import { DENSITY, open, photographer, rest, root, sitting, web } from "./studio.
 const WINDOW = { width: 1280, height: 800 };
 
 const [vw, vh] = LOGO_VIEWBOX;
-const ghost = (name) =>
-  `<svg class="${name}" viewBox="0 0 ${vw} ${vh}"><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
+const ghost = `<svg class="out" viewBox="0 0 ${vw} ${vh}"><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
 
 /**
  * The app at work, for a picture that shows it this many points wide: the film's day, its page open
@@ -58,16 +55,16 @@ export async function opening(browser, { app, appearance, wide, width, height, s
   const [tokens] = (await readFile(resolve(web, "app/styles/base.css"), "utf8")).match(
     /:root \{[^}]*\}/,
   );
-  const lockup = `<header>${ghost("mark")}<svg class="word" viewBox="0 -855 ${WORDMARK_WIDTH} 1000"><path fill="currentColor" d="${WORDMARK_PATH}"/></svg></header>`;
+  const lockup = await readFile(resolve(root, "docs/design/brand/lockup-on-light.svg"), "utf8");
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
     ${tokens}
     @font-face { font-family: "Timeless Sans"; font-weight: 100 900; src: url(data:font/woff2;base64,${font.toString("base64")}) format("woff2"); font-feature-settings: "ss01", "ss05", "ss06", "ss07"; }
     html, body { margin: 0; background: none; }
     body { position: relative; box-sizing: border-box; overflow: hidden; color: var(--s-ink); font-family: "Timeless Sans", sans-serif; text-align: center; }
-    svg, img { display: block; overflow: visible; }
-    header { position: absolute; left: ${(width - wide) / 2}px; top: 30px; display: flex; align-items: center; gap: 9px; }
-    .mark { width: 42px; }
-    .word { height: 23px; }
+    svg, img { display: block; }
+    svg { overflow: visible; }
+    header { position: absolute; left: ${(width - wide) / 2}px; top: 30px; }
+    header svg { height: 40px; }
     h1 { margin: 0; font-weight: var(--s-heavy); font-size: 116px; line-height: 0.98; font-variation-settings: var(--s-cut); letter-spacing: var(--s-tracking-9); white-space: nowrap; }
     .stage { position: relative; }
     .stage::before { content: ""; position: absolute; inset: 0 0 auto; background: var(--s-block); }
@@ -84,8 +81,8 @@ export async function opening(browser, { app, appearance, wide, width, height, s
     .block .out { left: 83%; }
     .block img { border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
   </style></head><body class="${statement ? "card" : "block"}">
-    ${statement ? `${lockup}<h1>${statement.join("<br>")}</h1>` : ""}
-    <div class="stage">${ghost("out")}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
+    ${statement ? `<header>${lockup}</header><h1>${statement.join("<br>")}</h1>` : ""}
+    <div class="stage">${ghost}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
   </body></html>`;
   const page = await sitting(browser, { width, height: height ?? 1200 }, appearance);
   await page.setContent(html);

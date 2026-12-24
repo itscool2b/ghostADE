@@ -200,6 +200,7 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   justify-content: center;
   width: var(--s-target);
   height: var(--s-target);
+  border-radius: var(--r-pill);
 }
 .nav-menu-bar {
   stroke: currentColor;

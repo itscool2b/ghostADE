@@ -135,7 +135,7 @@
  * down or out it is at a place; at the sides of the screen it leans in instead.
  */
 .hero-ghost {
-  --size: clamp(92px, 15.5vw, 236px);
+  --size: clamp(92px, min(15.5vw, 22vh), 236px);
   --down: 0 112%;
   --peek: 0 61%;
   --up: 0 33%;
@@ -184,7 +184,7 @@
 .hero-ghost[data-at="letters"] {
   --up: 0 0;
   left: calc(50% + 3.22 * var(--t-9));
-  bottom: calc(100% + var(--fall) + 1.47 * var(--t-9) + 126px - 0.46 * var(--size));
+  bottom: calc(100% + var(--fall) + 1.37 * var(--t-9) + 126px - 0.46 * var(--size));
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
