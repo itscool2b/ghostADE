@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
   noticesPlugin,
@@ -49,7 +50,6 @@ test("locked catalogue includes complete font notices and explicit native source
   for (const name of [
     "@fontsource-variable/geist",
     "@fontsource-variable/geist-mono",
-    "@fontsource-variable/source-serif-4",
     "@fontsource/instrument-serif",
   ]) {
     const record = catalogue.records.find((r) => r.name === name);
@@ -74,6 +74,27 @@ test("locked catalogue includes complete font notices and explicit native source
     "cc",
   ])
     assert.ok(!catalogue.records.some((r) => r.name === name), name);
+});
+
+test("the bundled font travels with its maker's contract, in the app and on the website", () => {
+  const catalogue = verifiedCatalogue();
+  const font = catalogue.records.find((r) => r.name.startsWith("Timeless Sans"));
+  assert.equal(font.license, "Timeless Free Font License 1.3");
+  assert.deepEqual(font.distributions, ["desktop", "web"]);
+  const contract = catalogue.texts[font.files[0].sha256];
+  assert.match(contract, /Copyright 2026 Timeless Ventures Private Limited/);
+  assert.match(contract, /You may embed the fonts in websites, web, mobile and desktop apps/);
+  // The same words lie beside the files, as the contract asks of a repository that has them.
+  const folder = new URL("../../packages/ui/src/fonts/timeless-sans/", import.meta.url);
+  assert.equal(readFileSync(new URL("LICENSE.txt", folder), "utf8"), contract);
+  assert.deepEqual(
+    readdirSync(folder)
+      .filter((name) => name.endsWith(".woff2"))
+      .sort(),
+    ["timeless-sans-latin-ext.woff2", "timeless-sans-latin.woff2"],
+  );
+  for (const distribution of ["web", "desktop"])
+    assert.match(renderText(catalogue, distribution), /Timeless Sans .*\nLicense: Timeless Free/);
 });
 
 test("the bundled speech models keep their licenses, conversion notices and attribution", () => {
@@ -138,7 +159,7 @@ test("both outputs say the agent marks are their owners' trademarks and point at
   }
 });
 
-test("neither output speaks of start screen pictures: the desktop opens on the Ghost wing, its own", () => {
+test("neither output speaks of start screen pictures: the desktop opens on the ghost, its own", () => {
   for (const distribution of ["web", "desktop"]) {
     const text = renderText(verifiedCatalogue(), distribution);
     assert.doesNotMatch(text, /Start screen aircraft|ascii-art|Wikimedia|public-domain/);

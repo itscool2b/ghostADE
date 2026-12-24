@@ -10,7 +10,7 @@ import graphiteCss from "./graphite.css?raw";
 import * as graphite from "./index";
 import { Keycap } from "./Keycap";
 import { Logo, Wordmark } from "./Logo";
-import { LOGO_PATH, LOGO_SMALL_PATH } from "./logoPaths";
+import { LOGO_PATH, LOGO_SMALL_PATH, WORDMARK_PATH } from "./logoPaths";
 import { Meter } from "./Meter";
 import { PixelLoader } from "./PixelLoader";
 import { StatusDot } from "./StatusDot";
@@ -53,13 +53,19 @@ describe("server rendering", () => {
     expect(line).toContain("g-ghost g-ghost-line");
   });
 
-  it("sets the wordmark as real text with the ghost, in the sheet's proportions", () => {
+  it("letters the wordmark as the sheet does, over the same words as text, in its proportions", () => {
     const html = renderToString(createElement(Wordmark, { size: 16 }));
-    expect(html).toContain('<span class="g-wordmark-text">Ghost ADE</span>');
+    expect(html).toContain(`<path d="${WORDMARK_PATH}"`);
+    expect(html).toContain("<span>Ghost ADE</span>");
+    expect(html).not.toContain("aria-label");
     expect(html).toContain("font-size:16px");
     expect(html).toContain('width="30"');
     expect(renderToString(createElement(Wordmark, { size: 32 }))).toContain('width="61"');
-    expect(renderToString(createElement(Wordmark, { mark: false }))).not.toContain("<svg");
+    // Alone, the lettering is as large as the text around it, unless it is given a size.
+    const words = renderToString(createElement(Wordmark, { mark: false }));
+    expect(words).not.toContain("g-logo");
+    expect(words).not.toContain("font-size");
+    expect(renderToString(createElement(Wordmark, { mark: false, size: 40 }))).toContain("40px");
     // Stacked, the ghost is larger and stands over the words.
     const stacked = renderToString(createElement(Wordmark, { size: 20, stacked: true }));
     expect(stacked).toContain('data-stacked="true"');

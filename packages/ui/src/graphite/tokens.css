@@ -163,15 +163,21 @@
    * reads as regular there (below): the same 400 is thinner on Linux, drawn at 2x and scaled down
    * by the compositor, than on macOS or Windows.
    */
-  --g-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --g-sans:
+    "Timeless Sans", "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
   --g-mono:
     "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   /*
-   * The display face: Source Serif 4 at its display optical size, the website's, for the few
-   * statements the app makes (a Settings page's title, the start screen, setup, What's new). Never
-   * for a control, a label or a row. Set it to var(--g-sans) and every statement is Geist again.
+   * The few statements the app makes (a Settings page's title, the start screen, setup, What's new)
+   * are the same face in its Sans cut, larger, heavier and tighter, as Aside sets its headings:
+   * --g-display with --g-cut-statement as the font-variation-settings. Never a control, a label or
+   * a row.
    */
-  --g-display: "Source Serif 4 Variable", "Source Serif 4", Georgia, "Times New Roman", serif;
+  --g-display: var(--g-sans);
+  --g-cut-statement: "STYL" 100;
+  /* Emphasis inside a sentence: the face's own italic. */
+  --g-cut-italic: "ital" 100;
   --g-weight-regular: 400;
   --g-weight-medium: 500;
   --g-weight-semibold: 600;
@@ -205,13 +211,14 @@
   --g-text-display: 24px;
   --g-leading-display: 32px;
   --g-tracking-display: -0.02em;
-  /* A statement in the display face: a page's title, and the larger one that opens a screen. */
+  /* A statement: a page's title, and the larger one that opens a screen. */
   --g-text-statement: 28px;
-  --g-leading-statement: 36px;
+  --g-leading-statement: 32px;
+  --g-tracking-statement: -0.022em;
   --g-text-statement-lg: 40px;
   --g-leading-statement-lg: 44px;
-  --g-tracking-statement: -0.02em;
-  --g-weight-statement: 400;
+  --g-tracking-statement-lg: -0.034em;
+  --g-weight-statement: 500;
   --g-text-code: 13px;
   --g-leading-code: 20px;
   --g-text-code-inline: 0.9em; /* inline code, relative to the sentence around it */

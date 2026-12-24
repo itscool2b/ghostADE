@@ -54,7 +54,7 @@
 }
 
 /* One line at display size: "New chat" in ink, where it starts in grey. */
-/* The line that opens the screen is a statement, in the display face (.g-statement's own type). */
+/* The line that opens the screen is a statement (.g-statement's own type). */
 .new-chat-title {
   margin: 0;
   color: var(--g-fg-1);
@@ -62,7 +62,7 @@
   font-size: var(--g-text-statement);
   line-height: var(--g-leading-statement);
   font-weight: var(--g-weight-statement);
-  font-optical-sizing: auto;
+  font-variation-settings: var(--g-cut-statement);
   letter-spacing: var(--g-tracking-statement);
   text-wrap: balance;
 }

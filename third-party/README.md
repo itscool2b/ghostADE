@@ -6,8 +6,11 @@ whose own license is the [MIT License](../LICENSE) at the repository root.
 `catalogue.json` contains the locked production dependency closure of the desktop and website,
 source archive links and SHA-256 hashes. `texts.json` preserves the original license texts. The desktop set covers Windows
 x64/ARM64 and macOS x64/ARM64. The website set contains only its frontend production dependencies.
-The three bundled Fontsource packages retain their full OFL text and copyright notices. OGL's full
-Unlicense section comes from its installed README. This is a conservative manifest-based inventory;
+The two bundled Fontsource packages (Geist, Geist Mono) retain their full OFL text and copyright
+notices. The interface's own face, Timeless Sans, is not an npm package: its files are in
+`packages/ui/src/fonts/timeless-sans/` with the maker's contract beside them, and `fonts.json` pins
+each file's SHA-256, its source and that contract. The generator fails when a file and its pin
+disagree. OGL's full Unlicense section comes from its installed README. This is a conservative manifest-based inventory;
 tree shaking and native linking can remove components from a particular binary.
 
 Rust traversal follows normal dependency edges and excludes build-only dependencies, test

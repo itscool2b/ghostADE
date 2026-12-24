@@ -10,12 +10,8 @@
 @import "@ghost/ui/graphite.css";
 /* Desktop themes, Ghost's colorways and one per agent: palettes over these tokens (themes.ts). */
 @import "@ghost/ui/themes.css";
-@import "@ghost/ui/desktop-fonts.css";
 
 :root {
-  /* Use the desktop font's default glyphs. */
-  font-feature-settings: normal;
-
   /* The window frame. The sidebar narrows to the rail when collapsed. */
   --ui-sidebar-width: 256px;
   --ui-rail-width: 56px;

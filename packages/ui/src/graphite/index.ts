@@ -40,6 +40,8 @@ export {
   LOGO_VIEWBOX,
   type LogoSvgOptions,
   logoSvg,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
 } from "./logoPaths";
 export { Meter, type MeterProps } from "./Meter";
 export { ModelMark, type ModelMarkProps } from "./ModelMark";

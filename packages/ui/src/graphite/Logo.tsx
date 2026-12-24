@@ -1,4 +1,11 @@
-import { LOGO_PATH, LOGO_SMALL_MAX, LOGO_SMALL_PATH, LOGO_VIEWBOX } from "./logoPaths";
+import {
+  LOGO_PATH,
+  LOGO_SMALL_MAX,
+  LOGO_SMALL_PATH,
+  LOGO_VIEWBOX,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
+} from "./logoPaths";
 
 export interface LogoProps {
   /** Width of the logo in px; its height follows from the logo's shape. Default 20. */
@@ -37,7 +44,10 @@ export function Logo({ size = 20, tone = "ghost", className, label }: LogoProps)
 }
 
 export interface WordmarkProps {
-  /** Font size of "Ghost ADE" in px. Default 16. */
+  /**
+   * Font size of "Ghost ADE" in px. Default 16 with the ghost; the words alone are as large as the
+   * text around them.
+   */
   readonly size?: number;
   /** Show the ghost with the words. Default true. */
   readonly mark?: boolean;
@@ -47,20 +57,26 @@ export interface WordmarkProps {
 }
 
 /**
- * "Ghost ADE" in Geist 600 with tight tracking, with the ghost, in the proportions of the owner's
- * sheet: before the words it is 1.9 times as wide as the type is tall, over them 2.9 times. The
- * words are real text, so a wordmark inside a link names the link.
+ * "Ghost ADE" as the owner's sheet letters it, with the ghost, in the sheet's proportions: before
+ * the words it is 1.9 times as wide as the type is tall, over them 2.9 times. The lettering is an
+ * outline, in the colour of the text around it, over the same words as real text, so a wordmark
+ * inside a link names the link.
  */
-export function Wordmark({ size = 16, mark = true, stacked = false, className }: WordmarkProps) {
-  const fontSize = Number.isFinite(size) ? Math.max(10, Math.min(320, size)) : 16;
+export function Wordmark({ size, mark = true, stacked = false, className }: WordmarkProps) {
+  const fontSize = Math.max(10, Math.min(320, Number.isFinite(size) ? Number(size) : 16));
   return (
     <span
       className={className ? `g-wordmark ${className}` : "g-wordmark"}
       data-stacked={stacked || undefined}
-      style={{ fontSize: `${fontSize}px` }}
+      style={mark || size !== undefined ? { fontSize: `${fontSize}px` } : undefined}
     >
       {mark ? <Logo size={Math.round(fontSize * (stacked ? 2.9 : 1.9))} /> : null}
-      <span className="g-wordmark-text">Ghost ADE</span>
+      <span className="g-wordmark-text">
+        <svg viewBox={`0 -855 ${WORDMARK_WIDTH} 1000`} aria-hidden="true" focusable="false">
+          <path d={WORDMARK_PATH} />
+        </svg>
+        <span>Ghost ADE</span>
+      </span>
     </span>
   );
 }

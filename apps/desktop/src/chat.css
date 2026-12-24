@@ -2205,6 +2205,7 @@ ul.chat-user-memory-changed {
 .plan-reader .g-dialog-title {
   font:
     var(--g-weight-statement) var(--g-text-statement) / var(--g-leading-statement) var(--g-display);
+  font-variation-settings: var(--g-cut-statement);
   letter-spacing: var(--g-tracking-statement);
   overflow-wrap: anywhere;
 }
@@ -3713,11 +3714,6 @@ ul.chat-user-memory-changed {
 
 .chat-app .answer strong {
   font-weight: var(--g-weight-semibold);
-}
-
-.chat-app .answer em {
-  font-style: normal;
-  font-weight: var(--g-weight-medium);
 }
 
 .chat-app .answer :is(ul, ol) {

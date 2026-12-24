@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import graphiteCss from "./graphite.css?raw";
 import {
   LOGO_COLOR,
   LOGO_EYE_PATHS,
@@ -12,6 +13,8 @@ import {
   LOGO_TILE,
   LOGO_VIEWBOX,
   logoSvg,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
 } from "./logoPaths";
 import tokensCss from "./tokens.css?raw";
 
@@ -100,6 +103,22 @@ describe("the logo", () => {
     expect(file).toContain(LOGO_COLOR);
     // One declaration: no theme and neither appearance recolours the ghost.
     expect(tokensCss.match(/--g-ghost:\s*([^;]+);/g)).toEqual([`--g-ghost: ${LOGO_COLOR};`]);
+  });
+
+  it("letters the name as one outline, standing on its line and as wide as its box", () => {
+    expect(WORDMARK_PATH).toMatch(/^[MLQZ\d -]+$/);
+    // G h o s t A D E: the o, the A and the D have a counter each.
+    expect(WORDMARK_PATH.match(/M/g)?.length).toBeGreaterThanOrEqual(11);
+    expect(WORDMARK_PATH.match(/Z/g)?.length).toBe(WORDMARK_PATH.match(/M/g)?.length);
+    const numbers = WORDMARK_PATH.match(/-?\d+/g)?.map(Number) ?? [];
+    const x = numbers.filter((_, i) => i % 2 === 0);
+    const y = numbers.filter((_, i) => i % 2 === 1);
+    expect(Math.min(...x)).toBeGreaterThan(0);
+    expect(Math.max(...x)).toBeLessThan(WORDMARK_WIDTH);
+    expect(Math.max(...y)).toBeLessThan(20);
+    expect(Math.min(...y)).toBeGreaterThan(-740);
+    // The stylesheet gives it the same box, so it takes the room its type would.
+    expect(graphiteCss).toContain(`width: ${WORDMARK_WIDTH / 1000}em;`);
   });
 
   it("writes a standalone icon SVG, the blue ghost on the sheet's near black tile", () => {

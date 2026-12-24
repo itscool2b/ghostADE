@@ -123,4 +123,6 @@ please do not open a public issue.
 
 Ghost is released under the [MIT License](LICENSE). The software it includes keeps its own terms,
 preserved in [third-party/](third-party/README.md) and shown in the app under Settings, About.
-The names and logos of the agents Ghost drives belong to their owners.
+The names and logos of the agents Ghost drives belong to their owners. The interface's font,
+[Timeless Sans](packages/ui/src/fonts/timeless-sans/README.md), is its maker's and is not under
+the MIT License.

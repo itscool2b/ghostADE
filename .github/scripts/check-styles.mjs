@@ -45,7 +45,7 @@
  * - a radius that is not var(--r), var(--r-pill) or var(--r-xs) (0 and 50% pass);
  * - a type size or line height that is not a --t-* size or its --l-* height (a size in em, for
  *   code set in a line, passes);
- * - a weight outside the site's text scale, 400, 500 and its Geist medium token.
+ * - a weight outside the site's text scale, 400, 500 and the shared medium token.
  *
  * Those, and mock.css and scenes.css (the app drawn on the page, at the desktop's own measures),
  * fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
@@ -70,11 +70,6 @@ import { fileURLToPath } from "node:url";
  * everything else from the repository's root. An entry without a fragment covers its whole file.
  */
 export const ALLOWLIST = [
-  {
-    file: "apps/web/app/styles/chrome.css",
-    fragment: "font-weight: var(--g-weight-semibold)",
-    reason: "The name at the foot of every page is the logo's wordmark, in the logo's own weight.",
-  },
   {
     file: "components/chat/canvas.css",
     fragment: "font-size: var(--canvas-editor-size)",

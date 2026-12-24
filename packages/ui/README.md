@@ -5,8 +5,7 @@ The Ghost design system, shared by the desktop app and onghost.dev. It ships as 
 **Graphite** (`@ghost/ui/graphite`) is the current visual language: the Grok Bot app's flat look (owner, 17 November 2026), four solid layers and one ink at set strengths, with no blur and no shadows in dark, cut into a palette for every supported agent. The spec is `docs/design/visual-language.md` and the measured reference is `docs/design/reference-audit.md`. The older **Aura** (`@ghost/ui`: Orb, AuraField, GlassPanel) and **Orbit** (`@ghost/ui/orbit`) modules stay for the Design Lab; new work uses Graphite.
 
 ```tsx
-import "@ghost/ui/fonts.css"; // Geist and Geist Mono, bundled for offline use
-import "@ghost/ui/graphite.css"; // tokens, the opt-in .g-root base layer and the g-* primitives
+import "@ghost/ui/graphite.css"; // the faces, tokens, the opt-in .g-root base layer and the g-* primitives
 import { AgentMark, Keycap, Wordmark } from "@ghost/ui/graphite";
 
 // With class="g-root" on <html>:

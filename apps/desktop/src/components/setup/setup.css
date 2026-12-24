@@ -316,6 +316,7 @@
 .setup-content[data-page="welcome"] .setup-heading {
   font-size: var(--g-text-statement-lg);
   line-height: var(--g-leading-statement-lg);
+  letter-spacing: var(--g-tracking-statement-lg);
   margin-bottom: var(--g-space-16);
 }
 
@@ -1229,6 +1230,7 @@ html[data-motion="off"] * {
   .setup-content[data-page="welcome"] .setup-heading {
     font-size: var(--g-text-statement);
     line-height: var(--g-leading-statement);
+    letter-spacing: var(--g-tracking-statement);
   }
 }
 

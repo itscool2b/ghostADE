@@ -8,3 +8,5 @@
 # The iPhone app's fonts and images are binary.
 /apps/ios/**/*.ttf binary
 /apps/ios/**/*.png binary
+# The bundled font, held to its checksum.
+/packages/ui/src/fonts/**/*.woff2 binary
