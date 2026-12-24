@@ -190,28 +190,13 @@ jobs:
         if: ${{ !cancelled() && env.FRONTEND == 'true' && steps.js.outcome == 'success' }}
         run: pnpm test
 
-      - name: Browser checks
-        if: ${{ !cancelled() && env.BROWSER != 'none' && steps.js.outcome == 'success' }}
-        timeout-minutes: 60
-        run: |
-          pnpm --filter @ghost/desktop exec playwright install --with-deps chromium webkit
-          failed=0
-          IFS=';' read -r -a checks <<< "$BROWSER"
-          for check in "${checks[@]}"; do
-            read -r -a args <<< "$check"
-            [ "${#args[@]}" -gt 0 ] || continue
-            case ${args[0]} in
-            check:*) ;;
-            *) echo "::error::Not a browser check: ${args[0]}"; failed=1; continue ;;
-            esac
-            echo "::group::${check}"
-            if ! pnpm --filter @ghost/desktop "${args[@]}"; then
-              echo "::error::${check} failed"
-              failed=1
-            fi
-            echo "::endgroup::"
-          done
-          exit "$failed"
+      - name: Website checks
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          ENGINES: webkit
+          PASSES: moving stories film sizes windows glide others scriptless still phone pages
+        run: bash .github/scripts/mac-site.sh
 
       - name: Build the app with its frontend embedded
         id: app
