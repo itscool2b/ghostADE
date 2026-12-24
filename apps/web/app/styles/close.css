@@ -9,8 +9,7 @@
    * statement take what a window's height leaves over the button and the page's foot, so at the end
    * of the page all of it is in one window.
    */
-  --g: clamp(58px, min(10vw, 35vh - 230px), 176px);
-  --t-9: clamp(52px, min(9.4vw, 14vh - 38px), 152px);
+  --g: clamp(52px, min(7vw, 12vh), 112px);
   position: relative;
   margin-top: var(--s-section);
   padding-top: var(--g);
@@ -222,7 +221,6 @@
   }
   .close {
     --g: 15vw;
-    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.3, 96px);
   }
   .close-copy > .lead {
     max-width: 24ch;

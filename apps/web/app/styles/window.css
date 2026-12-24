@@ -4,7 +4,7 @@
  */
 .statement {
   /* As large as its longest clause can be and still have a line of its own. */
-  --t-8: clamp(34px, 5.2vw, 75px);
+  --t-8: clamp(26px, 3.4vw, 44px);
   /* With what the film keeps over its heading, a section's room under it as well as over it. */
   padding-block: var(--s-section) clamp(var(--sp-6), 4vw, var(--sp-12));
 }

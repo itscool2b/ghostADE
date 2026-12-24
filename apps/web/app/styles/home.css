@@ -26,10 +26,8 @@
  * band of the ghost's own blue.
  */
 .hero {
-  /* The statement gives way in a low window, so the app is on the first screen too. */
-  --t-9: clamp(52px, min(10.6vw, 12.6vh), 176px);
   /* From the button down to the horizon. */
-  --fall: clamp(var(--sp-12), 7vh, var(--sp-24));
+  --fall: clamp(var(--sp-10), 6vh, var(--sp-16));
   position: relative;
   padding-top: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.2vh, var(--sp-20)));
   overflow-x: clip;
@@ -56,7 +54,7 @@
   --plan-end: 0.28em;
   --plan-start: 0.28em;
   --plan-mark: 0.34em;
-  margin-top: var(--sp-6);
+  margin-top: var(--sp-4);
   color: var(--s-ink);
   font-size: var(--t-5);
   line-height: var(--l-5);
@@ -126,7 +124,7 @@
 .hero-window {
   position: relative;
   z-index: 1;
-  max-width: 1180px;
+  max-width: 1040px;
 }
 
 /*
@@ -135,7 +133,7 @@
  * down or out it is at a place; at the sides of the screen it leans in instead.
  */
 .hero-ghost {
-  --size: clamp(92px, min(15.5vw, 22vh), 236px);
+  --size: clamp(72px, min(9vw, 14vh), 132px);
   --down: 0 112%;
   --peek: 0 61%;
   --up: 0 33%;
@@ -279,8 +277,7 @@
 /* On a phone a line of the statement runs from one edge of the column to the other. */
 @media (max-width: 767px) {
   .hero {
-    --t-9: min((100vw - 2 * var(--s-gutter)) / 5.9, 104px);
-    --fall: var(--sp-16);
+    --fall: var(--sp-14);
   }
   /*
    * There is nothing beside the words: it looks over the first line, and leans in beside the

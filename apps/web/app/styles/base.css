@@ -83,17 +83,18 @@
   --s-red-bg: #fdeeee;
 
   /*
-   * One face, as at Aside. A statement is its Sans cut, heavy, tighter the larger it is set; what is
-   * read or pressed is its Grotesk.
+   * One face, as at Aside, and set as Aside and Grok set theirs (owner, 24 December 2026: "copy the
+   * font from aside and grok", "i hate how everything is so big. zoom out"). A statement is its Sans
+   * cut at a medium weight, tighter the larger it is; what is read or pressed is its Grotesk.
    */
   --s-display: var(--g-display);
   --s-cut: var(--g-cut-statement);
-  --s-heavy: 650;
-  --s-tracking-9: -0.042em;
-  --s-tracking-8: -0.038em;
-  --s-tracking-7: -0.034em;
-  --s-tracking-6: -0.024em;
-  --s-tracking: -0.012em;
+  --s-heavy: 500;
+  --s-tracking-9: -0.04em;
+  --s-tracking-8: -0.03em;
+  --s-tracking-7: -0.03em;
+  --s-tracking-6: -0.02em;
+  --s-tracking: 0em;
 
   /*
    * The app drawn on the page, in Ghost light: each the desktop's own token, which static.test.mjs
@@ -170,35 +171,38 @@
   --sp-40: 160px;
   --sp-52: 208px;
 
-  /* The text scale, then the statements: a story's heading, a page's title, a part's, the opening. */
-  --t-1: 13px;
-  --l-1: 18px;
+  /*
+   * The text scale, then the statements: a story's heading, a page's title, a part's, the opening.
+   * Read from Aside's and Grok's pages: small 12/16 and 14/20, text 14/22 and 15/22, a lead 16/24 and
+   * 18/26, headings 24 to 44 and an opening of 48 to 68. Nothing here is larger.
+   */
+  --t-1: 12px;
+  --l-1: 16px;
   --t-2: 14px;
   --l-2: 20px;
-  --t-3: 15px;
-  --l-3: 24px;
-  --t-0: 16px;
-  --l-0: 24px;
-  --t-4: 18px;
-  --l-4: 28px;
-  --t-5: 22px;
-  --l-5: 30px;
-  --t-6: clamp(24px, 2.2vw, 30px);
-  --l-6: 1.16;
-  --t-7: clamp(34px, 3.8vw, 54px);
-  --l-7: 1.08;
-  --t-8: clamp(38px, 4.8vw, 74px);
-  --l-8: 1.05;
-  /* One line across the page with the ghost in it; on a phone, two as wide as they go. */
-  --t-9: clamp(52px, min(10.6vw, 14vh), 176px);
-  --l-9: 0.98;
+  --t-3: 14px;
+  --l-3: 22px;
+  --t-0: 15px;
+  --l-0: 22px;
+  --t-4: 16px;
+  --l-4: 24px;
+  --t-5: 18px;
+  --l-5: 26px;
+  --t-6: clamp(20px, 1.8vw, 24px);
+  --l-6: 1.2;
+  --t-7: clamp(28px, 2.9vw, 40px);
+  --l-7: 1.12;
+  --t-8: clamp(28px, 3.2vw, 44px);
+  --l-8: 1.1;
+  --t-9: clamp(40px, 4.6vw, 64px);
+  --l-9: 1.06;
 
   /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
   --r-xs: 6px;
   --r: 8px;
   --r-md: 12px;
-  --r-card: 16px;
-  --r-stage: 24px;
+  --r-card: 14px;
+  --r-stage: 20px;
   --r-pill: 999px;
 
   /* Time and easing. */
@@ -234,11 +238,13 @@
   --s-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* Layout: the page's column inside fluid gutters, a document column inside it, the bar. */
-  --s-max: 1312px;
-  --s-text: 640px;
-  --s-gutter: clamp(20px, 4.5vw, 64px);
-  --s-section: clamp(96px, 11vw, 176px);
-  --s-nav-h: 64px;
+  --s-max: 1120px;
+  --s-text: 560px;
+  --s-gutter: clamp(20px, 6vw, 88px);
+  --s-section: clamp(72px, 8vw, 128px);
+  --s-nav-h: 56px;
+  /* The app drawn on the page, against the desktop's own measures. */
+  --s-app: 0.86;
   --s-target: 44px;
   color-scheme: light;
 }
@@ -496,8 +502,8 @@ svg {
   justify-content: center;
   gap: var(--sp-2);
   box-sizing: border-box;
-  height: 36px;
-  padding: 0 var(--sp-4);
+  height: 34px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--r-pill);
   font-family: var(--g-sans);
@@ -633,8 +639,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 }
 
 .btn-lg {
-  height: var(--s-target);
-  padding: 0 var(--sp-6);
+  height: 40px;
+  padding: 0 var(--sp-5);
   font-size: var(--t-0);
   line-height: var(--l-0);
 }
