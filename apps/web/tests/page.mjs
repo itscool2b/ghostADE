@@ -1,0 +1,84 @@
+// What every check of an open page needs: asking until the answer is yes, going to a part of it, and
+// seeing whether anything in it moves.
+import assert from "node:assert/strict";
+
+/** How long something that has begun may take on a slow machine, in ms. */
+export const PATIENT = 8000;
+/** A living ghost is drawn at least twelve times a second, so this long without one is rest. */
+export const REST = 600;
+
+export const bring = (page, selector, block = "center") =>
+  page.evaluate(
+    ([part, block]) => document.querySelector(part).scrollIntoView({ block, behavior: "instant" }),
+    [selector, block],
+  );
+export const toTop = (page) =>
+  page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+
+/** Asks until the answer is yes. It asks from here, so it works where scripts are off too. */
+export async function eventually(page, ask, what, patient = PATIENT) {
+  const end = Date.now() + patient;
+  while (!(await ask())) {
+    assert.ok(Date.now() < end, what);
+    await page.waitForTimeout(50);
+  }
+}
+/** Waits until the page answers yes. */
+export const until = (page, ask, argument, what, patient) =>
+  eventually(page, () => page.evaluate(ask, argument), what, patient);
+
+/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
+export async function decoded(photo) {
+  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
+  await photo.evaluate((el) => el.decode());
+}
+
+/**
+ * The page has settled: no transition runs, and two frames later, as WebKit calls a transition
+ * finished before it has drawn its end. A page without scripts has no frames to ask for.
+ */
+export async function settled(page) {
+  await until(
+    page,
+    () => document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
+    null,
+    "the page settles",
+  );
+  await page.evaluate(
+    () =>
+      document.documentElement.hasAttribute("data-ready") &&
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
+/** Whether any of these changes one of these attributes, or any at all, within the time given. */
+export const changes = (page, selector, attributeFilter, within) =>
+  page.evaluate(
+    ([things, attributeFilter, within]) =>
+      new Promise((done) => {
+        const watch = new MutationObserver(() => end(true));
+        const rest = setTimeout(() => end(false), within);
+        const end = (changed) => {
+          watch.disconnect();
+          clearTimeout(rest);
+          done(changed);
+        };
+        for (const thing of document.querySelectorAll(things))
+          watch.observe(thing, attributeFilter ? { attributeFilter } : { attributes: true });
+      }),
+    [selector, attributeFilter, within],
+  );
+/** Whether any of these lines is drawn again within the time given. */
+export const redrawn = (page, selector, within) => changes(page, selector, ["d"], within);
+
+/** Puts the page out of sight, as another tab in front of it does, or brings it back. */
+export async function hide(page, hidden) {
+  const held = await page.evaluate((hidden) => {
+    const state = hidden ? "hidden" : "visible";
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return document.documentElement.hasAttribute("data-hidden");
+  }, hidden);
+  assert.equal(held, hidden);
+}

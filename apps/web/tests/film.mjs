@@ -1,10 +1,10 @@
 // The film of a day in the app (app/home/Film.tsx): the pictures it is where nothing moves, and the
 // film itself, checked in a page that browser.mjs has opened.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { CHAPTERS } from "../app/home/film-story.ts";
-import { bring, decoded, until } from "./drawn.mjs";
+import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.mjs";
 
-const PATIENT = 8000;
 const NAMES = CHAPTERS.map(({ name }) => name);
 const chapterOf = (name) => CHAPTERS.find((chapter) => chapter.name === name);
 const long = (name) => chapterOf(name).moments.reduce((sum, { ms }) => sum + ms, 0);
@@ -78,7 +78,8 @@ async function stands(page, name) {
               frame.top + frame.height * y,
             ) !== photo,
         ),
-        words: note.top >= names.bottom && names.top >= frame.bottom,
+        // The names stand under the window, or beside it where the page is low.
+        words: note.top >= names.bottom && (names.top >= frame.bottom || names.right <= frame.left),
       };
     }),
     { covers: true, whole: true, sharp: true, told: true, covered: [], words: true },
@@ -112,7 +113,7 @@ async function shows(page, name) {
       const { dataset } = document.querySelector(".film-frame");
       const take = document.querySelector('.film-take[data-state="on"]');
       if (dataset.chapter !== name || !take) return false;
-      const photos = [...take.querySelectorAll("[data-base] img")];
+      const photos = [...take.querySelectorAll('[data-from="-1"] img')];
       const words = [...document.querySelectorAll(".film-note")].filter(
         (note) => getComputedStyle(note).visibility === "visible",
       );
@@ -164,17 +165,6 @@ async function holds(page, when) {
   );
 }
 
-const hidden = (page, away) =>
-  page.evaluate((away) => {
-    if (away)
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "hidden",
-      });
-    else delete document.visibilityState;
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, away);
-
 /**
  * The film plays by itself while it can be seen, one chapter after another, holds whenever it
  * cannot or is told to, and goes to the chapter whose name is pressed.
@@ -195,13 +185,13 @@ export async function filmPlays(page) {
   await holds(page, "while it is paused");
   await play(page).click();
   await goesOn(page, "once it is told to");
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await toTop(page);
   await holds(page, "while it is out of sight");
   await bring(page, ".film");
   await goesOn(page, "once it is back");
-  await hidden(page, true);
+  await hide(page, true);
   await holds(page, "in a hidden tab");
-  await hidden(page, false);
+  await hide(page, false);
   await goesOn(page, "once the tab is looked at");
 
   // The first chapter is started again by its own name, and the second follows it by itself; whoever
@@ -233,12 +223,12 @@ export async function filmPlays(page) {
   await radio(page, NAMES.at(-1)).press("ArrowLeft");
   await shows(page, NAMES.at(-2));
 
-  // The last one turns the window to light, and the day begins again.
+  // The last one gives the window another look, and its own again, and the day begins again.
   await radio(page, NAMES.at(-2)).press("ArrowRight");
   await shows(page, NAMES.at(-1));
   await page
-    .locator('.film-take[data-state="on"][data-turned] [data-coming="turn"][data-in]')
-    .first()
+    .locator('.film-take[data-state="on"] [data-coming="turn"][data-in]')
+    .nth(1)
     .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
   await until(
     page,
@@ -250,10 +240,11 @@ export async function filmPlays(page) {
 }
 
 /** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
+const FITS = { inside: true, whole: true, filled: true, small: [], off: [], perched: true };
 export async function filmFits(page, where) {
   await bring(page, ".film");
-  assert.deepEqual(
-    await page.evaluate(() => {
+  const stands = () =>
+    page.evaluate(() => {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
       const frame = box(".film-frame");
       const perch = box(".film-perch");
@@ -278,7 +269,9 @@ export async function filmFits(page, where) {
             (name, i) =>
               boxes[i].left < 0 ||
               boxes[i].right > window.innerWidth + 0.5 ||
-              (i > 0 && boxes[i].left < boxes[i - 1].right) ||
+              (i > 0 &&
+                boxes[i].left < boxes[i - 1].right &&
+                boxes[i].top < boxes[i - 1].bottom - 0.5) ||
               // On a phone the names are read out and not drawn.
               (name.lastElementChild.clientWidth > 1 &&
                 name.lastElementChild.scrollWidth > name.lastElementChild.clientWidth),
@@ -286,8 +279,9 @@ export async function filmFits(page, where) {
           .map((name) => name.textContent),
         perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right,
       };
-    }),
-    { inside: true, whole: true, filled: true, small: [], off: [], perched: true },
-    `the film ${where}`,
+    });
+  // It comes up to its full size with the scroll, so a page that jumped there shows it a frame later.
+  await eventually(page, async () => isDeepStrictEqual(await stands(), FITS), where).catch(
+    async () => assert.deepEqual(await stands(), FITS, `the film ${where}`),
   );
 }

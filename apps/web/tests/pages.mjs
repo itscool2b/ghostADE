@@ -1,0 +1,175 @@
+// The pages beside the home page, alive: the ghost on each of them and what it does there. Checked
+// in a page that browser.mjs has opened, with motion.
+import assert from "node:assert/strict";
+import { changes, eventually, PATIENT, REST, redrawn, settled, until } from "./page.mjs";
+
+const visit = async (page, address) => {
+  await page.goto(address);
+  await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
+};
+
+/** The page's one ghost has come to this place among those it goes to, and stands at no other. */
+const sits = (page, box, place, what) =>
+  until(
+    page,
+    ([box, place]) => {
+      const home = document.querySelector(box);
+      const perch = home?.querySelector(`${place} [data-perch]`)?.getBoundingClientRect();
+      if (!perch || !home.hasAttribute("data-thread")) return false;
+      const { left, right, top, bottom, width } = home
+        .querySelector(".thread-ghost")
+        .getBoundingClientRect();
+      return (
+        Math.abs(left + right - perch.left - perch.right) < 6 &&
+        Math.abs(top + bottom - perch.top - perch.bottom) < 6 &&
+        Math.abs(width - perch.width) < 4 &&
+        [...home.querySelectorAll("[data-perch] .g-ghost")].every(
+          (printed) => getComputedStyle(printed).visibility === "hidden",
+        )
+      );
+    },
+    [box, place],
+    what,
+  );
+
+/**
+ * The download page: the ghost sits on the window of the visitor's own system, goes to the one a
+ * hand or the keyboard is on and back, and is glad when an installer is taken.
+ */
+export async function downloadLives(page, base) {
+  await visit(page, `${base}/download`);
+  const button = page.locator(".page-act .btn-primary");
+  const system = /^Download for (\w+)$/.exec((await button.textContent()).trim())?.[1];
+  assert.ok(system, "the one filled button is for the visitor's own system");
+  const groups = await page
+    .locator(".installer-group")
+    .evaluateAll((all) => all.map(({ id }) => id));
+  const own = system.toLowerCase();
+  assert.ok(groups.includes(own), own);
+  const on = (id, what) =>
+    sits(page, ".installers", `#${id}[data-on]`, `the ghost is on ${id} ${what}`);
+  await on(own, "from the start");
+  const others = groups.filter((id) => id !== own);
+  for (const id of others) {
+    await page.locator(`#${id} h2`).hover();
+    await on(id, "under a hand");
+  }
+  await page.mouse.move(2, 400);
+  await on(own, "again");
+  await page.locator(`#${others[0]} .installer a`).first().focus();
+  await on(others[0], "with the keyboard");
+  // It throws off stars while it twirls.
+  await button.evaluate((link) => {
+    link.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    link.click();
+  });
+  await page.locator(".installers .g-ghost-stars").waitFor({ state: "attached" });
+  // A link to a system brings it there.
+  await visit(page, `${base}/changelog`);
+  await visit(page, `${base}/download#${others[1]}`);
+  await on(others[1], "by a link");
+}
+
+/**
+ * What a long page is made of stands beside it, and the ghost is at the part being read: at the
+ * first, at the last once the page is at its end, and at the one a link was followed to.
+ */
+export async function railFollows(page, base) {
+  for (const [path, label, heading] of [
+    ["changelog", "Months", ".release-month h2"],
+    ["privacy", "Contents", ".legal-body h2"],
+    ["terms", "Contents", ".legal-body h2"],
+  ]) {
+    await visit(page, `${base}/${path}`);
+    const links = page.locator(`.rail nav[aria-label="${label}"] a`);
+    await links.first().waitFor();
+    assert.deepEqual(
+      await links.allTextContents(),
+      await page.locator(heading).allTextContents(),
+      `${path}: a link to every part`,
+    );
+    const reads = async (index, what) => {
+      await eventually(
+        page,
+        async () => (await links.nth(index).getAttribute("aria-current")) === "location",
+        `/${path} is read ${what}`,
+      );
+      assert.equal(await page.locator(".rail [aria-current]").count(), 1, "one part at a time");
+      await sits(page, ".rail nav", "[aria-current]", `the ghost on /${path} ${what}`);
+    };
+    await reads(0, "from its beginning");
+    const last = (await links.count()) - 1;
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }),
+    );
+    await reads(last, "to its end");
+    await links.nth(1).click();
+    await reads(1, "from the part that was chosen");
+    assert.equal(
+      new URL(page.url()).hash,
+      `#${await page.locator(heading).nth(1).getAttribute("id")}`,
+    );
+  }
+}
+
+/**
+ * The zero of the big 404 is the ghost, which leaves the number for a place beside it, is back, and
+ * is off at once from under a hand.
+ */
+export async function zeroStrays(page, base) {
+  await page.goto(`${base}/no-such-page`);
+  await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
+  const slot = page.locator(".error-slot");
+  const at = () => slot.getAttribute("data-at");
+  const seen = () => slot.locator(".g-ghost-body:not([hidden])").count();
+  assert.equal(await at(), "zero");
+  await eventually(page, async () => (await at()) !== "zero", "it leaves the number by itself");
+  await eventually(page, async () => (await seen()) === 1, "and turns up elsewhere");
+  await eventually(page, async () => (await at()) === "zero", "it comes back", 2 * PATIENT);
+  await eventually(page, async () => (await seen()) === 1, "and is the zero again");
+  // Once it has landed: on its way in it has eyes for nothing.
+  await page.mouse.move(2, 400);
+  await page.waitForTimeout(2 * REST);
+  await page.locator(".error-slot .error-ghost").hover();
+  await eventually(page, async () => (await at()) !== "zero", "it is off from under a hand", 2000);
+}
+
+/** Every place that a plan has comes with its ghost, and the others stay empty. */
+export async function placesTaken(page, base) {
+  await visit(page, `${base}/plus`);
+  await until(
+    page,
+    () => document.querySelector(".tiers").getAnimations({ subtree: true }).length === 0,
+    null,
+    "every ghost has come to its place",
+  );
+  await settled(page);
+  const drawn = await page.evaluate(() => {
+    const ghost = document.createElement("i");
+    ghost.style.color = "var(--s-ghost)";
+    document.querySelector(".tiers").append(ghost);
+    const blue = getComputedStyle(ghost).color;
+    ghost.remove();
+    return [...document.querySelectorAll(".tier")].map((tier) => [
+      tier.dataset.plan,
+      [...tier.querySelectorAll(".place")].filter((one) => getComputedStyle(one).fill === blue)
+        .length,
+      Math.round(tier.getBoundingClientRect().height),
+    ]);
+  });
+  const [[free, two, one], [plus, all, other]] = drawn;
+  assert.deepEqual([free, two, plus, all], ["free", 2, "plus", 25], "a ghost for each connection");
+  assert.equal(one, other, "the two cards are one height");
+}
+
+/** The page after a payment: a ghost that twirls once, and lives. */
+export async function thanksGlad(page, base) {
+  await visit(page, `${base}/plus/done`);
+  await page.locator("main .g-ghost-stars").waitFor({ state: "attached" });
+  assert.ok(await redrawn(page, "main .g-ghost path", PATIENT), "a living ghost says thank you");
+  await page.locator("main .g-ghost-stars").waitFor({ state: "detached" });
+}
+
+/** Not one of them goes on in a tab nobody looks at. */
+export const pageStirs = (page, within) =>
+  changes(page, "main, main *", ["d", "transform", "data-at", "hidden", "class"], within);
