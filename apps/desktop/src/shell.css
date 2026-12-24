@@ -900,8 +900,6 @@ details.setup-install-review[open] > summary::before {
  */
 .chat-sidebar {
   position: relative;
-  /* Every row's fill lies under the words of all of them (the rows' ::before, below). */
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -917,7 +915,13 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-3);
 }
 
+/*
+ * Every row's fill lies under the words of all of them (the rows' ::before, below). The layer is the
+ * list's, never the whole sidebar's: the notifications and the update open from the foot over the
+ * chat, and in a sidebar with a layer of its own the chat covered them.
+ */
 .chat-navigation {
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -2142,7 +2146,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-header-folder {
-  flex: 0 1 auto;
+  flex: 0 99 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--g-fg-3);
@@ -2800,6 +2804,11 @@ details.setup-install-review[open] > summary::before {
   margin: 0;
 }
 
+/* The dialog's own first line stands under its title, as every dialog's does. */
+.conversation-dialog > .g-dialog-body > .conversation-notice:first-child {
+  margin-top: 0;
+}
+
 /* Under "Prompt to send": the memory that goes along, as a line instead of its text. */
 .conversation-memory {
   margin: var(--g-space-8) 0 0;
@@ -2886,23 +2895,36 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-2);
 }
 
+/* A card of rows: whose turn it was, what was asked, how it went, and what can be done with it. */
 .conversation-turns {
   max-height: 50vh;
   margin: 0;
   padding: 0;
   overflow: auto;
+  border-radius: var(--g-radius-12);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
 .conversation-turns li {
-  padding: var(--g-space-12) 0;
-  border-bottom: 1px solid var(--g-line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--g-space-8) var(--g-space-12);
+  padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
+}
+
+.conversation-turns li + li {
+  box-shadow: inset 0 1px var(--g-line);
 }
 
 .conversation-turns li > div:first-child {
   display: flex;
+  flex: 1 1 280px;
   align-items: center;
   gap: var(--g-space-8);
+  min-width: 0;
 }
 
 .conversation-turns li > div:first-child > span:not(.g-agent-mark) {
@@ -2914,16 +2936,21 @@ details.setup-install-review[open] > summary::before {
 }
 
 .conversation-turns small {
+  flex: none;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
 }
 
+.conversation-turns small::first-letter {
+  text-transform: capitalize;
+}
+
 .conversation-turn-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: var(--g-space-6);
-  margin-top: var(--g-space-8);
+  flex: none;
+  gap: var(--g-space-4);
+  margin-left: auto;
 }
 
 .conversation-edit {
