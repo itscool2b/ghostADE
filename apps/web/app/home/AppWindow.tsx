@@ -162,8 +162,16 @@ function Sidebar({ working }: { working: boolean }) {
  */
 export function AppWindow() {
   const box = useRef<HTMLDivElement>(null);
-  const { beat, started, done, replay } = useBeats(box, TIMES, { share: 0.3 });
+  const field = useRef<HTMLDivElement>(null);
+  const { beat, started, done, replay, from } = useBeats(box, TIMES, { share: 0.3 });
   const working = beat >= SENT && beat < DONE;
+  // Where the message box is still under the window's edge nobody sees it typed: the chat would only
+  // stand empty, so it begins with the question sent.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, as the film begins.
+  useEffect(() => {
+    if (!started || beat !== 0 || !field.current) return;
+    if (field.current.getBoundingClientRect().bottom > window.innerHeight) from(SENT);
+  }, [started, beat]);
   // The ghost over the window is glad of it, if it is there to see.
   useEffect(() => {
     if (started && beat === PASSED) cheer();
@@ -264,7 +272,7 @@ export function AppWindow() {
               14 s
             </p>
           </div>
-          <div className="app-box">
+          <div className="app-box" ref={field}>
             <p className="app-field">
               <span className="app-hint" data-gone={beat < SENT ? "" : undefined}>
                 {working ? "Queue a message for Claude Code" : "Message Claude Code"}
