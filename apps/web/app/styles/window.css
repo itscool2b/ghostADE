@@ -197,8 +197,10 @@
   gap: var(--sp-6);
   margin-bottom: var(--sp-10);
 }
-/* The ghost stands on the upper edge of the last stage in the first row. */
+/* The ghost stands on the upper edge of the last stage in the first row, and in front of it. */
 .library-perch {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: 92px;
   margin: 0 var(--sp-10) calc(-1 * var(--sp-12)) 0;
@@ -206,7 +208,8 @@
 .library ul {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-10) var(--sp-5);
+  /* A low window has the rows closer, so all three are on it with their heading. */
+  gap: clamp(var(--sp-6), 3.4vh, var(--sp-10)) var(--sp-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -231,7 +234,7 @@
 .art {
   display: block;
   width: 100%;
-  height: clamp(112px, min(11.6vw, 15.4vh), 156px);
+  height: clamp(112px, min(11.6vw, 14vh), 156px);
   border-radius: var(--r-card);
   background: var(--s-stage);
 }

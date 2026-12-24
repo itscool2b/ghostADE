@@ -19,12 +19,12 @@ const ENTRIES: readonly { id: Drawing; title: string; copy: string }[] = [
   {
     id: "secrets",
     title: "Secrets",
-    copy: "Sealed on your computer. The project’s chats receive the ones you add.",
+    copy: "Sealed on your computer, and given to this project’s chats.",
   },
   {
     id: "tui",
     title: "Chat or terminal",
-    copy: "Use your agent’s terminal and return to Chat with the same history.",
+    copy: "Use your agent’s own terminal, then return to the same chat.",
   },
   {
     id: "queue",
@@ -39,12 +39,12 @@ const ENTRIES: readonly { id: Drawing; title: string; copy: string }[] = [
   {
     id: "phone",
     title: "Mobile testing",
-    copy: "Share an Android emulator or, on a Mac, an iPhone simulator with your agent.",
+    copy: "Test in an Android emulator or, on a Mac, an iPhone simulator.",
   },
   {
     id: "games",
     title: "Game testing",
-    copy: "Your agent plays the game you are building, step by step, and reads the frames.",
+    copy: "Your agent plays the game you build, and reads its frames.",
   },
   {
     id: "dictation",
@@ -54,7 +54,7 @@ const ENTRIES: readonly { id: Drawing; title: string; copy: string }[] = [
   {
     id: "aloud",
     title: "Read aloud",
-    copy: "Listen to a reply with a voice that runs locally.",
+    copy: "Hear a reply read to you, by a voice that runs locally.",
   },
   {
     id: "canvas",
@@ -64,7 +64,7 @@ const ENTRIES: readonly { id: Drawing; title: string; copy: string }[] = [
   {
     id: "colorways",
     title: "Ghost colorways",
-    copy: "Ghost, Void, Bone, Obsidian, Moss and Orchid each come in light and dark.",
+    copy: "Ghost, Void, Bone, Obsidian, Moss and Orchid, light and dark.",
   },
 ];
 
