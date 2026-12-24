@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { LaunchArt } from "./LaunchArt";
 
 const stylesheet = readFileSync(
-  fileURLToPath(new URL("./launch-art.css", import.meta.url)),
+  fileURLToPath(new URL("../drawn-ghost.css", import.meta.url)),
   "utf8",
 );
 
@@ -22,14 +22,14 @@ describe("the start screen", () => {
 
   it("draws the ghost twice in one cell: the line that draws itself and the whole logo over it", () => {
     expect(markup.match(/class="g-ghost[ "]/g)).toHaveLength(2);
-    expect(markup).toContain("g-ghost g-ghost-line launch-art-line");
-    expect(markup).toContain("g-ghost launch-art-solid");
+    expect(markup).toContain("g-ghost g-ghost-line drawn-ghost-line");
+    expect(markup).toContain("g-ghost drawn-ghost-solid");
     expect(markup).toContain(LOGO_PATH);
   });
 
   it("stands still where motion is not welcome, with no line left under the ghost", () => {
     expect(stylesheet).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none/);
     expect(stylesheet).toMatch(/\[data-motion="reduced"\], \[data-motion="off"\]/);
-    expect(stylesheet).toMatch(/\.launch-art-line \{\s*display: none;/);
+    expect(stylesheet).toMatch(/\.drawn-ghost-line \{\s*display: none;/);
   });
 });

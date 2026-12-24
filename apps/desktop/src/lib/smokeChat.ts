@@ -714,7 +714,7 @@ async function createChat(): Promise<string> {
  */
 async function startScreenGhost(figure: HTMLElement): Promise<void> {
   await waitFor("the start screen's ghost to be drawn", () => {
-    const solid = figure.querySelector<SVGSVGElement>(".launch-art-solid");
+    const solid = figure.querySelector<SVGSVGElement>(".drawn-ghost-solid");
     const outline = solid?.querySelector(".g-ghost-body")?.getAttribute("d") ?? "";
     const box = solid?.getBoundingClientRect();
     return outline.length > 0 && box !== undefined && box.width > 40 && box.height > 40

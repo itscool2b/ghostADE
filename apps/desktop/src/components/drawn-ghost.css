@@ -1,0 +1,129 @@
+/*
+ * The ghost as it comes into being (DrawnGhost.tsx): its outline draws itself, the blue rises in it
+ * from the hem, and it is set down; what it does after that is its own (ghostLife.ts). Durations are
+ * the ghost's own tokens, so reduced motion and the app's motion setting set them to nothing and it
+ * simply stands there. --drawn-in is how long the line takes.
+ */
+.drawn-ghost {
+  --drawn-in: var(--g-dur-arrive);
+  display: grid;
+}
+
+/* The line and the filled ghost stand in one cell, one over the other. */
+.drawn-ghost > .g-ghost {
+  grid-area: 1 / 1;
+}
+
+/* The outline: the head and the hem in one stroke, then the two eyes. It goes under the blue. */
+.drawn-ghost-line path {
+  stroke-width: 7;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: drawn-ghost-draw var(--drawn-in) var(--g-ease-glide) both;
+}
+
+.drawn-ghost-line path + path {
+  animation-duration: calc(var(--drawn-in) * 0.33);
+  animation-delay: calc(var(--drawn-in) * 0.55);
+}
+
+/* The blue rises from the hem, a little past the top so the ripple there is never cut. */
+.drawn-ghost[data-drawing] > .drawn-ghost-solid {
+  animation: drawn-ghost-fill calc(var(--drawn-in) * 0.6) var(--g-ease-glide)
+    calc(var(--drawn-in) * 0.75) both;
+}
+
+/* A hidden window holds everything where it is. */
+.drawn-ghost[data-hidden] :is(.drawn-ghost-line path, .drawn-ghost-solid) {
+  animation-play-state: paused;
+}
+
+@keyframes drawn-ghost-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+/* The waterline: thirteen points across, rolling as it climbs and level again once it is over. */
+@keyframes drawn-ghost-fill {
+  from {
+    clip-path: polygon(
+      -8% 110%,
+      1.7% 111.2%,
+      11.3% 111.9%,
+      21% 111.9%,
+      30.7% 111.2%,
+      40.3% 110%,
+      50% 108.8%,
+      59.7% 108.1%,
+      69.3% 108.1%,
+      79% 108.8%,
+      88.7% 110%,
+      98.3% 111.2%,
+      108% 111.9%,
+      108% 112%,
+      -8% 112%
+    );
+  }
+
+  45% {
+    clip-path: polygon(
+      -8% 62.7%,
+      1.7% 60.9%,
+      11.3% 57.9%,
+      21% 55%,
+      30.7% 53.2%,
+      40.3% 53.3%,
+      50% 55.1%,
+      59.7% 58.1%,
+      69.3% 61%,
+      79% 62.8%,
+      88.7% 62.7%,
+      98.3% 60.9%,
+      108% 57.9%,
+      108% 112%,
+      -8% 112%
+    );
+  }
+
+  to {
+    clip-path: polygon(
+      -8% -8%,
+      1.7% -8%,
+      11.3% -8%,
+      21% -8%,
+      30.7% -8%,
+      40.3% -8%,
+      50% -8%,
+      59.7% -8%,
+      69.3% -8%,
+      79% -8%,
+      88.7% -8%,
+      98.3% -8%,
+      108% -8%,
+      108% 112%,
+      -8% 112%
+    );
+  }
+}
+
+/* Still: the ghost, and no line under it. */
+@media (prefers-reduced-motion: reduce) {
+  .drawn-ghost[data-drawing] > .drawn-ghost-solid {
+    animation: none;
+  }
+
+  .drawn-ghost-line {
+    display: none;
+  }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"])
+  .drawn-ghost[data-drawing]
+  > .drawn-ghost-solid {
+  animation: none;
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"]) .drawn-ghost-line {
+  display: none;
+}

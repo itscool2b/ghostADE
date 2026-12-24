@@ -1,8 +1,6 @@
 /*
- * The start screen (LaunchArt.tsx): the ghost alone in the pane under the drag band. Once per launch
- * its outline draws itself, the blue rises in it from the hem, and it is set down; what it does after
- * that is its own (ghostLife.ts). Durations are the ghost's own tokens, so reduced motion and the
- * app's motion setting set them to nothing and it simply stands there.
+ * The start screen (LaunchArt.tsx): the ghost alone in the pane under the drag band, drawing itself
+ * once per launch (drawn-ghost.css).
  */
 .launch-art {
   container-type: size;
@@ -18,42 +16,10 @@
   overflow: hidden;
 }
 
-/*
- * A quarter of the pane's width, never past a third of its height. The line and the filled ghost
- * stand in one cell, one over the other.
- */
+/* A quarter of the pane's width, never past a third of its height. */
 .launch-art-ghost {
-  display: grid;
   width: min(26cqw, 240px, 38cqh);
   view-transition-name: ghost-mark;
-}
-
-.launch-art-ghost > .g-ghost {
-  grid-area: 1 / 1;
-}
-
-/* The outline: the head and the hem in one stroke, then the two eyes. It goes under the blue. */
-.launch-art-line path {
-  stroke-width: 7;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  animation: launch-art-draw var(--g-dur-arrive) var(--g-ease-glide) both;
-}
-
-.launch-art-line path + path {
-  animation-duration: var(--g-dur-land);
-  animation-delay: calc(var(--g-dur-arrive) * 0.55);
-}
-
-/* The blue rises from the hem, a little past the top so the ripple there is never cut. */
-.launch-art:not([data-whole]) .launch-art-solid {
-  animation: launch-art-fill calc(var(--g-dur-arrive) * 0.6) var(--g-ease-glide)
-    calc(var(--g-dur-arrive) * 0.75) both;
-}
-
-/* A hidden window holds everything where it is. */
-.launch-art[data-hidden] :is(.launch-art-line path, .launch-art-solid) {
-  animation-play-state: paused;
 }
 
 /*
@@ -64,94 +30,4 @@
 ::view-transition-group(ghost-mark) {
   animation-duration: var(--g-dur-flight);
   animation-timing-function: var(--g-ease-glide);
-}
-
-@keyframes launch-art-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-
-/* The waterline: thirteen points across, rolling as it climbs and level again once it is over. */
-@keyframes launch-art-fill {
-  from {
-    clip-path: polygon(
-      -8% 110%,
-      1.7% 111.2%,
-      11.3% 111.9%,
-      21% 111.9%,
-      30.7% 111.2%,
-      40.3% 110%,
-      50% 108.8%,
-      59.7% 108.1%,
-      69.3% 108.1%,
-      79% 108.8%,
-      88.7% 110%,
-      98.3% 111.2%,
-      108% 111.9%,
-      108% 112%,
-      -8% 112%
-    );
-  }
-
-  45% {
-    clip-path: polygon(
-      -8% 62.7%,
-      1.7% 60.9%,
-      11.3% 57.9%,
-      21% 55%,
-      30.7% 53.2%,
-      40.3% 53.3%,
-      50% 55.1%,
-      59.7% 58.1%,
-      69.3% 61%,
-      79% 62.8%,
-      88.7% 62.7%,
-      98.3% 60.9%,
-      108% 57.9%,
-      108% 112%,
-      -8% 112%
-    );
-  }
-
-  to {
-    clip-path: polygon(
-      -8% -8%,
-      1.7% -8%,
-      11.3% -8%,
-      21% -8%,
-      30.7% -8%,
-      40.3% -8%,
-      50% -8%,
-      59.7% -8%,
-      69.3% -8%,
-      79% -8%,
-      88.7% -8%,
-      98.3% -8%,
-      108% -8%,
-      108% 112%,
-      -8% 112%
-    );
-  }
-}
-
-/* Still: the ghost, and no line under it. */
-@media (prefers-reduced-motion: reduce) {
-  .launch-art:not([data-whole]) .launch-art-solid {
-    animation: none;
-  }
-
-  .launch-art-line {
-    display: none;
-  }
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"])
-  .launch-art:not([data-whole])
-  .launch-art-solid {
-  animation: none;
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) .launch-art-line {
-  display: none;
 }
