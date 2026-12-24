@@ -30,12 +30,11 @@ export function Sitter({
   useEffect(() => {
     const node = box.current;
     if (!node || reduced) return;
-    void ghost.current?.vanish(true);
     const stop = settle(node, {
       ghost: () => (out.current ? null : ghost.current),
-      enter: () => {
+      enter: (there) => {
         here.current = true;
-        if (!out.current) void ghost.current?.appear();
+        if (!out.current && !there) return ghost.current?.appear();
       },
       leave: async () => {
         here.current = false;
@@ -43,6 +42,7 @@ export function Sitter({
         // Half way through it may have been scrolled out of sight, where its time stands still.
         if (!here.current) void ghost.current?.vanish(true);
       },
+      hide: () => void ghost.current?.vanish(true),
     });
     return () => {
       here.current = false;
