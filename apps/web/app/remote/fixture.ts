@@ -3,10 +3,12 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission), `chat-idle`, `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
+ * waits on a permission), `chat-questions` (one that waits on two questions), `chat-idle`,
+ * `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
  * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer).
  * Nothing connects anywhere, nothing is stored, and every action that would reach a computer is
- * refused.
+ * refused. Only a chat of the list opens and closes again, made up here, so the way in and the way
+ * back can be looked at.
  * The page loads this module in development only (pages/remote.tsx), so no build ships it.
  */
 import type {
@@ -221,6 +223,46 @@ function openChat(empty: boolean): OpenChat {
   };
 }
 
+/** The same chat, waiting on two questions with choices instead. */
+function questionsChat(): OpenChat {
+  const summary = CHATS[0]?.chat as ChatSummary;
+  const events: GhostEvent[] = [
+    ev.turnStarted("t1"),
+    ev.user("u1", prompt),
+    {
+      type: "ui_request",
+      request_id: "q1",
+      prompt: {
+        type: "questions",
+        message: "One choice before I start",
+        questions: [
+          {
+            id: "where",
+            header: "Pacer",
+            question: "Where should the pacer live?",
+            options: [
+              { label: "In the scroll handler", description: "The smallest change." },
+              { label: "In a shared clock", description: "Every surface takes its frames there." },
+            ],
+            multi_select: false,
+            allow_free_text: true,
+          },
+        ],
+      },
+    } as GhostEvent,
+  ];
+  return {
+    id: summary.id,
+    snapshot: snapshot(summary.id, { chat: summary, open_turn_id: "t1" }),
+    transcript: applyEntries(
+      emptyTranscript(null),
+      numbered(events.map((event) => ["t1", event] as const)),
+    ),
+    hasMore: false,
+    loadingEarlier: false,
+  };
+}
+
 const prompt = "The frame pacing regressed on the settings page. Find why and fix it.";
 const brief = "Reproduce with a trackpad. Compare the number of frames before and after the fix.";
 const marker = `![Frame pacing](<aura-image:${"a".repeat(64)}>)`;
@@ -370,6 +412,13 @@ function phaseOf(view: string | null): Phase {
   }
 }
 
+/** One of the list's chats, open: the first waits on a permission, the rest have had their answer. */
+function listed(id: string): OpenChat {
+  if (id === CHATS[0]?.chat.id) return openChat(false);
+  const summary = CHATS.find((entry) => entry.chat.id === id)?.chat as ChatSummary;
+  return { ...activity("chat-idle"), id, snapshot: snapshot(id, { chat: summary }) };
+}
+
 export function fixtureClient(search: URLSearchParams): RemoteClient {
   const appearance = search.get("appearance");
   const view = search.get("view");
@@ -378,15 +427,17 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       ? openChat(view === "chat-empty")
       : view === "chat-factory"
         ? factoryChat()
-        : view === "chat-asking" || view === "chat-answered"
-          ? sidebarChat(view === "chat-answered")
-          : view?.startsWith("chat-")
-            ? activity(view)
-            : null;
+        : view === "chat-questions"
+          ? questionsChat()
+          : view === "chat-asking" || view === "chat-answered"
+            ? sidebarChat(view === "chat-answered")
+            : view?.startsWith("chat-")
+              ? activity(view)
+              : null;
   if (open && view === "chat-empty") {
     open.snapshot.chat = { ...open.snapshot.chat, status: "ready", needs_attention: false };
   }
-  const state: State = {
+  let state: State = {
     phase: phaseOf(view),
     deviceId: "fixture-device",
     hosts: [
@@ -417,9 +468,17 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     throw new Error("This is a fixture: no computer is connected.");
   };
   const nothing = () => {};
+  const listeners = new Set<() => void>();
+  const show = (chat: OpenChat | null) => {
+    state = { ...state, chat };
+    for (const tell of listeners) tell();
+  };
   const stub = {
     getState: () => state,
-    subscribe: () => nothing,
+    subscribe: (tell: () => void) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
     start: async () => {},
     pair: async () => {},
     stop: nothing,
@@ -427,8 +486,8 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     use: nothing,
     forget: refuse,
     discard: refuse,
-    open: refuse,
-    close: nothing,
+    open: async (id: string) => show(listed(id)),
+    close: () => show(null),
     create: refuse,
     send: refuse,
     options: async () => ({

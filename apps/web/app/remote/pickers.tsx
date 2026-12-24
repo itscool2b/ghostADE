@@ -133,7 +133,7 @@ export function ChatPickers({
     ) : null;
   return (
     <Sheet busy={busy} onClose={onClose}>
-      {(titleId) => (
+      {(titleId, leave) => (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -251,7 +251,7 @@ export function ChatPickers({
               type="button"
               className="g-button g-button-outline g-button-44"
               disabled={busy}
-              onClick={onClose}
+              onClick={leave}
             >
               Done
             </button>

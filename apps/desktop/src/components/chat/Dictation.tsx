@@ -368,7 +368,7 @@ export function DictationBar({ dictation }: { readonly dictation: DictationView 
       <button
         ref={finish}
         type="button"
-        className="g-button g-button-primary g-button-icon chat-send"
+        className="g-button g-button-accent g-button-icon chat-send"
         aria-label="Finish dictation"
         title="Finish and add the words to your draft (Enter)"
         aria-disabled={waiting || undefined}

@@ -1,11 +1,10 @@
 // The paired browser's presentation over a synthetic host. No native profile or live relay.
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { chromium, webkit } from "playwright";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -59,7 +58,66 @@ async function inspect(browser, name, theme, appearance) {
   const picker = page.getByRole("button", { name: "Model and agent" });
   const dialog = page.getByRole("dialog", { name: "Model and agent" });
   const select = (label) => dialog.getByRole("combobox", { name: label, exact: true });
+  /** What moves a screen or a sheet in has set it down. */
+  const settled = (selector) =>
+    page.waitForFunction(
+      (selector) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box && box.left >= 0 && box.bottom <= innerHeight + 0.5;
+      },
+      selector,
+      { polling: 50 },
+    );
   try {
+    // Before anything is paired: Ghost's own theme, as light or as dark as the phone is, whatever
+    // theme a computer would bring.
+    await page.goto(`${base}remote?fixture&view=unpaired`, { timeout: 45_000 });
+    await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Ghost ADE" }).getAttribute("href"), "/");
+    assert.equal(
+      await page.locator(".remote").evaluate((node) => getComputedStyle(node).backgroundColor),
+      appearance === "light" ? "rgb(255, 255, 255)" : "rgb(8, 9, 11)",
+    );
+    await shot("unpaired");
+
+    // The list, a sheet that rises and goes back down, and a chat that comes in and goes back.
+    await page.goto(`${base}remote?fixture&theme=${theme}&appearance=${appearance}`);
+    const start = page.getByRole("button", { name: "New chat" });
+    await start.waitFor();
+    await shot("list");
+    // By the keyboard: a press with the pointer leaves the focus where it was in Safari.
+    await start.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "New chat" });
+    await sheet.waitFor();
+    await settled(".remote-dialog");
+    await shot("new-chat");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await sheet.waitFor({ state: "detached" });
+    assert.ok(await start.evaluate((node) => node === document.activeElement), "focus goes back");
+    await page.getByRole("button", { name: /Tighten the hero spacing/ }).click();
+    await page.getByRole("heading", { name: "Tighten the hero spacing" }).waitFor();
+    const field = page.getByRole("textbox", { name: "Message" });
+    await field.fill("Now check it in Safari.");
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    assert.equal(
+      await send.evaluate((node) => {
+        const probe = document.createElement("i");
+        probe.style.backgroundColor = "var(--g-accent)";
+        node.append(probe);
+        node.style.transition = "none";
+        const same =
+          getComputedStyle(probe).backgroundColor === getComputedStyle(node).backgroundColor;
+        probe.remove();
+        return same;
+      }),
+      true,
+      "Send wears the theme's mark",
+    );
+    await shot("typed");
+    await page.getByRole("button", { name: "All chats" }).click();
+    await start.waitFor();
+    await settled(".remote-list-screen");
+
     await open("images");
     await page.locator(".remote-document summary").click();
     await page.getByText(/Reproduce with a trackpad/).waitFor();
@@ -133,37 +191,26 @@ try {
     if (Date.now() > deadline) throw new Error("The paired browser server did not start");
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  for (const [name, launcher] of Object.entries({ chromium, webkit })) {
-    const browser = await launcher.launch();
-    try {
-      for (const theme of name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"])
-        for (const appearance of ["dark", "light"]) {
-          await inspect(browser, name, theme, appearance);
-          console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
-        }
-    } finally {
-      await browser.close();
-    }
-  }
-  // Verify both phone pictures used on the site against this same isolated host.
-  if (process.env.CHECK_URL) {
-    await promisify(execFile)(
-      process.execPath,
-      [
-        join(web, "scripts/product-images.mjs"),
-        "--server",
-        process.env.CHECK_URL,
-        "--web-server",
-        base,
-        "--only",
-        "remote",
-        "--only",
-        "remote-chat",
-        "--evidence",
-      ],
-      { cwd: web, windowsHide: true, timeout: 90_000 },
-    );
-  }
+  // Every look at once: each has a window of its own, and most of the time goes into waiting.
+  await Promise.all(
+    Object.entries({ chromium, webkit }).map(async ([name, launcher]) => {
+      const browser = await launcher.launch();
+      try {
+        const themes = name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"];
+        const looks = themes.flatMap((theme) =>
+          ["dark", "light"].map((appearance) => [theme, appearance]),
+        );
+        await Promise.all(
+          looks.map(async ([theme, appearance]) => {
+            await inspect(browser, name, theme, appearance);
+            console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
+          }),
+        );
+      } finally {
+        await browser.close();
+      }
+    }),
+  );
 } finally {
   server.kill();
 }

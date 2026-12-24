@@ -184,7 +184,7 @@ export function MicrophoneTest({ api }: { readonly api: DictationApi }) {
           <button
             ref={finish}
             type="button"
-            className="g-button g-button-primary g-button-icon chat-send"
+            className="g-button g-button-accent g-button-icon chat-send"
             aria-label="Finish the test"
             title="Finish (Enter)"
             aria-disabled={state.state !== "listening" || undefined}

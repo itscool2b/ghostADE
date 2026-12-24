@@ -1,35 +1,33 @@
 /*
  * The remote page: a computer's chats on a phone, in that computer's own look. It wears the
  * desktop's theme (the palette and appearance the computer reports, `data-palette` and
- * `data-theme` on the root) and is built from the desktop's own pieces: the list on the window's
- * colour like its sidebar, the chat on the pane's layer, the sent message as the paper bubble,
- * steps as quiet disclosures, requests and the message box as the raised layer with one faint
- * edge, and Send as a disc. Only Graphite tokens (--g-*) set colour, type, space and motion, so
- * every theme reads right in both appearances. Nothing glows.
+ * `data-theme` on the root), and Ghost's own, as light or as dark as the phone, until there is one.
+ * It is built from the desktop's own pieces: the list on the window's colour like its sidebar, the
+ * chat on the pane's layer, the sent message as the paper bubble, steps as quiet disclosures,
+ * requests and the message box as the raised layer with one faint edge, and Send as a disc. Only
+ * Graphite tokens (--g-*) set colour, type, space and motion, so every theme reads right in both
+ * appearances. Nothing glows.
  *
  * It keeps the Ghost standard (docs/design/visual-language.md) with the desktop's shared parts:
  * a screen's one statement in the display face (.g-statement), notices (.g-notice), empty lists
  * and chats as the empty state with the desktop's drawings (.g-empty), the buttons (.g-button).
- * What acts is ink and there is one filled button in view; a colorway's colour stays small: the
- * needs-you dot, the focus ring. How a chat stands reads as a dot and ink words.
+ * What acts is ink and there is one filled button in view; Send, the sent message, what is chosen
+ * and what needs you wear the theme's mark. How a chat stands reads as a dot and ink words.
+ *
+ * The ghost at the head of the list is the connection: it waits while the page connects, is up when
+ * the computer answers, and sleeps while it is away. A chat comes in from the right and the list
+ * comes back from the left; a sheet rises from the foot and goes back down. Only position and
+ * opacity move, and nothing does under reduced motion.
  *
  * Sizes are a phone's: rows and buttons at least 44px, and the words people type at 16px so the
  * phone does not zoom into the field. On a wide screen the column stays at a reading width.
  */
 
-/* Before useLook supplies a theme, including the script-free recovery screen. */
-:root:not([data-theme]):has(.remote) {
-  color-scheme: dark;
-  --g-window: var(--s-bg);
-  --g-fg-1: var(--s-ink);
-  --g-fg-2: var(--s-soft);
-}
-
 .remote {
   --remote-column: 720px;
   --remote-pad: 16px;
-  /* The sent message is the desktop's: a soft step of the theme's ink over the pane, 10% in dark. */
-  --remote-paper: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-glass-layer));
+  /* The sent message is the desktop's (--ui-paper): a wash of the theme's mark over the pane. */
+  --remote-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
   --remote-paper-ink: var(--g-fg-1);
   --remote-text: 15px;
   --remote-leading: 24px;
@@ -52,11 +50,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* In light the same soft step, a little fainter on white (7%), with the ink for its words, as
-   on the desktop since Main (solid ink before, which striped a long thread). */
+/* In light the same wash, a little fainter on white, as on the desktop. */
 :root[data-theme="light"] .remote {
-  --remote-paper: color-mix(in srgb, var(--g-fg-1) 7%, var(--g-glass-layer));
-  --remote-paper-ink: var(--g-fg-1);
+  --remote-paper: color-mix(in srgb, var(--g-accent-line) 11%, var(--g-glass-layer));
 }
 
 /* The page's own buttons (rows and icons) start from nothing: no bevel, the page's face. */
@@ -92,38 +88,80 @@
 
 /* ------------------------------------------------------------------------------- centred */
 
+/* The name at the head, and the one thing the screen says in the middle of what is left. */
 .remote-centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: calc(8px + env(safe-area-inset-top)) 24px calc(48px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.remote-home {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--g-radius-pill);
+  text-decoration: none;
+}
+
+.remote-said {
   display: grid;
   gap: 16px;
-  justify-items: start;
-  align-content: center;
-  box-sizing: border-box;
-  width: min(100%, 480px);
-  min-height: 100%;
-  margin: 0 auto;
-  padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+  justify-items: center;
+  width: 100%;
+  max-width: 440px;
+  margin: auto;
+  padding-top: 24px;
 }
 
-.remote-centered .remote-mark {
-  margin-bottom: 8px;
-}
-
-/* A drawing of what the screen is about, in the desktop's hand, where the wing would stand. */
+/* The drawing of what the screen is about, in the desktop's hand, or the ghost by itself. */
 .remote-art {
-  width: 200px;
-  margin-bottom: 8px;
+  width: min(100%, 320px);
+  margin-bottom: 20px;
 }
 
-.remote-centered p {
+.remote-art > .drawing {
+  width: 100%;
+}
+
+.remote-art-ghost {
+  display: block;
+  width: 132px;
+  margin: 0 auto;
+}
+
+.remote-said .g-statement {
+  font-size: clamp(var(--g-text-statement), 8.6vw, var(--g-text-statement-lg));
+  line-height: 1.12;
+}
+
+.remote-said p {
   margin: 0;
   color: var(--g-fg-2);
   font-size: var(--remote-text);
   line-height: var(--remote-leading);
+  text-wrap: pretty;
+}
+
+.remote-said :is(.remote-card-actions, p:has(> .g-button)) {
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .remote-mark {
   display: inline-flex;
-  color: var(--g-fg-1);
+  width: 32px;
+  border-radius: var(--g-radius-8);
+}
+
+.remote :is(.remote-home, .remote-mark):focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 4px;
 }
 
 /* ------------------------------------------------------------------------------- screens */
@@ -139,22 +177,43 @@
 /* The chat sits on the pane's layer, a step off the window, as on the desktop. */
 .remote-chat-screen {
   background-color: var(--g-glass-layer);
+  animation: remote-deeper var(--g-dur-panel) var(--g-ease-expo) backwards;
 }
 
+.remote-list-screen[data-back] {
+  animation: remote-back var(--g-dur-panel) var(--g-ease-expo) backwards;
+}
+
+@keyframes remote-deeper {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+
+@keyframes remote-back {
+  from {
+    transform: translateX(-28px);
+    opacity: 0;
+  }
+}
+
+/* On a wide screen the bar's words stand over the column they head; its hairline still runs across. */
 .remote-bar {
+  --bar-side: max(0px, (100% - var(--remote-column)) / 2);
   display: flex;
   flex: none;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
   min-height: calc(60px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 0 12px;
+  padding: env(safe-area-inset-top) calc(8px + var(--bar-side)) 0 calc(12px + var(--bar-side));
   background-color: inherit;
   box-shadow: inset 0 -1px 0 var(--g-line-faint);
 }
 
 .remote-list-screen .remote-bar {
-  padding-left: 16px;
+  padding-left: calc(18px + var(--bar-side));
   box-shadow: none;
 }
 
@@ -379,6 +438,8 @@
   width: calc(100% - 16px);
   height: 44px;
   margin: 4px 8px 12px;
+  padding: 0 16px;
+  border-radius: var(--g-radius-pill);
   font-size: 16px;
 }
 
@@ -514,7 +575,21 @@
 
 /* What stands over the whole list: why a chat did not open, or the computer is away. */
 .remote-list > .g-notice {
-  margin: 4px 4px 12px;
+  margin: 4px 8px 12px;
+}
+
+/* On a phone a notice's words take the whole line, and what to do about it stands under them. */
+.remote .g-notice {
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 14px 16px;
+  border-radius: var(--g-radius-14);
+  font-size: 14px;
+}
+
+.remote .g-notice > .g-button {
+  margin: 0 0 -10px -20px;
+  color: var(--g-fg-1);
 }
 
 .remote-list > .g-empty {
@@ -664,10 +739,33 @@
   margin: 0;
 }
 
-.remote-failure summary,
-.remote-help summary {
-  padding: 10px 0;
+/* What folds wears the shared chevron, which turns as it opens (.g-fold). */
+.remote :is(.remote-failure, .remote-help, .remote-document) summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  list-style: none;
   cursor: pointer;
+}
+
+.remote :is(.remote-failure, .remote-help, .remote-document) summary::-webkit-details-marker {
+  display: none;
+}
+
+.remote :is(.remote-failure, .remote-help, .remote-document) summary::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--g-chevron) center / 12px no-repeat;
+  mask: var(--g-chevron) center / 12px no-repeat;
+  transition: transform var(--g-dur-fast) var(--g-ease);
+}
+
+.remote :is(.remote-failure details, .remote-help, .remote-document)[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 /* A prompt Ghost sent (a Software Factory event, the carry-on after a usage limit): the steps'
@@ -697,6 +795,12 @@
 
 @keyframes remote-fade {
   from {
+    opacity: 0;
+  }
+}
+
+@keyframes remote-fade-out {
+  to {
     opacity: 0;
   }
 }
@@ -768,6 +872,13 @@
   gap: 12px;
 }
 
+/* 16px, as the message box: a phone zooms into a field set any smaller. */
+.remote-card-form .g-input {
+  height: 44px;
+  border-radius: var(--g-radius-14);
+  font-size: 16px;
+}
+
 .remote-card-form fieldset {
   display: grid;
   gap: 8px;
@@ -792,12 +903,13 @@
 }
 
 .remote-choice:has(input:checked) {
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  background-color: var(--g-chosen);
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
 .remote-choice input {
   margin-top: 3px;
-  accent-color: var(--g-primary);
+  accent-color: var(--g-accent-line);
 }
 
 .remote-choice span {
@@ -946,21 +1058,24 @@
 }
 
 .remote-document {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: var(--g-space-8) var(--g-space-12);
-  border: 1px solid var(--g-line);
+  padding: 0 var(--g-space-12);
   border-radius: var(--g-radius-14);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-accent-line) 28%, transparent);
+}
+
+.remote-document[open] {
+  padding-bottom: var(--g-space-4);
 }
 
 .remote-document summary {
-  min-height: var(--g-control);
-  cursor: pointer;
   overflow-wrap: anywhere;
 }
 
 .remote-document summary span {
-  margin-inline-start: var(--g-space-8);
+  margin-inline-start: auto;
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
 }
@@ -1035,6 +1150,17 @@
   cursor: default;
 }
 
+/* The disc lights when there is something to send, and its arrow springs up into place once. */
+.remote-send:not(:disabled) > svg {
+  animation: remote-ready var(--g-dur-spring) var(--g-ease-spring) backwards;
+}
+
+@keyframes remote-ready {
+  from {
+    transform: translateY(6px) scale(0.8);
+  }
+}
+
 .remote .remote-stop {
   --g-button-h: 44px;
   padding: 0 14px;
@@ -1058,23 +1184,48 @@
     inset 0 1px 0 var(--g-glass-rim-strong),
     var(--g-shadow-pop);
   color: var(--g-fg-1);
-  animation: remote-sheet var(--g-dur-panel) var(--g-ease) both;
+  animation: remote-sheet var(--g-dur-land) var(--g-ease-expo) backwards;
+}
+
+/* It takes the focus as it opens (remote/sheet.tsx); the ring is for what is inside it. */
+.remote-dialog:focus {
+  outline: none;
 }
 
 .remote-dialog::backdrop {
-  background-color: rgb(0 0 0 / 0.45);
-  animation: remote-fade var(--g-dur-panel) var(--g-ease) both;
+  background-color: var(--g-scrim);
+  animation: remote-fade var(--g-dur-panel) var(--g-ease) backwards;
 }
 
+/* The way back down (remote/sheet.tsx takes the sheet away once it is there). */
+.remote-dialog[data-closing] {
+  pointer-events: none;
+  animation: remote-sheet-down var(--g-dur-panel) var(--g-ease) forwards;
+}
+
+.remote-dialog[data-closing]::backdrop {
+  animation: remote-fade-out var(--g-dur-panel) var(--g-ease) forwards;
+}
+
+/* Up from under the screen's edge on a phone; a step up in place where it stands in the middle. */
 @keyframes remote-sheet {
   from {
-    transform: translateY(24px);
-    opacity: 0;
+    transform: var(--sheet-from, translateY(100%));
+    opacity: var(--sheet-faint, 1);
+  }
+}
+
+@keyframes remote-sheet-down {
+  to {
+    transform: var(--sheet-from, translateY(100%));
+    opacity: var(--sheet-faint, 1);
   }
 }
 
 @media (min-width: 640px) {
   .remote-dialog {
+    --sheet-from: translateY(16px) scale(0.98);
+    --sheet-faint: 0;
     margin: auto;
     border-radius: var(--g-radius-22);
   }
@@ -1108,6 +1259,11 @@
 .remote-dialog .g-select,
 .remote-dialog .g-input {
   height: 44px;
+  border-radius: var(--g-radius-14);
+}
+
+.remote-dialog .g-textarea {
+  border-radius: var(--g-radius-14);
 }
 
 .remote .remote-picker-row {
@@ -1252,38 +1408,5 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
-  }
-}
-
-/* A paired session keeps its host's palette and its own viewport. */
-.remote-centered:has(.remote-art) {
-  row-gap: var(--sp-5);
-}
-.remote-centered .remote-art {
-  width: min(60%, 216px);
-  margin-bottom: var(--sp-5);
-  justify-self: center;
-}
-.remote-centered .g-statement {
-  text-wrap: balance;
-  letter-spacing: var(--s-serif-tight);
-}
-.remote-centered p {
-  text-wrap: pretty;
-}
-@media (min-width: 768px) {
-  .remote-centered:has(.remote-art) {
-    width: min(100%, 880px);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-    column-gap: var(--sp-20);
-  }
-  .remote-centered:has(.remote-art) > :not(.remote-art) {
-    grid-column: 2;
-  }
-  .remote-centered .remote-art {
-    width: 92%;
-    margin-bottom: 0;
-    grid-row: 1 / span 3;
-    align-self: center;
   }
 }

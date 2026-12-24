@@ -4079,7 +4079,8 @@ ul.chat-user-memory-changed {
 
 /*
  * Send and Stop: 28px discs, the row's own height. The solid disc is always what Enter or Esc does
- * next; with nothing to send it stays a faint disc of ink (the primary's disabled step).
+ * next: Send in the theme's mark (.g-button-accent), Stop in ink. With nothing to send it stays a
+ * faint disc (the primary's disabled step).
  */
 .chat-send {
   --g-button-h: var(--g-control);
@@ -4102,7 +4103,7 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the white disc,
+ * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the disc,
  * both 24px and 2px in.
  */
 .chat-send-group {

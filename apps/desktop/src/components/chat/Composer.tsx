@@ -662,7 +662,7 @@ export function SendControls({
       ) : null}
       <button
         type="button"
-        className="g-button g-button-primary g-button-icon chat-send"
+        className="g-button g-button-accent g-button-icon chat-send"
         data-testid="composer-send"
         disabled={disabled}
         onClick={onSend}
@@ -695,9 +695,9 @@ export function SendControls({
 }
 
 /**
- * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the white
+ * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the solid
  * circle while the message box is empty, and steps back to a soft one once there is a message to
- * queue, so the white circle is always the next thing Enter does.
+ * queue, so the solid circle is always the next thing Enter does.
  */
 export function StopButton({
   status,

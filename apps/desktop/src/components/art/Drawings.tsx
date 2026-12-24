@@ -98,17 +98,23 @@ function Drawing({
 
 /**
  * Remote access, as it stands: this computer, the relay (the ghost) and what reaches it. Off, the
- * two links are not made and the ghost sleeps. On, they are drawn. With someone connected a spot
- * lights on the phone and the drawing boils.
+ * two links are not made and the ghost sleeps. While a phone asks to be paired they are still not
+ * made, and the ghost is up and waiting for the answer. On, they are drawn. With someone connected a
+ * spot lights on the phone and the drawing boils.
  */
-export function RemoteDrawing({ state }: { state: "off" | "on" | "live" }) {
-  const link = state === "off" ? "dash faded" : undefined;
+export function RemoteDrawing({ state }: { state: "off" | "asking" | "on" | "live" }) {
+  const link = state === "off" || state === "asking" ? "dash faded" : undefined;
   return (
     <Drawing
       size={[280, 92]}
       boil={state === "live" ? "always" : "hover"}
       className="remote-drawing"
-      ghost={{ x: 114, y: 22, width: 52, mood: state === "off" ? "asleep" : "idle" }}
+      ghost={{
+        x: 114,
+        y: 22,
+        width: 52,
+        mood: state === "off" ? "asleep" : state === "asking" ? "wait" : "idle",
+      }}
       behind={
         <>
           {/* This computer: a screen with a chat on it, on its stand. */}

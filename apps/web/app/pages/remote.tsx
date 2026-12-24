@@ -1,5 +1,12 @@
 import "@fontsource-variable/source-serif-4/opsz.css";
-import { AgentMark, Logo, PixelLoader, StatusDot } from "@ghost/ui/graphite";
+import {
+  AgentMark,
+  Ghost,
+  type GhostHandle,
+  PixelLoader,
+  StatusDot,
+  Wordmark,
+} from "@ghost/ui/graphite";
 import {
   type FormEvent,
   memo,
@@ -77,8 +84,8 @@ function relayOrigin(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 }
 
-/** Pairing starts on the site’s warm black. The connected computer supplies its own look. */
-const DEFAULT_LOOK: Look = { theme: "aura", appearance: "dark" };
+/** Before a computer is paired: Ghost's own theme, as light or as dark as the phone is. */
+const DEFAULT_LOOK: Look = { theme: "aura", appearance: "system" };
 
 /**
  * Puts the computer's theme on the page: its palette, its appearance (the system's when it follows
@@ -272,7 +279,10 @@ function PairQuestion({
   }, []);
   const known = hostId ? saved.find((host) => host.hostId === hostId) : undefined;
   return (
-    <Centered title={known ? "Pair this browser again?" : "Pair this browser?"}>
+    <Centered
+      title={known ? "Pair this browser again?" : "Pair this browser?"}
+      drawing={<RemoteDrawing state="asking" />}
+    >
       {known ? (
         <p>
           This browser is already paired with {known.hostName}. Pairing again gives it a new key
@@ -316,6 +326,13 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   // tap looked as if it had done nothing.
   const [unopened, setUnopened] = useState<{ device?: string; message: string }>();
   const setError = (message: string) => setUnopened({ device: state.deviceId, message });
+  // A chat comes in from the right, and the list it was opened from comes back from the left.
+  const inside = Boolean(state.chat || state.opening);
+  const last = useRef(inside);
+  const back = last.current && !inside;
+  useEffect(() => {
+    last.current = inside;
+  }, [inside]);
   if (state.phase.name === "empty")
     return (
       <Centered title="Reach your computer from here." drawing={<RemoteDrawing state="off" />}>
@@ -376,7 +393,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
       </Centered>
     );
   }
-  if (state.chat || state.opening)
+  if (inside)
     return (
       <ChatScreen
         key={JSON.stringify([state.deviceId, state.chat?.id ?? state.opening])}
@@ -391,6 +408,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
       state={state}
       error={(unopened?.device === state.deviceId && unopened?.message) || state.closed || ""}
       setError={setError}
+      back={back}
     />
   );
 }
@@ -418,8 +436,9 @@ function Refused({ client, hostId }: { readonly client: RemoteClient; readonly h
 }
 
 /**
- * A screen with one thing to say: the wing (or a drawing of what the screen is about, which has
- * the wing in it), a statement in the display face, its words, and at most one filled button.
+ * A screen with one thing to say, in the middle of it: the ghost (or a drawing of what the screen is
+ * about, which has the ghost in it), a statement in the display face, its words, and at most one
+ * filled button. The name at its head leads to the site.
  */
 function Centered({
   title,
@@ -432,15 +451,16 @@ function Centered({
 }) {
   return (
     <div className="remote-centered">
-      {drawing ? (
-        <div className="remote-art">{drawing}</div>
-      ) : (
-        <a className="remote-mark" href="/" aria-label="Ghost">
-          <Logo size={64} />
-        </a>
-      )}
-      <h1 className="g-statement">{title}</h1>
-      {children}
+      <a className="remote-home" href="/">
+        <Wordmark size={17} />
+      </a>
+      <div className="remote-said">
+        <div className="remote-art" data-boil-host="">
+          {drawing ?? <Ghost className="remote-art-ghost" look mood="wait" />}
+        </div>
+        <h1 className="g-statement">{title}</h1>
+        {children}
+      </div>
     </div>
   );
 }
@@ -469,6 +489,26 @@ function LinkState({ state }: { readonly state: State }) {
       )}
       {link.text}
     </p>
+  );
+}
+
+/** The ghost at the head of the list is how the connection stands: it waits, it is up, it sleeps. */
+function LinkGhost({ state }: { readonly state: State }) {
+  const ghost = useRef<GhostHandle>(null);
+  const { tone } = linkWords(state);
+  const last = useRef(tone);
+  useEffect(() => {
+    // Glad that the computer answers, when it had not.
+    if (tone === "ok" && last.current !== "ok") ghost.current?.cheer();
+    last.current = tone;
+  }, [tone]);
+  return (
+    <Ghost
+      ref={ghost}
+      small
+      calm
+      mood={tone === "ok" ? "idle" : tone === "away" ? "asleep" : "wait"}
+    />
   );
 }
 
@@ -531,13 +571,17 @@ function ListScreen({
   state,
   error,
   setError,
+  back,
 }: {
   readonly client: RemoteClient;
   readonly state: State;
   /** Why a chat did not open, or closed by itself. */
   readonly error: string;
   readonly setError: (words: string) => void;
+  /** Whether a chat was on screen just before. */
+  readonly back: boolean;
 }) {
+  const [cameBack] = useState(back);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase();
@@ -606,10 +650,10 @@ function ListScreen({
     );
   };
   return (
-    <div className="remote-screen remote-list-screen">
+    <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
       <header className="remote-bar">
         <a className="remote-mark" href="/" aria-label="Ghost">
-          <Logo size={30} />
+          <LinkGhost state={state} />
         </a>
         <div className="remote-bar-title">
           <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
@@ -866,7 +910,7 @@ function NewChat({
   };
   return (
     <Sheet busy={busy} onClose={onClose}>
-      {(titleId) => (
+      {(titleId, leave) => (
         <form onSubmit={(event) => void submit(event)}>
           <h2 id={titleId}>New chat</h2>
           <label htmlFor={`${ids}-folder`}>Folder</label>
@@ -937,7 +981,7 @@ function NewChat({
               type="button"
               className="g-button remote-button remote-quiet"
               disabled={busy}
-              onClick={onClose}
+              onClick={leave}
             >
               Cancel
             </button>
@@ -1946,7 +1990,7 @@ function Composer({
           {(!working || !empty) && (
             <button
               type="submit"
-              className="g-button g-button-primary g-button-icon remote-send"
+              className="g-button g-button-accent g-button-icon remote-send"
               aria-label="Send"
               disabled={disabled || empty || pending}
             >

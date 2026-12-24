@@ -114,6 +114,22 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
   const remote = await readFile(new URL("remote/index.html", root), "utf8");
   assert.doesNotMatch(remote, /<html[^>]*data-theme=/);
   assert.match(remote, /<meta name="color-scheme" content="light dark"/);
+  // Its browser bar is Ghost's own window colour in either appearance until a computer is paired.
+  const tokens = await readFile(
+    new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
+    "utf8",
+  );
+  const { light, dark } = baseTokens(tokens);
+  assert.deepEqual(
+    Array.from(
+      remote.matchAll(/<meta name="theme-color" media="([^"]+)" content="([^"]+)"/g),
+      ([, media, colour]) => [media, colour],
+    ),
+    [
+      ["(prefers-color-scheme: light)", light.window],
+      ["(prefers-color-scheme: dark)", dark.window],
+    ],
+  );
   const downloads = await readFile(new URL("download/index.html", root), "utf8");
   // A card for each system, and the ghost has a place on every one of them.
   assert.deepEqual(

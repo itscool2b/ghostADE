@@ -41,8 +41,14 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content={tool ? "light dark" : "light"} />
-        {/* Remote starts here too. Its paired computer supplies the bar colour in useLook. */}
-        <meta name="theme-color" content="#ffffff" />
+        <meta
+          name="theme-color"
+          media={tool ? "(prefers-color-scheme: light)" : undefined}
+          content="#ffffff"
+        />
+        {/* Remote starts as light or as dark as the phone is, in Ghost's own theme; its paired computer
+            supplies the bar's colour from then on (useLook in pages/remote.tsx). */}
+        {tool && <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090b" />}
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />

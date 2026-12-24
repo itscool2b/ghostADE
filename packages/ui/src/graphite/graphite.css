@@ -140,6 +140,21 @@
   background-color: var(--g-primary-active);
 }
 
+/*
+ * What a message box does on Enter: Send. It is the theme's mark as a fill, the ghost's own blue in
+ * Ghost and the theme's button in every other, so the one thing that hands work to an agent never
+ * reads as a plain answer. Everything else that acts is the ink pill above.
+ */
+.g-button-accent {
+  background-color: var(--g-accent);
+  background-image: none;
+  color: var(--g-on-accent);
+}
+
+.g-button-accent:where(:active) {
+  background-color: var(--g-accent-active);
+}
+
 .g-button-outline {
   background-color: transparent;
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
@@ -166,6 +181,10 @@
 
   .g-button-primary:where(:hover) {
     background-color: var(--g-primary-hover);
+  }
+
+  .g-button-accent:where(:hover) {
+    background-color: var(--g-accent-hover);
   }
 
   .g-button-outline:where(:hover) {
@@ -229,7 +248,7 @@
 }
 
 /* A primary that cannot act yet keeps its shape as a firmer step of ink on any layer. */
-.g-button-primary:where(:disabled, [aria-disabled="true"]) {
+:is(.g-button-primary, .g-button-accent):where(:disabled, [aria-disabled="true"]) {
   background-color: var(--g-fill-primary-disabled);
   background-image: none;
 }
