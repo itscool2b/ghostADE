@@ -22,6 +22,7 @@ import { readLaunchLists } from "./lib/launchCache";
 import { acceptLegal } from "./lib/legal";
 import { leaveLinesAsTyped } from "./lib/oneLine";
 import { installProfileEvents } from "./lib/profiles";
+import { keepBarRoom } from "./lib/scrollBar";
 import { StreamStore } from "./lib/session";
 import { setMotionPreference, setupApi } from "./lib/setup";
 import { watchPresses } from "./lib/turn";
@@ -36,6 +37,7 @@ import { WorkspaceStore, workspaceApi } from "./lib/workspace";
     preview ?? (/Mac/.test(agent) ? "macos" : /Windows/.test(agent) ? "windows" : "linux");
 }
 initializeAppearance();
+keepBarRoom();
 // Only the app inside its window waits for the profile's look (ui-tokens.css): App ends it there.
 if (!inTauri() || (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")))
   delete document.documentElement.dataset.opening;

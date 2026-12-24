@@ -472,7 +472,7 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
    hairline keeps to the width of what is above it. */
 .g-dialog-body > .git-footer:last-child::before,
 .g-dialog-body > :last-child > .git-footer:last-child::before {
-  right: var(--g-space-24);
+  right: calc(var(--g-space-24) - var(--ui-bar));
   left: var(--g-space-24);
 }
 

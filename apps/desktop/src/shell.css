@@ -1152,8 +1152,10 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-16);
   min-height: 0;
   margin: 0 calc(var(--g-space-12) * -1);
-  padding: 0 var(--g-space-12) var(--g-space-8);
+  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-8) var(--g-space-12);
   overflow-y: auto;
+  /* The rows are as wide with a bar beside them as without. */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
@@ -2611,9 +2613,18 @@ details.setup-install-review[open] > summary::before {
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
+/* What is in it is as wide with a bar beside it as without, and the foot reaches up to the bar. */
 .g-dialog-body {
+  padding-right: calc(var(--g-space-24) - var(--ui-bar));
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+}
+
+.g-dialog-body > :is(.g-dialog-actions, footer):last-child,
+.g-dialog-body > :last-child > :is(.g-dialog-actions, footer):last-child {
+  margin-right: calc(var(--ui-bar) - var(--g-space-24));
+  padding-right: calc(var(--g-space-24) - var(--ui-bar));
 }
 
 /* On its way to another height, where all of it fits (dialogPlace.ts): no bar comes and goes. */
@@ -2875,7 +2886,10 @@ details.setup-install-review[open] > summary::before {
 
 /* The dialog's own first line stands under its title, as every dialog's does. */
 .conversation-dialog > .g-dialog-body > .conversation-notice:first-child,
-.conversation-dialog > .g-dialog-body > .sr-only:first-child + .conversation-notice {
+.conversation-dialog
+  > .g-dialog-body
+  > .sr-only:first-child
+  + :is(.conversation-notice, .conversation-target) {
   margin-top: 0;
 }
 

@@ -164,8 +164,9 @@
 .changes-panel-scroll {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--g-space-12) var(--g-space-12);
+  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-12) var(--g-space-12);
   overflow: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
@@ -396,8 +397,10 @@
 .context-panel-content {
   flex: 1;
   min-height: 0;
-  padding: var(--g-space-12) var(--g-space-12) var(--g-space-20);
+  padding: var(--g-space-12) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-20)
+    var(--g-space-12);
   overflow: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }

@@ -11,6 +11,7 @@
 .agents-screen {
   display: block;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }

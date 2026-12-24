@@ -650,8 +650,9 @@
   gap: var(--g-space-2);
   min-height: 0;
   margin: 0 calc(var(--g-space-12) * -1);
-  padding: 0 var(--g-space-12) var(--g-space-16);
+  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-16) var(--g-space-12);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scroll-padding-bottom: var(--g-space-16);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -759,7 +760,7 @@
 
   .settings-sidebar nav {
     margin-inline: calc(var(--g-space-8) * -1);
-    padding-inline: var(--g-space-8);
+    padding-inline: var(--g-space-8) calc(var(--g-space-8) - var(--ui-bar));
   }
 
   .settings-content {

@@ -163,9 +163,12 @@
   flex: 1 1 auto;
   box-sizing: border-box;
   min-height: 0;
-  padding: calc(var(--g-space-20) - var(--g-space-2)) var(--g-space-24) var(--g-space-24);
+  padding: calc(var(--g-space-20) - var(--g-space-2)) calc(var(--g-space-24) - var(--ui-bar))
+    var(--g-space-24) var(--g-space-24);
   border-top: 2px solid transparent;
   overflow-y: auto;
+  /* Its cards end where the head and the tabs do, whether or not it scrolls. */
+  scrollbar-gutter: stable;
   container-type: inline-size;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -248,7 +251,7 @@
   }
 
   .overlay-page {
-    padding-inline: var(--g-space-20);
+    padding-inline: var(--g-space-20) calc(var(--g-space-20) - var(--ui-bar));
   }
 }
 

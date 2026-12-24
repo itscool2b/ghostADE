@@ -5,7 +5,7 @@
  * over its place; a chat held at its bottom stays held; nothing scrolls sideways meanwhile and nothing
  * is left on it afterwards; and all that moved, in a list that makes room too, still answers after a
  * dialog has been open in between. With reduced motion, or where the processor draws the window,
- * nothing moves at all.
+ * nothing moves at all. A scroll bar that takes room, as on Windows, moves nothing when it comes.
  *
  * What is asked of the page is read as it is asked, not caught in a frame, so a slow machine sees what
  * a fast one does.
@@ -277,6 +277,77 @@ async function inspect(engine, launcher) {
   }
 }
 
+/**
+ * What scrolls keeps the room of its bar from the start (lib/scrollBar.ts): 12px on Windows, where
+ * a chat's words went 8px to the left as it grew past its pane, and stood that far beside their
+ * message box in every long one. Chromium hides its bars from a script unless it is told not to.
+ */
+async function barsMoveNothing() {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const chat = "preview=settled&sidebar=busy";
+  const cases = [
+    { at: chat, scroller: ".chat-transcript", part: ".chat-virtual-row", level: ".chat-composer" },
+    { at: chat, scroller: ".chat-project-scroll", part: '[data-testid="chat-row"]' },
+    { at: "preview=project", scroller: ".overlay-page", part: ".overlay-page section" },
+    { at: "preview=git", scroller: ".g-dialog-body", part: ".g-dialog-body > *" },
+    { at: "preview=git", scroller: ".g-dialog-body", part: ".g-dialog-body footer > :last-child" },
+    { at: "preview=settings", scroller: ".settings-sidebar nav", part: "nav button" },
+  ];
+  try {
+    await Promise.all(
+      cases.map(async ({ at, scroller, part, level }) => {
+        const page = await browser.newPage({
+          viewport: { width: 1280, height: 420 },
+          reducedMotion: "reduce",
+        });
+        patience(page, 12000);
+        await page.goto(`${url}/?${at}&os=windows`);
+        await page.locator(part).first().waitFor();
+        /** Whether it scrolls, how wide its bar is, and from where to where the part's words go. */
+        const stands = async (height, scrolls) => {
+          await page.setViewportSize({ width: 1280, height });
+          await page.waitForFunction(
+            ([scroller, scrolls]) => {
+              const { scrollHeight, clientHeight } = document.querySelector(scroller);
+              return scrollHeight > clientHeight === scrolls;
+            },
+            [scroller, scrolls],
+          );
+          return page.evaluate(
+            ([scroller, part, level]) => {
+              const box = (selector) => {
+                const node = document.querySelector(selector);
+                const { left, right } = node.getBoundingClientRect();
+                const { paddingLeft, paddingRight } = getComputedStyle(node);
+                return [
+                  left + Number.parseFloat(paddingLeft),
+                  right - Number.parseFloat(paddingRight),
+                ];
+              };
+              const { offsetWidth, clientWidth } = document.querySelector(scroller);
+              return {
+                bar: offsetWidth - clientWidth,
+                part: box(part),
+                level: level ? box(level) : null,
+              };
+            },
+            [scroller, part, level],
+          );
+        };
+        const low = await stands(420, true);
+        const tall = await stands(8000, false);
+        assert.equal(low.bar, 12, `${at}: ${scroller} has a bar that takes room`);
+        assert.deepEqual(low.part, tall.part, `${at}: ${part} stands where it did without a bar`);
+        if (level) assert.deepEqual(low.part, low.level, `${at}: ${part} is level with ${level}`);
+        await page.close();
+      }),
+    );
+    console.log("chromium: a scroll bar that takes room moves nothing when it comes");
+  } finally {
+    await browser.close();
+  }
+}
+
 const launchers = { chromium, webkit };
 await Promise.all(
   values.engines.split(",").map((engine) => {
@@ -284,3 +355,4 @@ await Promise.all(
     return inspect(engine, launchers[engine]);
   }),
 );
+if (values.engines.split(",").includes("chromium")) await barsMoveNothing();

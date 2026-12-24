@@ -310,6 +310,11 @@ Before a change that people can see is merged:
    `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
    `Modal` `waits`. Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
    What only the network knows stands last, with nothing under it.
+   Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
+   grew past its pane its words went to the left, away from their message box. A scroller whose bar
+   may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
+   (`lib/scrollBar.ts` measures it). Chromium hides its bars from a check, so `check-panes.mjs`
+   starts one that shows them.
    A dialog keeps its top for as long as it is open (`chat/dialogPlace.ts`), so whatever comes in
    it comes under what was there, and its foot glides to another height by itself. One that changes
    a lot takes `.g-dialog-stepped`, which opens it near the window's top, where it has the room.

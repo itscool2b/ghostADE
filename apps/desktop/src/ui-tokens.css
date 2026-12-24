@@ -21,6 +21,12 @@
   --ui-pane-inset: var(--g-space-8);
   /* The transcript's lead column: marks and chevrons centre on x 12, words start at x 24 (6.4). */
   --ui-gutter: 24px;
+  /*
+   * The room a scroll bar takes from what scrolls: measured before the first paint, 12px on Windows
+   * and nothing where the bar lies over the content (lib/scrollBar.ts). A scroller whose bar may
+   * come while it is open has `scrollbar-gutter: stable` and this much less padding on that side.
+   */
+  --ui-bar: 0px;
 
   /* Over the window's material wherever a screen leaves it showing. */
   --ui-window-tint: var(--g-window-tint);

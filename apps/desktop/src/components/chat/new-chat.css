@@ -21,8 +21,12 @@
   /*
    * Anchored, not centred: opening a disclosure grows the page downward and the card stays put.
    */
-  padding: max(var(--g-space-40), 22vh) var(--g-space-24) var(--g-space-64);
+  padding: max(var(--g-space-40), 22vh) calc(var(--g-space-24) - var(--ui-bar)) var(--g-space-64)
+    var(--g-space-24);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
 }
 
 /*

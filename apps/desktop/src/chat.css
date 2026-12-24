@@ -39,6 +39,8 @@
   padding-bottom: var(--pane-rising, 0px);
   /* Never sideways: the column may stand right of its place for a moment (PaneRoom). */
   overflow: hidden auto;
+  /* A chat's words stay where they are as it grows past its pane, over their message box. */
+  scrollbar-gutter: stable;
   overflow-anchor: none;
   user-select: text;
   scrollbar-width: thin;
@@ -70,9 +72,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--g-space-16);
-  max-width: calc(var(--g-app-column) + 32px);
+  max-width: calc(var(--g-app-column) + 32px - var(--ui-bar));
   margin: 0 auto;
-  padding: var(--g-space-24) var(--g-space-16) var(--g-space-32);
+  padding: var(--g-space-24) calc(var(--g-space-16) - var(--ui-bar)) var(--g-space-32)
+    var(--g-space-16);
 }
 
 .chat-transcript-inner.chat-virtual {
@@ -90,7 +93,7 @@
 .chat-virtual-row {
   position: absolute;
   inset: 0 0 auto;
-  padding: 0 var(--g-space-16);
+  padding: 0 calc(var(--g-space-16) - var(--ui-bar)) 0 var(--g-space-16);
   contain: layout style;
 }
 
@@ -2704,15 +2707,26 @@ ul.chat-user-memory-changed {
 /*
  * The column and the dock are centred, then snapped down to the 4px grid, so they never land on a
  * half step. Only where the engine can round a share of a width: WebKit before 18.2 takes it for
- * nothing, and the chat stood at the pane's left edge. (scrollbar-width came with the cure.)
+ * nothing, and the chat stood at the pane's left edge. (scrollbar-width came with the cure.) The
+ * column is measured on the whole pane, its scroll bar's room counted in.
  */
 @supports (scrollbar-width: thin) {
   .chat-transcript-inner,
   .chat-dock {
+    --column-in: 100%;
+
     margin-left: max(
       0px,
-      round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
+      round(
+        down,
+        calc((var(--column-in) - var(--g-app-column) - var(--g-space-32)) / 2),
+        var(--g-space-4)
+      )
     );
+  }
+
+  .chat-transcript-inner {
+    --column-in: calc(100% + var(--ui-bar));
   }
 }
 

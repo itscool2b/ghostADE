@@ -1021,4 +1021,18 @@
   :root[data-os="windows"] ::-webkit-scrollbar-corner {
     background-color: transparent;
   }
+
+  /* An unseen scroller like any other, by which a bar's room is measured (lib/scrollBar.ts). */
+  .ui-bar-probe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 64px;
+    height: 8px;
+    overflow: hidden auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }

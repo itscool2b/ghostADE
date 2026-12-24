@@ -165,7 +165,9 @@
   overflow-y: auto;
   /* Room at its sides for the pill of Refresh, whose words end where the column does, and its ring. */
   margin-inline: calc(-1 * var(--g-space-16));
-  padding: var(--g-space-4) var(--g-space-16);
+  padding: var(--g-space-4) calc(var(--g-space-16) - var(--ui-bar)) var(--g-space-4)
+    var(--g-space-16);
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
   overscroll-behavior: contain;
