@@ -152,7 +152,7 @@ export function VirtualRows({
   // after the frame, which then shows them over the row, or a hole where it was.
   const [, follow] = useReducer((count: number) => count + 1, 0);
   const follower = useRef<ResizeObserver | null>(null);
-  const followed = useRef(new Set<Element>());
+  const followed = useRef(new Set<HTMLDivElement>());
   /** The rows' places as they were last rendered: the same list for as long as none has moved. */
   const drawn = useRef<readonly VirtualItem[]>([]);
   /** The list is not laid out. What has grown meanwhile has its place before it is seen again. */
@@ -243,16 +243,24 @@ export function VirtualRows({
           virtual.resizeItem(index, virtual.options.measureElement(node, undefined, virtual));
       }
       if (typeof ResizeObserver === "undefined") return;
-      follower.current ??= new ResizeObserver((entries) => {
+      follower.current ??= new ResizeObserver(() => {
         away.current = scroller.current === null || !laidOut(scroller.current);
         if (away.current) return;
-        for (const entry of entries) {
-          const row = entry.target as HTMLDivElement;
-          const { measureElement } = virtual.options;
-          if (row.isConnected)
-            virtual.resizeItem(virtual.indexFromElement(row), measureElement(row, entry, virtual));
+        // React renders what else was waiting with the rows' new places, a picture or an answer. A
+        // row that grows by that is told of in the next frame only, so all are asked until none has.
+        for (let turn = 0; turn < 4; turn += 1) {
+          for (const row of followed.current) {
+            if (!row.isConnected) continue;
+            const index = virtual.indexFromElement(row);
+            const height = glidingHeight(row) ?? row.offsetHeight;
+            const known = virtual.itemSizeCache.get(virtual.options.getItemKey(index));
+            // By one it can differ from what TanStack took for the same height, rounded another way.
+            if (known === undefined || Math.abs(height - known) > 1)
+              virtual.resizeItem(index, height);
+          }
+          if (virtual.getVirtualItems() === drawn.current) return;
+          flushSync(follow);
         }
-        if (virtual.getVirtualItems() !== drawn.current) flushSync(follow);
       });
       if (node) {
         if (!followed.current.has(node)) {
