@@ -261,20 +261,11 @@
   cursor: pointer;
 }
 
-.instructions-review-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-12);
+/* The answers keep a clear step from the last thing said, as in every dialog. */
+.instructions-review + .g-dialog-actions {
+  margin-top: var(--g-space-16);
 }
 
-.instructions-review-error p {
-  flex: 1 1 240px;
-  margin: 0;
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
-}
 /* Describe the actual file policy before asking the user to choose it. */
 .instructions-mode-choice {
   padding: var(--g-space-16);

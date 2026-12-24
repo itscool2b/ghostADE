@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { Check, CircleAlert, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 /*
@@ -201,13 +201,16 @@ export function Empty({
   );
 }
 
+/** What failed, what warns and what is done lead with one mark each, everywhere. */
+const NOTICE_MARKS = { danger: CircleAlert, warning: TriangleAlert, done: Check } as const;
+
 /**
- * Something to know before going on: quiet unless a tone says what kind. What failed always leads
- * with the same mark; the other tones lead with a glyph of what they are about.
+ * Something to know before going on: quiet unless a tone says what kind. A tone leads with its own
+ * mark, unless the notice names a glyph of what it is about.
  */
 export function Notice({
   tone,
-  icon = tone === "danger" ? <CircleAlert size={16} aria-hidden="true" /> : undefined,
+  icon,
   action,
   children,
   role,
@@ -224,6 +227,7 @@ export function Notice({
   /** Places it: a page's spacing, or g-card-span to open under a row. */
   readonly className?: string;
 }) {
+  const Mark = tone ? NOTICE_MARKS[tone] : null;
   return (
     <div
       className={className ? `g-notice ${className}` : "g-notice"}
@@ -231,7 +235,7 @@ export function Notice({
       role={role}
       data-testid={testId}
     >
-      {icon}
+      {icon ?? (Mark ? <Mark size={16} aria-hidden="true" /> : null)}
       <div>{children}</div>
       {action}
     </div>

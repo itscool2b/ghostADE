@@ -1664,6 +1664,23 @@
   text-wrap: balance;
 }
 
+/*
+ * What to do about it ends the line, at its own width. The words keep a step above and below, so a
+ * single line of them stands on the pill's middle, and the mark stays on the first line.
+ */
+.g-notice > :where(.g-button, .g-actions) {
+  flex: none;
+  align-self: center;
+}
+
+.g-notice:where(:has(> .g-button, > .g-actions)) > :where(svg) {
+  margin-top: var(--g-space-6);
+}
+
+.g-notice:where(:has(> .g-button, > .g-actions)) > :where(div:not(.g-actions)) {
+  padding-block: var(--g-space-4);
+}
+
 .g-notice :where(p) {
   margin: 0;
 }

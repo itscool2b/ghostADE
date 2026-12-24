@@ -404,7 +404,7 @@
 
   input[type="range"] {
     width: 140px;
-    accent-color: var(--g-fg-1);
+    accent-color: var(--g-accent-line);
   }
 
   input[type="checkbox"] {
@@ -860,7 +860,6 @@
   .facts {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 var(--g-space-16);
     border-top: 1px solid var(--g-line);
     font-size: var(--g-text-ui);
   }
@@ -871,7 +870,9 @@
     border-bottom: 1px solid var(--g-line);
   }
 
+  /* The line under a row runs through both columns, so the step between them is the name's own. */
   .facts dt {
+    padding-right: var(--g-space-16);
     color: var(--g-fg-3);
   }
 
@@ -917,28 +918,10 @@
     gap: var(--g-space-8);
   }
 
-  /* A warning row (visual-language 6.8): a volt dot, the words, and its one action. */
+  /* What a launch has to say is the shared notice (.g-notice); its words can be copied. */
   .notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--g-space-8);
-    padding: var(--g-space-8) var(--g-space-12);
-    border: 1px dashed var(--g-line-strong);
-    border-radius: var(--g-radius-8);
-    color: var(--g-fg-2);
-    font-size: var(--g-text-ui);
-    line-height: var(--g-leading-ui);
     -webkit-user-select: text;
     user-select: text;
-  }
-
-  .notice-mark {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    margin-top: calc((var(--g-leading-ui) - var(--g-space-6)) / 2);
-    background: var(--g-accent-line);
-    border-radius: var(--g-radius-pill);
   }
 
   .notice-body {
@@ -953,10 +936,6 @@
   .notice-text {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .notice-action {
-    margin-left: calc(var(--g-space-12) * -1);
   }
 
   /* ---------- Stress view ---------- */

@@ -12,7 +12,7 @@ import { FACTORY, factoryStateWords } from "../../lib/factory";
 import { FactoryDrawing } from "../art/Drawings";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Select } from "../Select";
-import { Empty } from "../settings/SettingsRow";
+import { Empty, Notice } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
 import { Agents } from "./Agents";
 import { Board } from "./Board";
@@ -310,9 +310,9 @@ function FactoryProject({
             onDirty={onDirty}
           />
           {error ? (
-            <p role="alert" className="ui-error factory-error" data-testid="project-error">
-              {error}
-            </p>
+            <Notice tone="danger" role="alert" testId="project-error">
+              <p>{error}</p>
+            </Notice>
           ) : null}
           {snapshot ? (
             <Tabs

@@ -130,6 +130,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-variant-numeric: tabular-nums;
+  text-wrap: balance;
 }
 
 .overlay-actions {
@@ -203,7 +204,12 @@
   background-color: var(--g-project-clay);
 }
 
-/* A message over the page: what a press did, or why it failed. */
+/* Why something on the page failed, over what it is about. */
+.overlay-notice {
+  margin-bottom: var(--g-space-16);
+}
+
+/* A message over the page: what a press did. */
 .overlay-message {
   margin: 0 0 var(--g-space-16);
   color: var(--g-fg-2);

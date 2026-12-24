@@ -16,6 +16,7 @@ import {
   type LineEditsApi,
   lineEditsApi,
 } from "../../lib/lineEdits";
+import { Notice } from "../settings/SettingsRow";
 
 /** How often the open card reads the figures again, counting the turns that ended meanwhile. */
 export const LINE_EDITS_REFRESH_MS = 30_000;
@@ -136,9 +137,9 @@ export const LineEditsCard = memo(function LineEditsCard({
         ) : null}
       </div>
       {error !== null ? (
-        <p role="alert" className="ui-error dashboard-activity-error">
-          Couldn't read line edits. {error}
-        </p>
+        <Notice tone="danger" role="alert" className="dashboard-activity-error">
+          <p>Couldn't read line edits. {error}</p>
+        </Notice>
       ) : null}
       <div
         ref={calendarRef}

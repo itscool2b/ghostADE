@@ -70,10 +70,6 @@
   color: var(--g-warning);
 }
 
-.factory-error {
-  margin: 0;
-}
-
 .factory-loading,
 .factory-note {
   margin: 0;
@@ -408,8 +404,9 @@
 
 .factory-new-file {
   display: flex;
+  align-items: center;
   gap: var(--g-space-8);
-  margin-top: var(--g-space-8);
+  margin-block: var(--g-space-8) var(--g-space-16);
 }
 
 .factory-new-file > .g-input {

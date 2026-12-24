@@ -65,28 +65,86 @@
   min-width: 0;
 }
 
-/* The roots on hairlines, each with its Remove at the row's end. */
-.folder-resolver-roots {
-  border-top: 1px solid var(--g-glass-rim);
+/* A part's name and what it is, with its one action at the end. */
+.folder-resolver-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-16);
+  margin-top: var(--g-space-8);
 }
 
-.folder-resolver ul.folder-resolver-roots {
+.folder-resolver-head > h3 {
+  margin-top: 0;
+}
+
+/* The roots, and what was found under them: one card of rows each. */
+.folder-resolver :is(.folder-resolver-roots, .folder-resolver-matches) {
   gap: 0;
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .folder-resolver-roots > li {
   min-height: var(--g-row-tall);
-  border-bottom: 1px solid var(--g-glass-rim);
+  padding: 0 var(--g-space-16);
 }
 
-.folder-resolver-roots .setup-path {
+.folder-resolver :is(.folder-resolver-roots, .folder-resolver-matches) > li + li {
+  box-shadow: inset 0 1px 0 var(--g-glass-rim);
+}
+
+.folder-resolver :is(.folder-resolver-roots, .folder-resolver-matches) .setup-path {
   color: var(--g-fg-1);
   font-size: var(--g-text-code);
 }
 
-/* Remove ends on the row's edge, as Search ends on the row below. */
-.folder-resolver-roots .g-button-ghost {
-  margin-right: calc(var(--g-space-12) * -1);
+/* A match is pressed whole: the row answers the pointer, and its chevron says it goes on. */
+.folder-resolver-matches button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--g-space-12);
+  min-width: 0;
+  min-height: var(--g-row-tall);
+  margin: var(--g-space-4);
+  padding: var(--g-space-8) var(--g-space-12);
+  border: 0;
+  border-radius: var(--g-radius-6);
+  background-color: transparent;
+  color: var(--g-fg-3);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--g-dur-micro) var(--g-ease);
+}
+
+.folder-resolver-matches button > svg {
+  flex: none;
+}
+
+.folder-resolver-matches button > .setup-path {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (hover: hover) {
+  .folder-resolver-matches button:hover:not(:disabled) {
+    background-color: var(--g-glass-control-hover);
+  }
+}
+
+.folder-resolver-matches button:active:not(:disabled) {
+  background-color: var(--g-glass-control-active);
+}
+
+.folder-resolver-matches button:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+}
+
+.folder-resolver-matches button:disabled {
+  cursor: not-allowed;
 }
 
 .folder-resolver > section > ul {
@@ -112,14 +170,6 @@
   margin: 0;
 }
 
-.folder-resolver-search {
-  justify-content: space-between;
-}
-
-.folder-resolver-search > .g-button-ghost {
-  margin-left: calc(var(--g-space-12) * -1);
-}
-
 /* The other ways in: quiet, after one hairline, on the column's start. */
 .folder-resolver .folder-resolver-other {
   justify-content: flex-start;
@@ -131,20 +181,6 @@
 
 .folder-resolver-other > .g-button:first-child {
   margin-left: calc(var(--g-space-12) * -1);
-}
-
-.folder-resolver .setup-folder {
-  justify-content: flex-start;
-  min-height: var(--g-row-plain);
-  margin: 0;
-  padding: var(--g-space-12) var(--g-space-16);
-  border: 1px solid var(--g-line-strong);
-  border-radius: var(--g-radius-10);
-  color: var(--g-fg-1);
-  font-family: var(--g-mono);
-  font-size: var(--g-text-code);
-  line-height: var(--g-leading-code);
-  overflow-wrap: anywhere;
 }
 
 .folder-resolver > section {

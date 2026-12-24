@@ -15,10 +15,8 @@
 
 .project-panel-state {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--g-space-12);
-  padding: var(--g-space-32) 0;
+  align-items: center;
+  gap: var(--g-space-8);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -483,9 +481,14 @@
   margin-top: var(--g-space-24);
 }
 
+/* A form, not fine print: it takes the width of the card above it. */
+.project-env-paste > .g-fold-body {
+  max-width: none;
+  padding-left: 0;
+}
+
 .project-env-paste .ui-field {
   margin-top: var(--g-space-12);
-  padding-left: var(--g-fold-indent);
 }
 
 .project-env-paste-text {
@@ -499,7 +502,6 @@
   justify-content: space-between;
   gap: var(--g-space-12);
   margin-top: var(--g-space-8);
-  padding-left: var(--g-fold-indent);
 }
 
 /* ------------------------------------------------------------------------------- settings */

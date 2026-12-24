@@ -165,7 +165,7 @@ export function ProjectToolsDialog({
                       </span>
                       <button
                         type="button"
-                        className="g-button g-button-ghost g-button-28"
+                        className="g-button g-button-outline g-button-28"
                         aria-label={`Open in ${editorName[editor]}`}
                         disabled={busy}
                         onClick={() => {

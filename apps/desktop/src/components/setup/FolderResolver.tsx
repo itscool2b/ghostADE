@@ -1,3 +1,4 @@
+import { ChevronRight, Folder, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FolderLocationReview, FolderResolution, ProjectFolder } from "../../bindings";
 import { type FolderResolutionApi, folderResolutionApi } from "../../lib/folderResolution";
@@ -148,10 +149,20 @@ export function FolderResolver({
             <dt>Repository</dt>
             <dd>{remote}</dd>
           </dl>
-          <h3>
-            Code roots
-            <small>Searched up to three levels below each root.</small>
-          </h3>
+          <div className="folder-resolver-head">
+            <h3>
+              Code roots
+              <small>Searched up to three levels below each root.</small>
+            </h3>
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              disabled={busy || value.roots.length >= 16}
+              onClick={addRoot}
+            >
+              Add code root
+            </button>
+          </div>
           {value.roots.length ? (
             <ul className="folder-resolver-roots">
               {value.roots.map((root) => (
@@ -159,7 +170,7 @@ export function FolderResolver({
                   <span className="setup-path">{root}</span>{" "}
                   <button
                     type="button"
-                    className="g-button g-button-ghost g-button-28"
+                    className="g-button g-button-outline g-button-28"
                     disabled={busy}
                     aria-label={`Remove code root ${root}`}
                     onClick={() => roots(value.roots.filter((path) => path !== root))}
@@ -175,32 +186,21 @@ export function FolderResolver({
           <footer className="folder-resolver-search">
             <button
               type="button"
-              className="g-button g-button-ghost g-button-28"
-              disabled={busy || value.roots.length >= 16}
-              onClick={addRoot}
-            >
-              Add code root
-            </button>
-            <button
-              type="button"
               className="g-button g-button-outline g-button-28"
               disabled={busy || !value.roots.length}
               onClick={search}
             >
-              Search for repository
+              <Search size={14} aria-hidden="true" /> Search for repository
             </button>
           </footer>
           {value.matches.length > 0 && (
-            <ul>
+            <ul className="folder-resolver-matches">
               {value.matches.map((path) => (
                 <li key={path}>
-                  <button
-                    type="button"
-                    className="setup-folder"
-                    disabled={busy}
-                    onClick={() => locate(path)}
-                  >
-                    {path}
+                  <button type="button" disabled={busy} onClick={() => locate(path)}>
+                    <Folder size={16} aria-hidden="true" />
+                    <span className="setup-path">{path}</span>
+                    <ChevronRight size={14} aria-hidden="true" />
                   </button>
                 </li>
               ))}

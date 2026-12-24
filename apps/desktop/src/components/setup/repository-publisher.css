@@ -17,9 +17,9 @@
 
 .repository-publisher h3 {
   color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-semibold);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
 }
 
 .repository-publisher .setup-field {
@@ -49,6 +49,7 @@
 
 .repository-publisher dd {
   color: var(--g-fg-1);
+  line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
 }
 

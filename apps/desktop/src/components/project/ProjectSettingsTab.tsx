@@ -345,7 +345,7 @@ export function ProjectSettingsTab({
           >
             <button
               type="button"
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               data-testid="project-settings-removed"
               onClick={() => setRemoval({ target: null })}
             >

@@ -35,6 +35,7 @@ import { TaskKindIcon, TaskMark, taskFacts, useClock } from "../chat/BackgroundT
 import { projectName } from "../chat/ChatList";
 import { terminalChats } from "../chat/terminalChatRuntime";
 import { OverlayPanel } from "../OverlayPanel";
+import { Notice } from "../settings/SettingsRow";
 import { cardMotion } from "./cardMotion";
 import { LaneMark } from "./LaneMark";
 import { LineEditsCard } from "./LineEditsCard";
@@ -224,9 +225,9 @@ export function Dashboard({
       onClose={onClose}
     >
       {error !== null ? (
-        <p role="alert" className="ui-error overlay-message">
-          {error}
-        </p>
+        <Notice tone="danger" role="alert" className="overlay-notice">
+          <p>{error}</p>
+        </Notice>
       ) : null}
       <p role="status" className="overlay-message">
         {notice}

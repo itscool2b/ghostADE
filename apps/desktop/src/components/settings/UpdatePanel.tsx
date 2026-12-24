@@ -196,7 +196,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           <div className="g-actions">
             <button
               type="button"
-              className="g-button g-button-28"
+              className="g-button g-button-ghost g-button-28"
               onClick={() => setConfirm(false)}
             >
               Keep working
@@ -212,16 +212,22 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
         </Notice>
       ) : null}
       {error ? (
-        <Notice tone="danger" role="alert" className="g-card-span">
+        <Notice
+          tone="danger"
+          role="alert"
+          className="g-card-span"
+          action={
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              disabled={working}
+              onClick={() => void run("status")}
+            >
+              Reload update status
+            </button>
+          }
+        >
           <p>{error}</p>
-          <button
-            type="button"
-            className="g-button g-button-28"
-            disabled={working}
-            onClick={() => void run("status")}
-          >
-            Reload update status
-          </button>
         </Notice>
       ) : null}
     </section>

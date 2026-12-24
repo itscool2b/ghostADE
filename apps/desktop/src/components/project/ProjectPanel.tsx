@@ -46,7 +46,7 @@ import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { ChatDrawing, SearchDrawing } from "../art/Drawings";
 import { useClock } from "../chat/BackgroundTasks";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
-import { Card, Empty, Row, Section } from "../settings/SettingsRow";
+import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
 import { ProjectSettingsTab } from "./ProjectSettingsTab";
 import { VariablesTab } from "./VariablesTab";
@@ -384,12 +384,17 @@ function OverviewTab({
   const factorySection = factory ? <FactorySection factory={factory} /> : null;
   if (error !== null)
     return (
-      <div className="project-panel-state" role="alert">
-        <p className="ui-error">Couldn't read this project's activity. {error}</p>
-        <button type="button" className="g-button g-button-outline g-button-28" onClick={onRetry}>
-          Try again
-        </button>
-      </div>
+      <Notice
+        tone="danger"
+        role="alert"
+        action={
+          <button type="button" className="g-button g-button-outline g-button-28" onClick={onRetry}>
+            Try again
+          </button>
+        }
+      >
+        <p>Couldn't read this project's activity. {error}</p>
+      </Notice>
     );
   if (overview === null)
     return (

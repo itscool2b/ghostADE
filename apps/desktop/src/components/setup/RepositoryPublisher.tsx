@@ -113,7 +113,11 @@ export function RepositoryPublisher({
     });
   if (!open)
     return (
-      <button type="button" className="g-button g-button-ghost g-button-28" onClick={show}>
+      <button
+        type="button"
+        className="g-button g-button-outline g-button-28 repository-publisher-open"
+        onClick={show}
+      >
         Publish to GitHub
       </button>
     );

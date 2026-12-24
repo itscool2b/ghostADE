@@ -11,7 +11,7 @@ import {
   type ProjectMemoryApi,
 } from "../../lib/projectMemory";
 import { NotesDrawing } from "../art/Drawings";
-import { Empty, Row } from "./SettingsRow";
+import { Empty, Notice, Row } from "./SettingsRow";
 
 /** The reason a note changed here is saved with. Agents give their own. */
 const EDITED_HERE = "Edited in Settings";
@@ -330,9 +330,9 @@ export function MemoryNotes({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {error}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{error}</p>
+        </Notice>
       ) : null}
     </section>
   );

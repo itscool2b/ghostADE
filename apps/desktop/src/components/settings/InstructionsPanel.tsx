@@ -523,11 +523,12 @@ export function InstructionsPanel({
                 None of the agents has an instructions file at this scope.
               </Empty>
             )}
-            {status ? (
-              <p
-                className={status.error ? "settings-footnote ui-error" : "settings-footnote"}
-                role={status.error ? "alert" : "status"}
-              >
+            {status?.error ? (
+              <Notice tone="danger" role="alert" className="settings-error">
+                <p>{status.text}</p>
+              </Notice>
+            ) : status ? (
+              <p className="settings-footnote" role="status">
                 {status.text}
               </p>
             ) : null}
@@ -655,9 +656,9 @@ export function InstructionsPanel({
           chat's branch. Commit them instead.
         </p>
         {copiesError ? (
-          <p className="settings-footnote ui-error" role="alert">
-            {copiesError}
-          </p>
+          <Notice tone="danger" role="alert" className="settings-error">
+            <p>{copiesError}</p>
+          </Notice>
         ) : null}
       </Section>
 

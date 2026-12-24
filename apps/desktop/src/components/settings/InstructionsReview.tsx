@@ -10,6 +10,7 @@ import { errorMessage } from "../../lib/errors";
 import { fileByKey, type InstructionsApi } from "../../lib/instructions";
 import { DiffBlock } from "../chat/DiffBlock";
 import { Modal } from "../chat/Modal";
+import { Notice } from "./SettingsRow";
 
 export interface ReviewChoice {
   readonly id: string;
@@ -248,18 +249,23 @@ export function ReviewDialog({
           </p>
         ) : null}
         {error ? (
-          <div className="instructions-review-error" role="alert">
-            <p className="ui-error">{error}</p>
-            {stale || current ? (
-              <button
-                className="g-button g-button-outline g-button-28"
-                type="button"
-                onClick={() => setAttempt((value) => value + 1)}
-              >
-                Review again
-              </button>
-            ) : null}
-          </div>
+          <Notice
+            tone="danger"
+            role="alert"
+            action={
+              stale || current ? (
+                <button
+                  className="g-button g-button-outline g-button-28"
+                  type="button"
+                  onClick={() => setAttempt((value) => value + 1)}
+                >
+                  Review again
+                </button>
+              ) : null
+            }
+          >
+            <p>{error}</p>
+          </Notice>
         ) : null}
       </div>
       <div className="g-dialog-actions">

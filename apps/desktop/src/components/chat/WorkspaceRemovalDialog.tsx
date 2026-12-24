@@ -127,13 +127,13 @@ export function WorkspaceRemovalDialog({
               ))}
             </ul>
             {review.folders.length > 0 ? (
-              <details className="workspace-removal-folders">
+              <details className="g-fold workspace-removal-folders">
                 <summary>
                   {review.folders.length === 1
                     ? "Its folder on this device"
                     : `Its ${review.folders.length} folders on this device`}
                 </summary>
-                <ul>
+                <ul className="g-fold-body">
                   {review.folders.map((folder) => (
                     <li key={folder} className="ui-mono">
                       {folder}
@@ -174,7 +174,7 @@ export function WorkspaceRemovalDialog({
                   <li key={`${item.target.kind}:${item.target.id}`}>
                     <strong>{item.name}</strong>
                     <button
-                      className="g-button g-button-ghost g-button-24"
+                      className="g-button g-button-outline g-button-28"
                       type="button"
                       aria-label={`Restore ${item.name}`}
                       disabled={busy || item.restore_unavailable !== null}

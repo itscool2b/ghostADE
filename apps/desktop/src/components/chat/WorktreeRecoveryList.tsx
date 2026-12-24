@@ -108,7 +108,7 @@ export function WorktreeRecoveryList({
               {record.state !== "ready" ? (
                 <button
                   type="button"
-                  className="g-button g-button-24"
+                  className="g-button g-button-outline g-button-28"
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
@@ -132,7 +132,7 @@ export function WorktreeRecoveryList({
               ) : null}
               <button
                 type="button"
-                className="g-button g-button-ghost g-button-24"
+                className="g-button g-button-ghost g-button-28"
                 disabled={busy}
                 onClick={() => void run(() => api.open(record.id))}
               >

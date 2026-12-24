@@ -271,9 +271,9 @@ export function ProjectMemoryPanel({
         ) : null}
       </div>
       {policyError ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {policyError}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{policyError}</p>
+        </Notice>
       ) : null}
       {!projects.length ? (
         <Empty title="No project yet" art={<NotesDrawing />}>
@@ -375,9 +375,9 @@ export function ProjectMemoryPanel({
         </section>
       ) : null}
       {error ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {error}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{error}</p>
+        </Notice>
       ) : null}
       {memory ? (
         <MemoryNotes

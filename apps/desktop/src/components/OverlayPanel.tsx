@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { DialogClose, showDialog } from "./chat/Modal";
+import { Notice } from "./settings/SettingsRow";
 import "./overlay-panel.css";
 
 /** What a surface over the window can be told from inside it. */
@@ -165,34 +166,38 @@ export function OverlayPanel({
           </div>
         </header>
         {held !== null ? (
-          <div className="g-notice overlay-held" data-tone="warning" role="alert">
-            <div>
-              <p>{held}</p>
-            </div>
-            <div className="g-actions">
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-28"
-                data-testid="overlay-keep"
-                // biome-ignore lint/a11y/noAutofocus: the question takes focus so Escape is answered here.
-                autoFocus
-                onClick={() => {
-                  after.current = null;
-                  setHeld(null);
-                }}
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="g-button g-button-outline g-button-28"
-                data-testid="overlay-discard"
-                onClick={() => close(true)}
-              >
-                Close anyway
-              </button>
-            </div>
-          </div>
+          <Notice
+            tone="warning"
+            role="alert"
+            className="overlay-held"
+            action={
+              <div className="g-actions">
+                <button
+                  type="button"
+                  className="g-button g-button-ghost g-button-28"
+                  data-testid="overlay-keep"
+                  // biome-ignore lint/a11y/noAutofocus: the question takes focus so Escape is answered here.
+                  autoFocus
+                  onClick={() => {
+                    after.current = null;
+                    setHeld(null);
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="g-button g-button-outline g-button-28"
+                  data-testid="overlay-discard"
+                  onClick={() => close(true)}
+                >
+                  Close anyway
+                </button>
+              </div>
+            }
+          >
+            <p>{held}</p>
+          </Notice>
         ) : null}
         {under ? <div className="overlay-under">{under}</div> : null}
         {/*
