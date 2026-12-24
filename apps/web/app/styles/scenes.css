@@ -96,12 +96,12 @@
  * or what it leads to. They stand where they stand from chapter to chapter; what is on them changes.
  */
 .sheets {
-  --pad: 24px;
+  --pad: 18px;
   display: grid;
-  grid-template: minmax(0, 1fr) 88px / minmax(0, 1fr);
-  gap: 16px;
-  font-size: 15px;
-  line-height: 22px;
+  grid-template: minmax(0, 1fr) 70px / minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
 }
 .sheet {
   position: relative;
@@ -112,20 +112,20 @@
   box-shadow: 0 0 0 1px var(--m-ring);
 }
 .sheets .ui-pill {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 20px;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 17px;
 }
 .sheet-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   box-sizing: border-box;
-  height: 68px;
+  height: 52px;
   padding: 0 var(--pad);
   border-bottom: 1px solid var(--m-line);
-  font-size: 17px;
-  line-height: 24px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: var(--s-heavy);
 }
 .sheet-head > b {
@@ -139,25 +139,25 @@
   flex: none;
   margin-left: auto;
   color: var(--m-fg-2);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
 }
 /* A row says what it is, and a little about it under that. */
 .duo {
   min-width: 0;
   color: var(--m-fg-2);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
 }
 .duo > b {
   display: block;
   color: var(--m-ink);
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 14.5px;
+  line-height: 21px;
   font-weight: 500;
 }
 .duo > .mono {
-  font-size: 13px;
+  font-size: 12.5px;
 }
 .rows {
   display: grid;
@@ -169,7 +169,7 @@
 .rows > * {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
 .rows > * + * {
   border-top: 1px solid var(--m-line);
@@ -182,12 +182,12 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 2px var(--m-line);
+  box-shadow: inset 0 0 0 1.5px var(--m-line);
   color: var(--m-ink);
-  font-size: 14px;
+  font-size: 13px;
   font-style: normal;
 }
 .sheets .tick > * {
@@ -225,35 +225,38 @@
   overflow: hidden;
 }
 .handoff-chat .app-title {
-  height: 48px;
+  height: 44px;
   padding: 0 var(--pad);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: var(--s-heavy);
 }
 .handoff-chat .app-where {
-  font-size: 14px;
+  font-size: 13px;
 }
 .handoff-chat :is(.app-turn, .app-box) {
   width: calc(100% - 2 * var(--pad));
 }
 .handoff-chat .app-turn {
-  padding-top: 2px;
+  padding-top: 0;
 }
 .handoff-chat .app-turn .app-asked {
-  margin-bottom: 12px;
-  padding: 8px 14px;
-  font-size: 15px;
+  margin-bottom: 8px;
+  padding: 6px 13px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 20px;
 }
 .handoff-chat .app-turn .app-answer {
-  margin-top: 8px;
-  font-size: 15px;
-  line-height: 22px;
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 20px;
 }
 .handoff-chat .app-work {
-  gap: 6px;
+  gap: 3px;
 }
 .handoff-chat .app-step {
-  font-size: 14px;
+  min-height: 22px;
+  font-size: 13px;
 }
 .handoff-chat .app-step > .glyph {
   width: 20px;
@@ -266,9 +269,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 14px 0 12px;
+  margin: 10px 0 9px;
   color: var(--m-fg-2);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 18px;
 }
 .handoff-line::before,
@@ -281,8 +284,22 @@
 .handoff-chat .app-box {
   position: relative;
   z-index: 1;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+  padding: 9px 8px 8px 14px;
   background: none;
+}
+.handoff-chat .app-field {
+  min-height: 22px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.handoff-chat .app-tools {
+  height: 28px;
+  margin-top: 6px;
+}
+.handoff-chat .app-send {
+  width: 28px;
+  height: 28px;
 }
 .handoff-chat .app-box::before {
   content: "";
@@ -302,13 +319,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 58px;
+  height: 52px;
   box-sizing: border-box;
-  padding: 0 16px 18px;
+  padding: 0 14px 17px;
   border-radius: 14px 14px 0 0;
   background: var(--m-selected);
   color: var(--m-ink);
-  font-size: 13.5px;
+  font-size: 13px;
   white-space: nowrap;
   opacity: 0;
   translate: 0 44px;
@@ -340,17 +357,17 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
-  padding: 8px;
+  padding: 6px;
 }
 .dock label {
   position: relative;
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: 4px;
+  gap: 3px;
   border-radius: 10px;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 12.5px;
+  line-height: 17px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -379,7 +396,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  height: 80px;
+  height: 60px;
   padding: 0 var(--pad);
   border-top: 1px solid var(--m-line);
 }
@@ -399,20 +416,20 @@
   flex: 1;
 }
 .sheet .ui-meter {
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 3px;
 }
 .roles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 8px;
+  gap: 6px;
+  padding: 6px;
 }
 .roles > p {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-radius: 10px;
 }
 .roles > p[data-chosen] {
@@ -425,22 +442,22 @@
   display: grid;
   align-content: center;
   gap: 4px;
-  padding: 0 10px;
+  padding: 0 8px;
 }
 .limit-accounts > p {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: baseline;
-  gap: 12px;
-  padding: 18px 14px 22px;
-  border-radius: 12px;
+  gap: 8px 12px;
+  padding: 12px 10px 15px;
+  border-radius: 10px;
   color: var(--m-fg-2);
-  font-size: 14px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .limit-accounts b {
   color: var(--m-ink);
-  font-size: 17px;
+  font-size: 14.5px;
   font-weight: 500;
 }
 .limit-accounts > p[data-chosen] {
@@ -450,27 +467,27 @@
   grid-column: 1 / -1;
 }
 .limit-card {
-  padding: 18px var(--pad) 22px;
+  padding: 13px var(--pad) 16px;
   border-top: 1px solid var(--m-line);
   color: var(--m-fg-2);
 }
 .limit-card > p:first-child {
   color: var(--m-ink);
-  font-size: 17px;
-  line-height: 24px;
+  font-size: 14.5px;
+  line-height: 21px;
   font-weight: var(--s-heavy);
 }
 .limit-ways {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 11px;
 }
 .limit-held,
 .board-said {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 0 var(--pad);
 }
 /* What the message does: the app's own pixels while it is worked on, and a stop while it waits. */
@@ -478,9 +495,9 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   background: var(--s-stage);
 }
 .limit-state[data-waits] {
@@ -495,8 +512,8 @@
 
 .board {
   --lane-gap: 8px;
-  --lane-pad: 6px;
-  --row: 100px;
+  --lane-pad: 5px;
+  --row: 86px;
 }
 .board-goal {
   font-weight: 500;
@@ -505,7 +522,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: 22px;
 }
 .board-goal .app-hint {
   position: absolute;
@@ -521,14 +538,15 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--lane-gap);
-  padding: 20px var(--pad);
+  padding: 14px var(--pad);
 }
 .board-lanes > p {
   display: flex;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 7px 11px;
+  border-radius: 13px;
   background: var(--s-stage);
+  font-size: 13px;
   font-weight: var(--s-heavy);
 }
 .board-lanes > p > span {
@@ -542,22 +560,22 @@
 .board-task {
   --lane-wide: calc((100% - 2 * var(--pad) - 3 * var(--lane-gap)) / 4);
   position: absolute;
-  top: 62px;
+  top: 48px;
   left: calc(var(--pad) + var(--lane-pad));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-sizing: border-box;
   width: calc(var(--lane-wide) - 2 * var(--lane-pad));
-  height: calc(var(--row) - 8px);
-  padding: 10px;
-  border-radius: 10px;
+  height: calc(var(--row) - 6px);
+  padding: 8px 9px;
+  border-radius: 9px;
   background: var(--m-raised);
   box-shadow:
     0 0 0 1px var(--m-ring),
     var(--m-control);
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   translate: calc(var(--lane) * (100% + 2 * var(--lane-pad) + var(--lane-gap))) var(--rise, 0);
   transform: translateY(calc(var(--slot) * var(--row)));
@@ -569,12 +587,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 22px;
+  height: 20px;
 }
 /* Its place is there before anybody has taken the task. */
 .board-who > span:first-child {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .board-lane {
   display: none;
@@ -583,8 +601,8 @@
   font-weight: 400;
 }
 .board-who .tick {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   margin-left: auto;
   box-shadow: none;
 }
@@ -598,7 +616,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   text-align: right;
 }
 .routing-mode {
@@ -606,17 +624,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 20px 0 var(--pad);
+  padding: 0 16px 0 var(--pad);
 }
 /* A track and a capsule in it, as solid as they are in the app. */
 .modes {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  height: 44px;
+  height: 38px;
   box-sizing: border-box;
-  padding: 4px;
-  border-radius: 22px;
+  padding: 3px;
+  border-radius: 19px;
   background: var(--s-stage);
 }
 .modes > span {
@@ -624,15 +642,15 @@
   display: grid;
   place-items: center;
   padding: 0 14px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
 .modes > i {
   position: absolute;
-  inset: 4px auto 4px 4px;
-  width: calc((100% - 8px) / 3);
-  border-radius: 18px;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 16px;
   background: var(--m-raised);
   box-shadow: var(--m-control);
   translate: calc(var(--at) * 100%) 0;
@@ -640,29 +658,29 @@
 .rows > li > .state {
   flex: none;
   color: var(--m-fg-2);
-  font-size: 14px;
+  font-size: 13px;
 }
 .rows > li[data-missing] > .state {
   color: var(--m-amber);
   font-weight: 500;
 }
 .rows > li[data-missing] > .tick {
-  box-shadow: inset 0 0 0 2px var(--m-amber);
+  box-shadow: inset 0 0 0 1.5px var(--m-amber);
 }
 .report-reply {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 20px 0 var(--pad);
+  gap: 8px;
+  padding: 0 16px 0 var(--pad);
 }
 .report-reply .app-field {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: 14px;
 }
 .report-reply .app-send {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   margin-left: 0;
 }
 
@@ -800,8 +818,8 @@
 @media (max-width: 767px) {
   .sheets {
     --pad: 16px;
-    grid-template-rows: minmax(min-content, 1fr) minmax(80px, auto);
-    gap: 12px;
+    grid-template-rows: minmax(min-content, 1fr) minmax(68px, auto);
+    gap: 10px;
   }
   .sheets .wide {
     display: none;
@@ -809,32 +827,20 @@
   :is(.planned, .limit, .board, .routing, .report) > .sheet:first-of-type {
     grid-template-rows: auto minmax(min-content, 1fr) auto;
   }
-  .sheet-head {
-    gap: 10px;
-    height: 56px;
-    font-size: 16px;
-  }
   .rows {
     grid-auto-rows: minmax(min-content, 1fr);
   }
   .rows > * {
     gap: 12px;
-    padding-block: 10px;
-  }
-  .limit-held,
-  .board-said {
-    gap: 12px;
+    padding-block: 8px;
   }
 
-  .handoff-chat .app-title {
-    height: 44px;
-  }
   /* The first turn is short here: what was asked, and what was done about it. */
   .handoff-chat .app-work {
     grid-template-columns: minmax(0, 1fr);
   }
   .handoff-chat .app-work ~ .app-answer {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
   }
   .handoff-chat .app-step + .app-answer {
     display: none;
@@ -844,17 +850,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .handoff-chat :is(.app-turn .app-asked, .app-turn .app-answer, .app-field) {
-    font-size: 14px;
-    line-height: 20px;
-  }
-  .handoff-chat .app-box {
-    margin-bottom: 16px;
-  }
   .handoff-chat .handoff-strip {
-    height: 62px;
-    padding-inline: 14px;
-    font-size: 13px;
+    height: 60px;
     line-height: 17px;
     text-wrap: balance;
     white-space: normal;
@@ -870,14 +867,9 @@
   }
   .dock {
     gap: 0;
-    padding: 6px;
-  }
-  .dock label {
-    font-size: 12px;
   }
 
   .planned-end {
-    height: 72px;
     justify-content: stretch;
   }
   .planned-end > .ui-pill:not(.ui-pill-ink) {
@@ -888,30 +880,18 @@
   }
   .roles {
     gap: 4px;
-    padding: 6px;
   }
   .roles > p {
     gap: 10px;
     padding: 0 8px;
   }
   .roles b {
-    font-size: 15px;
     white-space: nowrap;
   }
 
   .limit-accounts {
     gap: 0;
-    padding: 8px 4px;
-  }
-  .limit-accounts > p {
-    gap: 8px;
-    padding: 14px 12px 16px;
-  }
-  .limit-accounts b {
-    font-size: 16px;
-  }
-  .limit-card {
-    padding-block: 14px 16px;
+    padding: 6px;
   }
   .limit-card > p:nth-child(2) {
     display: none;
@@ -923,15 +903,15 @@
   /* The lanes stand in one: a task is a row, and says which it is in. */
   .board-goal {
     height: auto;
-    min-height: 72px;
-    padding-block: 14px;
+    min-height: 60px;
+    padding-block: 10px;
   }
   .board-goal p {
     display: grid;
     align-items: center;
     height: auto;
-    font-size: 15px;
-    line-height: 20px;
+    font-size: 14px;
+    line-height: 19px;
   }
   .board-goal p > span {
     position: static;
@@ -940,7 +920,7 @@
   }
   .board-lanes {
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(52px, 1fr);
+    grid-auto-rows: minmax(44px, 1fr);
     gap: 0;
     padding-block: 0;
   }
@@ -957,7 +937,7 @@
     border-radius: 0;
     background: none;
     box-shadow: none;
-    font-size: 15px;
+    font-size: 14px;
     line-height: 20px;
     /* From the side: the last row has the card's edge right under it. */
     translate: var(--rise, 0) 0;
@@ -982,9 +962,6 @@
   .board-said > .ui-pill {
     display: none;
   }
-  .board-said b {
-    font-size: 15px;
-  }
 
   .routing .rows .duo:first-child > span {
     display: none;
@@ -1000,10 +977,8 @@
   }
   .modes > span {
     padding: 0;
-    font-size: 13px;
   }
   .routing .duo > b {
-    font-size: 15px;
     white-space: nowrap;
   }
   .routing-who {
@@ -1018,13 +993,11 @@
     color: var(--m-amber);
   }
   .report-reply {
-    gap: 8px;
     padding-right: var(--pad);
   }
   .report-reply .app-field {
     display: grid;
     align-items: center;
-    font-size: 14px;
     line-height: 20px;
   }
   .report-reply .app-field > span {

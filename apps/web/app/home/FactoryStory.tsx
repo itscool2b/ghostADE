@@ -132,7 +132,7 @@ function BoardScene() {
                 <p>{title}</p>
                 <p className="board-who">
                   <span data-in={lane > 0 ? "" : undefined}>
-                    {agent && <SpriteMark agent={agent} size={22} />}
+                    {agent && <SpriteMark agent={agent} size={20} />}
                   </span>
                   <span className="board-lane" key={lane}>
                     {LANES[lane]}
@@ -147,7 +147,7 @@ function BoardScene() {
         </div>
       </div>
       <div className="sheet board-said" aria-hidden="true">
-        <SpriteMark agent="claude-code" size={36} />
+        <SpriteMark agent="claude-code" size={30} />
         <p className="duo">
           Coordinator
           <b key={said}>{said}</b>
@@ -238,7 +238,7 @@ function RoutesScene() {
                     <b>{who.name}</b>
                     {auto ? "Router’s pick" : "Your rule"}
                   </span>
-                  <SpriteMark agent={who.agent} size={36} />
+                  <SpriteMark agent={who.agent} size={30} />
                 </span>
               </p>
             );
@@ -297,7 +297,7 @@ function ReportScene() {
     >
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
-          <SpriteMark agent="grok" size={28} />
+          <SpriteMark agent="grok" size={24} />
           <b>Rewrite the runbook</b>
           <span className="state" key={`${since("revised")}${finished}`}>
             {finished ? "Ready" : since("revised") ? "Working" : "Reported"}

@@ -25,13 +25,13 @@
   position: relative;
 }
 .chapter + .chapter {
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-4);
 }
 /* The line over a chapter. Over the chosen one it fills in step with the scene. */
 .chapter-bar {
   display: block;
-  height: 3px;
-  margin-bottom: var(--sp-4);
+  height: 2px;
+  margin-bottom: var(--sp-3);
   overflow: hidden;
   border-radius: var(--r-pill);
   background: var(--chapter-line);
@@ -49,23 +49,23 @@
 }
 .chapter h3 {
   color: var(--chapter-ink);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-  font-weight: var(--s-heavy);
-  letter-spacing: var(--s-tracking);
-}
-.chapter p {
-  margin-top: var(--sp-1);
-  color: var(--chapter-soft);
   font-size: var(--t-0);
   line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+  text-wrap: balance;
+}
+.chapter p {
+  color: var(--chapter-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   text-wrap: pretty;
 }
 /* All of it is the button, down to the next one. */
 .chapter label::after {
   content: "";
   position: absolute;
-  inset: 0 0 calc(-1 * var(--sp-5));
+  inset: 0 0 calc(-1 * var(--sp-4));
   cursor: pointer;
 }
 .chapter:last-child label::after {
@@ -77,13 +77,13 @@
 }
 .chapter-again {
   position: absolute;
-  top: calc(3px + var(--sp-4) + var(--l-4) / 2);
+  top: calc(2px + var(--sp-3) + var(--l-0) / 2);
   right: 0;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: var(--r-pill);
@@ -179,7 +179,7 @@
  * same line to the same line. Every scene is white cards on the one ground, with the same margin.
  */
 .split {
-  --stage-pad: var(--sp-6);
+  --stage-pad: var(--sp-5);
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--sp-10) clamp(var(--sp-10), 5vw, var(--sp-20));
@@ -187,20 +187,26 @@
 }
 .split-copy {
   display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--sp-8);
+}
+.split-copy > .chapter-list {
   align-content: space-between;
-  gap: var(--sp-10);
 }
 .split-copy .title {
+  --t-7: clamp(26px, 2.4vw, 32px);
   font-size: var(--t-7);
   line-height: var(--l-7);
   letter-spacing: var(--s-tracking-7);
 }
 .split-copy .lead {
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-3);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
 }
 .split-stage {
   position: relative;
-  min-height: 600px;
+  min-height: 440px;
   box-sizing: border-box;
   padding: var(--stage-pad);
   border-radius: var(--r-stage);
@@ -219,13 +225,13 @@
 .split-perch {
   position: absolute;
   z-index: 3;
-  right: var(--sp-12);
-  bottom: calc(100% - var(--sp-5));
-  width: 84px;
+  right: var(--sp-10);
+  bottom: calc(100% - 14px);
+  width: 60px;
 }
 .split-mirrored .split-perch {
   right: auto;
-  left: var(--sp-12);
+  left: var(--sp-10);
 }
 @media (max-width: 1023px) {
   /* The words, the stage, and what it can show under it. */
@@ -247,10 +253,14 @@
   }
   .split .chapter-list {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--sp-6);
+    gap: 0 var(--sp-6);
     order: 2;
   }
+  /* Three abreast: their texts begin on one line, whatever their titles take. */
   .split .chapter {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
     margin-top: 0;
   }
 }
@@ -261,14 +271,19 @@
   .split-stage {
     --stage-pad: var(--sp-3);
     min-height: 0;
-    margin-top: var(--sp-5);
+    margin-top: var(--sp-4);
   }
   .split .chapter-list {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-5);
+    gap: var(--sp-4);
+  }
+  .split .chapter {
+    display: block;
+    grid-row: auto;
   }
   .split .split-perch {
     right: var(--sp-6);
-    width: 64px;
+    bottom: calc(100% - 11px);
+    width: 52px;
   }
 }

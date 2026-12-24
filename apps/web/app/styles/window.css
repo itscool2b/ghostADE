@@ -4,7 +4,7 @@
  */
 .statement {
   /* As large as its longest clause can be and still have a line of its own. */
-  --t-8: clamp(26px, 3.4vw, 44px);
+  --t-8: clamp(26px, 3.1vw, 40px);
   /* With what the film keeps over its heading, a section's room under it as well as over it. */
   padding-block: var(--s-section) clamp(var(--sp-6), 4vw, var(--sp-12));
 }
@@ -143,7 +143,7 @@
       view-timeline: --statement block;
     }
     .statement .ink {
-      --in: calc(15% + var(--i) * 1.25%);
+      --in: calc(15% + var(--i) * 1.15%);
       animation: ink linear both;
       animation-timeline: --statement;
       animation-range: cover var(--in) cover calc(var(--in) + 3.5%);
@@ -201,34 +201,37 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sp-6);
-  margin-bottom: var(--sp-10);
+  margin-bottom: var(--sp-6);
+}
+/* As large as the headings beside the stages (stories.css): it stands under a larger one. */
+.library .page-title {
+  --t-7: clamp(26px, 2.4vw, 32px);
 }
 /* The ghost stands on the upper edge of the last stage in the first row, and in front of it. */
 .library-perch {
   position: relative;
   z-index: 1;
   flex: none;
-  width: 92px;
-  margin: 0 var(--sp-10) calc(-1 * var(--sp-12)) 0;
+  width: 60px;
+  margin: 0 var(--sp-8) calc(-1 * (var(--sp-6) + var(--sp-3))) 0;
 }
 .library ul {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  /* A low window has the rows closer, so all three are on it with their heading. */
-  gap: clamp(var(--sp-6), 3.4vh, var(--sp-10)) var(--sp-5);
+  gap: var(--sp-10) var(--sp-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .library li {
-  scroll-margin-top: var(--sp-8);
+  scroll-margin-top: var(--sp-6);
 }
 /* A link into the first row brings the heading along, and the ghost whole. */
 .library li:nth-child(-n + 4) {
-  scroll-margin-top: var(--sp-32);
+  scroll-margin-top: var(--sp-24);
 }
 .library h4 {
-  margin: var(--sp-4) 0 var(--sp-1);
+  margin: var(--sp-3) 0 0;
   font-size: var(--t-0);
   line-height: var(--l-0);
   font-weight: var(--s-heavy);
@@ -237,14 +240,14 @@
 .library li p {
   max-width: 36ch;
   color: var(--s-soft);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
   text-wrap: balance;
 }
 .art {
   display: block;
   width: 100%;
-  height: clamp(112px, min(11.6vw, 14vh), 156px);
+  height: clamp(84px, 7.7vw, 96px);
   border-radius: var(--r-card);
   background: var(--s-stage);
 }
@@ -635,39 +638,47 @@
   }
 }
 
+/* Narrower there are three in a row. */
 @media (max-width: 1023px) {
   .library ul {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .library li:nth-child(4) {
-    scroll-margin-top: var(--sp-8);
+    scroll-margin-top: var(--sp-6);
   }
 }
-@media (max-width: 767px) {
+/* On a phone it is a list: a small stage, and its words beside it. */
+@media (max-width: 559px) {
   .library-head {
     position: relative;
-    margin-bottom: var(--sp-7);
-  }
-  /* Beside the heading's last line, so the first has the page's whole width. */
-  .library-perch {
-    position: absolute;
-    right: 0;
-    bottom: calc(-1 * var(--sp-8));
-    width: 68px;
-    margin: 0 var(--sp-4) 0 0;
+    margin-bottom: var(--sp-10);
   }
   .library ul {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-7) var(--sp-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-4);
   }
-  .library li:nth-child(3) {
-    scroll-margin-top: var(--sp-8);
+  .library li {
+    display: grid;
+    grid-template: auto 1fr / clamp(84px, 27vw, 104px) minmax(0, 1fr);
+    column-gap: var(--sp-4);
+  }
+  .library li:nth-child(n + 2) {
+    scroll-margin-top: var(--sp-6);
   }
   .art {
-    height: 100px;
+    grid-row: 1 / 3;
+    height: 72px;
   }
-  .library li p {
-    font-size: var(--t-2);
-    line-height: var(--l-2);
+  .library h4 {
+    align-self: end;
+    margin: 0;
+  }
+  /* The ghost stands on the first of them. */
+  .library-perch {
+    position: absolute;
+    bottom: calc(-1 * (var(--sp-10) + var(--sp-3)));
+    left: var(--sp-7);
+    width: 48px;
+    margin: 0;
   }
 }

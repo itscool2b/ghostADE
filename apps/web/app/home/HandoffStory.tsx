@@ -171,7 +171,7 @@ function NextScene() {
                 play.playFrom("chosen");
               }}
             />
-            <SpriteMark agent={agent} size={36} />
+            <SpriteMark agent={agent} size={30} />
             <span>
               {short}
               <span>{name.slice(short.length)}</span>
@@ -220,7 +220,7 @@ function PlanScene() {
     >
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
-          <SpriteMark agent="codex" size={28} />
+          <SpriteMark agent="codex" size={24} />
           <b>Codex’s plan</b>
           <span className="state">storefront</span>
         </p>
@@ -260,7 +260,7 @@ function PlanScene() {
       <div className="sheet roles" aria-hidden="true">
         {ROLES.map(({ role, agent, name }, at) => (
           <p key={role} data-chosen={accepted === (at === 1) ? "" : undefined}>
-            <SpriteMark agent={agent} size={36} />
+            <SpriteMark agent={agent} size={30} />
             <span className="duo">
               {role}
               <b>{name}</b>
@@ -301,7 +301,7 @@ function LimitScene() {
     >
       <div className="sheet" aria-hidden="true">
         <p className="sheet-head">
-          <SpriteMark agent="claude-code" size={28} />
+          <SpriteMark agent="claude-code" size={24} />
           <b>Claude Code</b>
           <span className="state">2 accounts</span>
         </p>
@@ -333,7 +333,7 @@ function LimitScene() {
       </div>
       <div className="sheet limit-held" aria-hidden="true">
         <i className="limit-state" data-waits={waits ? "" : undefined}>
-          {waits ? <Glyph name="pause" /> : <PixelLoader size={30} />}
+          {waits ? <Glyph name="pause" /> : <PixelLoader size={26} />}
         </i>
         <p className="duo">
           <b>
