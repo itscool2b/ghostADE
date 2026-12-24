@@ -87,6 +87,9 @@ jobs:
           # An ordinary iPhone on the general runtime first: Xcode 27 also lists a foldable's own
           # runtime (iOS-27-2-iPhone19-4), which sorts first by name and lays the app out as on a tablet.
           destination="$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; keys=sorted((k for k in d if "iOS" in k), key=lambda k: (re.search(r"iOS-[0-9]+(-[0-9]+)*$", k) is not None, k), reverse=True); print(next(v["udid"] for k in keys for v in d[k] if v["name"].startswith("iPhone")))')"
+          # Started and ready before a test needs it: a cold simulator can take longer than the first
+          # launch of the app is waited for.
+          xcrun simctl bootstatus "$destination" -b
           # A UI test that fails once is run once more: on these shared machines the first launch of
           # the app can fail to get its background assertion before any test code runs.
           xcodebuild test -project apps/ios/Ghost.xcodeproj -scheme Ghost \
@@ -164,9 +167,13 @@ jobs:
           # An ordinary iPhone on the general runtime first: Xcode 27 also lists a foldable's own
           # runtime (iOS-27-2-iPhone19-4), which sorts first by name and lays the app out as on a tablet.
           destination="$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; d=json.load(sys.stdin)["devices"]; keys=sorted((k for k in d if "iOS" in k), key=lambda k: (re.search(r"iOS-[0-9]+(-[0-9]+)*$", k) is not None, k), reverse=True); print(next(v["udid"] for k in keys for v in d[k] if v["name"].startswith("iPhone")))')"
+          # Ready first, and once more when a launch fails, as in the job above: on 24 December 2026
+          # the first launch in a cold simulator timed out and left no picture at all.
+          xcrun simctl bootstatus "$destination" -b
           xcodebuild test -project apps/ios/Ghost.xcodeproj -scheme Ghost \
             -destination "id=$destination" -only-testing:GhostUITests/ScreenshotTests \
-            -resultBundlePath "$RUNNER_TEMP/Screenshots.xcresult" | tail -n 100
+            -resultBundlePath "$RUNNER_TEMP/Screenshots.xcresult" \
+            -retry-tests-on-failure -test-iterations 2 | tail -n 100
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
