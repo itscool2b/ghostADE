@@ -36,8 +36,11 @@
 }
 
 .roll {
-  /* The page's largest step, and less in a low window, so the names and the row are seen at once. */
-  --t-8: clamp(32px, min(4.8vw, 5.6vh), 70px);
+  /*
+   * The page's largest step, and less in a low window, so the names and the row are seen at once. No
+   * row of names is so full that it breaks elsewhere in the letters that stand in for the page's own.
+   */
+  --t-8: clamp(31px, min(4.7vw, 5.6vh), 68px);
   /* The plate under a white mark is the ink of the letters it stands with. */
   --g-brand-plate: var(--s-ink);
   color: var(--s-ink);
