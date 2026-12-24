@@ -24,6 +24,8 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The look | |
 | --- | --- |
+| 24 December | Nothing is big. Sizes are Aside's and Grok's, and so is the type's weight: "zoom out". |
+| 24 December | Every platform and every size of window is looked at before a thing is called done. |
 | 24 December | The ghost does a magic twirl, and pops in and out. Colours are solid and bold. |
 | 23 December | Everything is rebuilt round the light blue ghost. It is always the flat logo: no satin, no 3D, no other colour. |
 | 23 December | The light mode is a true white, clean and without grain, with the ghost's light blue in the best places. |
@@ -149,12 +151,14 @@ Timeless Sans (`packages/ui/src/fonts/timeless-sans`, with its licence beside it
 
 | | Size and line | Used for |
 | --- | --- | --- |
-| Statement | 28/32, tracked in 0.022em; large 40/44, 0.034em; weight 500 | a page's title, the line that opens a screen, setup, What's new |
-| Display, title, heading | 24/32, 20/28, 16/24 | dialogs and headings inside a page |
+| Statement | 24/30, tracked in 0.022em; large 30/36, 0.03em; weight 500 | a page's title, the line that opens a screen, setup, What's new |
+| Display, title, heading | 22/28, 18/26, 15/22 | dialogs and headings inside a page |
 | Chat | 15/24 Comfortable (the default), 14/22 Compact | answers, what was sent, the message box |
 | Interface | 13/20 | controls, rows, labels |
 | Details | 12/16 | what explains; nothing smaller but a keycap, 11/16 |
 | Code, terminal | 13/20, 12.5/18 | Geist Mono: code, paths, commands |
+
+Nothing in the window is larger than the large statement. Controls, rows and answers have the Grok Bot app's sizes, and headings stand a step under its own. Grok's typeface (X VF) belongs to X and cannot be shipped, so its sizes and weights were taken and the letters stay Timeless Sans.
 
 Rank is weight and tone, never a second face: medium (500) for names and titles, regular for the rest, grey for what explains. Body text has no tracking. Weights are tokens, graded by platform so that text reads the same weight everywhere. Figures that change or line up are tabular.
 
@@ -341,9 +345,10 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ### The rules of the page
 
-- **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 24px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
+- **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 20px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
 - **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
-- **Heavy headings.** Statements are solid ink at 650 (`--s-heavy`), tight, sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
+- **Aside's and Grok's type.** One scale in `base.css`, read from their pages: small print 12/16, controls 14/20, text 14/22 and 15/22, a lead 16/24 and 18/26, a heading inside a part 20 to 24px, a part's title 28 to 44, and 40 to 64 for the opening alone. The column is 1120px wide, the bar 56px high, a button 34 and the page's one action 40. Nothing is ever set larger to fill a space: the space stays empty.
+- **Headings are medium.** Statements are solid ink at 500 (`--s-heavy`), tight (0.03 to 0.04em), sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
 - **One window a part.** Every part fits a window of 1142 by 1272. In one of 1440 by 900 only the opening runs on, its app window standing on the page below the edge, and the library by a little.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
@@ -359,7 +364,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 | Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. A line says how it signs in and what its window shows, and one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
-| Statement | five heavy lines, larger than any heading, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last two words are blue | Attio Offsite |
+| Statement | five lines, as large as a part's title, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last two words are blue | Attio Offsite |
 | The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels on one card, with its eight chapters and their words under it, or beside it where the window is low | |
 | The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a short sentence, each with its own link; all twelve fit one window with their heading | Aside |
 | Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
@@ -380,7 +385,7 @@ They are the app itself, from public fixtures, in light, saved without loss at e
 
 They share one frame (`Page` in `ui.tsx`), after Aside's download page and changelog and Jack & Jill's pricing. None has a field of blue: what is blue on them is the ghost, a mark, or what is chosen, and the footer under them stands on the neutral ground. The frame has two shapes:
 
-- A **wide** page has a heavy title in the middle, one line under it and at most one thing to do. Then come white cards on the neutral ground, or a heading at the left with rows beside it (`pages/parts.tsx`).
+- A **wide** page has its title in the middle, one line under it and at most one thing to do. Then come white cards on the neutral ground, or a heading at the left with rows beside it (`pages/parts.tsx`).
 - A **document** has its title beside it, with a list of its own headings, and both stay while it is read.
 
 What each one is:
@@ -412,7 +417,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 
 ## Motion and accessibility
 
-- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
+- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, whose one row grows as it opens. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
 - **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.
@@ -429,7 +434,7 @@ Reduced motion, from the system or from Settings > Appearance, removes movement 
 1. `pnpm check`, which includes the style gate, then `pnpm build`.
 2. Look at it: `node apps/desktop/scripts/shots.mjs --label <name>` pictures every preview surface into `target/shots/<name>` (`--themes`, `--palette <id>`, `--only`), and `diff-shots.mjs <a> <b>` sets two runs against each other. Take the second run twice to learn what differs between any two.
 3. The checks for what was touched: `check:chat`, `check:setup`, `check:tour`, `check:settings` and `check:customization` in `apps/desktop`, `check-layout.mjs` in both engines, both appearances and both window sizes (`--glass worst` for the worst material behind the sidebar), and `pnpm --filter @ghost/web test:browser` for the site, which asks the page for the rulings on its look too (`tests/look.mjs`).
-4. The website at 1440, 1142, 768 and 390 wide, in Chromium and WebKit, without JavaScript and under reduced motion.
+4. The website from 320 to 3840 wide, on phones lying down and on low laptop windows too, in Chromium, WebKit and Firefox, without JavaScript and under reduced motion.
 5. Previews take `&glass=acrylic` and `&backdrop=worst` to imitate the window's material. A browser fixture never proves the native window: check materials, menus and title controls on Windows and macOS themselves, and say which of the two a result is.
 
 The style gate fails on a raw colour, a soft shadow that is not a token, a space, radius, size, weight, time or height off the scales, an undefined token, an inline colour, an eyebrow and, on the website, any blur at rest. Each exception is listed there with its reason, and one that no longer matches fails too.

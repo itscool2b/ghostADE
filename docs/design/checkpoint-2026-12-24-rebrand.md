@@ -10,6 +10,7 @@ How Ghost was rebuilt round its light blue ghost: what was asked for, what chang
 - Of the website: "Restart the website with a really nice white theme. Study the light mode of all four reference sites in full, take the best elements from every one of them." The four are Jack & Jill, Attio Offsite, Venice and Aside, with the weight on the last two.
 - "Do not break any functionality at all."
 - While it was being built, with the site open in front of them: no painted sky; the ghost stays the flat logo; Aside's typeface; "ALL IMAGES FROM THE APP ITSELF R THE HIGHEST QUALITY"; a mascot that "does like this magic twirl and pops in and out of the screen"; "there shouldnt be any black images on the site"; "make it bold. not just here"; "show the full phone animated. and bold"; "remember just copy the references"; blue backgrounds: "a few is fine"; and of three parts, that they glitched, were too long, or looked disorganized.
+- And once most of it stood: "i hate hwo eveything is so big. zoom out damn", "maek sure EVERY PLATFORM AND RESOLUTION IS PERFECT", "copy the font from aside and grok".
 - Of Annotate: Escape has to leave Annotate, and it stopped the agent.
 
 ## What changed
@@ -27,6 +28,7 @@ How Ghost was rebuilt round its light blue ghost: what was asked for, what chang
 - **Annotate** has keys of its own. Escape closes the note, then Annotate, and never reaches the agent. A page gets the keyboard only when the person began in it.
 - **The iPhone app** has the same ghost, alive, the same drawings, colours and type, generated from the same sources, and an icon in white, near black and one tint.
 - **The website** was started again: white, three fields of blue, one neutral ground, every part in one window. It has a new opening, nine agents in one row of windows, stories told in chapters, a whole phone, a film of one working day in the app, a library of twelve things, privacy, questions, and a close with a crowd of ghosts. The theme wall, the Games part and the list of what shipped were built in white first and then taken out.
+- **Everything is a size smaller.** The site was measured against Aside's and Grok's pages and its scale cut to theirs. A part's title went from 38 to 74px at a weight of 650 down to 28 to 44 at 500, the opening from as much as 176px to 64 at most, the column from 1312px to 1120 and the buttons from 36 and 44px to 34 and 40. The app's ordinary surfaces already had the Grok Bot app's sizes; its few large words came down a step, and so did the iPhone app's.
 - **Pictures.** Every picture of the app was taken again, in light, saved without loss and at the density a screen needs. The film is cut from the running app and compared with it dot for dot.
 
 The Terms, the Privacy Policy and the verified notices were not touched.

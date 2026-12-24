@@ -46,12 +46,20 @@ All four were walked from top to bottom in light at 1440 pixels, as they load an
 [offsite.attio.com](https://offsite.attio.com/).
 
 - **Read.** Sentences at 106/98, weight 700, tracked in by 0.02em (42/40 on a phone), that ink in word by word from `#cfcfce` to black as they are scrolled, with small tilted pictures set in the line and one word in solid blue. Heavy black headings on plain white. Flat tiles in cobalt and light blue.
-- **Taken.** The sentence that inks in, with pieces of the app in it and one word in blue. Headings heavy enough to carry a white page. Blues that are solid and flat.
+- **Taken.** The sentence that inks in, with pieces of the app in it and one word in blue. Blues that are solid and flat.
 - **Left.** The numbered labels over its headings, photographs, dark scenes, and a page 18,000px tall.
+
+### Grok
+
+[x.ai/grok](https://x.ai/grok) and [x.ai/bot](https://x.ai/bot), read on 24 December 2026 after the owner's "i hate hwo eveything is so big. zoom out damn" and "copy the font from aside and grok".
+
+- **Read.** Both pages are set in X VF. The opening is 68/69 at weight 525, tracked in by 0.01em, and 44 on a phone; a part's title 52, or 34/39 where it stands beside something; a card's title 24/28 at 500; a lead 18/30 whose first words are ink and the rest a grey of `#7d8187`; text 15/22 and 14.5/22; the bar 14 at 550; the footer 13.5/24. Buttons are 36 to 40px pills.
+- **Taken.** The sizes and the weight, with Aside's: a title is medium, never heavy, and text is 14 to 15px. The site's scale lies between the two pages, and nothing on it is larger than their openings.
+- **Left.** The typeface. X VF is X's own and is licensed to nobody; Timeless Sans is Aside's, and free to ship. Black pages.
 
 ### Tried on the way, and turned down
 
-So that nobody proposes them again: a painted sky with clouds behind the opening and the close; the ghost shaded like satin; a serif for statements; app pictures scattered over the page as Attio scatters photographs (the film took their place); pale blue tints as grounds, and a blue stage in every part; windows that fade over one another; the handoff and the factory as stories several screens tall; a wall of sixteen themes, a part for games and a list of what shipped; a ring of agents' marks round the last statement; and a dark part.
+So that nobody proposes them again: a painted sky with clouds behind the opening and the close; the ghost shaded like satin; a serif for statements; app pictures scattered over the page as Attio scatters photographs (the film took their place); pale blue tints as grounds, and a blue stage in every part; titles of up to 176px at a weight of 650, larger than Aside or Grok sets anything; windows that fade over one another; the handoff and the factory as stories several screens tall; a wall of sixteen themes, a part for games and a list of what shipped; a ring of agents' marks round the last statement; and a dark part.
 
 ## Gruvbox and Appearance, 14 December 2026
 
