@@ -67,15 +67,24 @@ struct NeedsYouView: View {
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
-                VStack(spacing: 0) {
-                    Text("\(snapshot.asking)").font(.title2.weight(.semibold)).monospacedDigit()
-                    Text("needs you").font(.system(size: 8))
+                if snapshot.asking > 0 {
+                    VStack(spacing: 1) {
+                        still(width: 18, asleep: false)
+                        Text("\(snapshot.asking)").font(.title3.weight(.semibold)).monospacedDigit()
+                    }
+                } else {
+                    still(width: 30, asleep: snapshot.working == 0)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(inline(snapshot))
             .widgetURL(URL(string: "ghost://inbox"))
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ghost").font(.headline)
+                HStack(spacing: 5) {
+                    still(width: 17, asleep: false)
+                    Text("Ghost").font(.headline).widgetAccentable()
+                }
                 Text(counts(snapshot)).font(.caption)
                 if let chat = snapshot.computers.flatMap(\.chats).first {
                     Text(chat.title).font(.caption).lineLimit(1)
@@ -84,22 +93,23 @@ struct NeedsYouView: View {
             .widgetURL(URL(string: "ghost://inbox"))
         case .systemMedium:
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
+                HStack(spacing: 6) {
                     header(snapshot, palette)
                     Spacer(minLength: 8)
+                    if snapshot.asking > 0 { waitingDot(palette, size: 6) }
                     Text(counts(snapshot))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(snapshot.asking > 0 ? Color(palette.accent) : Color(palette.fg3))
+                        .foregroundStyle(Color(snapshot.asking > 0 ? palette.fg1 : palette.fg3))
                         .lineLimit(1)
                 }
                 let chats = Array(snapshot.computers.flatMap { computer in
                     computer.chats.map { (computer, $0) }
                 }.prefix(3))
                 if chats.isEmpty {
-                    Text("Nothing waits on you.")
+                    Text("Nothing needs you.")
                         .font(.footnote)
-                        .foregroundStyle(Color(palette.fg3))
+                        .foregroundStyle(Color(palette.fg2))
                 } else {
                     ForEach(chats, id: \.1.id) { computer, chat in
                         Link(destination: URL(string: "ghost://chat/\(computer.hostId)/\(chat.id)")!) {
@@ -111,19 +121,36 @@ struct NeedsYouView: View {
             }
             .environment(\.ghostPalette, palette)
         default:
-            VStack(alignment: .leading, spacing: 6) {
-                header(snapshot, palette)
-                Spacer(minLength: 0)
-                Text("\(snapshot.asking)")
-                    .font(.system(size: 40, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(snapshot.asking > 0 ? Color(palette.accent) : Color(palette.fg1))
-                Text(snapshot.asking == 1 ? "needs you" : "need you")
-                    .font(.footnote)
-                    .foregroundStyle(Color(palette.fg2))
-                Text("\(snapshot.working) working")
-                    .font(.caption)
-                    .foregroundStyle(Color(palette.fg3))
+            VStack(alignment: .leading, spacing: 4) {
+                if snapshot.asking > 0 {
+                    header(snapshot, palette)
+                    Spacer(minLength: 0)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text("\(snapshot.asking)")
+                            .font(.system(size: 40, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color(palette.fg1))
+                        waitingDot(palette, size: 10)
+                    }
+                    Text(snapshot.asking == 1 ? "needs you" : "need you")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color(palette.fg1))
+                    Text("\(snapshot.working) working")
+                        .font(.caption)
+                        .foregroundStyle(Color(palette.fg3))
+                } else {
+                    // Nothing waits: the ghost has the widget to itself, up while agents work and
+                    // asleep when all is quiet.
+                    still(width: 56, asleep: snapshot.working == 0)
+                        .foregroundStyle(Color(palette.ghost))
+                    Spacer(minLength: 0)
+                    Text(snapshot.working == 0 ? "All quiet" : "\(snapshot.working) working")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color(palette.fg1))
+                    Text("Nothing needs you")
+                        .font(.caption)
+                        .foregroundStyle(Color(palette.fg3))
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.ghostPalette, palette)
@@ -131,9 +158,23 @@ struct NeedsYouView: View {
         }
     }
 
+    /// The ghost standing still, in the colour of what is around it, or in the tint the person gave
+    /// their widgets.
+    private func still(width: CGFloat, asleep: Bool) -> some View {
+        GhostLogo(width: width, asleep: asleep)
+            .frame(width: width, height: width / GhostLogo.aspectRatio)
+            .widgetAccentable()
+            .accessibilityHidden(true)
+    }
+
+    /// Something waits for the person: a dot in the theme's accent, as in the app. The words are ink.
+    private func waitingDot(_ palette: Palette, size: CGFloat) -> some View {
+        Circle().fill(Color(palette.accentLine)).frame(width: size, height: size).widgetAccentable()
+    }
+
     private func header(_ snapshot: SharedSnapshot, _ palette: Palette) -> some View {
         HStack(spacing: 6) {
-            GhostLogo().fill(Color(palette.fg1)).frame(width: 18, height: 12)
+            still(width: 18, asleep: false).foregroundStyle(Color(palette.ghost))
             Text(snapshot.computers.count == 1 ? snapshot.computers[0].hostName : "Ghost")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color(palette.fg2))
@@ -183,6 +224,6 @@ extension SharedSnapshot {
             chats: [
                 .init(id: "c1", title: "Tidy the changelog", agent: "claude-code", state: "asking", updatedAt: 0),
                 .init(id: "c2", title: "Ship the iPhone app", agent: "codex", state: "working", updatedAt: 0),
-            ], theme: "claude", dark: true)
+            ], theme: ThemeID.default.rawValue, dark: true)
     ])
 }

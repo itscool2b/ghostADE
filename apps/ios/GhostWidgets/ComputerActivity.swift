@@ -17,7 +17,7 @@ struct ComputerActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Mark(state: context.state).padding(.leading, 4)
+                    Mark(state: context.state, width: 26).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let since = context.state.since {
@@ -39,11 +39,15 @@ struct ComputerActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Mark(state: context.state)
+                Mark(state: context.state, width: 20)
             } compactTrailing: {
-                Text(compact(context.state)).monospacedDigit().font(.caption.weight(.semibold))
+                Count(state: context.state)
             } minimal: {
-                Mark(state: context.state)
+                if context.state.opened, context.state.asking > 0 {
+                    Count(state: context.state)
+                } else {
+                    Mark(state: context.state, width: 20)
+                }
             }
             .widgetURL(URL(string: "ghost://inbox"))
         }
@@ -62,22 +66,44 @@ private func summary(_ state: GhostActivityAttributes.ContentState, name: String
     return "\(name): " + (parts.isEmpty ? "all done" : parts.joined(separator: " · "))
 }
 
-private func compact(_ state: GhostActivityAttributes.ContentState) -> String {
-    guard state.opened else { return "" }
-    return state.asking > 0 ? "\(state.asking)" : "\(state.working)"
+/// The colours of an activity, which stands on black in light and in dark: Ghost's own.
+private let look = Palettes.palette(.default, dark: true)
+
+/// The ghost standing still in its own blue: up while work runs or something waits, asleep when all
+/// is done. A Live Activity does not animate.
+private struct Mark: View {
+    let state: GhostActivityAttributes.ContentState
+    let width: CGFloat
+
+    var body: some View {
+        GhostLogo(width: width, asleep: state.opened && state.asking == 0 && state.working == 0)
+            .fill(Color(look.ghost))
+            .frame(width: width, height: width / GhostLogo.aspectRatio)
+            .accessibilityHidden(true)
+    }
 }
 
-/// The pixel loader's still frame while work runs, a dot when something waits: Live Activities
-/// do not animate.
-private struct Mark: View {
+/// How many wait for the person, in ink on the ghost's blue; while none does, how many work.
+private struct Count: View {
     let state: GhostActivityAttributes.ContentState
 
     var body: some View {
-        if state.asking > 0 {
-            Circle().fill(Color.orange).frame(width: 10, height: 10)
-        } else {
-            PixelLoader(size: 14, animated: false)
-                .environment(\.ghostPalette, Palettes.palette(.claude, dark: true))
+        if state.opened {
+            if state.asking > 0 {
+                Text("\(state.asking)")
+                    .monospacedDigit()
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color(look.onAccent))
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(Color(look.ghost), in: .capsule)
+                    .accessibilityLabel("\(state.asking) need\(state.asking == 1 ? "s" : "") you")
+            } else {
+                Text("\(state.working)")
+                    .monospacedDigit()
+                    .font(.caption.weight(.semibold))
+                    .accessibilityLabel("\(state.working) working")
+            }
         }
     }
 }
@@ -87,8 +113,8 @@ private struct LockScreenActivity: View {
     let name: String
 
     var body: some View {
-        HStack(spacing: 12) {
-            Mark(state: state)
+        HStack(spacing: 14) {
+            Mark(state: state, width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary(state, name: name)).font(.subheadline.weight(.semibold))
                 if state.opened, let lead = state.lead {
@@ -105,5 +131,7 @@ private struct LockScreenActivity: View {
             }
         }
         .padding(14)
+        // Its ground is dark in both appearances, so its words are light in both.
+        .environment(\.colorScheme, .dark)
     }
 }
