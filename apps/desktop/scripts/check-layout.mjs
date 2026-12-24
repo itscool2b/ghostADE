@@ -27,6 +27,9 @@
  *    to it, and whatever brings a thing into view pushes the whole window up.
  * 10. A set's label only some engines draw: WebKit before macOS 15 makes the `legend` of a fieldset
  *    that is a grid as narrow as its longest word. The rows have the grid (.g-choices), not the set.
+ * 11. A box that a focus can slide: up to WebKit 18 one that hides what is over its edge has room to
+ *    scroll where its parts reach over its own padding, and whatever takes the focus in it moves all
+ *    of it to the side. `overflow: clip` never scrolls.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -656,6 +659,25 @@ function probe({ strictGrid = false } = {}) {
     if (hidden(label) || getComputedStyle(label).position === "absolute") continue;
     if (getComputedStyle(label.parentElement).display.includes("grid"))
       findings.push({ kind: "legend", target: path(label), detail: "its set is a grid" });
+  }
+
+  // 11. A box a focus can slide. (A new step of Link a bot stood 24px to the left of its dialog.)
+  const takesFocus = "button, a[href], input, textarea, select, summary, [tabindex]";
+  for (const element of document.querySelectorAll("*")) {
+    const style = getComputedStyle(element);
+    if (style.overflowX !== "hidden" || hidden(element) || !element.querySelector(takesFocus))
+      continue;
+    if (!(Number.parseFloat(style.paddingRight) > 0)) continue;
+    const over = [...element.children].find((child) => {
+      const { position, marginRight } = getComputedStyle(child);
+      return /static|relative/.test(position) && Number.parseFloat(marginRight) <= -1;
+    });
+    if (over)
+      findings.push({
+        kind: "slides",
+        target: path(element),
+        detail: `${path(over)} reaches ${-Number.parseFloat(getComputedStyle(over).marginRight)}px over its padding`,
+      });
   }
 
   // 2. Padded block containers on the 4px grid.

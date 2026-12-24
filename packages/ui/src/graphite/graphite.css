@@ -1114,12 +1114,14 @@
  * A dialog taller than the window keeps its title and its action row in view and scrolls what
  * is between: the title over the body, the body edge to edge (its scroll bar on the dialog's
  * edge), the action row held at the body's foot. A hairline marks an edge only while more of the
- * body is behind it. Focus rings have the body's first 4px to show in.
+ * body is behind it. Focus rings have the body's first 4px to show in. The dialog itself is clipped
+ * and not hidden: up to WebKit 18 a hiding box keeps room for its padding beside parts that reach
+ * over it, and what took the focus slid the whole dialog 24px to the side.
  */
 .g-dialog[open]:has(> .g-dialog-body) {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .g-dialog:has(> .g-dialog-body) > .g-dialog-header {
