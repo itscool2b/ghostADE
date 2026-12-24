@@ -67,8 +67,8 @@
 
 /*
  * One line at display size, in a statement's cut and weight: "New chat" in ink, where it starts in
- * grey. It is as wide as the page. As wide as its words, it was a hair too narrow for them in
- * macOS 15's WebKit, and "New chat" stood in two lines.
+ * grey. It is as wide as the page and not balanced: macOS 15's WebKit gives a balanced line whose
+ * words are boxes a second one until it is laid out again, and the page opened with a jump.
  */
 .new-chat-title {
   align-self: stretch;
@@ -80,7 +80,6 @@
   font-weight: var(--g-weight-statement);
   font-variation-settings: var(--g-cut-statement);
   letter-spacing: var(--g-tracking-display);
-  text-wrap: balance;
 }
 
 .new-chat-tone {

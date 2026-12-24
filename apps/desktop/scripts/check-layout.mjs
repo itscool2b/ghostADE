@@ -30,6 +30,8 @@
  * 11. A box that a focus can slide: up to WebKit 18 one that hides what is over its edge has room to
  *    scroll where its parts reach over its own padding, and whatever takes the focus in it moves all
  *    of it to the side. `overflow: clip` never scrolls.
+ * 12. A balanced text with boxes among its words (a button, a chip, a word that comes in by itself):
+ *    WebKit 18 gives it a line too many until something lays it out again, so the page jumps.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -70,6 +72,8 @@ export const MODES = [
   "opening&fail&late=50",
   // A new profile's sidebar: no project and no chat yet, and New project offered in their place.
   "opening&empty&late=50",
+  // What's new over the chat, after an update.
+  "settled&whats-new=update",
   // The tour's invitation and topics at the sidebar's foot, and a stop beside the chat header.
   "tour&offer",
   "tour&go",
@@ -677,6 +681,31 @@ function probe({ strictGrid = false } = {}) {
         kind: "slides",
         target: path(element),
         detail: `${path(over)} reaches ${-Number.parseFloat(getComputedStyle(over).marginRight)}px over its padding`,
+      });
+  }
+
+  // 12. A balanced text with boxes among its words. ("New chat" opened in two lines, then in one.)
+  const replaced = /^(button|img|input|select|svg|textarea)$/i;
+  const among = (element) =>
+    [...element.children].flatMap((child) => {
+      const { display, position, cssFloat } = getComputedStyle(child);
+      if (/absolute|fixed/.test(position) || cssFloat !== "none") return [];
+      if (/^(inline|contents)$/.test(display) && !replaced.test(child.tagName)) return among(child);
+      return display.startsWith("inline") ? [child] : [];
+    });
+  for (const element of document.body.querySelectorAll("*")) {
+    const { textWrap, display } = getComputedStyle(element);
+    if (!/balance/.test(textWrap) || !/^(block|inline-block|list-item)$/.test(display)) continue;
+    if (hidden(element)) continue;
+    const words = [...element.childNodes].some(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
+    );
+    const boxes = among(element);
+    if (boxes.length > (words ? 0 : 1))
+      findings.push({
+        kind: "balance",
+        target: path(element),
+        detail: `${path(boxes[0])} is a box among its words`,
       });
   }
 
