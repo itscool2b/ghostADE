@@ -31,6 +31,7 @@ export interface StopView {
 export function StopCard({
   ref,
   view,
+  current,
   placed,
   leaving,
   last,
@@ -41,6 +42,8 @@ export function StopCard({
 }: {
   readonly ref?: Ref<HTMLElement>;
   readonly view: StopView;
+  /** The tour is at this stop, and neither past it nor before it. */
+  readonly current: boolean;
   /** It stands where it belongs. Until then it is only measured. */
   readonly placed: boolean;
   /** The tour has gone on from it: it is on its way out and answers to nothing. */
@@ -63,13 +66,14 @@ export function StopCard({
       aria-modal="false"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-body`}
-      data-testid={leaving ? undefined : "tour-card"}
+      data-testid={current ? "tour-card" : undefined}
       data-stop={stop.id}
       data-target={view.target}
       data-placed={placed ? "" : undefined}
       data-leaving={leaving ? "" : undefined}
       inert={leaving || !placed}
-      {...{ [OVER_BROWSER]: "" }}
+      // Over a browser page only where it can be seen (lib/browserOcclusion.ts).
+      {...(placed ? { [OVER_BROWSER]: "" } : {})}
     >
       {scene ? <ScenePlayer scene={scene} playing={placed && !leaving} /> : null}
       <Meter share={placed ? position / total : from} className="tour-seam" />
@@ -114,7 +118,7 @@ export function StopCard({
           <button
             type="button"
             className="g-button g-button-primary g-button-28"
-            data-testid="tour-next"
+            data-testid={current ? "tour-next" : undefined}
             onClick={onNext}
           >
             {position === total ? last : "Next"}

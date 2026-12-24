@@ -28,7 +28,7 @@ export interface FlightCalls {
   readonly panes: PaneKeeper;
   /** Brings a stop's place into view (New chat, an open chat) before its control is looked for. */
   readonly onPrepare: (stop: TourStop) => void;
-  /** A stop's card stands: whatever was set up for the one before it can go. */
+  /** The ghost is down at a stop: whatever was set up for the one before it can go. */
   readonly onPlaced: (stop: TourStop) => void;
   /** Stops the tour has gone on from, or could not show. */
   readonly onWalk: (stops: readonly string[]) => void;
@@ -50,6 +50,8 @@ const GONE_MS = 600;
 const OUT_MS = 140;
 /** How often the ghost looks at its control again while it waits for you. */
 const GLANCE_MS = 5_200;
+/** When the card after this one is made, out of sight, once this one stands. */
+const READY_MS = 700;
 
 interface At {
   readonly key: number;
@@ -93,8 +95,10 @@ export function Flight({
   }));
   const [target, setTarget] = useState(at.stop.id);
   const [placed, setPlaced] = useState(false);
-  const [far, setFar] = useState<Far | null>(null);
+  const [far, setFar] = useState<Far | null>(at.stop.try ? "todo" : null);
   const [gone, setGone] = useState<{ readonly key: number; readonly view: StopView } | null>(null);
+  /** The key of the card that is made already, for the stop after this one. */
+  const [ready, setReady] = useState(0);
   const [passed, setPassed] = useState<readonly string[]>([]);
   const [leaving, setLeaving] = useState(false);
   const card = useRef<HTMLElement>(null);
@@ -102,6 +106,10 @@ export function Flight({
   const visited = useRef(new Set<string>());
   const tried = useRef(new Set<string>());
   const watching = useRef<(() => Far) | null>(null);
+  /** The ghost is down beside the control. */
+  const landed = useRef(false);
+  /** Your hand is somewhere in the window since the last stop, so the keyboard stays there. */
+  const busy = useRef(false);
 
   // Counts and navigation use exactly the same list, even if the first or the last candidate was
   // absent.
@@ -150,14 +158,24 @@ export function Flight({
     latest.current.onWalk(ids);
     setPassed((before) => [...new Set([...before, ...ids])]);
   };
+  /** What a stop asks, as far as it is known before the tour is there. */
+  const asked = (stop: TourStop): Far | null =>
+    !stop.try ? null : tried.current.has(stop.id) ? "done" : "todo";
   /** On to `stop`, the card that stands there going away. */
   const turn = (stop: TourStop) => {
     if (placed && !reduced) setGone({ key: at.key, view });
     watching.current = null;
+    landed.current = false;
+    busy.current = false;
     panes.leave(stop.id);
     setAt({ key: at.key + 1, stop, from: placed ? view.position / view.total : at.from });
+    setTarget(stop.id);
     setPlaced(false);
-    setFar(null);
+    setFar(asked(stop));
+  };
+  /** The title is where a reader goes on. */
+  const read = () => {
+    if (!busy.current) card.current?.querySelector("h2")?.focus({ preventScroll: true });
   };
   const move = (by: 1 | -1) => {
     if (ended.current) return;
@@ -193,7 +211,7 @@ export function Flight({
         watching.current = tried.current.has(stop.id)
           ? null
           : watcher(stop.id, () => latest.current.sent());
-        // What it asks is on the card before that is measured.
+        // What it really asks is on the card before that is measured.
         flushSync(() => {
           setTarget(found.name);
           setFar(tried.current.has(stop.id) ? "done" : (watching.current?.() ?? null));
@@ -204,10 +222,16 @@ export function Flight({
           () => {
             if (!live) return;
             panes.arrive(stop.id);
-            latest.current.onPlaced(stop);
             setPlaced(true);
           },
-          () => undefined,
+          // The rest waits until the ghost is down. Focus lays the window out, and what a stop
+          // sets up draws New chat or the chat again: in the air either would hold it still.
+          () => {
+            if (!live) return;
+            landed.current = true;
+            latest.current.onPlaced(stop);
+            read();
+          },
         );
         return;
       }
@@ -227,10 +251,20 @@ export function Flight({
       if (next) now.current.turn(next);
       else now.current.end("finished");
     };
-    // One frame first, for the place just asked for to render.
-    const frame = requestAnimationFrame(seek);
+    // The window draws the place just asked for in a frame of its own, and it is read in the next.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(seek);
+    });
+    const elsewhere = ({ target }: Event) => {
+      if (target instanceof Element && target !== document.body && !target.closest(".tour"))
+        busy.current = true;
+    };
+    document.addEventListener("pointerdown", elsewhere, true);
+    document.addEventListener("keydown", elsewhere, true);
     return () => {
       live = false;
+      document.removeEventListener("pointerdown", elsewhere, true);
+      document.removeEventListener("keydown", elsewhere, true);
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
@@ -304,11 +338,18 @@ export function Flight({
     return () => clearTimeout(timer);
   }, [placed, leaving, at.key]);
 
-  // The title is where a reader goes on.
+  // With less motion the ghost is there before the card can be read.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each stop that stands.
   useLayoutEffect(() => {
-    if (placed) card.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (placed && landed.current) read();
   }, [placed, at.key]);
+
+  // The next card is made while you read this one, so that going on has only to show it.
+  useEffect(() => {
+    if (!placed || leaving) return;
+    const timer = setTimeout(() => setReady(at.key + 1), READY_MS);
+    return () => clearTimeout(timer);
+  }, [placed, leaving, at.key]);
 
   // Done: the ghost is glad, and after a moment to look at it the tour goes on, unless you have
   // begun something else by then.
@@ -363,17 +404,39 @@ export function Flight({
     },
   });
 
-  const cards = [
-    ...(gone && gone.key !== at.key ? [{ ...gone, current: false }] : []),
-    { key: at.key, view, current: true },
+  const after = ready === at.key + 1 && !leaving ? visible[position] : undefined;
+  const cards: readonly {
+    readonly key: number;
+    readonly view: StopView;
+    readonly is: "gone" | "here" | "next";
+  }[] = [
+    ...(gone && gone.key !== at.key ? [{ ...gone, is: "gone" as const }] : []),
+    { key: at.key, view, is: "here" },
+    ...(after
+      ? [
+          {
+            key: ready,
+            view: {
+              stop: after,
+              target: after.id,
+              position: view.position + 1,
+              total: view.total,
+              from: view.position / view.total,
+              far: asked(after),
+            },
+            is: "next" as const,
+          },
+        ]
+      : []),
   ];
-  return cards.map(({ key, view, current }) => (
+  return cards.map(({ key, view, is }) => (
     <StopCard
       key={key}
-      ref={current ? card : undefined}
+      ref={is === "here" ? card : undefined}
       view={view}
-      placed={current ? placed : true}
-      leaving={!current || leaving}
+      current={is === "here" && !leaving}
+      placed={is === "here" ? placed : is === "gone"}
+      leaving={is === "gone" || leaving}
       last={topic ? "Topics" : "Done"}
       setup={setup}
       onBack={() => move(-1)}
