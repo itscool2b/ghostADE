@@ -5,10 +5,11 @@
 //! lock while wry builds a webview, because WebView2 pumps window messages while it builds and
 //! another page's events (or a popup's) can arrive then.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use tauri::Manager;
 use wry::dpi::{LogicalPosition, LogicalSize};
@@ -28,6 +29,9 @@ const PARKED_AT: f64 = -24_000.0;
 
 /// The size a page gets before the panel has ever been placed.
 const DEFAULT_SIZE: (f64, f64) = (1280.0, 800.0);
+
+/// A page that comes this soon after the one that had the keyboard takes its place there too.
+const FOLLOWS_WITHIN: Duration = Duration::from_secs(1);
 
 struct View {
     webview: wry::WebView,
@@ -52,6 +56,8 @@ thread_local! {
     static HOST: RefCell<Host> = RefCell::new(Host::default());
     /// The profile the pages keep their data in (Linux and the first Windows page build with it).
     static CONTEXT: RefCell<Option<(PathBuf, wry::WebContext)>> = const { RefCell::new(None) };
+    /// When a page last left the panel with the keyboard in it.
+    static LEFT_WITH_KEYBOARD: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 static UNAVAILABLE: OnceLock<Option<String>> = OnceLock::new();
@@ -383,6 +389,58 @@ fn set_visible(view: &View, visible: bool) {
         return;
     }
     let _ = view.webview.set_visible(visible);
+}
+
+/// Takes the keyboard out of a tab's page and gives it to Ghost's own. Answers whether the page
+/// had it.
+///
+/// Windows and macOS do not do this by themselves: a page that is hidden keeps the keyboard, and
+/// whatever is typed from then on is lost.
+fn release_keyboard(browser: &Browser, tab_id: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = browser;
+        with_view(tab_id, |view| super::gtk_layer::release(&view.webview)).unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // Asked first and moved after: moving it sends messages to the window, and the host must
+        // not be borrowed when one of them comes back here.
+        let held = with_view(tab_id, |view| has_keyboard(&view.webview)).unwrap_or(false);
+        if held && let Some(window) = browser.app.get_webview_window(MAIN_WINDOW) {
+            let own: &tauri::Webview = window.as_ref();
+            let _ = own.set_focus();
+        }
+        held
+    }
+}
+
+#[cfg(windows)]
+use super::webview2::has_keyboard;
+
+/// Whether the window's keys go to this page.
+#[cfg(target_os = "macos")]
+fn has_keyboard(webview: &wry::WebView) -> bool {
+    use wry::WebViewExtMacOS;
+    let page = webview.webview();
+    webview
+        .ns_window()
+        .firstResponder()
+        .is_some_and(|first| std::ptr::addr_eq(&*first, &*page))
+}
+
+/// Ghost opened something of its own in front of the browser (a note, the address bar): the
+/// keyboard comes back to it. Answers whether a page had it.
+pub(super) fn take_keyboard(browser: &Arc<Browser>) -> bool {
+    let tabs: Vec<String> = HOST.with_borrow(|host| host.views.keys().cloned().collect());
+    tabs.iter().any(|tab| release_keyboard(browser, tab))
+}
+
+/// A page leaves the panel: the keyboard must not go with it.
+fn leave(browser: &Browser, tab_id: &str) {
+    if release_keyboard(browser, tab_id) {
+        LEFT_WITH_KEYBOARD.set(Some(Instant::now()));
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -753,6 +811,10 @@ pub(super) fn place(
         hide_or_park(browser, &previous);
     }
     HOST.with_borrow_mut(|host| host.placed = Some((tab_id.to_owned(), at, visible)));
+    // Asked before the page is built, which can take a moment when its tab was asleep.
+    let follows = LEFT_WITH_KEYBOARD
+        .take()
+        .is_some_and(|left| left.elapsed() < FOLLOWS_WITHIN);
     let has_page = lock(&browser.inner)
         .tabs
         .get(tab_id)
@@ -767,6 +829,10 @@ pub(super) fn place(
             }
         });
         show(tab_id, Some(at), visible);
+        // Ctrl+Tab or Ctrl+W pressed in a page goes on from page to page.
+        if follows && visible {
+            let _ = focus(browser, tab_id);
+        }
     }
     Ok(())
 }
@@ -774,6 +840,7 @@ pub(super) fn place(
 /// A page that is no longer over the panel hides, unless an agent works in it: then it keeps
 /// drawing off-window.
 fn hide_or_park(browser: &Arc<Browser>, tab_id: &str) {
+    leave(browser, tab_id);
     let busy = browser
         .tab_chat(tab_id)
         .is_some_and(|chat| browser.agent_busy(&chat));
@@ -905,6 +972,7 @@ pub(super) fn refresh_location(browser: &Arc<Browser>, tab_id: &str) {
 }
 
 pub(super) fn close(browser: &Arc<Browser>, tab_id: &str) {
+    leave(browser, tab_id);
     let view = HOST.with_borrow_mut(|host| {
         if host
             .placed
@@ -918,7 +986,6 @@ pub(super) fn close(browser: &Arc<Browser>, tab_id: &str) {
     drop(view);
     #[cfg(windows)]
     super::webview2::forget(tab_id);
-    let _ = browser;
 }
 
 /// Every page closes (the profile changes, the plugin turns off, Ghost quits). The engine

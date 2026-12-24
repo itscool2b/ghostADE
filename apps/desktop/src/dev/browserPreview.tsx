@@ -64,6 +64,13 @@ interface FixtureControls {
   page(): Document | null;
   /** The page as a real engine drew it, which a script may set: given instead of the drawing. */
   picture: string | null;
+  /**
+   * The page has the window's keyboard, as after a press in it. A script says so: the app's pages
+   * are windows of their own and keep it when they are hidden, which a frame does not.
+   */
+  pageHasKeyboard: boolean;
+  /** What each request for the keyboard found: whether the page had it. */
+  readonly taken: boolean[];
 }
 
 /** A page of the fixture's browser. An address without one of its own shows `PAGE`. */
@@ -266,6 +273,8 @@ export class FixtureBrowser implements BrowserApi {
         return (tab && this.#frames.get(tab.id)?.contentDocument) || null;
       },
       picture: null,
+      pageHasKeyboard: false,
+      taken: [],
     };
   }
 
@@ -472,6 +481,12 @@ export class FixtureBrowser implements BrowserApi {
     const frame = this.#frames.get(tabId);
     // A page that is not on screen takes no keyboard, as a hidden native view does not.
     if (frame && frame.style.display !== "none") frame.contentWindow?.focus();
+  }
+  async takeKeyboard(): Promise<boolean> {
+    const had = this.controls.pageHasKeyboard;
+    this.controls.pageHasKeyboard = false;
+    this.controls.taken.push(had);
+    return had;
   }
   async annotate(
     tabId: string,

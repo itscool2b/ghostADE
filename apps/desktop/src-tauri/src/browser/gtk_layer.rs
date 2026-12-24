@@ -160,10 +160,11 @@ fn refocus(window: &gtk::Window) {
     }
 }
 
-/// Before a browser page hides or goes, the app's page takes focus if that page held it.
-fn release_focus(holder: &gtk::Widget) {
+/// Before a browser page hides or goes, the app's page takes focus if that page held it. Answers
+/// whether it did.
+fn release_focus(holder: &gtk::Widget) -> bool {
     let Some(window) = holder.toplevel().and_downcast::<gtk::Window>() else {
-        return;
+        return false;
     };
     let held = window
         .focused_widget()
@@ -172,6 +173,13 @@ fn release_focus(holder: &gtk::Widget) {
         OWNER.set(Some(page.clone()));
         page.grab_focus();
     }
+    held
+}
+
+/// Gives the app's page the focus a page holds. `false` when it holds none, or is not in the
+/// overlay (X11).
+pub(super) fn release(webview: &wry::WebView) -> bool {
+    holder_of(webview).is_some_and(|(holder, _)| release_focus(&holder))
 }
 
 fn probing() -> bool {

@@ -80,6 +80,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::browser::commands::browser_zoom,
             crate::browser::commands::browser_devtools,
             crate::browser::commands::browser_focus,
+            crate::browser::commands::browser_take_keyboard,
             crate::browser::commands::browser_annotate,
             crate::browser::commands::browser_pick_at,
             crate::browser::commands::browser_suggest,

@@ -142,6 +142,14 @@ pub async fn browser_focus(browser: Service<'_>, tab_id: String) -> Result<(), A
     Ok(browser.inner().focus(&tab_id).await?)
 }
 
+/// Takes the keyboard back from a page of the browser that has it, for what Ghost opened in front
+/// of it (a note, the address bar). Answers whether one had it.
+#[tauri::command]
+#[specta::specta]
+pub async fn browser_take_keyboard(browser: Service<'_>) -> Result<bool, AppError> {
+    Ok(browser.inner().take_keyboard().await?)
+}
+
 /// Turns Annotate's picker on or off in a tab; `accent` and `ink` (`#rrggbb` or `rgb()`) colour
 /// its highlight. Answers whether it runs.
 #[tauri::command]

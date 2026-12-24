@@ -37,7 +37,13 @@ export interface BrowserApi {
   capture(tabId: string): Promise<string | null>;
   zoom(tabId: string, zoom: number): Promise<number>;
   devtools(tabId: string): Promise<void>;
+  /** Gives a tab's page the keyboard. */
   focus(tabId: string): Promise<void>;
+  /**
+   * Takes the keyboard back from a page that has it, for what Ghost opened in front of it. Answers
+   * whether one had it.
+   */
+  takeKeyboard(): Promise<boolean>;
   annotate(tabId: string, on: boolean, accent: string, ink: string): Promise<boolean>;
   pickAt(tabId: string, x: number, y: number): Promise<PickedElement | null>;
   suggest(input: string): Promise<HistoryEntry[]>;
@@ -77,6 +83,7 @@ export const tauriBrowserApi: BrowserApi = {
   focus: async (tabId) => {
     await settle(commands.browserFocus(tabId));
   },
+  takeKeyboard: () => settle(commands.browserTakeKeyboard()),
   annotate: (tabId, on, accent, ink) => settle(commands.browserAnnotate(tabId, on, accent, ink)),
   pickAt: (tabId, x, y) => settle(commands.browserPickAt(tabId, x, y)),
   suggest: (input) => settle(commands.browserSuggest(input)),

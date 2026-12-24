@@ -1165,6 +1165,12 @@ impl Browser {
             .await?
     }
 
+    /// Takes the keyboard back from a page that has it, for what Ghost opened in front of it.
+    /// Answers whether one had it.
+    pub async fn take_keyboard(self: &Arc<Self>) -> Result<bool, BrowserError> {
+        self.on_main(host::take_keyboard).await
+    }
+
     /// Turns Annotate's picker on or off in a tab's page. `accent` and `ink` colour its highlight.
     pub async fn annotate(
         self: &Arc<Self>,

@@ -53,7 +53,7 @@ import {
   shownAddress,
   tabName,
 } from "../../lib/browser";
-import { covered } from "../../lib/browserOcclusion";
+import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
 import { BrowserDrawing } from "../art/Drawings";
@@ -258,6 +258,8 @@ export function BrowserPanel({
   // then keeps it.
   const begunHere = useRef(false);
   const handover = useRef(false);
+  // What the keyboard was last asked back for.
+  const wanted = useRef<Element | null>(null);
   const giveKeyboard = useCallback(
     (id: string) => {
       handover.current = false;
@@ -344,6 +346,22 @@ export function BrowserPanel({
           },
         );
       }
+      // A page keeps the keyboard when it is hidden, and what the person types into the note in
+      // front of it would be lost. So whatever has the focus in front of the page asks for the
+      // keyboard, once. News that only passes by has no focus, and typing in the page goes on.
+      const wants =
+        rect !== null && !visible && !document.hasFocus() && (noteRef.current || focusFloats())
+          ? document.activeElement
+          : null;
+      if (wants && wants !== wanted.current)
+        store.api.takeKeyboard().then(
+          (had) => {
+            // The pick was made in the page, so the page goes on with the keyboard after its note.
+            if (had && noteRef.current) begunHere.current = true;
+          },
+          () => {},
+        );
+      wanted.current = wants;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -455,6 +473,7 @@ export function BrowserPanel({
             switch (event.action) {
               case "address":
                 address.current?.focus();
+                store.api.takeKeyboard().catch(() => {});
                 return;
               case "new-tab":
                 newTab();

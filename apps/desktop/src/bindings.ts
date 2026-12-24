@@ -38,6 +38,11 @@ export const commands = {
 	browserDevtools: (tabId: string) => typedError<null, AppError>(__TAURI_INVOKE("browser_devtools", { tabId })),
 	browserFocus: (tabId: string) => typedError<null, AppError>(__TAURI_INVOKE("browser_focus", { tabId })),
 	/**
+	 *  Takes the keyboard back from a page of the browser that has it, for what Ghost opened in front
+	 *  of it (a note, the address bar). Answers whether one had it.
+	 */
+	browserTakeKeyboard: () => typedError<boolean, AppError>(__TAURI_INVOKE("browser_take_keyboard")),
+	/**
 	 *  Turns Annotate's picker on or off in a tab; `accent` and `ink` (`#rrggbb` or `rgb()`) colour
 	 *  its highlight. Answers whether it runs.
 	 */

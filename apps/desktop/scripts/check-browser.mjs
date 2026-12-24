@@ -321,6 +321,53 @@ async function checkAnnotateKeys(browser, url, engine) {
     assert.deepEqual(await stops(), [], `${engine}: leaving it did not reach the agent`);
     await message.fill("");
 
+    // In the app a page is a window of its own, which keeps the keyboard when it is hidden. So the
+    // note asks for it, once, and a page that really had it goes on with it after the note.
+    const taken = () => page.evaluate(() => [...window.browserFixture.taken]);
+    const says = (action) =>
+      page.evaluate((said) => {
+        document.hasFocus = () => false;
+        window.browserFixture.pageHasKeyboard = true;
+        const { ipc } = window.browserFixture.page().defaultView;
+        ipc.postMessage(JSON.stringify({ kind: "key", action: said }));
+      }, action);
+    const asked = (await taken()).length;
+    const handed = await given();
+    await says("annotate");
+    await state(true, "after its shortcut in the page");
+    await pick();
+    await until(
+      async () => (await taken()).slice(asked).includes(true),
+      `${engine}: the note takes the keyboard out of the page`,
+    );
+    await page.waitForTimeout(200);
+    const once = (await taken()).length;
+    await page.keyboard.type("Rounder");
+    assert.equal(await field.inputValue(), "Rounder", `${engine}: the note has the keyboard`);
+    await page.waitForTimeout(100);
+    assert.equal((await taken()).length, once, `${engine}: the note asks for the keyboard once`);
+    await page.keyboard.press("Escape");
+    await note.waitFor({ state: "detached" });
+    await until(async () => (await given()) === handed + 1, `${engine}: the page goes on after it`);
+    await page.keyboard.press("Escape");
+    await state(false, "after the note of a pick in the page");
+
+    // The address bar, asked for in the page, takes it too.
+    await says("address");
+    await until(
+      async () => (await taken()).length > once && (await taken()).at(-1) === true,
+      `${engine}: the address bar takes the keyboard out of the page`,
+    );
+    assert.ok(
+      await page.evaluate(() => document.activeElement?.matches(".browser-address-input")),
+      `${engine}: the address bar has the focus`,
+    );
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await stops(), [], `${engine}: none of this reached the agent`);
+    await page.evaluate(() => {
+      delete document.hasFocus;
+    });
+
     // And the agent still has its own Escape, in the chat.
     await page.waitForTimeout(500);
     await message.click();
