@@ -61,7 +61,7 @@ System Settings. Signed with one stable identity, every build has the requiremen
 `identifier "dev.onghost.desktop" and certificate root = H"<certificate SHA-1>"`, so grants carry
 over from build to build.
 
-The identity is a self-signed certificate named **auracode Local Signing**, kept in your login
+The identity is a self-signed certificate named **Ghost Local Signing**, kept in your login
 keychain. It is for builds on your own Mac; distributing Ghost to other people needs an Apple
 Developer ID and notarization, which come with releases (M5).
 
@@ -97,7 +97,7 @@ identity (marked `CSSMERR_TP_NOT_TRUSTED`, which is expected).
   warns, so the build still works. If you set `APPLE_SIGNING_IDENTITY` yourself, it wins. Check a
   bundle with `codesign -d -r- target/release/bundle/macos/Ghost.app`.
 - **Dev builds:** `src-tauri/.cargo/config.toml` makes `scripts/macos-signing.sh` Cargo's runner on
-  macOS, so `pnpm dev` signs `target/debug/auracode` with the identity (and the bundle's
+  macOS, so `pnpm dev` signs `target/debug/ghost` with the identity (and the bundle's
   identifier) just before it starts. Without the identity the build runs as before, with a hint.
   Note that macOS charges a program started from a terminal to that terminal, so while Ghost
   runs under `pnpm dev`, folder-access prompts name your terminal app.
@@ -115,14 +115,14 @@ Losing the identity means a new one, and a new one makes macOS ask for Ghost's p
 again. To back it up:
 
 1. Open Keychain Access, choose the **login** keychain and the **My Certificates** tab.
-2. Select **auracode Local Signing** (its private key, named "Imported Private Key", is listed
+2. Select **Ghost Local Signing** (its private key, named "Imported Private Key", is listed
    under it) and choose **File > Export Items…** as a `.p12` file with a strong password.
 3. Keep the file and its password in your password manager.
 
 To restore it on a new or reinstalled Mac:
 
 ```sh
-security import auracode-signing.p12 -f pkcs12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+security import ghost-signing.p12 -f pkcs12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
 pnpm signing status
 ```
 
@@ -145,7 +145,7 @@ Settings > Privacy & Security > Files and Folders.
 
 ### Troubleshooting
 
-- **"N signing identities are named auracode Local Signing":** builds refuse to guess between them
+- **"N signing identities are named Ghost Local Signing":** builds refuse to guess between them
   (dev builds run unsigned, `pnpm bundle` stops). Keep one and delete the others with
   `security delete-identity -Z <SHA-1>`.
 - **"codesign wants to sign using key Imported Private Key":** the key's access list was changed

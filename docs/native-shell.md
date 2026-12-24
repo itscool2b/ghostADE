@@ -17,6 +17,11 @@ a half, so the material never shows through what is left of the dark page. Turne
 window goes first, since what System means is known only then, and the old page keeps a ground of its
 own until it is gone. The rest of the look is in [design/visual-language.md](design/visual-language.md).
 
+Each page of the browser beside the chat is a view of its own in that window. Windows and macOS leave
+the keyboard in a view that is hidden, and what is typed from then on is lost. So a page that leaves
+the panel hands the keyboard back, the one that follows it takes it over, and a note, the address bar
+or a dialog in front of a page asks for it (`browser/host.rs`).
+
 Closing the window hides it after tray installation succeeds. Open, a left tray click, a second
 launch, macOS Dock reopen and notification clicks restore and focus it. If tray installation fails,
 closing follows the normal guarded quit path instead of leaving an unreachable hidden application.

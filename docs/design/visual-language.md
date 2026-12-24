@@ -308,7 +308,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **Changes** reviews a turn's or the folder's diff in place: three lines round each change, the rest folded in a band, a comment on any line, and revert by file or by change once no agent works there. The chosen file wears the rim. **Find in chat** is a solid bar at the transcript's top right.
 
-**Chat or Terminal.** The switch in a chat's header puts the agent's own interface in place of the transcript, in the person's own shell and font, on the theme's terminal colours. Every key a terminal can send is the agent's ([agent-terminal.md](../agent-terminal.md)).
+**Chat or Terminal.** The switch in a chat's header puts the agent's own interface in place of the transcript, in the person's own shell and font, on the theme's terminal colours and the pane's own ground. Every key a terminal can send is the agent's ([agent-terminal.md](../agent-terminal.md)).
 
 **The browser, the device and the game** stand beside the chat in one frame, `.ui-pane`, and opening one closes the others. What they have to say is a pill bar between the toolbar and the picture, so the picture never moves. Where there is nothing to show yet, the stage holds a heading, a sentence and one button ([mobile.md](../mobile.md), [game.md](../game.md)).
 
@@ -404,7 +404,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 `apps/ios`, native SwiftUI ([ios-app.md](../ios-app.md)). It takes the remote page's surfaces and wears iOS's own chrome round them.
 
 - **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. In light a card is white with an edge, and a list's rows, which have none, are a solid step off the white they stand on. The desktop's rule against translucency does not reach the app's chrome; leave it.
-- **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too.
+- **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too, until the phone is given a look of its own in the app's Settings.
 - **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status is a dot and the remote page's words, in ink.
 - **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The ghost lives at the welcome, the lock, pairing, a computer that is away and the end of Settings. On the widgets it stands in its own blue, asleep while nothing works and nothing asks. The launch screen is Ghost's own window in each appearance.
 - **Large text** follows Dynamic Type to the accessibility sizes. A sheet's words scroll over its buttons rather than being cut.
