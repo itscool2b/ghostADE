@@ -223,8 +223,9 @@
   padding: 0;
   list-style: none;
 }
+/* Under the bar with nothing of the row above. */
 .library li {
-  scroll-margin-top: var(--sp-6);
+  scroll-margin-top: var(--sp-3);
 }
 /* A link into the first row brings the heading along, and the ghost whole. */
 .library li:nth-child(-n + 4) {
@@ -644,7 +645,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .library li:nth-child(4) {
-    scroll-margin-top: var(--sp-6);
+    scroll-margin-top: var(--sp-3);
   }
 }
 /* On a phone it is a list: a small stage, and its words beside it. */
@@ -663,7 +664,7 @@
     column-gap: var(--sp-4);
   }
   .library li:nth-child(n + 2) {
-    scroll-margin-top: var(--sp-6);
+    scroll-margin-top: calc(-1 * var(--sp-2));
   }
   .art {
     grid-row: 1 / 3;

@@ -273,30 +273,41 @@ export async function headingClear(page, heading) {
   const covered = await page.evaluate((heading) => {
     const title = document.querySelector(heading);
     const { left, top, width, height } = title.getBoundingClientRect();
-    const ghosts = [...document.querySelectorAll(".perch, .thread-ghost")]
-      .filter((ghost) => getComputedStyle(ghost.firstElementChild).visibility === "visible")
-      .map((ghost) => ghost.getBoundingClientRect());
-    // As far as the words go: a heading's box runs on to the end of its column.
-    const words = document.createRange();
-    words.selectNodeContents(title);
-    const text = words.getBoundingClientRect();
-    const under = Array.from({ length: 24 }, (_, i) => [
-      left + (((i % 8) + 0.5) / 8) * width,
-      top + ((i >> 3) / 3 + 1 / 6) * height,
-    ]).filter(([x, y]) => !title.contains(document.elementFromPoint(x, y)));
-    return {
-      under: under.length,
-      ghosts: ghosts.filter(
-        (box) =>
-          box.width > 0 &&
-          box.right > text.left + 1 &&
-          box.left < text.right - 1 &&
-          box.bottom > text.top + 1 &&
-          box.top < text.bottom - 1,
-      ).length,
-    };
+    const nameOf = (el) =>
+      el ? `${el.tagName.toLowerCase()}.${el.classList[0] ?? ""}` : "nothing";
+    const places = ({ left, top, right, bottom }) =>
+      [left, top, right, bottom].map(Math.round).join(" ");
+    const upon = Array.from({ length: 24 }, (_, i) =>
+      document.elementFromPoint(
+        left + (((i % 8) + 0.5) / 8) * width,
+        top + ((i >> 3) / 3 + 1 / 6) * height,
+      ),
+    ).filter((el) => !title.contains(el));
+    // The lines of its words: a heading's box runs on to the end of its column.
+    const lines = [];
+    const words = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    while (words.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(words.currentNode);
+      lines.push(...range.getClientRects());
+    }
+    const met = [];
+    for (const ghost of document.querySelectorAll(".perch, .thread-ghost")) {
+      if (getComputedStyle(ghost.firstElementChild).visibility !== "visible") continue;
+      const box = ghost.getBoundingClientRect();
+      const line = lines.find(
+        (line) =>
+          Math.min(box.width, line.width) > 0 &&
+          box.right > line.left + 1 &&
+          box.left < line.right - 1 &&
+          box.bottom > line.top + 1 &&
+          box.top < line.bottom - 1,
+      );
+      if (line) met.push(`${nameOf(ghost)} at ${places(box)} over words at ${places(line)}`);
+    }
+    return [...new Set(upon.map(nameOf)), ...met];
   }, heading);
-  assert.deepEqual(covered, { under: 0, ghosts: 0 }, `${heading} is covered`);
+  assert.deepEqual(covered, [], `${heading} is covered`);
 }
 
 /* ---------------------------------------------------------------------------- at a question */

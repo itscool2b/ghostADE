@@ -25,6 +25,7 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  *   arrives then too, wherever it is. Until the scripts come the page stands as it is printed,
  *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
  *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
+ *   What the reader has gone past has arrived as well, and stands there on the way back up.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -60,7 +61,8 @@ export function Enhancements() {
         (entries) => {
           for (const entry of entries) if (entry.isIntersecting) arrive(entry.target);
         },
-        { threshold: 0.14, rootMargin: "0px 0px -8% 0px" },
+        // As far up as any page goes: all that is above the window counts as seen.
+        { threshold: 0.14, rootMargin: "99999px 0px -8% 0px" },
       );
       for (const target of targets) observer.observe(target);
     }

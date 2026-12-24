@@ -94,7 +94,9 @@ export async function chaptersStand(page) {
     // By keyboard, and by its words: all of a chapter is the button.
     await radioOf(page, part, names[0]).press("ArrowDown");
     await shown(page, part, names[1]);
-    const words = await page.locator(`#${part}-${names[2]}-text`).boundingBox();
+    const text = page.locator(`#${part}-${names[2]}-text`);
+    await text.scrollIntoViewIfNeeded();
+    const words = await text.boundingBox();
     await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2);
     await shown(page, part, names[2]);
     await titleOf(page, part, names[0]).click();

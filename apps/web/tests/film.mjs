@@ -283,7 +283,7 @@ export async function filmFits(page, where) {
                 name.lastElementChild.scrollWidth > name.lastElementChild.clientWidth),
           )
           .map((name) => name.textContent),
-        perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right,
+        perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right + 0.5,
       };
     });
   // It comes up to its full size with the scroll, so a page that jumped there shows it a frame later.

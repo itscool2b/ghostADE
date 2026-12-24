@@ -39,8 +39,15 @@ const sits = (page, box, place, what) =>
 export async function downloadLives(page, base) {
   await visit(page, `${base}/download`);
   const button = page.locator(".page-act .btn-primary");
-  const system = /^Download for (\w+)$/.exec((await button.textContent()).trim())?.[1];
-  assert.ok(system, "the one filled button is for the visitor's own system");
+  let system;
+  await eventually(
+    page,
+    async () => {
+      system = /^Download for (\w+)$/.exec((await button.textContent()).trim())?.[1];
+      return system;
+    },
+    "the one filled button is for the visitor's own system",
+  );
   const groups = await page
     .locator(".installer-group")
     .evaluateAll((all) => all.map(({ id }) => id));

@@ -203,6 +203,7 @@
   margin-top: var(--sp-3);
   font-size: var(--t-0);
   line-height: var(--l-0);
+  text-wrap: balance;
 }
 .split-stage {
   position: relative;
@@ -220,6 +221,11 @@
 }
 .split-mirrored > .split-copy {
   order: 2;
+}
+/* A link to it brings it so far up that nothing of the part above is left under the bar. */
+.split-mirrored,
+.split-mirrored .chapter-anchor {
+  scroll-margin-top: calc(-1 * var(--sp-7));
 }
 /* The ghost sits on the stage's rim, its hem over the edge. */
 .split-perch {

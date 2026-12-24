@@ -73,6 +73,12 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:image" content={PREVIEW_IMAGE} />
         <meta name="twitter:image:alt" content={PREVIEW_ALT} />
+        {/* One page fades into the next (base.css says how). Chromium asks for this as it shows the
+            new page, now and then before it has read the stylesheet, and then drops the fade with an
+            error: so it stands in the page itself. */}
+        <style>
+          {"@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}"}
+        </style>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed boot script. */}
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
         <Meta />

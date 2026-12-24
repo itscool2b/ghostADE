@@ -11,6 +11,7 @@
 #   machine ("not acquired by Runner of type hosted even after multiple attempts", capacity
 #   constraints), as it had done to all three on 26 October and to Build twice on 17 November. An
 #   Intel job can wait for a machine, but it has never been dropped.
+# - Firefox, which only the website has to serve, is asked on Linux with the website's runtime.
 # - The browser checks run in parallel groups, not one after another in one job (75 minutes).
 #   Each group and the layout matrix take at most two macOS machines, so the macOS Rust job, the
 #   longest, always has one.
@@ -240,6 +241,26 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         timeout-minutes: 10
         run: pnpm --filter @ghost/relay worker:test
+
+      - name: Install Firefox
+        id: firefox
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @ghost/web exec playwright install --with-deps firefox
+
+      - name: Check the website in Firefox
+        if: ${{ !cancelled() && steps.firefox.outcome == 'success' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/web test:browser firefox
+
+      - name: Keep what a failed check saw
+        if: ${{ failure() && steps.firefox.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website-firefox
+          path: target/web-checks
+          if-no-files-found: warn
+          retention-days: 7
   browser:
     name: browser (${{ matrix.group }})
     needs: bindings
@@ -257,6 +278,7 @@ jobs:
           - chat
           - settings-webkit
           - fixtures-2
+          - website
           - panels
           - fixtures-1
           - fixtures-3
@@ -440,16 +462,16 @@ jobs:
         run: pnpm --filter @ghost/desktop check:setup
 
       # Both engines on macOS, as the desktop checks: Safari is a browser the website must serve. The
-      # website's scenes are watched as they play, about five minutes in each: a step for each.
+      # website's scenes are watched as they play: a step for each.
       - name: Check the website in Chromium and verified release downloads
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'panels' }}
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
         run: |
           pnpm --filter @ghost/web test:release
           pnpm --filter @ghost/web test:browser chromium
 
       - name: Check the website in WebKit
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'panels' }}
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/web test:browser webkit
 

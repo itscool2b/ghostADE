@@ -21,7 +21,7 @@
   descent-override: 24.2%;
   line-gap-override: 0%;
   /* The letters the page is written in. Any other script goes on to Geist. */
-  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2318;
+  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2212, U+2318;
 }
 @font-face {
   font-family: "Stand-in";
@@ -33,7 +33,7 @@
   ascent-override: 98.2%;
   descent-override: 25.4%;
   line-gap-override: 0%;
-  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2318;
+  unicode-range: U+0000-00FF, U+2010-2026, U+2190-2199, U+2212, U+2318;
 }
 
 :root {
@@ -249,21 +249,11 @@
   color-scheme: light;
 }
 
-/* Cross-document view transitions: pages cross-fade and the bar stays put. */
-@view-transition {
-  navigation: auto;
-}
-
+/* Pages cross-fade and the bar stays put (root.tsx asks for it). */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 240ms;
   animation-timing-function: var(--s-swift);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  @view-transition {
-    navigation: none;
-  }
 }
 
 /* ------------------------------------------------------------------------------- document */
@@ -834,6 +824,8 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   display: inline-block;
   max-width: 100%;
   hyphens: auto;
+  /* The face's own: for the typographic one Firefox would fetch Geist. */
+  hyphenate-character: "-";
   overflow-wrap: anywhere;
 }
 

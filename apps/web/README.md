@@ -24,12 +24,13 @@ node apps/web/tests/remote-ui.mjs
 pictures in the HTML, the colors of the app drawn on the page against the desktop's own, the
 headers, and the size of it all against what the Worker may hold (16 MiB, 1,024 files).
 
-`test:browser` opens the built site in owned headless Chromium and WebKit and blocks external
-requests. Its server answers as the Worker does, the styled page with status 404 for a missing
-page. `tests/browser.mjs` runs ten passes one after another, about five minutes in each engine, as
-most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit film` runs
-one engine, and one pass of it, by themselves. (Playwright's WebKit does not start on Arch Linux,
-which lacks the Ubuntu libraries it is built against.)
+`test:browser` opens the built site in owned headless Chromium, WebKit and Firefox and blocks
+external requests. Its server answers as the Worker does, the styled page with status 404 for a
+missing page. `tests/browser.mjs` runs eleven passes one after another, about five minutes in each
+engine, as most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit
+film` runs one engine, and one pass of it, by themselves. Install the engines once with `corepack
+pnpm --filter @ghost/web exec playwright install chromium webkit firefox`. (Playwright's WebKit does
+not start on Arch Linux, which lacks the Ubuntu libraries it is built against.)
 
 | Pass | What it asks |
 | --- | --- |
@@ -40,18 +41,19 @@ which lacks the Ubuntu libraries it is built against.)
 | `stories` | every chapter and scene played to its end, chosen, and played again |
 | `film` | the film's chapters, what holds it and what goes on, and every picture sharp at two dots to a pixel |
 | `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
+| `windows` | every page in every window, from 320 to 3840px wide, phones lying down and low laptops too, with a finger and with a mouse: nothing wider than the window, cut, over something else, covered or too small to touch |
 | `glide` | a glide to a part, and a page that opens in its middle |
 | `others` | the ghosts on the other pages, one filled button on each, and links to parts that have moved |
 | `scriptless` | the site without JavaScript |
 
 What a pass asks of one part stands in a module of its own: `agents.mjs`, `film.mjs`, `ghost.mjs`,
-`stories.mjs`, `pages.mjs` for the other pages, `look.mjs` for what the owner has ruled about how
-the page looks, and `page.mjs` for asking until the answer is yes. A check waits for what it
-needs, never for a time, and any error in the console fails it, a failed hydration's too. Axe reads
-every page. A pass that fails leaves a picture of each page it had open in `target/web-checks`.
-Chromium verifies native Tab order; Windows WebKit lacks the OS full-keyboard-access setting, so
-that harness focuses the skip link itself and verifies keyboard activation. Real Safari/macOS
-acceptance remains pending.
+`stories.mjs`, `pages.mjs` for the other pages, `fits.mjs` for what does not fit its window,
+`look.mjs` for what the owner has ruled about how the page looks, and `page.mjs` for asking until
+the answer is yes. A check waits for what it needs, never for a time, and any error in the console
+fails it, a failed hydration's too. Axe reads every page. A pass that fails leaves a picture of each
+page it had open in `target/web-checks`. Chromium and Firefox verify native Tab order; Windows
+WebKit lacks the OS full-keyboard-access setting, so that harness focuses the skip link itself and
+verifies keyboard activation. Real Safari/macOS acceptance remains pending.
 
 `test:release` builds the site with an invented release and checks the download page made from it.
 `tests/remote-ui.mjs` works the remote page in both engines, in several themes, on a development

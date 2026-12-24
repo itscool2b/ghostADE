@@ -5,8 +5,9 @@ import { access, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import {
   AGENTS,
   agentsChosen,
@@ -17,6 +18,7 @@ import {
   roster,
 } from "./agents.mjs";
 import { filmFits, filmPlays, filmStands } from "./film.mjs";
+import { misfits, POINTED, TOUCHED } from "./fits.mjs";
 import {
   crowdLives,
   ghostComes,
@@ -246,8 +248,11 @@ async function checkButtonMotion(page, reduced) {
   );
   await page.mouse.move(0, 0);
   await page.mouse.up();
-  await settled(page);
-  assert.deepEqual(await button.boundingBox(), rest);
+  await eventually(
+    page,
+    async () => isDeepStrictEqual(await button.boundingBox(), rest),
+    "a button let go is as it was",
+  );
   if (reduced) {
     assert.deepEqual(hover, rest);
     assert.deepEqual(pressed, rest);
@@ -1231,6 +1236,55 @@ async function sizes({ open, base, name }) {
   assert.deepEqual(failures, []);
 }
 
+/** The home page is walked at every size, the others at the ones that change how they are laid out. */
+const ADDRESSES = [
+  "download",
+  "changelog",
+  "privacy",
+  "terms",
+  "third-party-notices",
+  "plus",
+  "plus/done",
+  "404",
+  "remote",
+];
+const WIDTHS = new Set([320, 390, 768, 844, 1024, 1280, 1440, 3840]);
+
+/**
+ * Every page in every window, at rest. Each is opened once for a finger and once for a pointer, and
+ * then turned and resized, as a phone is turned and a window is dragged.
+ */
+async function windows({ open, base }) {
+  const found = {};
+  const walk = async (addresses, hand) => {
+    const { page, failures } = await open({
+      reducedMotion: "reduce",
+      ...(hand === "finger" && { hasTouch: true, isMobile: true }),
+    });
+    const sizes = hand === "finger" ? TOUCHED : POINTED;
+    for (const address of addresses) {
+      await page.goto(`${base}/${address}`);
+      await ready(page);
+      for (const [width, height] of address ? sizes.filter(([w]) => WIDTHS.has(w)) : sizes) {
+        await resize(page, width, height);
+        await settled(page);
+        for (const fault of await misfits(page)) {
+          found[fault] ??= [];
+          found[fault].push(`/${address} at ${width} by ${height}, with a ${hand}`);
+        }
+      }
+    }
+    assert.deepEqual(failures, []);
+  };
+  await Promise.all([
+    walk([""], "finger"),
+    walk([""], "pointer"),
+    walk(ADDRESSES, "finger"),
+    walk(ADDRESSES, "pointer"),
+  ]);
+  assert.deepEqual(found, {}, "everything stands in its place in every window");
+}
+
 /**
  * A page that opens in its middle, at a link's part or where a reload puts the reader back, stands
  * there from its first frame on: nothing on screen waits for a script, comes in or moves. What lies
@@ -1429,7 +1483,7 @@ const hangs = (what) =>
     setTimeout(() => fail(new Error(`${what} hangs`)), LONGEST).unref();
   });
 
-const ENGINES = { chromium, webkit };
+const ENGINES = { chromium, webkit, firefox };
 const PASSES = {
   still,
   phone,
@@ -1438,6 +1492,7 @@ const PASSES = {
   stories,
   film,
   sizes,
+  windows,
   glide,
   others,
   scriptless,
@@ -1462,6 +1517,8 @@ try {
         const context = await browser.newContext({
           viewport: { width: 1440, height: 1000 },
           ...options,
+          // Playwright's Firefox has touch, and no phone's viewport.
+          ...(name === "firefox" && { isMobile: undefined }),
         });
         const page = await context.newPage();
         pages.push(page);

@@ -303,8 +303,8 @@ test("the home page names every agent, and shows the app with each of them", asy
     assert.equal(count(home, `<label class="reel-window" for="pick-${agent}"`), 1, agent);
   // Each has a line about it that its name points to.
   for (const agent of AGENTS) {
-    const line = new RegExp(`<p id="agent-${agent}">([^<]+)</p>`).exec(home)?.[1];
-    assert.ok(line?.length > 60, `${agent}: ${line}`);
+    const line = words(new RegExp(`<p id="agent-${agent}">([\\s\\S]*?)</p>`).exec(home)?.[1] ?? "");
+    assert.ok(line.length > 60, `${agent}: ${line}`);
     assert.equal(count(home, `aria-describedby="agent-${agent}"`), 1, agent);
   }
 });
@@ -372,10 +372,10 @@ test("the home page answers ten questions and offers every installer", async () 
   const home = await pageHtml("");
   assert.match(home, /<section class="wrap faq" id="faq"/);
   assert.equal(count(home, '<div class="faq-group"'), 3);
-  assert.equal(count(home, '<details class="faq-item"'), 10);
+  assert.equal(home.match(/<details [^>]*class="faq-item"/g)?.length, 10);
   assert.match(home, /Can I use my own subscription\?/);
   // Every installer, behind the one fold of the last part.
-  assert.equal(count(home, '<details class="expand"'), 1);
+  assert.equal(home.match(/<details [^>]*class="expand"/g)?.length, 1);
   if (release)
     for (const download of release.downloads)
       assert.ok(home.includes(`href="${counted(download.url)}"`), download.file);
@@ -473,6 +473,10 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
         width: box[2] * density,
         height: box[3] * density,
       });
+  // On a phone a chapter ends on an upright picture, with three dots to a pixel at its widest.
+  for (const [name, [width, height]] of Object.entries(reel.tall))
+    wanted.set(`film/tall-${name}.webp`, { width, height });
+  assert.deepEqual(Object.keys(reel.tall).sort(), CHAPTERS.map(({ name }) => name).sort());
   // Nothing is there that nothing shows.
   const folder = new URL("product/", root);
   const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
@@ -511,6 +515,11 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
         still.includes(`/product/film/still-${name}-${density}.webp ${reel.width * density}w`),
         `${name} at ${density}`,
       );
+    const [width, height] = reel.tall[name];
+    const upright = new RegExp(
+      `<source media="[^"]+" srcSet="/product/film/tall-${name}\\.webp"[^>]*>`,
+    );
+    assert.ok(upright.exec(home)?.[0].includes(` width="${width}" height="${height}"`), name);
   }
 });
 test("the changelog page lists every pull request in CHANGELOG.md, newest first", async () => {
