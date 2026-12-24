@@ -193,6 +193,12 @@ export const ALLOWLIST = [
     fragment: "height: 68px",
     reason: "A draft picture's thumbnail in the message box: a picture's size, not a row's.",
   },
+  {
+    file: "apps/web/app/styles/base.css",
+    fragment: "font-weight: 600 900",
+    reason:
+      "The weights a stand-in face is there for (@font-face), not a weight in use: whatever is heavy is heavy before the page's own letters arrive.",
+  },
 ];
 
 const SPACING = /^(?:margin|padding)(?:-[a-z-]+)?$|^(?:row-|column-)?gap$/;
