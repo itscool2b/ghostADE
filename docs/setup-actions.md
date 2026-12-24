@@ -235,8 +235,8 @@ The sheet reports how its command ended to whoever opened it (`onClose(outcome)`
 there is one and by the exit code otherwise, so a caller never carries on from a guess.
 
 Add account, for Claude Code's added accounts, runs `claude setup-token` in the same owned sheet,
-after its separate Start. It prints a token the person pastes into the dialog, which goes to
-secure storage. [Agent accounts](agent-accounts.md) has the rest.
+as soon as it opens. The token it prints is read from that terminal, or pasted into the dialog when it
+is not picked up, and goes to secure storage. [Agent accounts](agent-accounts.md) has the rest.
 
 Vendor authentication is a separate user action. Development tests
 use synthetic packages, fake browser replies and a harmless local terminal child, never a real
