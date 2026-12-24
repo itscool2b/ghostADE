@@ -1275,6 +1275,17 @@ async function sidebarRail(page, engine, theme) {
   );
   assert.equal(await marks.last().getAttribute("aria-current"), "true");
   assert.equal(await page.getByTestId("chat-row").first().isVisible(), false, "rows in the rail");
+  // One column: the button that opens the sidebar again stood 8px beside it.
+  const middle = (part) =>
+    part.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return (box.left + box.right) / 2;
+    });
+  assert.equal(
+    await middle(page.getByRole("button", { name: "Expand sidebar", exact: true })),
+    await middle(marks.first()),
+    "the rail's button stands beside its column",
+  );
   // Its tip is the title, out over the pane: nothing in the rail clips it.
   const tip = (mark) =>
     mark.evaluate((node) => {
@@ -1322,13 +1333,14 @@ async function sidebarRail(page, engine, theme) {
       ?.startsWith("Try the new agent"),
   );
   assert.equal(await marks.count(), 5, "the chat left open stays in the rail");
-  // A short window shows the rows that fit whole, and none over the foot.
+  // A short window shows the rows that fit whole, and none over the foot. On a Mac, which
+  // Playwright's WebKit says it is, the column has the sidebar's button in it as well.
   await page.setViewportSize({ width: 960, height: 400 });
   await page.waitForFunction(
     () =>
       [...document.querySelectorAll(".chat-rail > li")].filter(
         (item) => getComputedStyle(item).display !== "none",
-      ).length === 4,
+      ).length === (document.documentElement.dataset.os === "macos" ? 3 : 4),
   );
   const fits = await page.evaluate(() => {
     const shown = [...document.querySelectorAll(".chat-rail > li")].filter(
@@ -2839,7 +2851,14 @@ async function inspect(engine, launcher) {
     await page.getByRole("button", { name: "Create fork", exact: true }).click();
     await page.locator(".chat-handoff").waitFor();
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: "Search and commands" }).fill("active");
+    const search = page.getByRole("combobox", { name: "Search and commands" });
+    await search.fill("active");
+    // The system corrects no field of one line (a Mac laid its offer over what was found).
+    assert.deepEqual(
+      await search.evaluate((node) => [node.spellcheck, node.getAttribute("autocorrect")]),
+      [false, "off"],
+      "Search is corrected as it is typed",
+    );
     await page.getByRole("option").filter({ hasText: "Make the sidebar" }).waitFor();
     await settled(page);
     const paletteScan = await new AxeBuilder({ page })

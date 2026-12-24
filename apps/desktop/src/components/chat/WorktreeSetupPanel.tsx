@@ -154,6 +154,7 @@ export function WorktreeSetupPanel({
               <textarea
                 className="g-textarea worktree-setup-lines"
                 value={files}
+                spellCheck={false}
                 disabled={busy}
                 maxLength={32768}
                 rows={3}
@@ -185,6 +186,7 @@ export function WorktreeSetupPanel({
                 <textarea
                   className="g-textarea worktree-setup-lines"
                   value={args}
+                  spellCheck={false}
                   disabled={busy}
                   maxLength={32768}
                   rows={2}
@@ -216,6 +218,7 @@ export function WorktreeSetupPanel({
                 <textarea
                   className="g-textarea worktree-setup-lines"
                   value={runArgs}
+                  spellCheck={false}
                   disabled={busy}
                   maxLength={32768}
                   rows={2}

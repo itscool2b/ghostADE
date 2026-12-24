@@ -20,6 +20,7 @@ import { installDraftQuit } from "./lib/draftQuit";
 import { cancelDemoStream, inTauri, startDemoStream } from "./lib/ipc";
 import { readLaunchLists } from "./lib/launchCache";
 import { acceptLegal } from "./lib/legal";
+import { leaveLinesAsTyped } from "./lib/oneLine";
 import { installProfileEvents } from "./lib/profiles";
 import { StreamStore } from "./lib/session";
 import { setMotionPreference, setupApi } from "./lib/setup";
@@ -40,6 +41,7 @@ if (!inTauri() || (import.meta.env.DEV && new URLSearchParams(location.search).h
   delete document.documentElement.dataset.opening;
 watchPresses();
 glideChosen();
+leaveLinesAsTyped();
 installProfileEvents();
 const store = new StreamStore({ start: startDemoStream, cancel: cancelDemoStream });
 const chats = new AppStore(tauriTransport);
