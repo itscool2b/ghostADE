@@ -1254,10 +1254,10 @@ button.r-pill:disabled {
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
-  html.js:not([data-midway]) .away-phone[data-reveal="rise"] {
+  html[data-ready] .away-phone[data-reveal="rise"] {
     translate: 0 calc(var(--wide) * 0.36);
   }
-  html.js .away-phone[data-reveal="rise"][data-revealed] {
+  html[data-ready] .away-phone[data-reveal="rise"][data-revealed] {
     translate: none;
     transition:
       opacity var(--d-fast) var(--s-swift),
