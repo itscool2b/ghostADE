@@ -95,7 +95,7 @@ const groups: readonly Group[] = [
 ];
 
 /** How wide a window has room for the ghost beside an answer (faq.css). */
-const BESIDE = "(min-width: 900px)";
+const BESIDE = "(min-width: 1024px)";
 /** How long the ghost is on its way to an answer, in ms: from the title, and from another answer. */
 const FROM_TITLE = 620;
 const FROM_ANSWER = 180;

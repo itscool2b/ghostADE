@@ -56,12 +56,27 @@
   line-height: var(--l-0);
   text-wrap: pretty;
 }
-/* Once more, on the line of the title and not on the picture. */
+/* Once more, at the end of the title's line: only its arrow, on the card's edge, over no word. */
 .night-card .replay {
+  --size: 36px;
+  --out: calc((var(--size) - 14px) / 2);
   top: calc(var(--stage) + var(--under) + var(--l-4) / 2);
   right: 0;
   bottom: auto;
-  translate: 0 -50%;
+  width: var(--size);
+  height: var(--size);
+  translate: var(--out) -50%;
+  background: none;
+  box-shadow: none;
+  color: var(--s-soft);
+}
+.night-card .replay:is(:hover, :focus-visible) {
+  color: var(--s-ink);
+}
+@media (pointer: coarse) {
+  .night-card .replay {
+    --size: var(--s-target);
+  }
 }
 
 @media (min-width: 1280px) {
@@ -105,7 +120,7 @@
   .night-card .replay {
     top: auto;
     bottom: 0;
-    translate: none;
+    translate: var(--out) var(--out);
   }
 }
 /* On a phone, over them. */
@@ -130,7 +145,7 @@
   .night-card .replay {
     top: calc(var(--stage) + var(--under) + var(--l-4) / 2);
     bottom: auto;
-    translate: 0 -50%;
+    translate: var(--out) -50%;
   }
 }
 @media (max-width: 359px) {

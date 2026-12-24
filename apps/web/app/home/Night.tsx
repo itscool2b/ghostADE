@@ -12,20 +12,20 @@ import { Sitter } from "./Sitter";
 import { SpriteMark } from "./Sprite";
 import { type Moment, press, Scene, usePlay } from "./scene";
 
-/** What a scene is told: whether it is its turn, and whom to tell that it has ended. */
+/** What a scene is told: whether it is its turn, and whom to tell that it has had it. */
 interface Turn {
   readonly ready: boolean;
   readonly over: () => void;
 }
 
-/** Plays when it is this drawing's turn, and says so once it has ended. */
+/** Plays when it is this drawing's turn, and passes it on with its last step: the next begins still. */
 function useTurn(moments: readonly Moment[], { ready, over }: Turn) {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, moments, { ready });
-  const ended = play.started && play.done;
+  const last = play.started && play.beat >= moments.length - 1;
   useEffect(() => {
-    if (ended) over();
-  }, [ended, over]);
+    if (last) over();
+  }, [last, over]);
   return { box, play };
 }
 
