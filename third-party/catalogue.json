@@ -12,7 +12,7 @@
     "apps/relay/package.json": "3abbf96a3c7ed27d46c90030530dd055fc3c4fc09c5ffbadc162e5a1f3187dea",
     "apps/web-worker/Cargo.toml": "82f1d525bf98ef6b4bc867d38785fc61edfde32ff2f09e8d198ca7c4cbf204b9",
     "apps/web-worker/package.json": "b4804537d6294d56f9f07d062fd67a52df614e23a1904fda6ff9be13b27940a5",
-    "apps/web/package.json": "9eaa1f89a6d5e00e13f81a6506da0525355ab5c4546c983731fe9c8c722c71fc",
+    "apps/web/package.json": "e85cdb956b3c3f8208fac74557ee5daad5c6a14c3c65badcf25eaa672aa6366d",
     "crates/ghost-agents/Cargo.toml": "ea2e1144cbc4da2a7c987b898c857230db8a0b610cc37aea42702af74dd55d8d",
     "crates/ghost-cli/Cargo.toml": "bf5834a8f258cf3f9c6595d8ad2e8093b088593eee24d734bae58d3b8681d1e1",
     "crates/ghost-config/Cargo.toml": "a551c96df5d40f941a4ffa7b3249cc236fd0708b3b60d82f271714302a89bb7d",
@@ -26,7 +26,7 @@
     "crates/ghost-release/Cargo.toml": "69b34e328e5928bc8da2457025b05c846bba4fd70019f8b55fce5ef891251769",
     "crates/ghost-remote/Cargo.toml": "a585579fc41901f7a8dfda8d2f7108099133cf314f25dc1ea17f9b73897427e3",
     "packages/ui/package.json": "259b0a3596a998dcaf220c51d027e72ac66acddbd512838fb841110b5e41e792",
-    "pnpm-lock.yaml": "15eafbf8aa3bc071d3de695c8266979f18faa0ef408f76f06c8f6ca7c0825ade",
+    "pnpm-lock.yaml": "73166e01f48cda16580d0d86df7a17ded7328cee95256486e9ddcb2e9c4b933e",
     "third-party/fonts.json": "8ea700009ae7317732286b9f45765fd74ad75d29caee70fcb06dca038eb064df",
     "third-party/models.json": "86823e00ae9b863c74eee067e833792869e50d0359709ee381bd24d0a8108eda",
     "third-party/overrides.json": "d2d689ecd0c2131e8fb6a81ee5c5db4c8b855863c1d3e0c13024661916eed59a"

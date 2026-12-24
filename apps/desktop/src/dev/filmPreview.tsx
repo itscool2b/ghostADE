@@ -5,7 +5,8 @@
  * everything they show belongs to the same two projects. No native command runs.
  *
  * `window.film` moves the agent's work on, one step at a time, once a note has been sent from the
- * browser: `work("read")`, `work("edit")`, `tests()`, `work("done")`.
+ * browser: `work("read")`, `work("edit")` (the page has its new line), `work("run")` (the tests
+ * start in the docked terminal), `tests()` (they pass) and `work("done")` (they end, and it answers).
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -58,11 +59,16 @@ import { CADENCE_TITLE, cadencePage } from "./cadencePage";
 import { fixtureFolderMatches } from "./folderMatches";
 import { withPreviewContext } from "./previewContext";
 import { oneProfile } from "./profilesFixture";
-import { agentTerminalFixture, terminalPanelFixture } from "./terminalPanelFixture";
+import {
+  type AgentCommand,
+  agentTerminalFixture,
+  terminalPanelFixture,
+} from "./terminalPanelFixture";
 
+type Step = "read" | "edit" | "run" | "done";
 interface FilmControls {
-  work(step: "read" | "edit" | "done"): void;
-  /** Runs the tests in the docked terminal, all their lines at once. */
+  work(step: Step): void;
+  /** The tests that were started print what they have to say. */
   tests(): void;
 }
 
@@ -202,7 +208,7 @@ const FIRST: GhostEvent[] = [
 ];
 
 /** What the agent does about the note, as `window.film.work` lets it. */
-const STEPS = (turn: string): Record<"read" | "edit" | "done", GhostEvent[]> => ({
+const STEPS = (turn: string): Record<Step, GhostEvent[]> => ({
   read: [
     ev.toolCall(`${turn}-read`, {
       title: "Read src/Download.tsx",
@@ -217,6 +223,8 @@ const STEPS = (turn: string): Record<"read" | "edit" | "done", GhostEvent[]> => 
       status: "completed",
       locations: [{ path: "src/Download.tsx", line: 5 }],
     }),
+  ],
+  run: [
     ev.toolCall(`${turn}-test`, {
       kind: "execute",
       title: "pnpm test download",
@@ -355,19 +363,17 @@ const SERVER = [
   `  ${GREEN("➜")}  Local:   ${BLUE(`http://${DEV}/`)}`,
   "",
 ].join("\n");
+/** As many lines as the docked terminal shows, so none of them scrolls away while they are read. */
 const TESTS = [
-  "",
   `${DIM(">")} cadence@2.4.0 test`,
   `${DIM(">")} vitest run download`,
   "",
   ` ${GREEN("✓")} src/Download.test.tsx ${DIM("(4 tests)")} ${GREEN("41ms")}`,
   `   ${GREEN("✓")} shows the version and the size ${DIM("12ms")}`,
-  `   ${GREEN("✓")} says nothing until the size is known ${DIM("6ms")}`,
   ` ${GREEN("✓")} src/useFileSize.test.ts ${DIM("(3 tests)")} ${GREEN("9ms")}`,
   "",
   ` ${DIM("Test Files")}  ${GREEN("2 passed")} (2)`,
   `      ${DIM("Tests")}  ${GREEN("7 passed")} (7)`,
-  "",
 ].join("\n");
 
 // ------------------------------------------------------------------------------ the numbers
@@ -660,19 +666,23 @@ function day() {
       after_sha256: `film-${path}`,
     }),
   };
+  let command: AgentCommand | null = null;
   window.film = {
     work: (step) => {
       say(STEPS(turn)[step]);
-      if (step === "done") say([ev.session({ status: "ready" })]);
+      if (step === "run") command = commands.start(CHAT, "pnpm test download");
+      if (step === "done") {
+        if (command) commands.end(command, 0, false);
+        say([ev.session({ status: "ready" })]);
+      }
       if (step === "edit") {
         const line = browser.controls.page()?.querySelector("small");
         if (line) line.hidden = false;
       }
     },
     tests: () => {
-      const command = commands.start(CHAT, "pnpm test download");
+      if (!command) throw new Error("The tests have not been started.");
       commands.print(command, TESTS);
-      commands.end(command, 0, false);
     },
   };
   const workspace: WorkspaceApi = {
