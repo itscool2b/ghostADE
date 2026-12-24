@@ -219,11 +219,6 @@
     background: var(--g-window);
   }
 
-  ::selection {
-    background: var(--g-selection);
-    color: var(--g-fg-1);
-  }
-
   :focus-visible {
     outline: 2px solid var(--g-focus);
     outline-offset: 2px;

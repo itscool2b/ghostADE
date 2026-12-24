@@ -5756,12 +5756,12 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 }
 
 /* Every match in the rendered text, and the one shown in the theme's own action colour. */
-::highlight(chat-find) {
+:where(.chat-transcript) ::highlight(chat-find) {
   background-color: var(--g-selection);
   color: var(--g-fg-1);
 }
 
-::highlight(chat-find-current) {
+:where(.chat-transcript) ::highlight(chat-find-current) {
   background-color: var(--g-accent-line);
   color: var(--g-bg);
 }

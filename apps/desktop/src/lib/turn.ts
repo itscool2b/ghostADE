@@ -164,12 +164,10 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
     last?.();
   });
   running = transition;
-  const settled = () => {
-    delete root.dataset.turning;
-  };
   let circle: Animation | undefined;
+  // Cut short before its pictures were taken, a turn has nothing to move.
+  const cut = () => {};
   const covered = transition.ready.then(async () => {
-    settled();
     if (kind === "fade") return;
     const at = `at ${from.x}px ${from.y}px`;
     const circles = [
@@ -188,18 +186,19 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
     if (kind !== "grow") return;
     await new Promise((later) => setTimeout(later, duration * COVERED));
     if (leaves && running === transition) ground();
-  }, settled);
+  }, cut);
   const over = () => {
     // Its last frame would hold for the next turn's pictures as well, and cut one of them away.
     circle?.cancel();
     running = null;
     delete root.dataset.turn;
     root.style.removeProperty("--turn-ground");
-    if (root.dataset.turnGlass === undefined) return;
-    // The page takes its own ground back at once: while it faded in, the window would show through.
-    root.dataset.turning = "";
-    delete root.dataset.turnGlass;
-    void getComputedStyle(document.body).backgroundColor;
+    if (root.dataset.turnGlass !== undefined) {
+      // The page takes its own ground back at once: while it faded in, the window would show through.
+      delete root.dataset.turnGlass;
+      void getComputedStyle(document.body).backgroundColor;
+    }
+    // Controls ease again. That styles the whole page once more, so it waits until nothing moves.
     delete root.dataset.turning;
   };
   const done = transition.finished.then(over, over);

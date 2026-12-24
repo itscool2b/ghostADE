@@ -41,6 +41,7 @@
   font-variation-settings: var(--g-cut-italic);
 }
 
+/* Below the root and never on it: Chromium would style the whole page anew as a view transition begins and ends. */
 :where(.g-root) ::selection {
   background-color: var(--g-selection);
   color: var(--g-fg-1);

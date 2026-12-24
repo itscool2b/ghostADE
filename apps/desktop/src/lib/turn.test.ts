@@ -125,7 +125,7 @@ describe("the window turning", () => {
   });
 
   it("grows the light look from the press once the page has changed", async () => {
-    const { turn, press, shoot, root } = await page();
+    const { turn, press, shoot, finish, root } = await page();
     press();
     const change = vi.fn();
     turn(look("light"), change);
@@ -139,8 +139,10 @@ describe("the window turning", () => {
       { clipPath: ["circle(0px at 300px 400px)", "circle(500px at 300px 400px)"] },
       expect.objectContaining({ duration: 560, pseudoElement: "::view-transition-new(root)" }),
     );
-    // Controls ease again once the new look has been drawn.
-    expect(root.dataset.turning).toBeUndefined();
+    // Nothing eases on its own until the turn is over.
+    expect(root.dataset.turning).toBe("");
+    finish();
+    await vi.waitFor(() => expect(root.dataset).toEqual({ theme: "dark", glass: "none" }));
   });
 
   it("takes its circle along, which would cut a picture out of the next turn", async () => {
