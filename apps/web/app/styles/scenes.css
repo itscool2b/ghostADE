@@ -728,9 +728,194 @@ button.ui-pill,
   color: var(--m-ink);
 }
 
+/* ----------------------------------------------------------------------------- in the dark */
+
+/* Three keys, each its agent's own, and a ghost on top of them that does not look. */
+.keys {
+  display: grid;
+  place-items: end center;
+}
+.keys-pile {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  width: min(100%, 360px);
+}
+.keys-ghost {
+  position: relative;
+  z-index: 1;
+  width: 74px;
+  margin: 0 0 -17px 34px;
+}
+.keys-pile > p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 20px 0 18px;
+  border-radius: 18px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+  font-size: 15px;
+}
+.keys-dots {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+.keys-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--m-fg-2);
+}
+.ui .keys-pile .glyph {
+  width: 18px;
+  height: 18px;
+  color: var(--m-mark);
+}
+
+/* The next request, and what became of the two before it. */
+.gate {
+  display: grid;
+  place-items: end center;
+}
+.gate-in {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 360px);
+}
+.gate .answer-ask {
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 18px;
+}
+.gate-command {
+  overflow: hidden;
+}
+.gate-command > span {
+  display: block;
+}
+.gate-said {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--m-surface);
+  box-shadow: 0 0 0 1px var(--m-ring);
+}
+.gate-said > span:last-child {
+  margin-left: auto;
+  color: var(--m-fg-3);
+}
+.ui .gate-said .glyph {
+  color: var(--m-red);
+}
+.ui .gate-said[data-ran] .glyph {
+  color: var(--m-green);
+}
+
+/*
+ * The same lines twice, at the same places: plain, and over them, in the relay's window, sealed.
+ * Set in the mono so that every letter lies over its own.
+ */
+.sealed {
+  display: grid;
+  align-content: end;
+  gap: 18px;
+}
+.sealed-way {
+  --relay: 34%;
+  position: relative;
+  container-type: inline-size;
+  height: 252px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
+}
+.sealed-lines {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: space-evenly;
+  color: var(--m-ink);
+  font-family: var(--g-mono);
+  font-size: 15px;
+  font-variant-ligatures: none;
+  line-height: 24px;
+}
+.sealed-lines p {
+  display: flex;
+  width: max-content;
+  white-space: pre;
+}
+.sealed-lines span {
+  padding-right: 72px;
+}
+.sealed-relay {
+  position: absolute;
+  inset: 0 var(--relay);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--m-raised);
+  box-shadow: 0 0 0 1px var(--m-rim-strong);
+}
+.sealed-relay .sealed-lines {
+  right: auto;
+  left: -34cqw;
+  width: 100cqw;
+  color: var(--m-mark);
+}
+.sealed-names {
+  display: grid;
+  grid-template-columns: 34fr 32fr 34fr;
+  color: var(--m-fg-3);
+}
+.sealed-names > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.sealed-names > span:first-child {
+  justify-content: flex-start;
+}
+.sealed-names > span:last-child {
+  justify-content: flex-end;
+}
+
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
+  .sealed-lines p {
+    animation: sealed-by calc(26s + var(--i) * 5s) linear calc(var(--i) * -9s) infinite;
+  }
+  :is([data-off], [data-hidden]) .sealed-lines p {
+    animation-play-state: paused;
+  }
+  .keys[data-started] .keys-dots i {
+    transition:
+      opacity var(--d-fast) var(--s-swift) calc(var(--i) * 44ms),
+      scale var(--d-press) var(--s-spring) calc(var(--i) * 44ms);
+  }
+  .keys[data-started] p:not([data-kept]) .keys-dots i {
+    opacity: 0;
+    scale: 0;
+  }
+  .keys-pile .glyph {
+    transition:
+      rotate var(--d-slow) var(--s-spring),
+      opacity var(--d-fast) var(--s-swift);
+  }
+  .keys[data-started] p:not([data-kept]) .glyph {
+    opacity: 0.35;
+    rotate: -90deg;
+  }
+  .gate[data-started] .gate-command > span {
+    animation: gate-next var(--d-soft) var(--s-expo) backwards;
+  }
   .hand {
     transition:
       translate 640ms var(--s-glide),
@@ -978,5 +1163,537 @@ button.ui-pill,
   .report-card,
   .limit-accounts {
     width: 310px;
+  }
+}
+/* From the phone on the left to the computer on the right. */
+@keyframes sealed-by {
+  from {
+    transform: translateX(-50%);
+  }
+}
+@keyframes gate-next {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+/* ------------------------------------------------------------------------------- the games */
+
+.game-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--m-line);
+  background: var(--m-surface);
+  font-weight: 500;
+}
+.game-bar > .glyph {
+  color: var(--m-fg-3);
+}
+.game-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 5px 12px 5px 8px;
+  border-radius: 14px;
+  background: var(--m-selected);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.game-frame {
+  min-width: 66px;
+  color: var(--m-fg-3);
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.jump,
+.mark {
+  height: var(--stage);
+  overflow: clip;
+  border-radius: var(--r-stage);
+  background: var(--s-card);
+}
+/* Its walls and its bar are as white as the page, so it has an edge of its own. */
+.jump::after,
+.mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--s-line);
+  pointer-events: none;
+}
+.jump > .level,
+.mark > .level {
+  top: 48px;
+}
+.game-frame > span {
+  display: none;
+}
+.jump:has([value="0"]:checked) .game-frame > :nth-child(1),
+.jump:has([value="1"]:checked) .game-frame > :nth-child(2),
+.jump:has([value="2"]:checked) .game-frame > :nth-child(3),
+.jump:has([value="3"]:checked) .game-frame > :nth-child(4) {
+  display: inline;
+}
+.jump:has([value="0"]:checked) {
+  --t: 0;
+}
+.jump:has([value="1"]:checked) {
+  --t: 0.3;
+}
+.jump:has([value="2"]:checked) {
+  --t: 0.58;
+}
+.jump-log {
+  position: absolute;
+  top: 72px;
+  left: 24px;
+  width: 268px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+  font-size: 13px;
+}
+.jump-log p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  white-space: nowrap;
+}
+.jump-log .jump-who {
+  gap: 9px;
+  height: 36px;
+  font-weight: 500;
+}
+.jump-log .glyph {
+  color: var(--m-fg-3);
+}
+.jump-count {
+  margin-left: auto;
+  color: var(--m-fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.jump-log .jump-said {
+  margin-top: 4px;
+  border-top: 1px solid var(--m-line-faint);
+  height: 36px;
+}
+
+/* What the agent gets back: each of its frames is the stage again. */
+.reel {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+}
+.reel label {
+  position: relative;
+  display: block;
+  width: 148px;
+  height: 92px;
+  border-radius: 9px;
+  background: var(--m-fill);
+  cursor: pointer;
+}
+.reel input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.reel .level {
+  --player: 14cqw;
+  border-radius: inherit;
+  background: var(--s-card);
+  box-shadow: 0 0 0 1px var(--m-rim);
+  pointer-events: none;
+}
+.reel label:hover .level {
+  box-shadow: 0 0 0 1px var(--m-rim-strong);
+}
+.reel :checked + .level {
+  box-shadow: 0 0 0 2px var(--m-mark);
+}
+.reel :focus-visible + .level {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 3px;
+}
+
+/* A platform with nothing under it, which grows when it has been asked to. */
+.mark .level {
+  --player: max(11cqw, 14cqh);
+}
+.mark .level-start {
+  width: 34cqw;
+}
+.mark .level-goal {
+  top: 54cqh;
+  bottom: auto;
+  left: 50cqw;
+  width: 38cqw;
+  height: 12px;
+  background: none;
+  box-shadow: none;
+}
+.mark .level-goal::before {
+  inset: 0;
+  height: auto;
+}
+.mark .level:not([data-wide]) .level-goal {
+  clip-path: inset(0 55% 0 0 round 6px);
+}
+.mark :is(.level-flag, .level-next, .level-coin) {
+  display: none;
+}
+.mark-ring {
+  position: absolute;
+  top: calc(54cqh - 9px);
+  left: calc(50cqw - 9px);
+  width: calc(17.1cqw + 18px);
+  height: 30px;
+  box-sizing: border-box;
+  border: 2px solid var(--m-mark);
+  border-radius: 9px;
+}
+.level[data-wide] .mark-ring {
+  width: calc(38cqw + 18px);
+}
+.mark-ring > span {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -2px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--m-ink);
+  color: var(--m-on-ink);
+  font-size: 11.5px;
+  line-height: 20px;
+}
+.mark-note {
+  position: absolute;
+  top: 76px;
+  right: 24px;
+  width: 272px;
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--m-raised);
+  box-shadow: var(--m-float);
+}
+.mark-words {
+  position: relative;
+  height: 24px;
+  padding: 2px 4px 12px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.mark-words .app-typed {
+  left: 4px;
+}
+.mark-words .app-typed[data-on] {
+  opacity: 1;
+}
+.mark-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 32px;
+}
+.mark-foot .mono {
+  white-space: nowrap;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--m-fill);
+  font-size: 12px;
+  line-height: 26px;
+}
+.mark-foot > .glyph {
+  margin-left: auto;
+  color: var(--m-green);
+}
+.mark-tools {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  padding: 5px;
+  border-radius: 22px;
+  background: var(--m-raised);
+  box-shadow: var(--m-pop);
+  font-size: 13px;
+  translate: -50% 0;
+}
+.mark-tools > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border-radius: 17px;
+}
+.mark-tools > :first-child {
+  min-width: 68px;
+}
+.mark-tools > [data-on] {
+  background: var(--m-selected);
+  font-weight: 500;
+}
+
+.rooftop {
+  position: relative;
+  height: var(--stage);
+  overflow: clip;
+  border-radius: var(--r-stage);
+  background: var(--s-card);
+}
+/* The picture in whole pixels: three of the screen's for one of the game's, or two on a phone. */
+.rooftop-screen {
+  position: relative;
+  height: 384px;
+  overflow: hidden;
+  background: var(--s-night);
+}
+.rooftop-screen :is(img, canvas) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  max-width: none;
+  image-rendering: pixelated;
+}
+.rooftop-screen img {
+  width: auto;
+}
+.rooftop-screen canvas {
+  width: 100%;
+  opacity: 0;
+}
+.rooftop-screen canvas[data-on] {
+  opacity: 1;
+}
+.rooftop-tap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rooftop-tap:focus-visible {
+  outline: 2px solid var(--s-ghost);
+  outline-offset: -5px;
+  border-radius: var(--r-stage) var(--r-stage) 0 0;
+}
+.rooftop-tap .ui-pill {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  background: var(--m-raised);
+  font-size: 14px;
+}
+/* While it runs, the word stands out of the ghost's way. */
+.rooftop-tap[data-live] {
+  place-items: start;
+  padding: 16px;
+}
+.rooftop-help {
+  position: absolute;
+  bottom: calc(50% + 34px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 5px 14px;
+  border-radius: 14px;
+  background: var(--s-night);
+  color: var(--s-night-ink);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  translate: -50% 0;
+}
+.rooftop-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--stage) - 384px);
+  box-sizing: border-box;
+  padding: 0 16px 0 20px;
+}
+.rooftop-said {
+  margin-right: auto;
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* The run as a tape: how far it is, and where the ghost jumped. */
+.rooftop-tape {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: var(--m-line);
+}
+.rooftop-head {
+  position: absolute;
+  inset: 0;
+  background: var(--m-mark);
+  transform: scaleX(var(--at, 0.323));
+  transform-origin: 0 50%;
+}
+.rooftop-tape i {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--m-ink);
+  box-shadow: 0 0 0 2px var(--m-raised);
+  translate: -50% -50%;
+}
+html:not([data-ready]) .rooftop-play {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.js .jump:not([data-started]) {
+    --t: 0;
+  }
+  .jump {
+    transition: --t 460ms linear;
+  }
+  html.js .jump:not([data-started]) .level-was,
+  .jump .level-was:not([data-in]) {
+    opacity: 0;
+  }
+  .jump .level-was[data-in] {
+    transition: opacity var(--d-base) var(--s-swift);
+  }
+  .reel .level {
+    transition: box-shadow var(--d-fast) var(--s-swift);
+  }
+  .mark .level-goal {
+    clip-path: inset(0 0 0 0 round 6px);
+    transition: clip-path var(--d-slow) var(--s-expo);
+  }
+  .mark-tools > span {
+    transition: background-color var(--d-fast) var(--s-swift);
+  }
+  .rooftop-screen canvas {
+    transition: opacity var(--d-base) var(--s-swift);
+  }
+}
+
+@media (max-width: 1199px) {
+  .jump-log {
+    width: 226px;
+  }
+}
+/* One line of it at a time, the latest. */
+@media (max-width: 1023px) {
+  .jump-log {
+    top: 64px;
+    right: 16px;
+    left: 16px;
+    display: grid;
+    width: auto;
+    padding: 4px 14px;
+  }
+  .jump-log p {
+    grid-area: 1 / 1;
+  }
+  .jump-log .jump-said {
+    margin: 0;
+    border: 0;
+    height: 30px;
+  }
+  .jump-log p:has(~ p[data-in]) {
+    visibility: hidden;
+  }
+  .jump-log .jump-who {
+    height: 30px;
+  }
+  .reel {
+    right: 16px;
+    left: 16px;
+    bottom: 16px;
+  }
+  .reel label {
+    flex: 1;
+    width: auto;
+    height: auto;
+    aspect-ratio: 1.6;
+  }
+}
+@media (max-width: 767px) {
+  .game-bar {
+    padding: 0 14px;
+  }
+  .game-frame {
+    display: none;
+  }
+  .reel {
+    gap: 6px;
+    padding: 6px;
+    border-radius: 14px;
+  }
+  .reel label {
+    aspect-ratio: 1.15;
+  }
+  .reel .level {
+    --player: 24cqw;
+  }
+  .mark-note {
+    right: 14px;
+    width: 264px;
+    padding: 12px;
+  }
+  .mark-tools > span {
+    padding: 0 11px 0 9px;
+  }
+  .rooftop {
+    height: 356px;
+  }
+  .rooftop-screen {
+    height: 256px;
+  }
+  .rooftop-foot {
+    height: 100px;
+    flex-wrap: wrap;
+    align-content: center;
+    padding: 0 14px;
+  }
+  .rooftop[data-mine] .rooftop-said {
+    width: 100%;
   }
 }

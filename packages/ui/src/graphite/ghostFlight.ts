@@ -45,12 +45,7 @@ export function flightTime(
 }
 
 /** A `cubic-bezier()` as a function of time. */
-export function bezierEase(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): (t: number) => number {
+export function bezierEase(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const curve = (a: number, b: number, u: number) =>
     3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
   return (t) => {

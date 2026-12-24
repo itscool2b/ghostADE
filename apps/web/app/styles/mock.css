@@ -296,7 +296,7 @@
  * The app at rest with a chat, its changes and a terminal, in any theme and either appearance
  * (home/AppLook.tsx). What the shared parts paint with is the theme's too.
  */
-.look {
+:is(.look, .night-in) {
   --g-fg-1: var(--m-ink);
   --g-fg-2: var(--m-fg-2);
   --g-surface-3: var(--m-fill);

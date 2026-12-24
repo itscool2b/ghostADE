@@ -1,10 +1,11 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
-import { Explore } from "../home/Explore";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
+import { Games } from "../home/Games";
 import { GetIt } from "../home/GetIt";
 import { Hero } from "../home/Hero";
+import { Night } from "../home/Night";
 import { Shipped } from "../home/Shipped";
 import { AgentSprite } from "../home/Sprite";
 import { Statement } from "../home/Statement";
@@ -70,8 +71,9 @@ export default function Home() {
       <Statement />
       <Features />
       <Themes />
+      <Night />
+      <Games />
       <Shipped />
-      <Explore />
       <Faq />
       <GetIt />
       <Thread />

@@ -18,6 +18,16 @@
   display: block;
   pointer-events: none;
 }
+/* Over the words of a part. */
+.head-perch {
+  width: 100px;
+  margin-bottom: var(--sp-8);
+}
+@media (max-width: 1023px) {
+  .head-perch {
+    width: 76px;
+  }
+}
 .perch > .g-ghost,
 .thread-ghost > .g-ghost {
   display: block;

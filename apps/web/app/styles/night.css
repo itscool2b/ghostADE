@@ -1,0 +1,146 @@
+/*
+ * The page's one dark part (home/Night.tsx). Where the browser can follow the scroll by itself the
+ * dark opens as a circle from where the ghost is, as the app's own look turns, and closes the same
+ * way behind the reader. Everywhere else it is a dark part of a white page.
+ */
+.night {
+  position: relative;
+  z-index: 1;
+  display: flow-root;
+  margin-top: var(--s-section);
+  /* A link to it fills the window with it. */
+  scroll-margin-top: calc(-1 * (var(--s-nav-h) + var(--sp-6)));
+}
+.night-in {
+  --s-bg: var(--s-night);
+  --s-ink: var(--s-night-ink);
+  --s-soft: var(--s-night-soft);
+  --s-faint: var(--s-night-soft);
+  --s-line: var(--s-night-line);
+  --s-rim: var(--s-night-line);
+  --s-chosen: var(--s-night-hover);
+  --head: clamp(var(--sp-24), 11vw, var(--sp-40));
+  /* The dark goes on for a while under the last card, so that is read before it closes. */
+  --foot: calc(clamp(var(--sp-20), 9vw, var(--sp-32)) + 10svh);
+  /* Where the dark closes: on the ghost over the next part's words (games.css, .head-perch). */
+  --to-x: calc(50% - min(50% - var(--s-gutter), var(--s-max) / 2) + 50px);
+  --to-y: calc(100% - var(--over, 0px) + var(--s-section) + 46px);
+  padding-block: var(--head) var(--foot);
+  background: var(--s-night);
+  color: var(--s-night-ink);
+}
+.night-head {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.night-head .lead {
+  max-width: 560px;
+  margin-top: var(--sp-6);
+  text-wrap: balance;
+}
+.night-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-8);
+  margin-top: clamp(var(--sp-12), 6vw, var(--sp-20));
+}
+.night-card {
+  --stage: 330px;
+}
+.night-art {
+  position: relative;
+  height: var(--stage);
+}
+/* While the bar is over this, it wears the dark (header.tsx). */
+.night-span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  visibility: hidden;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .night {
+      view-timeline: --night block;
+    }
+    /* The dark reaches over what is before and after it for as long as it takes to turn. */
+    .night-in {
+      --over: 60svh;
+      margin-block: calc(-1 * var(--over));
+      padding-block: calc(var(--over) + var(--head)) calc(var(--over) + var(--foot));
+      animation:
+        night-falls linear both,
+        night-lifts linear forwards;
+      animation-timeline: --night, --night;
+      animation-range:
+        entry 14% entry 90%,
+        exit 36% exit 90%;
+    }
+    /* The bar turns as the edge of the dark goes by behind it. */
+    .night-span {
+      inset-block: -45svh 39svh;
+    }
+    @media (min-width: 1024px) {
+      .night-span {
+        top: -51svh;
+      }
+    }
+  }
+}
+@keyframes night-falls {
+  from {
+    clip-path: circle(0 at 50% calc(var(--over) + var(--head) + 46px));
+  }
+  96% {
+    clip-path: circle(110vmax at 50% calc(var(--over) + var(--head) + 46px));
+  }
+  to {
+    clip-path: circle(400vmax at 50% calc(var(--over) + var(--head) + 46px));
+  }
+}
+@keyframes night-lifts {
+  from {
+    clip-path: circle(400vmax at var(--to-x) var(--to-y));
+  }
+  4% {
+    clip-path: circle(110vmax at var(--to-x) var(--to-y));
+  }
+  to {
+    clip-path: circle(0 at var(--to-x) var(--to-y));
+  }
+}
+
+@media (max-width: 1023px) {
+  .night-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-14);
+  }
+  .night-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+    column-gap: var(--sp-10);
+  }
+  .night-art {
+    grid-row: 1 / 3;
+  }
+  .night-card > h3 {
+    align-self: end;
+    margin-top: 0;
+    padding-top: var(--sp-32);
+  }
+}
+@media (max-width: 767px) {
+  .night-card {
+    display: block;
+  }
+  .night-card {
+    --stage: 300px;
+  }
+  .night-card > h3 {
+    margin-top: var(--sp-5);
+    padding-top: 0;
+  }
+}

@@ -35,7 +35,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { LOGO_COLOR, LOGO_PATH, LOGO_VIEWBOX } from "../../../packages/ui/src/graphite/logoPaths.ts";
+import {
+  LOGO_COLOR,
+  LOGO_PATH,
+  LOGO_VIEWBOX,
+} from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { cadence } from "./cadence.mjs";
 
 const { values } = parseArgs({
@@ -485,7 +489,8 @@ async function socialCard() {
     "@fontsource-variable/source-serif-4",
     "source-serif-4-latin-opsz-normal.woff2",
   );
-  const data = async (path) => `data:image/webp;base64,${(await readFile(path)).toString("base64")}`;
+  const data = async (path) =>
+    `data:image/webp;base64,${(await readFile(path)).toString("base64")}`;
   const [picture, sky] = [
     await data(resolve(out, "window.webp")),
     await data(resolve(web, "public/art/sky.webp")),

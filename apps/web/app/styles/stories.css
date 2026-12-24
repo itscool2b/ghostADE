@@ -116,20 +116,30 @@
   border-radius: var(--r-stage);
   background: var(--s-card);
 }
-.story-card h3 {
+/* What a picture says under it, here and in the parts after the stories. */
+:is(.story-card, .night-card, .games-stage) > h3 {
   margin-top: var(--sp-5);
   font-size: var(--t-4);
   line-height: var(--l-4);
   font-weight: 500;
   letter-spacing: var(--s-tracking);
 }
-.story-card > p {
+:is(.story-card, .night-card, .games-stage) > p {
   max-width: 440px;
   margin-top: var(--sp-1);
   color: var(--s-soft);
   font-size: var(--t-0);
   line-height: var(--l-0);
   text-wrap: pretty;
+}
+/* Once more, on the line of the title instead of on the picture (`--stage` is how tall that is). */
+:is(.night-card, .games-stage) .replay {
+  top: calc(var(--stage) + var(--sp-4));
+  right: 0;
+  bottom: auto;
+}
+:is(.night-card, .games-stage) > h3 {
+  padding-right: var(--sp-12);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -177,5 +187,8 @@
 @media (pointer: coarse) {
   .switch a {
     height: var(--s-target);
+  }
+  :is(.night-card, .games-stage) .replay {
+    top: calc(var(--stage) + var(--sp-2));
   }
 }

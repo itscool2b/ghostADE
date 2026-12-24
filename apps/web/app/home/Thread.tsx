@@ -16,6 +16,7 @@ interface Traveller {
   look(target: Element, seconds: number): void;
   cheer(): void;
   errand(from: Element, to: Element): Promise<boolean>;
+  ride(seconds: number): void;
 }
 let traveller: Traveller | null = null;
 
@@ -23,6 +24,8 @@ let traveller: Traveller | null = null;
 export const watch = (target: Element, seconds: number) => traveller?.look(target, seconds);
 /** Something went well. */
 export const cheer = () => traveller?.cheer();
+/** The perch it is on moves for this long, and it goes along: it is the player of the game there. */
+export const ride = (seconds: number) => traveller?.ride(seconds);
 /**
  * Sends the ghost from one thing to another, small, with something to deliver. Answers whether it
  * went, once it is there: it does not where there is no ghost awake, and nobody should wait.
@@ -160,14 +163,18 @@ export function Thread() {
       const y = Math.max(top - tall, Math.min(top + window.innerHeight + tall, now.y));
       if (y !== now.y) stand({ ...now, y });
     };
+    /** Where the perch it is for is now: one of them moves. */
+    const perched = (): FlightPose => {
+      const perch = perches[on];
+      return perch?.offsetWidth ? placeOf(perch) : now;
+    };
     const follow = () => {
       if (gone || away || on < 0) return;
       const next = reading();
-      const place = places[next];
-      if (next === on || !place) return;
+      if (next === on || !places[next]) return;
       on = next;
       enter();
-      void fly(() => places[on] ?? place);
+      void fly(perched);
     };
 
     let frame = 0;
@@ -201,6 +208,25 @@ export function Thread() {
       traveller = {
         look: (target, seconds) => live.current?.watch(target, seconds),
         cheer: () => live.current?.cheer(),
+        ride: (seconds) => {
+          // In the air it is on its way there already, wherever that has got to.
+          if (away || stop) return;
+          const until = performance.now() + seconds * 1000;
+          let last = { ...now, at: performance.now() };
+          const leave = frameClock().subscribe((at) => {
+            const pose = perched();
+            const passed = Math.max(1, at - last.at) / 1000;
+            stand(pose);
+            live.current?.carry((pose.x - last.x) / passed, (pose.y - last.y) / passed);
+            last = { ...pose, at };
+            if (at >= until) stop?.();
+          });
+          stop = () => {
+            leave();
+            stop = undefined;
+            live.current?.carry(0, 0);
+          };
+        },
         errand: async (from, to) => {
           if (away || document.hidden) return false;
           away = true;
@@ -212,8 +238,7 @@ export function Thread() {
               if (gone) return;
               away = false;
               on = reading();
-              const home = places[on];
-              if (home) void fly(() => places[on] ?? home);
+              if (places[on]) void fly(perched);
             }, 900);
           return !gone;
         },

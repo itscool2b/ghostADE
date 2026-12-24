@@ -403,8 +403,7 @@ async function paint(options) {
       for (let px = 0; px < w; px++) {
         const at = (py * w + px) * 4;
         if (!pixels[at + 3]) continue;
-        const fold =
-          clouded(px / (high * 0.34) + 9, py / (high * 0.22) + 3) * (bank.folds ?? 26);
+        const fold = clouded(px / (high * 0.34) + 9, py / (high * 0.22) + 3) * (bank.folds ?? 26);
         pixels[at] += fold * 1.25;
         pixels[at + 1] += fold * 0.8;
         pixels[at + 2] += fold * 0.35;
@@ -507,7 +506,9 @@ async function paint(options) {
   shrink.imageSmoothingQuality = "high";
   shrink.drawImage(picture, 0, 0, half.width, half.height);
   const text = async (canvas, type, quality) => {
-    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type, quality })).arrayBuffer());
+    const bytes = new Uint8Array(
+      await (await canvas.convertToBlob({ type, quality })).arrayBuffer(),
+    );
     let binary = "";
     for (let i = 0; i < bytes.length; i += 8192)
       binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
