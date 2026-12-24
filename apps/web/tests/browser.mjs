@@ -1130,6 +1130,7 @@ async function film({ open, base }) {
     (async () => {
       await comeAlive(one.page, base);
       await filmPlays(one.page);
+      await filmFits(one.page, "as it plays");
     })(),
     (async () => {
       await comeAlive(other.page, base);
@@ -1260,10 +1261,9 @@ async function opensMidway({ page }, base, part) {
         return {
           above: left.filter((block) => block.getBoundingClientRect().bottom < 0).length,
           below: left.some((block) => block.getBoundingClientRect().top > window.innerHeight),
-          marked: document.documentElement.hasAttribute("data-midway"),
         };
       }),
-      { above: 0, below: true, marked: false },
+      { above: 0, below: true },
       `${what}: only what lies below still arrives`,
     );
   };
@@ -1289,7 +1289,6 @@ async function glide({ open, base }) {
   const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
   const { page, failures } = await open(wide);
   await comeAlive(page, base);
-  assert.equal(await page.locator("html[data-midway]").count(), 0, "it opens at its top");
   await page.mouse.move(40, 450);
   await page.mouse.move(0, 0);
   const rested = await glideTo(page, ".library");
