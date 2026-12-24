@@ -3,14 +3,14 @@ import GhostTranscript
 import GhostWire
 import SwiftUI
 
-/// "Waiting on you": the needs-you dot in the colorway's colour, the words in ink.
+/// "Waiting on you": the dot in the theme's accent, the words in ink.
 struct WaitingLine: View {
     @Environment(\.style) private var style
     var words = "Waiting on you"
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(style.accent).frame(width: 7, height: 7)
+            Circle().fill(style.accentLine).frame(width: 7, height: 7)
             Text(words).ghostFont(.ui(13, weight: .medium)).foregroundStyle(style.fg1)
         }
         .accessibilityElement(children: .combine)
@@ -48,8 +48,7 @@ struct PermissionCard: View {
                 }
             }
             .padding(14)
-            .background(style.raised, in: .rect(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(style.lineStrong, lineWidth: 1))
+            .askingCard()
             .accessibilityElement(children: .contain)
             .accessibilityLabel("The agent asks for permission")
         }
@@ -117,8 +116,7 @@ struct QuestionCard: View {
                     .disabled(busy)
             }
             .padding(14)
-            .background(style.raised, in: .rect(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(style.lineStrong, lineWidth: 1))
+            .askingCard()
         }
     }
 
@@ -138,8 +136,9 @@ struct QuestionCard: View {
         case .input(_, let placeholder):
             TextField(placeholder ?? "Your answer", text: $text, axis: .vertical)
                 .ghostFont(.composer)
+                .tint(style.accentLine)
                 .padding(12)
-                .background(style.control, in: .rect(cornerRadius: 12))
+                .background(style.control, in: .rect(cornerRadius: 14))
             answerButton("Answer", prominent: true) { send(.input(text: text)) }
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         case .questions(_, let questions):
@@ -155,26 +154,28 @@ struct QuestionCard: View {
                                 Image(systemName: question.multiSelect
                                     ? (chosen ? "checkmark.square.fill" : "square")
                                     : (chosen ? "largecircle.fill.circle" : "circle"))
-                                    .foregroundStyle(chosen ? style.accent : style.fg3)
+                                    .foregroundStyle(chosen ? style.accentLine : style.fg3)
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.label).ghostFont(.chat).foregroundStyle(style.fg1)
                                     if !option.description.isEmpty {
                                         Text(option.description).ghostFont(.small).foregroundStyle(style.fg3)
                                     }
                                 }
-                                Spacer(minLength: 0)
                             }
-                            .contentShape(.rect)
+                            .choiceRow(chosen: chosen)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
                     if question.allowFreeText {
                         TextField("Something else", text: Binding(
                             get: { drafts[question.id, default: emptyQuestionDraft].text },
                             set: { drafts[question.id] = writeQuestionText(question, drafts[question.id, default: emptyQuestionDraft], $0) }))
                             .ghostFont(.chat)
-                            .padding(10)
-                            .background(style.control, in: .rect(cornerRadius: 10))
+                            .tint(style.accentLine)
+                            .padding(12)
+                            .background(style.control, in: .rect(cornerRadius: 14))
                     }
                 }
             }

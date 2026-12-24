@@ -76,7 +76,7 @@ struct DiffView: View {
             .foregroundStyle(style.fg3)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(style.card, in: .rect(cornerRadius: 10))
+            .background(style.control, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

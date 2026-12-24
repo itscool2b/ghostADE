@@ -34,6 +34,7 @@ struct RootTabs: View {
                             ChatScreen(route: route, zoom: zoom)
                         }
                 }
+                .tint(style.primary)
             }
             .badge(model.needsYouCount)
             Tab("Projects", systemImage: "folder", value: AppTab.projects) {
@@ -51,6 +52,7 @@ struct RootTabs: View {
                             }
                         }
                 }
+                .tint(style.primary)
             }
             if model.selected?.offersTasks == true {
                 Tab("Tonight", systemImage: "moon.stars", value: AppTab.tonight) {
@@ -61,6 +63,7 @@ struct RootTabs: View {
                                 ChatScreen(route: route, zoom: zoom)
                             }
                     }
+                    .tint(style.primary)
                 }
             }
             Tab(value: AppTab.search, role: .search) {
@@ -70,8 +73,12 @@ struct RootTabs: View {
                             ChatScreen(route: route, zoom: zoom)
                         }
                 }
+                .tint(style.primary)
             }
         }
+        // The tab in view is the one chosen among four, so it wears the accent. What acts in the
+        // screens is ink again: each stack above says so.
+        .tint(style.accent)
         .searchable(text: $query, prompt: "Chats, projects, agents")
         .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -165,7 +172,7 @@ struct WorkingAccessory: View {
         } label: {
             HStack(spacing: 10) {
                 if waiting {
-                    Circle().fill(style.accent).frame(width: 9, height: 9)
+                    Circle().fill(style.accentLine).frame(width: 9, height: 9)
                 } else {
                     PixelLoader(size: 16, tempo: .tool)
                 }

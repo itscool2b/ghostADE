@@ -177,16 +177,23 @@ struct StateBanner: View {
     var body: some View {
         switch computer.phase {
         case .away:
-            Label {
-                Text("\(computer.hostName.isEmpty ? "Your computer" : computer.hostName) is not answering. Open Ghost there, and check it is awake and online. This connects by itself when it is back.")
-            } icon: {
-                Image(systemName: "moon.zzz")
+            HStack(spacing: 14) {
+                // The computer is away, and the ghost sleeps until it is back.
+                LivingGhost(.asleep)
+                    .frame(width: 44, height: 44 / GhostLogo.aspectRatio)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(computer.hostName.isEmpty ? "Your computer" : computer.hostName) is not answering")
+                        .ghostFont(.rowTitle)
+                        .foregroundStyle(style.fg1)
+                    Text("Open Ghost there, and check it is awake and online. This connects by itself when it is back.")
+                        .ghostFont(.meta)
+                        .foregroundStyle(style.fg2)
+                }
             }
-            .ghostFont(.meta)
-            .foregroundStyle(style.fg1)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.amberTint, in: .rect(cornerRadius: 16))
+            .card()
+            .accessibilityElement(children: .combine)
         case .ended(let reason, let refused):
             VStack(alignment: .leading, spacing: 12) {
                 Text(reason).ghostFont(.meta).foregroundStyle(style.fg1)
@@ -200,7 +207,7 @@ struct StateBanner: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.redTint, in: .rect(cornerRadius: 16))
+            .failureCard()
         default:
             if let problem = computer.problem {
                 Text(problem).ghostFont(.meta).foregroundStyle(style.red)
@@ -257,8 +264,7 @@ struct RequestCard: View {
             }
         }
         .padding(14)
-        .background(style.raised, in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(style.lineStrong, lineWidth: 1))
+        .askingCard()
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
     }
 
@@ -326,7 +332,7 @@ struct SkeletonRow: View {
             RoundedRectangle(cornerRadius: 7).fill(style.control).frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 6) {
                 RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 190, height: 12)
-                RoundedRectangle(cornerRadius: 4).fill(style.card).frame(width: 120, height: 10)
+                RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 120, height: 10)
             }
         }
         .padding(.vertical, 12)

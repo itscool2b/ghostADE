@@ -60,6 +60,7 @@ struct TonightView: View {
                         } else {
                             Button("Queue a task", systemImage: "moon.stars") { queueing = true }
                                 .ghostFont(.ui(15, weight: .medium))
+                                .tint(style.accent)
                         }
                     } header: {
                         GroupTitle(title: "Queued", count: snapshot?.queued.isEmpty == false ? snapshot?.queued.count : nil)

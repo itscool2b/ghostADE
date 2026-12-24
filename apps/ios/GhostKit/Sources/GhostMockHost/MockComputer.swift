@@ -9,7 +9,7 @@ public import GhostWire
 public actor MockComputer {
     public nonisolated let hostId: String
     public nonisolated let hostName: String
-    public var look = Look(theme: "claude", appearance: "dark")
+    public var look = Look(theme: "aura", appearance: "system")
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
         "activity", "chat_accounts_v1",

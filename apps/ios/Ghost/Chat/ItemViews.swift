@@ -59,7 +59,7 @@ struct ItemView: View {
     }
 }
 
-/// The person's own words: the theme's paper, on the right.
+/// The person's own words, on the right: ink on a wash of the theme's accent.
 struct UserBubble: View {
     @Environment(\.style) private var style
     let text: String
@@ -89,18 +89,18 @@ struct UserBubble: View {
                     .ghostFont(.prose)
                     .foregroundStyle(style.onPaper)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(style.paper, in: .rect(cornerRadius: 18))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(style.paper, in: .rect(cornerRadius: 16))
                     .opacity(pending == nil ? 1 : 0.6)
             } else if photos.isEmpty && !hasPreviews {
                 // Images sent from the computer: the history carries words only.
                 Label("Images", systemImage: "photo")
                     .ghostFont(.meta)
                     .foregroundStyle(style.onPaper)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(style.paper, in: .rect(cornerRadius: 18))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(style.paper, in: .rect(cornerRadius: 16))
             }
             if let pending {
                 Text(pending).ghostFont(.small).foregroundStyle(style.fg3)
@@ -187,6 +187,7 @@ struct StoredMessage: View {
 }
 
 private struct MessageWithPhotos: View {
+    @Environment(\.style) private var style
     let chat: ChatStore
     let user: UserItem
     let context: PhotoContext
@@ -207,7 +208,7 @@ private struct MessageWithPhotos: View {
                 }
                 .padding(.leading, 44)
             } else if failed {
-                Button("Retry images") { Task { await load() } }.disabled(!chat.ready)
+                Button("Retry images") { Task { await load() } }.tint(style.accent).disabled(!chat.ready)
             }
         }
         .task(id: chat.ready) { await load() }
@@ -249,6 +250,7 @@ private struct StoredPhoto: View {
                 }
             } else if failed {
                 Button("Retry image", systemImage: "arrow.clockwise") { Task { await load() } }
+                    .tint(style.accent)
                     .disabled(!chat.ready)
             } else {
                 ProgressView("Loading image").ghostFont(.meta)
@@ -482,7 +484,7 @@ struct ToolRow: View {
     @ViewBuilder private var statusMark: some View {
         switch display {
         case .pending, .inProgress: PixelLoader(size: 10, tempo: .tool)
-        case .failed: Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(style.red)
+        case .failed: Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(style.redLine)
         case .stopped: Image(systemName: "stop.fill").font(.caption2).foregroundStyle(style.fg4)
         case .completed: EmptyView()
         }
@@ -507,7 +509,8 @@ func icon(_ kind: ToolKind?) -> String {
 
 extension ToolItem: @retroactive Identifiable {}
 
-/// An error the agent or Ghost reported, in red, with its detail behind a tap.
+/// An error the agent or Ghost reported: its words in ink on red's own ground, with the detail
+/// behind a tap.
 struct ErrorCard: View {
     @Environment(\.style) private var style
     let error: ErrorItem
@@ -515,21 +518,25 @@ struct ErrorCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(error.message, systemImage: "exclamationmark.triangle.fill")
-                .ghostFont(.chat)
-                .foregroundStyle(style.red)
+            Label {
+                Text(error.message).foregroundStyle(style.fg1)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(style.redLine)
+            }
+            .ghostFont(.chat)
             if let detail = error.detail, !detail.isEmpty {
                 Button(open ? "Hide the detail" : "Show the detail") { withAnimation(.snappy) { open.toggle() } }
                     .ghostFont(.small)
-                    .foregroundStyle(style.fg3)
+                    .foregroundStyle(style.fg2)
                     .buttonStyle(.plain)
                 if open {
                     Text(detail).ghostFont(.mono(12)).foregroundStyle(style.fg2).copyMenu(detail)
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(style.redTint, in: .rect(cornerRadius: 12))
+        .failureCard()
     }
 }

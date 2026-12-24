@@ -162,9 +162,9 @@ private struct WorkedRow: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 12)
-            .background(style.card, in: .rect(cornerRadius: 12))
+            .padding(.vertical, 9)
+            .padding(.horizontal, 14)
+            .card(radius: 14)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -180,13 +180,13 @@ struct PlanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Plan").ghostFont(.ui(13, weight: .medium)).foregroundStyle(style.fg2)
+            Text("Plan").ghostFont(.ui(14, weight: .semibold)).foregroundStyle(style.fg1)
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Group {
                         switch entry.status {
                         case .completed:
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(style.green)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(style.greenLine)
                         case .inProgress:
                             PixelLoader(size: 12, tempo: .tool)
                         case .pending:
@@ -202,6 +202,7 @@ struct PlanCard: View {
             }
         }
         .padding(14)
-        .background(style.card, in: .rect(cornerRadius: 16))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }

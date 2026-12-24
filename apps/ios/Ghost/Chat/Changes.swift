@@ -19,7 +19,7 @@ struct ChangesView: View {
             List {
                 if let facts, facts.branch != nil || facts.pullRequest != nil {
                     Section { BranchCard(facts: facts) { url in openURL(url) } }
-                        .listRowBackground(style.card)
+                        .listRowBackground(style.row)
                 }
                 if facts?.worktree == true {
                     Picker("Changes", selection: $scope) {
@@ -40,7 +40,8 @@ struct ChangesView: View {
                             NavigationLink(value: file) {
                                 FileRow(file: file)
                             }
-                            .listRowBackground(style.card)
+                            .listRowBackground(style.row)
+                            .listRowSeparatorTint(style.line)
                         }
                     } header: {
                         if !changes.files.isEmpty {
@@ -228,7 +229,7 @@ struct BranchCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(usage.window): \(Int(usage.used.rounded()))% used").ghostFont(.small).foregroundStyle(style.fg3)
                     ProgressView(value: min(100, max(0, usage.used)), total: 100)
-                        .tint(usage.used > 85 ? style.amber : style.fg2)
+                        .tint(usage.used > 85 ? style.amberLine : style.accentLine)
                 }
             }
         }
@@ -236,9 +237,9 @@ struct BranchCard: View {
 
     private func checkColor(_ pull: ChatFacts.PullRequest) -> Color {
         switch pull.checks {
-        case "passed": style.green
-        case "failed": style.red
-        case "pending": style.amber
+        case "passed": style.greenLine
+        case "failed": style.redLine
+        case "pending": style.amberLine
         default: style.fg4
         }
     }
@@ -283,7 +284,7 @@ struct BranchStrip: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .frame(minHeight: 44)
-            .background(style.card, in: .rect(cornerRadius: 12))
+            .card(radius: 14)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -306,9 +307,9 @@ struct BranchStrip: View {
 
     private func tone(_ checks: String) -> Color? {
         switch checks {
-        case "passed": style.green
-        case "failed": style.red
-        case "pending": style.amber
+        case "passed": style.greenLine
+        case "failed": style.redLine
+        case "pending": style.amberLine
         default: nil
         }
     }

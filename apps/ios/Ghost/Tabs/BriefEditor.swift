@@ -39,6 +39,7 @@ struct BriefEditor: View {
                     TextEditor(text: $text)
                         .ghostFont(.mono(14))
                         .foregroundStyle(style.fg1)
+                        .tint(style.accentLine)
                         .scrollContentBackground(.hidden)
                         .focused($focused)
                         .padding(.horizontal, 12)

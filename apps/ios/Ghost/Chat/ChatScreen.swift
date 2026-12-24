@@ -274,7 +274,9 @@ private struct ChatContent: View {
             .padding(.top, 40)
         case .failed(let reason):
             Text(reason).ghostFont(.meta).foregroundStyle(style.red)
-            Button("Open again") { Task { await chat.reopen() } }.disabled(chat.opening || computer.phase != .ready)
+            Button("Open again") { Task { await chat.reopen() } }
+                .tint(style.accent)
+                .disabled(chat.opening || computer.phase != .ready)
         case .open:
             if chat.segments.isEmpty, chat.sending.isEmpty, chat.queued.isEmpty {
                 EmptyState(drawing: .chat, title: "Nothing here yet", line: "Send a message.")
@@ -305,13 +307,15 @@ private struct ChatContent: View {
         if computer.phase != .ready {
             Text("Waiting for the computer. Your draft will stay here.")
                 .ghostFont(.meta).foregroundStyle(style.fg3)
-            Button("Reconnect") { computer.wake() }
+            Button("Reconnect") { computer.wake() }.tint(style.accent)
         } else if chat.ready, chat.running, !chat.waiting {
             WorkingLine(since: chat.turnStartedAt ?? workingSince, activity: chat.activity)
         }
         if let problem = chat.problem {
             Text(problem).ghostFont(.meta).foregroundStyle(style.red)
-            Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }.disabled(!chat.ready)
+            Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }
+                .tint(style.accent)
+                .disabled(!chat.ready)
         }
     }
 

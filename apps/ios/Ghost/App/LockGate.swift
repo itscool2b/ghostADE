@@ -1,8 +1,8 @@
 import GhostMarks
 import SwiftUI
 
-/// "Lock Ghost with Face ID": the app's screens hide behind the wing whenever it leaves the screen,
-/// until the person unlocks it with Face ID or the passcode.
+/// "Lock Ghost with Face ID": the app's screens hide behind the ghost, asleep, whenever the app leaves
+/// the screen, until the person unlocks it with Face ID or the passcode.
 struct LockGate: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -18,10 +18,9 @@ struct LockGate: ViewModifier {
                     ZStack {
                         style.window.ignoresSafeArea()
                         VStack(spacing: 28) {
-                            GhostLogo()
-                                .fill(style.fg1)
-                                .aspectRatio(GhostLogo.aspectRatio, contentMode: .fit)
-                                .frame(width: 120)
+                            // It wakes while Face ID looks.
+                            LivingGhost(asking ? .wait : .asleep)
+                                .frame(width: 112, height: 112 / GhostLogo.aspectRatio)
                             Button {
                                 Task { await unlock() }
                             } label: {

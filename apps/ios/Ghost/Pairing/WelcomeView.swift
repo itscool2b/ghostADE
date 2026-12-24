@@ -7,31 +7,60 @@ import UniformTypeIdentifiers
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
+    @State private var cue = GhostCue()
+    @State private var taps = 0
 
     var body: some View {
+        GeometryReader { space in
+            ScrollView {
+                welcome.frame(minHeight: space.size.height)
+            }
+            // It fills the screen, and scrolls only once large text needs more than that.
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(style.window.ignoresSafeArea())
+        .onAppear { arrived = true }
+    }
+
+    private var welcome: some View {
         VStack(spacing: 0) {
-            Spacer()
-            // The wing flies in once: this is setup, the one place it moves.
-            GhostLogo()
-                .fill(style.fg1)
-                .aspectRatio(1044 / 440, contentMode: .fit)
-                .frame(width: 148)
-                .offset(x: arrived || reduceMotion ? 0 : -60, y: arrived || reduceMotion ? 0 : 24)
-                .opacity(arrived ? 1 : 0)
-                .accessibilityLabel("Ghost")
+            Spacer(minLength: 24)
+            // It pops out of the air, and the words come up under it. A tap has it twirl; the next
+            // has it pop out and in again.
+            LivingGhost(cue: cue, arriving: true)
+                .frame(width: 140, height: 140 / GhostLogo.aspectRatio)
+                .contentShape(.rect)
+                .onTapGesture {
+                    if taps.isMultiple(of: 2) { cue.twirl() } else { cue.pop() }
+                    taps += 1
+                }
+                .accessibilityHidden(true)
                 .padding(.bottom, 36)
-            Text("Ghost on your iPhone")
-                .ghostFont(.statement)
+            // Two lines, broken before "your iPhone" and never inside it.
+            Text("Ghost on your\u{00A0}iPhone")
+                .ghostFont(.opening)
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
+                .accessibilityLabel("Ghost on your iPhone")
+                .modifier(ComingUp(arrived: arrived, delay: 0.45))
             Text("Follow and steer the agents on your computer.")
-                .ghostFont(.prose)
+                .ghostFont(.ui(17))
                 .foregroundStyle(style.fg2)
                 .multilineTextAlignment(.center)
-                .padding(.top, 8)
-            Spacer()
+                .padding(.top, 12)
+                .modifier(ComingUp(arrived: arrived, delay: 0.55))
+            Spacer(minLength: 32)
+            actions.modifier(ComingUp(arrived: arrived, delay: 0.7))
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
             VStack(spacing: 12) {
                 ProminentButton(title: "Scan pairing code", systemImage: "qrcode.viewfinder") {
                     model.scanning = true
@@ -55,26 +84,33 @@ struct WelcomeView: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 18)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(style.window.ignoresSafeArea())
-        .onAppear {
-            withAnimation(.spring(response: 0.9, dampingFraction: 0.82).delay(0.1)) { arrived = true }
-        }
+    }
+}
+
+/// Comes up into its place under the ghost, in its turn. Under Reduce Motion it is simply there.
+private struct ComingUp: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let arrived: Bool
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        let there = arrived || reduceMotion
+        content
+            .opacity(there ? 1 : 0)
+            .offset(y: there ? 0 : 14)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.6).delay(delay), value: arrived)
     }
 }
 
 /// Pastes a pairing link from the clipboard without the system asking first: the person taps the
-/// system's own paste control. It is quiet, ink on the raised layer, so the one filled button on
-/// the screen stays the only one, and its label reads in every theme.
+/// system's own paste control. It is quiet, ink on a solid step off the screen, so the one filled
+/// button there stays the only one, and its label reads in every theme.
 struct PasteLinkButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
 
     var body: some View {
-        PasteControl(foreground: UIColor(style.fg1), background: UIColor(style.raised)) { text in
+        PasteControl(foreground: UIColor(style.fg1), background: UIColor(style.row)) { text in
             model.propose(text, pasted: true)
         }
         // The control takes its colours as it is made, so a new look makes a new one.

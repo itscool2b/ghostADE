@@ -10,73 +10,104 @@ struct SettingsView: View {
     @Environment(\.style) private var style
     @Environment(\.dismiss) private var dismiss
     @State private var forgetting: ComputerStore?
+    /// What the ghost at the end of the page does when it is tapped.
+    @State private var cue = GhostCue()
 
     var body: some View {
         @Bindable var settings = model.settings
         NavigationStack {
             Form {
-                Section("Computers") {
-                    ForEach(model.computers) { computer in
-                        HStack(spacing: 12) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(style.fg2)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(computer.hostName).ghostFont(.rowTitle)
-                                ConnectionLine(phase: computer.phase)
+                Group {
+                    Section("Computers") {
+                        ForEach(model.computers) { computer in
+                            HStack(spacing: 12) {
+                                Image(systemName: "desktopcomputer").foregroundStyle(style.fg2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(computer.hostName).ghostFont(.rowTitle)
+                                    ConnectionLine(phase: computer.phase)
+                                }
+                                Spacer()
+                                // The computer's theme, as the app wears it while that computer is in view.
+                                let theme = ThemeID(lenient: computer.look.theme)
+                                ThemeSpot(theme: theme, dark: computer.look.appearance != "light")
+                                    .accessibilityLabel("Theme \(theme.name)")
                             }
-                            Spacer()
-                            // The computer's theme, as the app wears it while that computer is in view.
-                            let swatch = Palettes.palette(
-                                ThemeID(rawValue: computer.look.theme) ?? .default, dark: computer.look.appearance != "light")
-                            Circle()
-                                .fill(Color(swatch.primary))
-                                .overlay(Circle().strokeBorder(Color(swatch.window), lineWidth: 3))
-                                .frame(width: 22, height: 22)
-                                .accessibilityLabel("Theme \(ThemeID(rawValue: computer.look.theme)?.name ?? computer.look.theme)")
+                            .swipeActions {
+                                Button("Forget", role: .destructive) { forgetting = computer }
+                            }
                         }
-                        .swipeActions {
-                            Button("Forget", role: .destructive) { forgetting = computer }
+                        Button("Pair another computer", systemImage: "qrcode.viewfinder") {
+                            dismiss()
+                            model.scanning = true
                         }
+                        .tint(style.accent)
                     }
-                    Button("Pair another computer", systemImage: "qrcode.viewfinder") {
-                        dismiss()
-                        model.scanning = true
+                    Section {
+                        NavigationLink {
+                            ThemeList()
+                        } label: {
+                            LabeledContent("Theme") {
+                                HStack(spacing: 8) {
+                                    if let own = settings.themeOverride {
+                                        let theme = ThemeID(lenient: own)
+                                        ThemeSpot(theme: theme, dark: style.dark).accessibilityHidden(true)
+                                        Text(theme.name)
+                                    } else {
+                                        Text("From the computer")
+                                    }
+                                }
+                            }
+                        }
+                        Picker("Appearance", selection: Binding(get: { settings.appearance ?? "" }, set: { settings.appearance = $0.isEmpty ? nil : $0 })) {
+                            Text("From the computer").tag("")
+                            Text("System").tag("system")
+                            Text("Light").tag("light")
+                            Text("Dark").tag("dark")
+                        }
+                    } header: {
+                        Text("Look")
+                    } footer: {
+                        Text("Ghost wears the theme of the computer in view, as you set it in Ghost's Settings there.")
                     }
+                    NotificationsSection()
+                    Section {
+                        Toggle("Face ID to allow what agents ask", isOn: $settings.faceIdToApprove)
+                        Toggle("Lock Ghost with Face ID", isOn: $settings.lockWithFaceId)
+                    } header: {
+                        Text("Security")
+                    }
+                    .tint(style.switchOn)
+                    Section("About") {
+                        LabeledContent("Version", value: ThisDevice.appVersion)
+                        Link("Terms of Service", destination: URL(string: "https://onghost.dev/terms")!)
+                            .tint(style.accent)
+                        Link("Privacy Policy", destination: URL(string: "https://onghost.dev/privacy")!)
+                            .tint(style.accent)
+                        NavigationLink("Acknowledgements") { Acknowledgements() }
+                    }
+                    #if GHOST_DEV_TOOLS
+                        DeveloperSection()
+                    #endif
                 }
+                .listRowBackground(style.row)
+                .listRowSeparatorTint(style.line)
                 Section {
-                    Picker("Theme", selection: Binding(get: { settings.themeOverride ?? "" }, set: { settings.themeOverride = $0.isEmpty ? nil : $0 })) {
-                        Text("From the computer").tag("")
-                        ForEach(ThemeID.allCases, id: \.rawValue) { theme in
-                            Text(theme.name).tag(theme.rawValue)
-                        }
+                    VStack(spacing: 14) {
+                        Wordmark(size: 20, stacked: true, cue: cue)
+                            .contentShape(.rect)
+                            .onTapGesture { cue.twirl() }
+                        Text("Ghost ADE is a product of BASH.AI LLC.")
+                            .ghostFont(.meta)
+                            .foregroundStyle(style.fg3)
+                            .multilineTextAlignment(.center)
                     }
-                    Picker("Appearance", selection: Binding(get: { settings.appearance ?? "" }, set: { settings.appearance = $0.isEmpty ? nil : $0 })) {
-                        Text("From the computer").tag("")
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                } header: {
-                    Text("Look")
-                } footer: {
-                    Text("Ghost wears the theme of the computer in view, as you set it in Ghost's Settings there.")
+                    .frame(maxWidth: .infinity)
+                    // Room over the ghost for the stars it throws off: a list's row cuts what leaves it.
+                    .padding(.top, 28)
+                    .padding(.bottom, 12)
                 }
-                NotificationsSection()
-                Section {
-                    Toggle("Face ID to allow what agents ask", isOn: $settings.faceIdToApprove)
-                    Toggle("Lock Ghost with Face ID", isOn: $settings.lockWithFaceId)
-                } header: {
-                    Text("Security")
-                }
-                Section("About") {
-                    LabeledContent("Version", value: ThisDevice.appVersion)
-                    Link("Terms of Service", destination: URL(string: "https://onghost.dev/terms")!)
-                    Link("Privacy Policy", destination: URL(string: "https://onghost.dev/privacy")!)
-                    NavigationLink("Acknowledgements") { Acknowledgements() }
-                    Text("Ghost ADE is a product of BASH.AI LLC.").ghostFont(.meta).foregroundStyle(style.fg3)
-                }
-                #if GHOST_DEV_TOOLS
-                    DeveloperSection()
-                #endif
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             .ghostFont(.ui(16))
             .scrollContentBackground(.hidden)
@@ -103,6 +134,72 @@ struct SettingsView: View {
     }
 }
 
+/// A theme as a spot of its colour on its own window, as the app would wear it.
+private struct ThemeSpot: View {
+    @Environment(\.style) private var style
+    let theme: ThemeID
+    let dark: Bool
+
+    var body: some View {
+        let palette = Palettes.palette(theme, dark: dark)
+        Circle()
+            .fill(Color(palette.window))
+            .overlay(Circle().fill(Color(palette.accentLine)).padding(5))
+            .overlay(Circle().strokeBorder(style.rimStrong, lineWidth: 1))
+            .frame(width: 24, height: 24)
+    }
+}
+
+/// Every theme with a spot of its colour: the computer's, Ghost's own looks, then the agents'. The app
+/// wears a choice at once, so this is also where they are compared.
+private struct ThemeList: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.style) private var style
+
+    var body: some View {
+        List {
+            Group {
+                Section {
+                    row(nil)
+                } footer: {
+                    Text("The one you set in Ghost's Settings on the computer in view.")
+                }
+                Section {
+                    ForEach(ThemeID.allCases.filter { $0.agent == nil }, id: \.self) { theme in row(theme) }
+                }
+                Section("Agents") {
+                    ForEach(ThemeID.allCases.filter { $0.agent != nil }, id: \.self) { theme in row(theme) }
+                }
+            }
+            .listRowBackground(style.row)
+            .listRowSeparatorTint(style.line)
+        }
+        .ghostFont(.ui(16))
+        .scrollContentBackground(.hidden)
+        .background(style.pane.ignoresSafeArea())
+        .navigationTitle("Theme")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One theme, or the computer's own for none.
+    private func row(_ theme: ThemeID?) -> some View {
+        let chosen = model.settings.themeOverride.map { ThemeID(lenient: $0) } == theme
+        return Button {
+            model.settings.themeOverride = theme?.rawValue
+        } label: {
+            HStack(spacing: 12) {
+                if let theme { ThemeSpot(theme: theme, dark: style.dark).accessibilityHidden(true) }
+                Text(theme?.name ?? "From the computer").foregroundStyle(style.fg1)
+                Spacer()
+                if chosen {
+                    Image(systemName: "checkmark").foregroundStyle(style.accentLine).accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
 /// Notifications: on or off for the app, what each computer sends, and a test.
 struct NotificationsSection: View {
     @Environment(AppModel.self) private var model
@@ -117,10 +214,12 @@ struct NotificationsSection: View {
                 Button("Turn on notifications", systemImage: "bell.badge") {
                     Task { await model.push.turnOn() }
                 }
+                .tint(style.accent)
             case .denied:
                 Button("Allow notifications in Settings", systemImage: "gear") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
+                .tint(style.accent)
             default:
                 ForEach(model.computers) { computer in
                     NavigationLink {
@@ -130,6 +229,7 @@ struct NotificationsSection: View {
                     }
                 }
                 Toggle("Live Activity while agents work", isOn: $push.liveActivities)
+                    .tint(style.switchOn)
             }
         } header: {
             Text("Notifications")
@@ -167,47 +267,53 @@ struct ComputerNotifications: View {
 
     var body: some View {
         Form {
-            if !computer.offersPush {
-                Text("The Ghost on \(computer.hostName) does not send notifications yet. Update Ghost there.")
-                    .foregroundStyle(style.fg3)
-            } else {
-                if computer.relayPushes == false {
-                    Section {
-                        Text("The relay \(computer.hostName) uses does not send notifications yet.")
-                            .foregroundStyle(style.amber)
-                    }
-                }
-                Section {
-                    Toggle("Needs you", isOn: $prefs.asking)
-                    Toggle("Finished", isOn: $prefs.finished)
-                    Toggle("Failed", isOn: $prefs.failed)
-                    Toggle("Tasks", isOn: $prefs.tasks)
-                } footer: {
-                    Text("Tasks: a review is in, or work queued for tonight could not start.")
-                }
-                Section {
-                    Picker("Chats", selection: $prefs.scope) {
-                        Text("Every chat").tag("all")
-                        Text("Chats from this iPhone").tag("mine")
-                    }
-                } footer: {
-                    Text("Chats from this iPhone: those you started, sent to or answered here.")
-                }
-                Section {
-                    Button("Send a test notification", systemImage: "paperplane") {
-                        Task {
-                            do {
-                                try await computer.connection.perform(.pushTest)
-                                tested = "Sent. It arrives in a few seconds."
-                            } catch {
-                                tested = (error as? LocalizedError)?.errorDescription
-                            }
+            Group {
+                if !computer.offersPush {
+                    Text("The Ghost on \(computer.hostName) does not send notifications yet. Update Ghost there.")
+                        .foregroundStyle(style.fg3)
+                } else {
+                    if computer.relayPushes == false {
+                        Section {
+                            Text("The relay \(computer.hostName) uses does not send notifications yet.")
+                                .foregroundStyle(style.amber)
                         }
                     }
-                } footer: {
-                    if let tested { Text(tested) }
+                    Section {
+                        Toggle("Needs you", isOn: $prefs.asking)
+                        Toggle("Finished", isOn: $prefs.finished)
+                        Toggle("Failed", isOn: $prefs.failed)
+                        Toggle("Tasks", isOn: $prefs.tasks)
+                    } footer: {
+                        Text("Tasks: a review is in, or work queued for tonight could not start.")
+                    }
+                    .tint(style.switchOn)
+                    Section {
+                        Picker("Chats", selection: $prefs.scope) {
+                            Text("Every chat").tag("all")
+                            Text("Chats from this iPhone").tag("mine")
+                        }
+                    } footer: {
+                        Text("Chats from this iPhone: those you started, sent to or answered here.")
+                    }
+                    Section {
+                        Button("Send a test notification", systemImage: "paperplane") {
+                            Task {
+                                do {
+                                    try await computer.connection.perform(.pushTest)
+                                    tested = "Sent. It arrives in a few seconds."
+                                } catch {
+                                    tested = (error as? LocalizedError)?.errorDescription
+                                }
+                            }
+                        }
+                        .tint(style.accent)
+                    } footer: {
+                        if let tested { Text(tested) }
+                    }
                 }
             }
+            .listRowBackground(style.row)
+            .listRowSeparatorTint(style.line)
         }
         .ghostFont(.ui(16))
         .scrollContentBackground(.hidden)
@@ -233,7 +339,12 @@ struct Acknowledgements: View {
             } footer: {
                 Text("Agent logos belong to their makers and are used to name their agents.")
             }
+            .listRowBackground(style.row)
+            .listRowSeparatorTint(style.line)
         }
+        .ghostFont(.ui(16))
+        .scrollContentBackground(.hidden)
+        .background(style.pane.ignoresSafeArea())
         .navigationTitle("Acknowledgements")
     }
 }

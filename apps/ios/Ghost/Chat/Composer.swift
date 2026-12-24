@@ -62,6 +62,7 @@ struct Composer: View {
                         TextField(running ? "Add to the queue" : "Message the agent", text: $text, axis: .vertical)
                             .ghostFont(.composer)
                             .foregroundStyle(style.fg1)
+                            .tint(style.accentLine)
                             .lineLimit(1...6)
                             .focused($focused)
                             .submitLabel(.return)
@@ -69,8 +70,8 @@ struct Composer: View {
                             .padding(.vertical, 11)
                             .accessibilityLabel("Message")
                         if running {
-                            // As on the desktop: Stop is the filled button while the box is empty;
-                            // once there is a message to queue, Queue is, and Stop is glass.
+                            // As on the desktop: Stop is the filled button while the box is empty,
+                            // in ink; once there is a message to queue, Queue is, and Stop is glass.
                             Button(action: onStop) {
                                 Image(systemName: "stop.fill")
                                     .font(.subheadline.weight(.bold))
@@ -86,15 +87,16 @@ struct Composer: View {
                             .padding(.trailing, empty ? 5 : 0)
                         }
                         if !running || !empty {
+                            // Send is the one button in the theme's accent: the ghost's blue in Ghost.
                             Button(action: onSend) {
                                 Image(systemName: "arrow.up")
                                     .font(.body.weight(.bold))
-                                    .foregroundStyle(style.onPrimary)
+                                    .foregroundStyle(style.onAccent)
                                     .frame(width: 36, height: 36)
                             }
                             .buttonStyle(.glassProminent)
                             .buttonBorderShape(.circle)
-                            .tint(style.primary)
+                            .tint(style.accentFill)
                             .disabled(empty || !enabled)
                             .glassEffectID("send", in: glass)
                             .accessibilityLabel(running ? "Queue" : "Send")
@@ -128,7 +130,7 @@ struct WorkingLine: View {
             let seconds = max(0, Int(context.date.timeIntervalSince(since)))
             HStack(spacing: 8) {
                 Circle()
-                    .fill(style.fg2)
+                    .fill(style.accentLine)
                     .frame(width: 7, height: 7)
                     // Only the dot's light breathes; nothing around it moves with it.
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in

@@ -127,7 +127,7 @@ struct ChatRow: View {
                             Text(outcome).monospacedDigit().foregroundStyle(style.fg3)
                         }
                         if let pullRequest {
-                            pullChip(pullRequest)
+                            pullState(pullRequest)
                         }
                     }
                     .ghostFont(.small)
@@ -141,36 +141,41 @@ struct ChatRow: View {
 }
 
 extension ChatRow {
-    /// "#12 checks passed", in the checks' colour.
-    private func pullChip(_ pull: InboxSnapshot.Recent.PullRequest) -> some View {
-        let (words, tone): (String, Color) =
+    /// "#12 checks passed": the checks' colour is a dot, and the words say it in ink.
+    private func pullState(_ pull: InboxSnapshot.Recent.PullRequest) -> some View {
+        let (words, dot): (String, Color) =
             switch pull.checks {
-            case "passed": ("checks passed", style.green)
-            case "failed": ("checks failed", style.red)
-            case "pending": ("checks running", style.amber)
-            default: (pull.state == "merged" ? "merged" : "open", style.fg3)
+            case "passed": ("checks passed", style.greenLine)
+            case "failed": ("checks failed", style.redLine)
+            case "pending": ("checks running", style.amberLine)
+            default: (pull.state == "merged" ? "merged" : "open", style.fg4)
             }
-        return Text("#\(pull.number) \(words)")
-            .foregroundStyle(tone)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(tone.opacity(0.14), in: .capsule)
+        return HStack(spacing: 5) {
+            Circle().fill(dot).frame(width: 6, height: 6)
+            Text("#\(pull.number) \(words)").monospacedDigit().foregroundStyle(style.fg2)
+        }
     }
 }
 
-/// A plain heading over a group of rows, as Ghost writes them: no small caps, no labels above it.
+/// A plain heading over a group of rows, as Ghost writes them: in ink, on its own, with how many
+/// there are after it. No small caps and no label above it.
 struct GroupTitle: View {
     @Environment(\.style) private var style
     let title: String
     var count: Int?
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).ghostFont(.ui(13, weight: .medium, relativeTo: .subheadline))
-            if let count { Text("\(count)").monospacedDigit() }
+            Text(title)
+                .ghostFont(.ui(14, weight: .semibold, relativeTo: .subheadline))
+                .foregroundStyle(style.fg1)
+            if let count {
+                Text("\(count)")
+                    .ghostFont(.ui(14, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(style.fg3)
+            }
         }
-        .ghostFont(.ui(13, relativeTo: .subheadline))
-        .foregroundStyle(style.fg3)
-        .padding(.top, 14)
+        .padding(.top, 16)
         .padding(.bottom, 2)
     }
 }
@@ -215,20 +220,79 @@ struct EmptyState: View {
     }
 }
 
-/// A flat card on a solid layer: 16 points round, faint ink, no rim, no shadow.
-struct CardBackground: ViewModifier {
+/// The grounds things stand on in the pane, all of them flat: a colour and a thin edge, no shadow.
+/// The padding is the content's own.
+private struct Ground: ViewModifier {
+    enum Kind { case card, asking, failure }
     @Environment(\.style) private var style
-    var raised = false
-    @ViewBuilder
+    let kind: Kind
+    let radius: CGFloat
+
+    private var fill: Color {
+        switch kind {
+        case .card: style.card
+        case .asking: style.raised
+        case .failure: style.redTint
+        }
+    }
+
+    private var edge: Color {
+        switch kind {
+        case .card: style.cardEdge
+        case .asking: style.rimStrong
+        case .failure: style.red.opacity(0.24)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
-            .padding(14)
-            .background(raised ? style.raised : style.card, in: .rect(cornerRadius: 16))
+            .background(fill, in: .rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(edge, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 extension View {
-    func card(raised: Bool = false) -> some View { modifier(CardBackground(raised: raised)) }
+    /// A card, as the desktop's: faint ink with a rim in dark, white with a line around it in light.
+    func card(radius: CGFloat = 16) -> some View { modifier(Ground(kind: .card, radius: radius)) }
+
+    /// The card of what waits for the person: raised and solid, with the strongest of the faint edges.
+    func askingCard() -> some View { modifier(Ground(kind: .asking, radius: 16)) }
+
+    /// What went wrong, on a ground of its colour (the desktop's `.g-notice`). The words on it are
+    /// ink.
+    func failureCard() -> some View { modifier(Ground(kind: .failure, radius: 14)) }
+}
+
+/// One of several to choose from, as a row of its own: the chosen one stands on the accent's wash
+/// inside its line.
+private struct ChoiceRow: ViewModifier {
+    @Environment(\.style) private var style
+    let chosen: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(chosen ? style.chosen : style.control, in: .rect(cornerRadius: 14))
+            .overlay {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(style.chosenRim, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    /// Draws a choice among several as a row, marked when it is the chosen one.
+    func choiceRow(chosen: Bool) -> some View { modifier(ChoiceRow(chosen: chosen)) }
 }
 
 /// The theme's primary action, in glass tinted with the theme's primary colour.
@@ -310,16 +374,16 @@ struct ConnectionLine: View {
         HStack(spacing: 6) {
             switch phase {
             case .ready:
-                Circle().fill(style.green).frame(width: 7, height: 7)
+                Circle().fill(style.greenLine).frame(width: 7, height: 7)
                 Text("Connected")
             case .away:
-                Circle().fill(style.amber).frame(width: 7, height: 7)
+                Circle().fill(style.amberLine).frame(width: 7, height: 7)
                 Text("Computer is away")
             case .connecting:
                 PixelLoader(size: 12, tempo: .thinking)
                 Text("Connecting")
             case .ended:
-                Circle().fill(style.red).frame(width: 7, height: 7)
+                Circle().fill(style.redLine).frame(width: 7, height: 7)
                 Text("Not paired")
             }
         }

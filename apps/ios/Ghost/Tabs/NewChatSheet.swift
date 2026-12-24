@@ -78,6 +78,7 @@ struct NewChatSheet: View {
                     TextField("What should happen?", text: $text, axis: .vertical)
                         .ghostFont(.ui(18, relativeTo: .body))
                         .foregroundStyle(style.fg1)
+                        .tint(style.accentLine)
                         .lineLimit(4...12)
                         .focused($focused)
                         .padding(16)
@@ -93,7 +94,7 @@ struct NewChatSheet: View {
                         .padding([.horizontal, .bottom], 10)
                     }
                 }
-                .background(style.card, in: .rect(cornerRadius: 18))
+                .card(radius: 20)
                 field("Project") {
                     Menu {
                         ForEach(folders, id: \.folder.id) { entry in
@@ -112,7 +113,7 @@ struct NewChatSheet: View {
                         .foregroundStyle(style.fg1)
                         .padding(14)
                         .frame(minHeight: 44)
-                        .background(style.card, in: .rect(cornerRadius: 14))
+                        .card(radius: 14)
                     }
                 }
                 field("Agent") {
@@ -129,16 +130,17 @@ struct NewChatSheet: View {
                                             .ghostFont(.ui(14, weight: .medium))
                                     }
                                     .foregroundStyle(chosen ? style.fg1 : style.fg2)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    // The agent chosen is a selection, not the action (Start is): the
+                                    // accent's wash inside its line, as everything chosen is.
+                                    .background(chosen ? style.chosen : style.control, in: .capsule)
+                                    .overlay {
+                                        if chosen { Capsule().strokeBorder(style.chosenRim, lineWidth: 1) }
+                                    }
+                                    .contentShape(.capsule)
                                 }
-                                .buttonStyle(.glassProminent)
-                                // The agent chosen is a selection, not the action (Start is): the
-                                // ink's selected strength and a ring in the colorway's colour.
-                                .tint(chosen ? style.selected : style.control)
-                                .overlay {
-                                    if chosen { Capsule().strokeBorder(style.accent, lineWidth: 1.5) }
-                                }
+                                .buttonStyle(.plain)
                                 .accessibilityAddTraits(chosen ? .isSelected : [])
                             }
                         }
@@ -153,9 +155,10 @@ struct NewChatSheet: View {
                                     .ghostFont(.meta).foregroundStyle(style.fg3)
                             }
                         }
+                        .tint(style.switchOn)
                         .padding(14)
                         if asTask {
-                            Divider().padding(.leading, 14)
+                            Divider().overlay(style.line).padding(.leading, 14)
                             Toggle(isOn: $review) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Review when done").ghostFont(.rowTitle).foregroundStyle(style.fg1)
@@ -166,8 +169,9 @@ struct NewChatSheet: View {
                                     .ghostFont(.meta).foregroundStyle(style.fg3)
                                 }
                             }
+                            .tint(style.switchOn)
                             .padding(14)
-                            Divider().padding(.leading, 14)
+                            Divider().overlay(style.line).padding(.leading, 14)
                             HStack {
                                 Text("When").ghostFont(.rowTitle).foregroundStyle(style.fg1)
                                 Spacer()
@@ -179,7 +183,7 @@ struct NewChatSheet: View {
                                 .fixedSize()
                             }
                             .padding(14)
-                            Divider().padding(.leading, 14)
+                            Divider().overlay(style.line).padding(.leading, 14)
                             HStack {
                                 Text("Access").ghostFont(.rowTitle).foregroundStyle(style.fg1)
                                 Spacer()
@@ -189,6 +193,7 @@ struct NewChatSheet: View {
                                     Text("Full access").tag("full_auto")
                                 }
                                 .pickerStyle(.menu)
+                                .tint(style.accent)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
@@ -203,8 +208,7 @@ struct NewChatSheet: View {
                             }
                         }
                     }
-                    .tint(style.primary)
-                    .background(style.card, in: .rect(cornerRadius: 18))
+                    .card()
                 }
                 if let failure {
                     Text(failure).ghostFont(.meta).foregroundStyle(style.red)
@@ -259,7 +263,9 @@ struct NewChatSheet: View {
 
     private func field(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).ghostFont(.meta).foregroundStyle(style.fg3)
+            Text(title)
+                .ghostFont(.ui(14, weight: .semibold, relativeTo: .subheadline))
+                .foregroundStyle(style.fg1)
             content()
         }
     }

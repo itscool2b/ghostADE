@@ -78,12 +78,15 @@ public struct GhostLogo: Shape {
 public struct Wordmark: View {
     private let size: CGFloat
     private let stacked: Bool
+    private let cue: GhostCue?
     @Environment(\.ghostPalette) private var palette
 
     /// The name lettered at `size` points, with the ghost before it, or above it when `stacked`.
-    public init(size: CGFloat = 16, stacked: Bool = false) {
+    /// Given a cue, the ghost in it is alive and does what the cue says.
+    public init(size: CGFloat = 16, stacked: Bool = false, cue: GhostCue? = nil) {
         self.size = size
         self.stacked = stacked
+        self.cue = cue
     }
 
     public var body: some View {
@@ -94,9 +97,14 @@ public struct Wordmark: View {
             ? AnyLayout(VStackLayout(spacing: size * (sheet.gap - Lettering.capitals)))
             : AnyLayout(HStackLayout(spacing: size * sheet.gap))
         layout {
-            GhostLogo(width: width)
-                .fill(Color(palette.ghost))
-                .frame(width: width, height: width / GhostLogo.aspectRatio)
+            Group {
+                if let cue {
+                    LivingGhost(cue: cue)
+                } else {
+                    GhostLogo(width: width).fill(Color(palette.ghost))
+                }
+            }
+            .frame(width: width, height: width / GhostLogo.aspectRatio)
             Lettering()
                 .fill(Color(palette.fg1))
                 .frame(width: size * GhostLogoPaths.wordmarkWidth / Lettering.em, height: size)

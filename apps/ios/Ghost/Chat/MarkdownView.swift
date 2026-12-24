@@ -184,7 +184,7 @@ private struct TableBlock: View {
             }
             .padding(12)
         }
-        .background(style.card, in: .rect(cornerRadius: 10))
+        .card(radius: 10)
     }
 
     private func alignment(_ index: Int) -> HorizontalAlignment {

@@ -26,9 +26,9 @@ struct ScannerView: View {
             } else {
                 Color.black.ignoresSafeArea()
                 VStack(spacing: 14) {
-                    Image(systemName: "camera.metering.unknown")
-                        .font(.largeTitle.weight(.light))
-                        .foregroundStyle(.white.opacity(0.7))
+                    LivingGhost(calm: true)
+                        .frame(width: 72, height: 72 / GhostLogo.aspectRatio)
+                        .padding(.bottom, 6)
                     Text("The camera is not available")
                         .ghostFont(.heading)
                         .foregroundStyle(.white)

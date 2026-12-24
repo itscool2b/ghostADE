@@ -27,7 +27,7 @@ struct TaskStrip: View {
                                 } else {
                                     Image(systemName: status == .completed ? "checkmark" : status == .failed ? "xmark" : "stop.fill")
                                         .font(.caption2.weight(.bold))
-                                        .foregroundStyle(status == .failed ? style.red : .secondary)
+                                        .foregroundStyle(status == .failed ? style.redLine : .secondary)
                                 }
                                 Text(item.task.title)
                                     .ghostFont(.ui(13, weight: .medium))
