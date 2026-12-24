@@ -317,7 +317,11 @@ Before a change that people can see is merged:
    starts one that shows them.
    A dialog keeps its top for as long as it is open (`chat/dialogPlace.ts`), so whatever comes in
    it comes under what was there, and its foot glides to another height by itself. One that changes
-   a lot takes `.g-dialog-stepped`, which opens it near the window's top, where it has the room.
+   a lot takes `.g-dialog-stepped`, which opens it near the window's top, where it has the room. A
+   page over the window (`OverlayPanel`) goes from tab to tab the same way, and a menu or a list that
+   is open meanwhile goes along with its button (`lib/along.ts`).
+   What still shows the last choice while the next one is read takes no press: `inert` on it changes
+   nothing to look at, and nobody saves one project's words into another's file.
    That something is coming is said only once it is long enough to wonder about: `.g-slow` where
    the words have their room in any case, `useLasting` where they would bring it. A line that comes
    or goes while a program starts lies on its terminal, not above it: above it the terminal changes
