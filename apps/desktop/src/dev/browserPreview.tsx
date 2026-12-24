@@ -105,21 +105,6 @@ const RUNNING: GhostEvent[] = [
   ev.message("working.a", "Reading the page's styles first."),
 ];
 
-/**
- * `&turn=1`: the chat has one finished turn beside the page, as the website's picture of the
- * browser shows it (apps/web/scripts/product-images.mjs).
- */
-const TURN: GhostEvent[] = [
-  ev.turnStarted("pricing"),
-  ev.user("pricing.u", "Open the pricing page and check it at this width."),
-  ev.message(
-    "pricing.a",
-    "The pricing page is open beside the chat, and its three plans line up at this width. Point at anything that should change and I will take it from there.",
-  ),
-  ev.messageDone("pricing.a"),
-  ev.turnEnded("pricing", "end_turn", { durationMs: 9_400 }),
-];
-
 /** The page every address shows: a small product site with a hero, cards and a sign-in form. */
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Acme · Pricing</title><style>
   * { box-sizing: border-box; }
@@ -661,7 +646,7 @@ function Preview() {
     const browser = shared;
     window.browserFixture = browser.controls;
     const running = new URLSearchParams(location.search).has("running");
-    const turn = running ? RUNNING : new URLSearchParams(location.search).has("turn") ? TURN : [];
+    const turn = running ? RUNNING : [];
     const status = running ? "running" : "ready";
     const chat = chatSummary(CHAT, {
       status,

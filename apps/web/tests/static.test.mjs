@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import {
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { BASE_THEME_NAME, THEME_IDS, THEMES } from "../../../packages/ui/src/graphite/themes.ts";
 import { counted } from "../app/counted.ts";
+import { CHAPTERS } from "../app/home/film-story.ts";
 import { advance, leap, newRun } from "../app/home/rooftop-game.ts";
 import { COINS, LENGTH, SHOWN } from "../app/home/rooftop-run.ts";
 
@@ -78,6 +79,9 @@ test("every built file is one the website Worker accepts", async () => {
     .map((entry) => relative(folder, join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
     .filter((path) => path !== "_headers" && path !== "__spa-fallback.html");
   assert.ok(files.length > 20 && files.length <= 1024, `${files.length} files`);
+  const bytes = await Promise.all(files.map(async (path) => (await stat(join(folder, path))).size));
+  const total = bytes.reduce((sum, size) => sum + size, 0);
+  assert.ok(total <= 16 * 1024 * 1024, `${total} bytes`);
   for (const path of files) {
     assert.ok(
       path.split("/").every((part) => part !== "" && !/^[._]/.test(part)),
@@ -190,6 +194,7 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
   if (release?.version === "0.29.2")
     assert.match(home, /href="\/changelog#change-304">Model list updates<\/a>/);
   // The opening is type and the app drawn in the page itself. Every picture waits until it is near.
+  // The film (home/Film.tsx) is the picture each of its chapters ends on until a script plays it.
   assert.doesNotMatch(home, /<canvas|<video|<iframe/);
   const pictures = [...home.matchAll(/<img ([^>]*)>/g)].map((match) => match[1]);
   const named = pictures.map((picture) => /src="([^"]+)"/.exec(picture)?.[1]);
@@ -219,16 +224,15 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
     ...agents.flatMap((agent) =>
       ["changes", "terminal", "chat"].map((view) => `/product/agents/${agent}-${view}.webp`),
     ),
-    ...views.map((view) => `/product/${view}.webp`),
+    ...views.map((view) => `/product/film/still-${view}-2.webp`),
     "/art/rooftop.png",
   ]);
   for (const [i, picture] of pictures.entries()) {
     assert.match(picture, /width="\d+" height="\d+"/, named[i]);
     assert.match(picture, /loading="lazy"/, named[i]);
-    // The front one of an agent's three and each of the window's eight say what they show. The
-    // two behind it and the game's still repeat what is beside them.
-    const says =
-      /-chat\.webp$/.test(named[i]) || views.some((view) => named[i].endsWith(`/${view}.webp`));
+    // The front one of an agent's three and each of the film's eight say what they show. The two
+    // behind it and the game's still repeat what is beside them.
+    const says = /-chat\.webp$|\/film\/still-/.test(named[i]);
     assert.match(picture, says ? /alt="[^"]{30,}"/ : /alt=""/, named[i]);
   }
   /** What a piece of the page says, without its markup. */
@@ -249,7 +253,11 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
   // Whoever can take the chat's next turn.
   assert.deepEqual(radios("next"), ["claude-code", "codex", "cursor", "opencode", "pi"]);
   assert.deepEqual(radios("agent"), agents);
-  assert.deepEqual(radios("workspace"), ["all", ...views]);
+  assert.deepEqual(radios("workspace"), views);
+  assert.deepEqual(
+    CHAPTERS.map(({ name }) => name),
+    views,
+  );
   assert.deepEqual(radios("theme"), [...THEME_IDS], "the wall has the desktop's themes, in order");
   assert.deepEqual(
     [...home.matchAll(/<label class="theme"[^>]*>([\s\S]*?)<\/label>/g)].map(([, tile]) =>
@@ -406,41 +414,54 @@ test("each release on the home page carries the day CHANGELOG.md files it under"
     assert.equal(/<time dateTime="([\d-]+)"/i.exec(release)?.[1], filed.get(pull), `#${pull}`);
   }
 });
-test("every picture of the app is in the build at the size the page gives it", async () => {
-  const sizes = JSON.parse(
-    await readFile(new URL("../app/product-images.json", import.meta.url), "utf8"),
+test("every picture of the app is in the build, dot for dot as the app draws it", async () => {
+  // Owner, 23 December 2026: every picture of the app is of the highest quality. So each is as many
+  // whole pixels to a point of the window as it says, and is stored without losing any (webpSize).
+  const reel = JSON.parse(await readFile(new URL("../app/film.json", import.meta.url), "utf8"));
+  const home = await pageHtml("");
+  const pictures = [...home.matchAll(/<img ([^>]*src="\/product\/[^>]*)>/g)].map(
+    (match) => match[1],
   );
+  const wanted = new Map();
+  for (const picture of pictures.filter((each) => each.includes("/agents/"))) {
+    assert.match(picture, / width="900" height="640"/);
+    wanted.set(/\/product\/([^"]+)"/.exec(picture)[1], { width: 1800, height: 1280 });
+  }
+  assert.equal(wanted.size, 30, "three of each agent");
+  assert.deepEqual(reel.densities, [2, 3]);
+  for (const density of reel.densities)
+    for (const [part, { box }] of Object.entries(reel.parts))
+      wanted.set(`film/${part}-${density}.webp`, {
+        width: box[2] * density,
+        height: box[3] * density,
+      });
+  // Nothing is there that nothing shows.
   const folder = new URL("product/", root);
-  const files = (await readdir(folder, { recursive: true }))
-    .filter((file) => file.endsWith(".webp"))
-    .map((file) => file.replaceAll("\\", "/").slice(0, -".webp".length));
-  // Every size is of a picture that is there, and no picture is there without its size: the
-  // agents' thirty are all of one.
-  const named = (file) => (file.startsWith("agents/") ? "agents" : file);
-  assert.deepEqual([...new Set(files.map(named))].sort(), Object.keys(sizes).sort());
-  assert.equal(files.filter((file) => file.startsWith("agents/")).length, 30);
-  for (const file of files)
-    assert.deepEqual(
-      webpSize(await readFile(new URL(`${file}.webp`, folder))),
-      sizes[named(file)],
-      file,
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      relative(fileURLToPath(folder), join(entry.parentPath, entry.name)).replaceAll("\\", "/"),
     );
-  const home = await readFile(new URL("index.html", root), "utf8");
-  const shown = [
-    ...home.matchAll(/<img src="\/product\/([a-z/-]+)\.webp" width="(\d+)" height="(\d+)"/g),
-  ];
-  assert.equal(shown.length, files.length, "each picture of the app is on the page once");
-  for (const [, file, width, height] of shown)
-    assert.deepEqual({ width: Number(width), height: Number(height) }, sizes[named(file)], file);
-  // The painted skies, in both sizes, at the size the page gives them.
-  for (const [, file, width, height] of home.matchAll(
-    /(?:src|srcSet)="\/(art\/[a-z-]+\.webp)" width="(\d+)" height="(\d+)"/g,
-  ))
-    assert.deepEqual(
-      webpSize(await readFile(new URL(file, root))),
-      { width: Number(width), height: Number(height) },
-      file,
-    );
+  assert.deepEqual(files.sort(), [...wanted.keys()].sort());
+  for (const [file, size] of wanted)
+    assert.deepEqual(webpSize(await readFile(new URL(file, folder))), size, file);
+  // The film tells its story with every one of its parts, and each chapter ends on its still.
+  const told = CHAPTERS.flatMap(({ name, base, moments }) => [
+    `still-${name}`,
+    ...base,
+    ...moments.flatMap(({ show = [] }) => show.map((part) => [part].flat()[0])),
+  ]);
+  assert.deepEqual([...new Set(told)].sort(), Object.keys(reel.parts).sort());
+  // A still is offered at both, for the browser to take what its screen can show.
+  for (const { name } of CHAPTERS) {
+    const still = pictures.find((picture) => picture.includes(`/film/still-${name}-`));
+    assert.match(still, / width="1440" height="900"/, name);
+    for (const density of reel.densities)
+      assert.ok(
+        still.includes(`/product/film/still-${name}-${density}.webp ${reel.width * density}w`),
+        `${name} at ${density}`,
+      );
+  }
 });
 test("the changelog page lists every pull request in CHANGELOG.md, newest first", async () => {
   const source = await readFile(new URL("../../../CHANGELOG.md", import.meta.url), "utf8");
@@ -688,9 +709,11 @@ test("a page that is not there says so, on the site's own page", async () => {
 });
 
 test("link previews show the app, and each page gives its own title, line and address", async () => {
-  // The card: the opening in miniature, a 1200x630 JPEG (scripts/product-images.mjs).
+  // The card: the opening in miniature, 1200x630 points at two pixels to each, as a JPEG
+  // (scripts/product-images.mjs).
   const card = await readFile(new URL("og.jpg", root));
-  assert.deepEqual(jpegSize(card), { width: 1200, height: 630 });
+  assert.deepEqual(jpegSize(card), { width: 2400, height: 1260 });
+  assert.ok(card.length < 600_000, `${card.length} bytes`);
   for (const path of indexable) {
     const head = await pageHead(path);
     const address = `${site}/${path}`;
@@ -710,8 +733,8 @@ test("link previews show the app, and each page gives its own title, line and ad
     assert.equal(meta("og:site_name"), "Ghost ADE");
     assert.equal(meta("og:type"), "website");
     assert.equal(meta("og:locale"), "en_US");
-    assert.equal(meta("og:image:width"), "1200");
-    assert.equal(meta("og:image:height"), "630");
+    assert.equal(meta("og:image:width"), "2400");
+    assert.equal(meta("og:image:height"), "1260");
     assert.equal(meta("twitter:card"), "summary_large_image");
     assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
     for (const prefix of ["og", "twitter"]) {
@@ -828,19 +851,12 @@ test("the sitemap lists only indexable pages served everywhere", async () => {
   }
 });
 
-/** A WebP's width and height, from its header (VP8, VP8L or VP8X). */
+/** A lossless WebP's width and height, from its header. A picture that lost anything is refused. */
 function webpSize(bytes) {
   assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-  assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
-  const kind = bytes.toString("ascii", 12, 16);
-  if (kind === "VP8X")
-    return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
-  if (kind === "VP8L") {
-    const bits = bytes.readUInt32LE(21);
-    return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
-  }
-  assert.equal(kind, "VP8 ");
-  return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+  assert.equal(bytes.toString("ascii", 8, 16), "WEBPVP8L");
+  const bits = bytes.readUInt32LE(21);
+  return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
 }
 
 /** A JPEG's width and height, from its first frame header. */

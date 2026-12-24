@@ -25,7 +25,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/hero-dark.webp">
-    <img src=".github/assets/readme/hero-light.webp" alt="A Ghost chat: the agent's reasoning, its tool calls and its answer, with the project's chats on the left" width="100%">
+    <img src=".github/assets/readme/hero-light.webp" alt="A Ghost window: every project's chats on the left, a finished chat with Claude Code, and the page it built open beside it" width="100%">
   </picture>
 </p>
 

@@ -1,7 +1,6 @@
 import type { AgentBrandId } from "@ghost/ui";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { useInView, usePageVisible, useReducedMotion } from "../motion";
-import pictures from "../product-images.json";
 import { AGENT_OPTIONS, AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
 import { Perch, watch } from "./Thread";
@@ -21,8 +20,12 @@ const ORDER: readonly AgentBrandId[] = [
 ];
 const NAMES = ORDER.flatMap((id) => AGENT_OPTIONS.filter((option) => option.id === id));
 
-/** Three photographs of the app in each agent's theme (scripts/product-images.mjs), back to front. */
+/**
+ * Three photographs of the app in each agent's theme (scripts/product-images.mjs), back to front.
+ * They are taken at two pixels to a point of a window this large and shown smaller than that.
+ */
 const VIEWS = ["changes", "terminal", "chat"] as const;
+const WINDOW = { width: 900, height: 640 };
 const pictureOf = (agent: AgentBrandId, view: string) => `/product/agents/${agent}-${view}.webp`;
 
 /** What is true of each: how it signs in, and that the app wears its colours. */
@@ -117,9 +120,11 @@ export function Agents() {
       for (const { id } of NAMES)
         for (const view of VIEWS) {
           if (gone) return;
-          const image = new Image();
-          image.src = pictureOf(id, view);
-          await image.decode().catch(() => undefined);
+          await new Promise((done) => {
+            const image = new Image();
+            image.onload = image.onerror = done;
+            image.src = pictureOf(id, view);
+          });
         }
     })();
     return () => {
@@ -180,8 +185,7 @@ export function Agents() {
                       <figure className="shot" key={view} style={{ "--i": place } as CSSProperties}>
                         <img
                           src={pictureOf(id, view)}
-                          width={pictures.agents.width}
-                          height={pictures.agents.height}
+                          {...WINDOW}
                           alt={
                             view === "chat"
                               ? id === "generic"

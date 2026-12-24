@@ -33,7 +33,7 @@ Software Factory is an experiment you turn on, and you decide when the job is re
 
 The [capture script](../../apps/web/scripts/product-images.mjs) uses the real desktop
 components and remote browser client with public fixture data. It saves seventeen WebPs,
-including four narrow details, and a 1200 by 630 link preview. The [image register](../../apps/web/app/product-images.json)
+including four narrow details, and a 1200 by 630 link preview. The image register (`apps/web/app/product-images.json`)
 has the measured pixel sizes. Reproduce the captures with the [web instructions](../../apps/web/README.md).
 No private session, native app window or real customer account appears in them.
 

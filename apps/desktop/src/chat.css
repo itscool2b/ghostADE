@@ -2324,9 +2324,20 @@ ul.chat-user-memory-changed {
   color: inherit;
 }
 
-/* Decline sits apart from the ways forward. */
+/* Decline sits apart from the ways forward, at the end of the line that explains them. */
+.chat-plan-rest {
+  display: flex;
+  align-items: baseline;
+  gap: var(--g-space-12);
+}
+
+.chat-plan-rest > .chat-plan-hint {
+  flex: 1;
+  min-width: 0;
+}
+
 .chat-plan-decline {
-  margin-left: auto;
+  flex: none;
   color: var(--g-fg-2);
 }
 

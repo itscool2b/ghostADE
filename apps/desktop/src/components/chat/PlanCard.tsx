@@ -564,6 +564,17 @@ export function PlanCard({
                     Request changes
                   </button>
                 ) : null}
+              </div>
+              <div className="chat-plan-rest">
+                <details className="g-fold chat-plan-hint">
+                  <summary>How approval works</summary>
+                  <div className="g-fold-body">
+                    {build
+                      ? `Accept and build hands the plan to ${build.label}, this chat's Build with. Accept plan lets ${agentName} implement it.`
+                      : `Accepting lets ${agentName} start implementing.`}
+                    {canChange ? " Edit changes the plan's own words before you answer." : ""}
+                  </div>
+                </details>
                 <button
                   type="button"
                   className="g-button g-button-ghost chat-plan-decline"
@@ -576,15 +587,6 @@ export function PlanCard({
                   Decline
                 </button>
               </div>
-              <details className="g-fold chat-plan-hint">
-                <summary>How approval works</summary>
-                <div className="g-fold-body">
-                  {build
-                    ? `Accept and build hands the plan to ${build.label}, this chat's Build with. Accept plan lets ${agentName} implement it.`
-                    : `Accepting lets ${agentName} start implementing.`}
-                  {canChange ? " Edit changes the plan's own words before you answer." : ""}
-                </div>
-              </details>
             </>
           )}
         </footer>

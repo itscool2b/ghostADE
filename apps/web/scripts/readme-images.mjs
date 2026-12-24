@@ -1,140 +1,125 @@
 /**
- * Regenerates the repository README's pictures (.github/assets/readme) from the desktop app
- * itself, as product-images.mjs does for the website: its chat preview (development fixtures
- * only, no agent or prompt), in light and in dark, at 2x, encoded through Chromium's canvas into
- * WebP. GitHub shows the one that matches the reader's appearance (<picture> in README.md).
+ * Takes the repository README's pictures again (.github/assets/readme) from the app itself, as
+ * product-images.mjs does for the website (studio.mjs), in Ghost's own theme, light and dark. GitHub
+ * shows the one that matches the reader's appearance (<picture> in README.md).
  *
- * - hero: a chat at work, its window's corners rounded on a transparent ground with a hairline.
+ * - hero: the window at work: its chats, one of them, and the page that chat is about.
  * - menu: the model menu with Plan and build open.
  * - plan: a plan waiting for review, offering Accept and build with.
  * - ghost.svg: the logo, in its own blue on either page.
  * - docs/design/brand/github-avatar.png: the ghost on its dark tile, for the owner to upload as
  *   the account's picture. GitHub cuts it to a circle or a rounded square itself.
  *
- * The preview's fixture project is called "auracode", the app's first name; the pictures show it
- * as "ghost", the repository's name.
- *
- * Usage: node apps/web/scripts/readme-images.mjs [--server http://127.0.0.1:1427]
+ * Usage: node apps/web/scripts/readme-images.mjs [--server http://127.0.0.1:1427] [--out folder]
  * Without --server it starts the desktop's Vite on 127.0.0.1:1427 (strictPort) and stops it after.
+ * --out writes everything into another folder instead, to look at.
  */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { chromium } from "playwright";
 import {
   LOGO_COLOR,
   LOGO_PATH,
   LOGO_VIEWBOX,
   logoSvg,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
+import { keep, launch, open, preview, rename, rest, root, sitting } from "./studio.mjs";
 
-const { values } = parseArgs({ options: { server: { type: "string" } } });
-const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const root = resolve(web, "../..");
-const desktop = resolve(root, "apps/desktop");
-const out = resolve(root, ".github/assets/readme");
-const url = values.server ?? "http://127.0.0.1:1427";
+const { values } = parseArgs({ options: { server: { type: "string" }, out: { type: "string" } } });
+const out = resolve(values.out ?? resolve(root, ".github/assets/readme"));
+const brand = values.out ? out : resolve(root, "docs/design/brand");
+await mkdir(out, { recursive: true });
 
-let server = null;
-let output = "";
-if (!values.server) {
-  const require = createRequire(resolve(desktop, "package.json"));
-  const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-  server = spawn(
-    process.execPath,
-    [vite, "--host", "127.0.0.1", "--port", "1427", "--strictPort"],
-    {
-      cwd: desktop,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      output = (output + data).slice(-8192);
-    });
+const { url, stop } = await preview(values.server);
+const browser = await launch();
+try {
+  await Promise.all([
+    ...["light", "dark"].flatMap((appearance) => [
+      hero(appearance),
+      menu(appearance),
+      plan(appearance),
+    ]),
+    mark(),
+    avatar(),
+  ]);
+} finally {
+  await browser.close();
+  stop();
 }
 
-await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ headless: true });
-try {
-  for (let attempt = 0; ; attempt++) {
-    if (server && server.exitCode !== null) throw new Error(output);
-    if (attempt > 150) throw new Error(`The desktop preview did not start at ${url}.\n${output}`);
-    const ok = await fetch(`${url}/?preview=settled`).then(
-      (response) => response.ok && (!server || /ready in/i.test(output)),
-      () => false,
-    );
-    if (ok) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  const pictures = async (theme) => {
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 900 },
-      deviceScaleFactor: 2,
-      reducedMotion: "reduce",
-      colorScheme: theme,
-    });
-    const page = await context.newPage();
+async function write(name, photograph, options) {
+  console.log(`${name}: ${await keep(resolve(out, name), photograph, options)} bytes`);
+}
 
-    // The hero: a chat whose earlier turn is opened to its reasoning, its calls and its answer.
-    await open(page, `preview=thinking&theme=${theme}&palette=aura&agents=lineup&roles=1`);
-    await page.getByTestId("worked-for").first().click();
-    await page.waitForTimeout(400);
-    // The turn's reasoning opens too, where the fold shows it as a row of its own.
-    const thought = page.locator('details:not([open]) > [data-testid="thought-toggle"]').first();
-    if (await thought.count()) {
-      await thought.click();
-      await page.waitForTimeout(400);
-    }
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.scrollTop = 0;
-    });
-    await page.waitForTimeout(300);
-    await rename(page);
-    await rest(page);
-    const hero = await page.screenshot();
-    await encode(context, hero, `hero-${theme}.webp`, 2400, { radius: 24, rim: theme });
+/**
+ * The film's day (film.mjs), its page open beside the chat. GitHub shows it some 840 px wide, so
+ * the window is as narrow as it can be with every name whole: for that the chat takes a little
+ * of the page's room.
+ */
+async function hero(appearance) {
+  const page = await sitting(browser, { width: 1280, height: 800 }, appearance);
+  await open(page, `${url}/?preview=film&theme=${appearance}&palette=aura`);
+  await page.getByTestId("chat-browser").click();
+  await page.locator("iframe[data-fixture-page]").waitFor();
+  const divider = await page.locator("hr.browser-resizer").boundingBox();
+  const [x, y] = [divider.x + divider.width / 2, 400];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 70, y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  await rest(page);
+  await write(`hero-${appearance}.webp`, await page.screenshot(), { radius: 14, appearance });
+  await page.context().close();
+}
 
-    // The model menu, with Plan and build open.
-    await open(page, `preview=settled&theme=${theme}&palette=aura&agents=lineup&roles=1`);
-    await page.locator(".chat-model-popover > summary").first().click();
-    await page.locator(".chat-picker-roles > summary").click();
-    const panel = page.locator(".chat-model-popover > .chat-popover-panel").first();
-    await panel.evaluate((node) => {
-      node.scrollTop = node.scrollHeight;
-    });
-    await page.waitForTimeout(300);
-    await encode(context, await panel.screenshot(), `menu-${theme}.webp`, 920, {
-      radius: 28,
-      rim: theme,
-    });
+async function menu(appearance) {
+  const page = await sitting(browser, { width: 1440, height: 900 }, appearance);
+  await open(
+    page,
+    `${url}/?preview=settled&theme=${appearance}&palette=aura&agents=lineup&roles=1`,
+  );
+  await page.locator(".chat-model-popover > summary").first().click();
+  await page.locator(".chat-picker-roles > summary").click();
+  const panel = page.locator(".chat-model-popover > .chat-popover-panel").first();
+  await panel.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await rest(page);
+  await write(`menu-${appearance}.webp`, await panel.screenshot(), {
+    radius: await rounded(panel),
+    appearance,
+  });
+  await page.context().close();
+}
 
-    // A plan waiting for review, offering the chat's Build with: a taller window, so the docked
-    // card fits whole.
-    await page.setViewportSize({ width: 1440, height: 1300 });
-    await open(page, `preview=plan&theme=${theme}&palette=aura&roles=1`);
-    const plan = page.locator('[data-kind="plan-approval"]').first();
-    await plan.waitFor();
-    await rename(page);
-    await encode(context, await plan.screenshot(), `plan-${theme}.webp`, 1400, {
-      radius: 32,
-      rim: theme,
-    });
-    await context.close();
-  };
-  await Promise.all([pictures("light"), pictures("dark")]);
+/** The docked card, in a window tall enough to hold it whole. */
+async function plan(appearance) {
+  const page = await sitting(browser, { width: 1440, height: 1300 }, appearance);
+  await open(page, `${url}/?preview=plan&theme=${appearance}&palette=aura&roles=1`);
+  const card = page.locator(".chat-permission-dock", {
+    has: page.locator('[data-kind="plan-approval"]'),
+  });
+  await card.waitFor();
+  await rename(page);
+  await rest(page);
+  await write(`plan-${appearance}.webp`, await card.screenshot(), {
+    radius: await rounded(card),
+    appearance,
+  });
+  await page.context().close();
+}
+
+/** An element's own corners, in points. */
+function rounded(element) {
+  return element.evaluate((node) => Number.parseFloat(getComputedStyle(node).borderTopLeftRadius));
+}
+
+async function mark() {
   const [width, height] = LOGO_VIEWBOX;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>Ghost ADE</title><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>\n`;
   await writeFile(resolve(out, "ghost.svg"), svg);
   console.log(`ghost.svg: ${svg.length} bytes`);
-  await avatar();
-} finally {
-  await browser.close();
-  server?.kill();
 }
 
 /** The ghost on the sheet's dark tile, a whole square with room for a circle to be cut from it. */
@@ -145,73 +130,7 @@ async function avatar() {
     `<style>body { margin: 0; } svg { display: block; }</style>${logoSvg({ size, padding: 0.17, radius: 0 })}`,
   );
   const png = await page.screenshot();
-  await writeFile(resolve(root, "docs/design/brand/github-avatar.png"), png);
+  await writeFile(resolve(brand, "github-avatar.png"), png);
   console.log(`github-avatar.png: ${png.length} bytes`);
   await page.close();
-}
-
-/** Opens a preview and waits until it has joined and its fonts are in. */
-async function open(page, query) {
-  await page.goto(`${url}/?${query}`);
-  // A plan waiting for review docks in the composer's place, so the box is only attached.
-  await page.getByTestId("composer-input").waitFor({ state: "attached" });
-  await page.evaluate(() => document.fonts.ready);
-  // Nothing under the hand: no hover fill, no tooltip.
-  await page.mouse.move(1439, 899);
-  await page.waitForTimeout(1200);
-}
-
-/** Nothing under the hand or focused: no hover fill, no focus ring, no tooltip. */
-async function rest(page) {
-  await page.mouse.move(1439, 899);
-  await page.evaluate(() =>
-    document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null,
-  );
-  await page.waitForTimeout(400);
-}
-
-/** The fixture project's old name, as the app is called now. */
-async function rename(page) {
-  await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode())
-      if (node.nodeValue?.includes("auracode"))
-        node.nodeValue = node.nodeValue.replaceAll("auracode", "ghost");
-  });
-}
-
-/**
- * Writes `capture` (a PNG) as WebP `width` px wide, its corners rounded (`radius`, in output px)
- * on a transparent ground and edged with the appearance's hairline.
- */
-async function encode(context, capture, name, width, { radius, rim }) {
-  const encoder = await context.newPage();
-  const dataUrl = await encoder.evaluate(
-    async ({ source, width, radius, rim }) => {
-      const image = new Image();
-      image.src = source;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = Math.round((width * image.height) / image.width);
-      const context = canvas.getContext("2d");
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "high";
-      context.beginPath();
-      context.roundRect(0.5, 0.5, canvas.width - 1, canvas.height - 1, radius);
-      context.save();
-      context.clip();
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      context.restore();
-      context.lineWidth = 2;
-      context.strokeStyle = rim === "dark" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)";
-      context.stroke();
-      return canvas.toDataURL("image/webp", 0.92);
-    },
-    { source: `data:image/png;base64,${capture.toString("base64")}`, width, radius, rim },
-  );
-  const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
-  await writeFile(resolve(out, name), bytes);
-  console.log(`${name}: ${bytes.length} bytes`);
-  await encoder.close();
 }

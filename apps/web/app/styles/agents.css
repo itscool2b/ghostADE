@@ -9,9 +9,12 @@
   padding-top: clamp(var(--sp-20), 8vw, var(--sp-32));
 }
 .agents-in {
-  --foot: clamp(360px, 35vw, 480px);
+  /* The view of the app in front, and the part's foot: that view, with the corners of the two that
+     lean out behind it. */
+  --shot: min(47vw, 640px);
+  --foot: calc(var(--shot) * 0.7112 + var(--sp-12));
   position: relative;
-  padding-bottom: calc(var(--foot) - var(--sp-6));
+  padding-bottom: calc(var(--foot) + var(--sp-6));
 }
 .roll {
   /* The mark's own width and the space after it. */
@@ -87,7 +90,7 @@ html.js .name[data-pushed] .name-tag {
   position: absolute;
   inset: auto 0 0;
   display: none;
-  grid-template-columns: minmax(0, 1fr) 66%;
+  grid-template-columns: minmax(0, 1fr) 68%;
   align-items: end;
   gap: var(--sp-8);
   height: var(--foot);
@@ -115,19 +118,24 @@ html.js .name[data-pushed] .name-tag {
   width: 88px;
 }
 .fan {
+  /* How far each card behind stands out from the one before it, and how much it leans. */
+  --out: -9%;
+  --up: -4%;
+  --tilt: -5deg;
   position: relative;
   height: 100%;
 }
-/* A hand of three cards, opened from its lower corner. */
+/* A hand of three cards: the one in front stands straight, the others lean out behind it. */
 .fan .shot {
+  --lean: calc(2 - var(--i));
   position: absolute;
+  right: 0;
   bottom: 0;
-  left: 0;
-  width: 59%;
+  width: var(--shot);
   border-radius: var(--r-md);
-  transform-origin: 50% 130%;
-  transform: translate(calc(var(--i) * 34%), calc(var(--i) * -5% - 4%))
-    rotate(calc((var(--i) - 1) * 6deg));
+  transform-origin: 100% 100%;
+  transform: translate(calc(var(--lean) * var(--out)), calc(var(--lean) * var(--up)))
+    rotate(calc(var(--lean) * var(--tilt)));
   box-shadow: var(--m-float);
 }
 .fan .shot img {
@@ -191,14 +199,14 @@ html.js .name[data-pushed] .name-tag {
 @keyframes fan-in {
   from {
     opacity: 0;
-    transform: translate(calc(var(--i) * 34% + 22%), 58%)
-      rotate(calc((var(--i) - 1) * 6deg + 22deg));
+    transform: translate(10%, 44%) rotate(9deg);
   }
 }
 @keyframes fan-out {
   to {
     opacity: 0;
-    transform: translate(calc(var(--i) * 34% - 8%), 22%) rotate(calc((var(--i) - 1) * 6deg - 8deg));
+    transform: translate(calc(var(--lean) * var(--out) - 6%), 16%)
+      rotate(calc(var(--lean) * var(--tilt) - 5deg));
   }
 }
 @keyframes note-in {
@@ -213,9 +221,17 @@ html.js .name[data-pushed] .name-tag {
   }
 }
 
+/* The words stand narrower here, and higher for it. */
+@media (max-width: 1023px) {
+  .agents-perch {
+    bottom: 204px;
+  }
+}
 @media (max-width: 767px) {
   .agents-in {
-    --foot: calc(58vw + 128px);
+    --shot: 77vw;
+    /* The view, the words under it, and the space between them. */
+    --foot: calc(var(--shot) * 0.7112 + var(--sp-36));
     padding-bottom: calc(var(--foot) + var(--sp-16));
   }
   .roll {
@@ -227,12 +243,9 @@ html.js .name[data-pushed] .name-tag {
     gap: var(--sp-8);
   }
   .fan {
+    --out: -7%;
+    --tilt: -3.5deg;
     order: -1;
-  }
-  .fan .shot {
-    width: 72%;
-    transform: translate(calc(var(--i) * 19%), calc(var(--i) * -5% - 4%))
-      rotate(calc((var(--i) - 1) * 5deg));
   }
   .name-more p {
     max-width: none;

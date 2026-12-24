@@ -63,8 +63,8 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="en_US" />
         <meta property="og:image" content={PREVIEW_IMAGE} />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
+        <meta property="og:image:width" content="2400" />
+        <meta property="og:image:height" content="1260" />
         <meta property="og:image:alt" content={PREVIEW_ALT} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:image" content={PREVIEW_IMAGE} />
