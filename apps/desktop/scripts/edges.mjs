@@ -3,22 +3,28 @@ import assert from "node:assert/strict";
 /**
  * Every row and column of a terminal stands in the room its well has inside its padding and its
  * border. xterm counts both as room when it is opened in the well itself: the last column and the
- * last row were cut, and the program behind them was told that they are there.
+ * last row were cut, and the program behind them was told that they are there. How much is cut goes
+ * by the window's size, so the box it is opened in is asked as well.
  */
 export async function insideWell(page, well, what) {
-  const spare = await page.locator(well).evaluate((node) => {
-    const own = getComputedStyle(node);
+  const { counted, right, bottom } = await page.locator(well).evaluate((node) => {
+    const taken = (box, side) => {
+      const style = getComputedStyle(box);
+      const [padding, border] = [style[`padding${side}`], style[`border${side}Width`]];
+      return Number.parseFloat(padding) + Number.parseFloat(border);
+    };
+    const box = node.querySelector(".xterm").parentElement;
     const at = node.getBoundingClientRect();
     const screen = node.querySelector(".xterm-screen").getBoundingClientRect();
-    const taken = (side) =>
-      Number.parseFloat(own[`padding${side}`]) + Number.parseFloat(own[`border${side}Width`]);
     return {
-      right: at.right - taken("Right") - screen.right,
-      bottom: at.bottom - taken("Bottom") - screen.bottom,
+      counted: taken(box, "Right") + taken(box, "Bottom"),
+      right: at.right - taken(node, "Right") - screen.right,
+      bottom: at.bottom - taken(node, "Bottom") - screen.bottom,
     };
   });
-  for (const [side, room] of Object.entries(spare))
-    assert.ok(room > -0.5, `${what}: the terminal goes ${-room}px over its well's ${side}`);
+  assert.equal(counted, 0, `${what}: the terminal counts ${counted}px of its box's edge as room`);
+  assert.ok(right > -0.5, `${what}: the terminal goes ${-right}px over its well's right edge`);
+  assert.ok(bottom > -0.5, `${what}: the terminal goes ${-bottom}px over its well's foot`);
 }
 
 /**
