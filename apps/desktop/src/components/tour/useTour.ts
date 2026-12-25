@@ -22,15 +22,13 @@ import {
   type TourTopic,
   tourOffer,
 } from "../../lib/tour/stops";
+import { focusTyping } from "../../lib/typing";
 import type { PromptRehearsal } from "../chat/NewChat";
 import type { Tour, TourState } from "./Tour";
 import { PaneKeeper } from "./tries";
 
 /** How long the window is left alone before the tour is offered. */
 const OFFER_AFTER_MS = 700;
-/** Where typing goes in the open chat: its message box, or a terminal chat's terminal (ChatView.tsx). */
-const TYPING =
-  '[data-testid="composer-input"], [data-testid="terminal-chat"] .xterm-helper-textarea';
 
 /**
  * The keyboard is back on what held it before the tour (lib/focusReturn.ts). Where that went with a
@@ -39,8 +37,7 @@ const TYPING =
 function giveBack(): void {
   restoreFocusSoon();
   setTimeout(() => {
-    if (document.activeElement !== document.body) return;
-    document.querySelector<HTMLElement>(TYPING)?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) focusTyping();
   }, 50);
 }
 

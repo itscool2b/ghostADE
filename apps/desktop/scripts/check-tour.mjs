@@ -782,9 +782,13 @@ async function tries(browser, label) {
   await nothing("Enter in the first prompt");
 
   await asked("search", /Press/);
+  const { words } = await t.asks();
   await page.keyboard.press("ControlOrMeta+k");
   await page.locator("dialog.command-palette[open]").waitFor();
-  assert.equal((await t.asks()).done, false, what("search: opened is only half of it"));
+  const half = await t.asks();
+  assert.equal(half.done, false, what("search: opened is only half of it"));
+  // Search is a dialog and lies over the card: what it asks for was all said before.
+  assert.equal(half.words, words, what("search: nothing new is said behind it"));
   await page.keyboard.press("Escape");
   await t.did("search");
   await chooser.waitFor();
@@ -1425,7 +1429,7 @@ async function caps(browser, label) {
     await t.until("first-message");
     await names("first-message", ["Enter"]);
     await t.until("search");
-    await names("search", [command, "K"]);
+    await names("search", [command, "K", "Escape"]);
     // Its scene has the same two.
     const pictured = await t.card.locator(".scene-keys > .g-keycap").evaluateAll((all) =>
       all.map((cap) => {
@@ -1435,9 +1439,6 @@ async function caps(browser, label) {
     );
     assert.equal(pictured.length, 2, what("search: its scene has the two keys"));
     assert.equal(pictured[0], pictured[1], what("search: they stand side by side"));
-    await page.keyboard.press("ControlOrMeta+k");
-    await t.card.getByText("to close it").waitFor();
-    await names("search", ["Escape"]);
     await t.close();
   }
 }

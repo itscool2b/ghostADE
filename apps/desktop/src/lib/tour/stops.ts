@@ -104,7 +104,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Find a chat or command",
     body: "Search across conversations or type the name of an action. Press Ctrl+K to open Search, or Command+K on a Mac.",
-    try: { ask: "Press [mod] [K].", next: "Press [Esc] to close it." },
+    // Both halves at once: Search is a dialog and lies over this card.
+    try: { ask: "Press [mod] [K], then [Esc] to close it." },
   },
   {
     id: "chat-agent",
