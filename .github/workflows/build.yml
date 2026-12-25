@@ -27,23 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: macos-26-intel
             target: universal-apple-darwin
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             bundles: dmg
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
-            rust-targets: x86_64-pc-windows-msvc
-            bundles: nsis
-          - os: windows-2025
-            target: aarch64-pc-windows-msvc
-            rust-targets: aarch64-pc-windows-msvc
-            bundles: nsis
-          # Ubuntu 22.04: packages built against its glibc run on it and every newer distribution.
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            rust-targets: x86_64-unknown-linux-gnu
-            bundles: deb,rpm,appimage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -115,7 +102,7 @@ jobs:
           BUNDLE_FORMATS: ${{ matrix.bundles }}
           # The AppImage tools run from their own extraction instead of needing FUSE.
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: pnpm --filter @ghost/desktop bundle --target "$BUNDLE_TARGET" --bundles "$BUNDLE_FORMATS"
+        run: pnpm --filter @ghost/desktop bundle --app-version 0.30.0 --target "$BUNDLE_TARGET" --bundles "$BUNDLE_FORMATS"
       - name: Update the last release with this installer (Windows x64)
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
