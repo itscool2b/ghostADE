@@ -37,7 +37,7 @@ import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { navigationTarget } from "../../lib/nativeNavigation";
-import { useRequest } from "../../lib/once";
+import { isDone, markDone, useRequest } from "../../lib/once";
 import {
   agentEditText,
   agentEditToast,
@@ -571,21 +571,22 @@ export function ChatsScreen({
     setDraft(next);
   });
   // A notification's chat opens only once the lists confirm this profile has it (docs/native-shell.md).
-  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
-  useRequest(openChatRequest, ({ id }) => setPendingOpen(id));
+  // Until then it is not done: if the chats make way meanwhile, it waits on when they come back.
+  const [pendingOpen, setPendingOpen] = useState<{ readonly id: string }>();
+  useEffect(() => setPendingOpen(openChatRequest), [openChatRequest]);
   useEffect(() => {
-    if (pendingOpen === null) return;
+    if (!pendingOpen || isDone(pendingOpen)) return;
     // Only the database's own lists confirm it: the lists kept from the last launch are there to
     // be looked at, and count as not read yet.
     const read = organization.cached ? null : organization.data;
-    const target = navigationTarget(pendingOpen, {
+    const target = navigationTarget(pendingOpen.id, {
       chats: snapshot.chatsCached ? null : snapshot.chats,
       chatsFailed: snapshot.chatsError !== null,
       workspace: read,
       workspacePending: workspace !== undefined && read === null && organization.error === null,
     });
     if (target.kind === "wait") return;
-    setPendingOpen(null);
+    markDone(pendingOpen);
     if (target.kind === "open") openChat(target.chatId, () => setArchived(target.archived));
   }, [
     pendingOpen,

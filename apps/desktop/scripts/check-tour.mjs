@@ -1564,7 +1564,7 @@ async function again(browser, label) {
         assert.deepEqual(await there(), wanted, what(text));
       },
       diagnostics: async () => {
-        await page.keyboard.press("ControlOrMeta+k");
+        await page.getByRole("button", { name: "Search", exact: true }).click();
         const search = page.getByRole("combobox", { name: "Search and commands" });
         await search.fill("Open diagnostics");
         await page.keyboard.press("Enter");
@@ -1624,6 +1624,14 @@ async function again(browser, label) {
     await t.diagnostics();
     await notified("total");
     await t.comes({ chat: "total" }, "the next notification opens it");
+  });
+  await somebody("whose notification is ahead of the chats", { chats, late: true }, async (t) => {
+    await t.page.getByTestId("chat-list").waitFor();
+    await t.page.evaluate(() => window.notified("total"));
+    await t.diagnostics();
+    await t.back("nothing opens before the chats are read");
+    await t.page.evaluate(() => window.opened());
+    await t.comes({ chat: "total" }, "its chat opens as they are");
   });
   await somebody("who is new", { seen: [], completed: false }, async (t) => {
     await t.press("Get started");

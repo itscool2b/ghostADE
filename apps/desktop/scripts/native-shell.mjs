@@ -8,6 +8,7 @@
  * - `record`: what What's new has shown it, a version and the numbers of the changes.
  * - `completed`: setup is behind it.
  * - `chats`: their titles by id. They are in one project, and no agent runs in them.
+ * - `late`: the database is slow to open, and the chats are not read before `opened()`.
  *
  * In the page `tourSeen()` is what the profile has seen by now, `notified(id)` is a press on that
  * chat's notification, and `asked` counts what the app asked for, by name.
@@ -18,6 +19,7 @@ export function shell({
   record = { version: "0.29.2", changes: [] },
   completed = true,
   chats = {},
+  late = false,
 }) {
   localStorage.setItem("ghost.tour-walked.local", JSON.stringify(walked));
   // WebKit has no page to read a bare path against here, so the address is whole.
@@ -79,6 +81,10 @@ export function shell({
     needs_download: false,
     last_verified: "",
   };
+  const database = new Promise((opened) => {
+    window.opened = opened;
+    if (!late) opened();
+  });
   let pressed = null;
   window.tourSeen = () => saved.tour_seen;
   // A notification that is pressed brings its window to the front, which then asks for its chat.
@@ -111,17 +117,18 @@ export function shell({
     launch_cache: () => ({ chats: null, workspace: null }),
     agents_list: () => [demo],
     agents_refresh: () => [demo],
-    chats_list: () => listed,
-    workspace_snapshot: () => ({
-      projects: listed.length > 0 ? [project] : [],
-      chats: listed.map((chat) => ({
-        chat,
-        project_id: "shop",
-        folder_id: "folder",
-        pinned: false,
-        archived: false,
+    chats_list: () => database.then(() => listed),
+    workspace_snapshot: () =>
+      database.then(() => ({
+        projects: listed.length > 0 ? [project] : [],
+        chats: listed.map((chat) => ({
+          chat,
+          project_id: "shop",
+          folder_id: "folder",
+          pinned: false,
+          archived: false,
+        })),
       })),
-    }),
     shell_take_navigation: () => {
       const id = pressed;
       pressed = null;
