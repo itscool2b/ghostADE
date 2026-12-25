@@ -10,19 +10,22 @@ function toMiddle(from: number, to: number, start: number, end: number, room: nu
 const scrolls = (overflow: string): boolean => overflow === "auto" || overflow === "scroll";
 
 /**
- * Brings a match of Find to where it can be read: into the part of its code block that shows, and
- * into the transcript's view. Under the fold of a long prompt nothing could show it, so there the
- * prompt opens, as "Show all" opens it, and the answer is false: where the words are then is known
- * a frame later.
+ * The button that opens a long prompt, when a match of Find is under its fold: nothing could show
+ * it there.
  */
-export function bringIntoSight(range: Range, view: HTMLElement): boolean {
-  const holds = range.startContainer.parentElement;
-  const prompt = holds?.closest(".chat-user[data-folded='true']");
+export function foldOver(range: Range): HTMLButtonElement | null {
+  const prompt = range.startContainer.parentElement?.closest(".chat-user[data-folded='true']");
   const fold = prompt?.querySelector(".chat-user-text")?.getBoundingClientRect();
-  if (prompt && fold && range.getBoundingClientRect().bottom > fold.bottom) {
-    prompt.querySelector<HTMLButtonElement>(".chat-user-expand")?.click();
-    return false;
-  }
+  if (!prompt || !fold || range.getBoundingClientRect().bottom <= fold.bottom) return null;
+  return prompt.querySelector<HTMLButtonElement>(".chat-user-expand");
+}
+
+/**
+ * Brings a match of Find into the part of its code block that shows. The answer is how far the
+ * transcript has to scroll for it, 0 when it stands in its view already.
+ */
+export function bringIntoSight(range: Range, view: HTMLElement): number {
+  const holds = range.startContainer.parentElement;
   for (let part = holds; part && part !== view; part = part.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(part);
     const words = range.getBoundingClientRect();
@@ -34,6 +37,5 @@ export function bringIntoSight(range: Range, view: HTMLElement): boolean {
   }
   const words = range.getBoundingClientRect();
   const seen = view.getBoundingClientRect();
-  view.scrollTop += toMiddle(words.top, words.bottom, seen.top, seen.bottom, 48);
-  return true;
+  return toMiddle(words.top, words.bottom, seen.top, seen.bottom, 48);
 }

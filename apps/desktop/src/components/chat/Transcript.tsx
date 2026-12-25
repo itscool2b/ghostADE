@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   chatActivity,
   lastToolKind,
@@ -17,7 +18,7 @@ import {
 } from "../../lib/chat/activity";
 import type { ChatState } from "../../lib/chat/chatStore";
 import { findMatches, highlightRanges } from "../../lib/chat/find";
-import { bringIntoSight } from "../../lib/chat/findInSight";
+import { bringIntoSight, foldOver } from "../../lib/chat/findInSight";
 import { findMarks } from "../../lib/chat/findMarks";
 import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { type RenderedItem, renderCache } from "../../lib/chat/transcript";
@@ -165,6 +166,7 @@ export function Transcript({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef<StickToBottom | null>(null);
   const captureHistory = useRef<(() => void) | null>(null);
+  const goTo = useRef<((top: number) => void) | null>(null);
   const [pinned, setPinned] = useState(true);
   const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setPinned);
   const scrollRef = useCallback(
@@ -559,8 +561,8 @@ export function Transcript({
   const [promptHost, setPromptHost] = useState<HTMLDivElement | null>(null);
   // A message's pictures and files are known a moment after its words, and stand over them.
   const { waits, hold } = useHeld();
-  const findNonce = find?.nonce;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce asks for the match again.
+  // Paints the matches that are rendered, and says where the one shown is.
+  const paintFind = useRef<(() => Range | null) | null>(null);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -586,15 +588,8 @@ export function Transcript({
       marks.paint(all, shownRange);
       return shownRange;
     };
-    const shownRange = paint();
-    // The row is in view; bring the words themselves there, a long answer's included. A prompt
-    // they made open has them in place a frame later.
-    const bring = (again: boolean) => () => {
-      const range = paint() ?? shownRange;
-      if (range && !bringIntoSight(range, element) && again)
-        frame = requestAnimationFrame(bring(false));
-    };
-    let frame = requestAnimationFrame(bring(true));
+    paint();
+    paintFind.current = paint;
     let pending = 0;
     const again = () => {
       cancelAnimationFrame(pending);
@@ -604,13 +599,35 @@ export function Transcript({
     observer.observe(element, { childList: true, subtree: true, characterData: true });
     const leave = marks.follow(again);
     return () => {
-      cancelAnimationFrame(frame);
       cancelAnimationFrame(pending);
       observer.disconnect();
       leave();
       marks.clear();
+      paintFind.current = null;
     };
-  }, [query, matches, current, findNonce]);
+  }, [query, matches, current]);
+  // Once for each request, the row is in view and its words are brought there, a long answer's
+  // included. An answer that goes on being written asks for nothing: what the reader folds or
+  // scrolls meanwhile stays theirs.
+  const findNonce = find?.nonce;
+  const matched = current !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request.
+  useLayoutEffect(() => {
+    if (!matched) return;
+    const frame = requestAnimationFrame(() => {
+      const element = scroller.current;
+      let range = paintFind.current?.() ?? null;
+      const fold = range && foldOver(range);
+      if (fold) {
+        flushSync(() => fold.click());
+        range = paintFind.current?.() ?? null;
+      }
+      if (!element || !range) return;
+      const by = bringIntoSight(range, element);
+      if (fold || by !== 0) goTo.current?.(element.scrollTop + by);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [matched, findNonce]);
   const closeFind = () => {
     setFind(null);
     scroller.current?.focus({ preventScroll: true });
@@ -657,6 +674,7 @@ export function Transcript({
               historyRevision={state.historyRevision}
               historyError={state.earlierError}
               captureHistory={captureHistory}
+              goTo={goTo}
               focusedKey={focusedKey}
               onFocusKey={setFocusedKey}
               revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
