@@ -471,9 +471,9 @@ fn asked(waiting: &Waiting) -> String {
 /// What a chat waits on, as a notification says it and answers it: its words, and the request
 /// when the phone can answer it (a permission, or a question of a kind it knows). The command a
 /// permission would run stands on the lines after its title, unless the title holds it: the
-/// notification has the button that allows it. Longer words say how much of them was cut. A
-/// permission is allowed only once from a notification: `allow` is never an option that allows
-/// always.
+/// notification has the button that allows it. What is not all of it says so, and how much was
+/// cut. A permission is allowed only once from a notification: `allow` is never an option that
+/// allows always.
 pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
     let words = one_line(&asked(waiting), usize::MAX);
     match waiting {
@@ -485,14 +485,10 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                     .find(|option| option.kind == kind)
                     .map(|option| option.option_id.clone())
             };
-            let line = match command::beside(words, Command::of(request)) {
-                (title, Some(command)) => command
-                    .under(title.as_deref().unwrap_or(command::RUN_THIS))
-                    .cut(LINE),
-                (title, None) => command::cut(&title.unwrap_or_default(), LINE),
-            };
+            let (title, command) = command::beside(words, Command::of(request));
+            let title = title.as_deref().unwrap_or(command::RUN_THIS);
             (
-                line,
+                command::told(title, command, request.truncated.is_some(), LINE),
                 Some(push::Request {
                     id: request.request_id.clone(),
                     kind: "permission",
@@ -513,7 +509,7 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                 UiPrompt::Link { .. } | UiPrompt::Notify { .. } => None,
             };
             (
-                command::cut(&words, LINE),
+                command::told(&words, None, false, LINE),
                 kind.map(|kind| push::Request {
                     id: request.request_id.clone(),
                     kind,
@@ -1308,9 +1304,10 @@ mod tests {
             .strip_prefix("Do it\n")
             .expect("the title, on one line");
         assert!(script.starts_with(start), "{said}");
+        let left_out = script.len() - start.len();
         assert_eq!(
             left,
-            format!("{} more characters", script.len() - start.len())
+            format!("{left_out} more characters\n{}", command::PARTIAL)
         );
 
         // A title, or a question, with no room for all of it says so too.
@@ -1320,7 +1317,11 @@ mod tests {
         ));
         assert_eq!(
             request_of(&asked).0,
-            format!("{}… 623 more characters", "a".repeat(377))
+            format!(
+                "{}… 675 more characters\n{}",
+                "a".repeat(325),
+                command::PARTIAL
+            )
         );
         let asked = Waiting::Question(ghost_protocol::UiRequest {
             request_id: "q1".into(),
@@ -1328,7 +1329,23 @@ mod tests {
                 message: "é ".repeat(500),
             },
         });
-        assert!(request_of(&asked).0.ends_with("é… 620 more characters"));
+        assert!(
+            request_of(&asked)
+                .0
+                .ends_with(&format!("é… 672 more characters\n{}", command::PARTIAL))
+        );
+        // One that was cut before it came here is not all there either; it can be allowed.
+        let mut edit = command::tests::request("Write a.txt", serde_json::json!({}));
+        edit.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 9_000,
+            blob: Some("b".into()),
+        });
+        let (line, request) = request_of(&Waiting::Permission(edit));
+        assert_eq!(line, format!("Write a.txt\n{}", command::PARTIAL));
+        assert_eq!(
+            request.and_then(|request| request.allow).as_deref(),
+            Some("allow")
+        );
     }
 
     #[test]

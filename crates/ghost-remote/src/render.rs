@@ -445,6 +445,8 @@ pub struct Ask {
     pub words: String,
     /// What a permission would run.
     pub command: Option<Command>,
+    /// Whether it was cut to travel: this is not all of it.
+    pub partial: bool,
 }
 
 /// What a chat waits on.
@@ -458,6 +460,7 @@ pub fn asked(items: &[HistoryItem]) -> Vec<Ask> {
                 id: request.request_id.clone(),
                 words: request.title.clone(),
                 command: Command::of(request),
+                partial: request.truncated.is_some(),
             },
             Waiting::Question(request) => Ask {
                 kind: if matches!(request.prompt, UiPrompt::Confirm { .. }) {
@@ -468,6 +471,7 @@ pub fn asked(items: &[HistoryItem]) -> Vec<Ask> {
                 id: request.request_id.clone(),
                 words: question(&request.prompt),
                 command: None,
+                partial: false,
             },
         })
         .collect()
@@ -926,7 +930,7 @@ fn ran(runs: &[CommandRun], shown: usize) -> String {
 }
 
 /// A request a chat waits on, as whoever answers it reads it: what it asks, the command it would
-/// run where the title does not hold it, and how to answer. What is cut says how much of it is.
+/// run where the title does not hold it, whether that is all of it, and how to answer.
 fn waiting(request: &Waiting, limits: &Limits) -> String {
     match request {
         Waiting::Permission(request) => {
@@ -937,13 +941,17 @@ fn waiting(request: &Waiting, limits: &Limits) -> String {
                 .collect();
             let title = one_line(&request.title, usize::MAX);
             let (title, command) = command::beside(title, Command::of(request));
+            let title = title.as_deref().unwrap_or(command::RUN_THIS);
+            let (title, left) = command::split(title, 0, 300);
             let mut out = format!(
-                "Waiting request {} (permission): {}\n",
-                request.request_id,
-                command::cut(title.as_deref().unwrap_or(command::RUN_THIS), 300)
+                "Waiting request {} (permission): {title}{left}\n",
+                request.request_id
             );
+            let mut partial = request.truncated.is_some() || !left.is_empty();
             if let Some(command) = command {
-                let command = command.cut(limits.answer);
+                let (start, left) = command.split(limits.answer);
+                partial |= !left.is_empty();
+                let command = format!("{start}{left}");
                 if command.contains('\n') {
                     // Indented, so that none of its lines can pass for one of Ghost's.
                     out.push_str("Command:\n");
@@ -953,6 +961,9 @@ fn waiting(request: &Waiting, limits: &Limits) -> String {
                 } else {
                     out.push_str(&format!("Command: {command}\n"));
                 }
+            }
+            if partial {
+                out.push_str(&format!("{}\n", command::PARTIAL));
             }
             out.push_str(&format!(
                 "{}: {}\n",
@@ -997,7 +1008,7 @@ fn waiting(request: &Waiting, limits: &Limits) -> String {
             format!(
                 "Waiting request {} (question): {}\n{}\n",
                 request.request_id,
-                command::cut(text.trim(), 1_500),
+                command::told(text.trim(), None, false, 1_500),
                 if limits.lean {
                     "Answer it with answer and text."
                 } else {
@@ -1476,7 +1487,10 @@ mod tests {
 
     /// What a chat that waits on a permission titled `title`, with `input`, says of it.
     fn asks(title: &str, input: serde_json::Value, limits: &Limits) -> String {
-        let request = crate::command::tests::request(title, input);
+        says(crate::command::tests::request(title, input), limits)
+    }
+
+    fn says(request: PermissionRequest, limits: &Limits) -> String {
         let history = items(vec![
             started("t1"),
             GhostEvent::PermissionRequested(request),
@@ -1576,15 +1590,34 @@ mod tests {
             format!("{}… 2,031 more characters", &long[..5_008 - 2_031])
         );
         assert_eq!(command.chars().count(), Limits::LEAN.answer);
+        const PARTIAL: &str =
+            "\nThis is not all of it: the rest is on the computer.\nOptions for answer: ";
+        assert!(cut.contains(PARTIAL), "{cut}");
+        assert!(!forty.contains("not all of it"), "{forty}");
+        let wide = asks("Do it", input, &Limits::WIDE);
         assert!(
-            asks("Do it", input, &Limits::WIDE).contains(&format!("Command: {long}\n")),
-            "a wide reading has room for all of it"
+            wide.contains(&format!("Command: {long}\nOptions for answer: ")),
+            "a wide reading has room for all of it: {wide}"
+        );
+        // What was cut before it came here is not all of it either, however short it reads.
+        let mut edit = crate::command::tests::request("Write a.txt", serde_json::json!({}));
+        edit.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 9_000,
+            blob: Some("b".into()),
+        });
+        let said = says(edit, &Limits::LEAN);
+        assert!(
+            said.starts_with(&format!(
+                "Waiting request p1 (permission): Write a.txt{PARTIAL}"
+            )),
+            "{said}"
         );
 
         let title = format!("Allow {}", "b ".repeat(400));
         let said = asks(&title, serde_json::json!({}), &Limits::LEAN);
         let first = said.lines().next().expect("a line");
         assert!(first.ends_with(" more characters"), "{first}");
+        assert!(said.contains(PARTIAL), "{said}");
         let question = items(vec![GhostEvent::UiRequest(UiRequest {
             request_id: "q1".into(),
             prompt: UiPrompt::Confirm {
@@ -1592,7 +1625,7 @@ mod tests {
             },
         })]);
         assert!(
-            asking(&question).contains("c… 523 more characters\n"),
+            asking(&question).contains("c… 575 more characters\n  This is not all of it: "),
             "{}",
             asking(&question)
         );

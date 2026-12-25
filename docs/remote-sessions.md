@@ -190,6 +190,10 @@ A bot pays for a link in tokens three ways, and the tools are shaped by all thre
    were not shown. The command stands there as it is, its lines set in from Ghost's own, no value
    in it hidden, and a character that draws nothing written as its number (`<U+202E>`). Where it
    is longer than an answer may be, it says how much is left out ("… 1,204 more characters").
+   Below a request that is not all there, be it cut here or before (a request over 7 KiB, a long
+   title or answer, `truncated` in its event), stands "This is not all of it: the rest is on the
+   computer." It can be answered all the same: the person answers from the phone on purpose, and
+   only has to know. The call-back, a notification and the Inbox (`partial`) say so too.
 
 What was missing is there too: `projects` prints the project ids `memory` takes (the first
 `list_projects` did not, so project memory could not be reached), `chats` filters and pages,
@@ -494,7 +498,7 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
     request when the phone can answer it and what it asks as the line: a question, or a
     permission's title and, on the lines under it, the command it would run unless the title holds
     that word for word. The line is at most 400 characters, and what is cut from it says how much
-    it was ("… 1,204 more characters").
+    it was ("… 1,204 more characters") and that the rest is on the computer.
   - `resolved`: it works again and that phone did not answer it. It replaces the notification that
     asked, quietly and under the same collapse id, with the line "Answered on the computer."
     ("Answered on another device." when another phone answered). The phone that answered takes
@@ -961,21 +965,23 @@ Additional handlers live in `crates/ghost-remote/src/host/app.rs`.
 
 - **`inbox`** is the app's Inbox in one call, read from the same chats as a bot's `inbox`
   (`render::sorted`): `asking`, one entry per request a chat waits on, `{ chat_id, request }`
-  with `request` as `{ id, kind: "permission", title, command, options }` or
+  with `request` as `{ id, kind: "permission", title, command, partial, options }` or
   `{ id, kind: "question", title, prompt }`, and `null` when the chat waits on something its
   newest history does not show yet (`command` is what a permission would run, left out when its
-  title holds that word for word); `working`, `{ chat_id, line, since }`, its latest step and
-  when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line, files, added,
-  removed, pull_request }`, each turn that ended in the last day, newest first, with the bot's
-  one-line brief. `files` is how many files the turn's edits changed, as the window's card under
-  the answer counts them (each edit, deletion or move that did not fail, by its paths); `added`
-  and `removed` are the lines those edits added and removed, as each edit's own +/− counts them,
-  left out when an edit was too large to count; `pull_request` is `{ number, state, checks }` as
-  the computer last heard of it in the last day (what GitHub CLI said to a reading of the chat,
-  or what a task's watcher saw), never a new look. Each is left out when unknown. At most 40 of
-  each part. It reads the overview and the newest page of history (up to 256 KiB) of each chat
-  it lists, at most 120 pages and in practice a few, so the app asks for it again when a `chat`
-  event says something changed, a moment after the last such event, and never on a timer.
+  title holds that word for word; `partial`, `true` or left out, says that the request was cut to
+  travel and the rest of it is on the computer); `working`, `{ chat_id, line, since }`, its
+  latest step and when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line,
+  files, added, removed, pull_request }`, each turn that ended in the last day, newest first, with
+  the bot's one-line brief. `files` is how many files the turn's edits changed, as the window's
+  card under the answer counts them (each edit, deletion or move that did not fail, by its
+  paths); `added` and `removed` are the lines those edits added and removed, as each edit's own
+  +/− counts them, left out when an edit was too large to count; `pull_request` is
+  `{ number, state, checks }` as the computer last heard of it in the last day (what GitHub CLI
+  said to a reading of the chat, or what a task's watcher saw), never a new look. Each is left out
+  when unknown. At most 40 of each part. It reads the overview and the newest page of history (up
+  to 256 KiB) of each chat it lists, at most 120 pages and in practice a few, so the app asks for
+  it again when a `chat` event says something changed, a moment after the last such event, and
+  never on a timer.
 - **`search`** takes `query` (1 to 200 characters, one line) and `limit` (at most 50, 20 when
   unsaid) and answers `{ hits: [{ chat_id, title, snippet, at }] }`, best first: the window's
   own search of the open chats' titles, projects, agents and finished messages

@@ -925,6 +925,10 @@ pub struct Asked {
     /// ([`crate::command`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Whether the request was cut to travel: this is not all of it, and the rest is on the
+    /// computer. It can be answered all the same.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
     /// A permission's options.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<PermissionOption>>,
@@ -1540,6 +1544,7 @@ mod tests {
                         kind: "permission",
                         title: "Run the tests".into(),
                         command: Some("npm test".into()),
+                        partial: true,
                         options: Some(vec![PermissionOption {
                             option_id: "allow".into(),
                             kind: PermissionOptionKind::AllowOnce,
@@ -1555,6 +1560,7 @@ mod tests {
                         kind: "question",
                         title: "Deploy now?".into(),
                         command: None,
+                        partial: false,
                         options: None,
                         prompt: Some(UiPrompt::Confirm {
                             message: "Deploy now?".into(),
@@ -1604,6 +1610,7 @@ mod tests {
                 "asking": [
                     { "chat_id": "c1", "request": {
                         "id": "r1", "kind": "permission", "title": "Run the tests", "command": "npm test",
+                        "partial": true,
                         "options": [{ "option_id": "allow", "kind": "allow_once", "label": "Allow once" }],
                     } },
                     { "chat_id": "c2", "request": {

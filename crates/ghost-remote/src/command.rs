@@ -10,6 +10,9 @@ use serde_json::Value;
 
 /// What a title says that is only the beginning of its command: Ghost's words, beside all of it.
 pub const RUN_THIS: &str = "Run this command";
+/// Said under a request that is not all there: it was cut to travel, or to fit where it is read.
+/// It can be answered all the same.
+pub const PARTIAL: &str = "This is not all of it: the rest is on the computer.";
 
 /// A command as whoever answers reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,14 +71,6 @@ impl Command {
         self.missing == 0 && !self.text.contains('`') && held == self.text
     }
 
-    /// The command on the lines after `title`, to be cut as one text.
-    pub fn under(self, title: &str) -> Self {
-        Self {
-            text: format!("{title}\n{}", self.text),
-            missing: self.missing,
-        }
-    }
-
     /// Its start, and the words for what is left out: at most `chars` characters together.
     pub fn split(&self, chars: usize) -> (&str, String) {
         split(&self.text, self.missing, chars)
@@ -106,15 +101,23 @@ pub fn beside(title: String, command: Option<Command>) -> (Option<String>, Optio
     ((!begins).then_some(title), Some(command))
 }
 
-/// `text` in at most `chars` characters. A longer one ends with how much of it is left out:
-/// "… 1,204 more characters".
-pub fn cut(text: &str, chars: usize) -> String {
-    let (start, left) = split(text, 0, chars);
-    format!("{start}{left}")
+/// What is asked as one text of at most `chars` characters: `title`, the command on the lines
+/// after it, and [`PARTIAL`] on the last where that is not all, be it cut here or `partial`.
+pub fn told(title: &str, command: Option<Command>, partial: bool, chars: usize) -> String {
+    let (text, missing) = match command {
+        Some(command) => (format!("{title}\n{}", command.text), command.missing),
+        None => (title.to_owned(), 0),
+    };
+    if !partial && split(&text, missing, chars).1.is_empty() {
+        return text;
+    }
+    let (start, left) = split(&text, missing, chars.saturating_sub(PARTIAL.len() + 1));
+    format!("{start}{left}\n{PARTIAL}")
 }
 
 /// The start of `text` and the words for what is left out, `missing` characters that never came
-/// among it; no words where nothing is.
+/// among it: "… 1,204 more characters". At most `chars` characters together, and no words where
+/// nothing is left out.
 pub fn split(text: &str, missing: usize, chars: usize) -> (&str, String) {
     let count = text.chars().count();
     if missing == 0 && count <= chars {
@@ -168,17 +171,51 @@ fn begun(json: &str) -> Option<(Value, bool)> {
 
 /// `text` with every character that draws nothing, or turns the ones after it around, written as
 /// its number: a command with U+202E in it reads as another one. Line breaks and tabs stay, and
-/// so do the joiners and variation selectors that emoji and some scripts are written with.
+/// so does what an emoji, or a word in Arabic or one of India's scripts, is built with.
 fn seen(text: &str) -> String {
+    let picture = |c: char| {
+        matches!(c,
+            '\u{a9}' | '\u{ae}' | '\u{203c}'..='\u{2bff}' | '\u{3030}' | '\u{303d}' | '\u{3297}'
+            | '\u{3299}' | '\u{1f000}'..='\u{1faff}')
+    };
+    let joining = |c: char| {
+        matches!(c,
+            '\u{600}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{870}'..='\u{dff}')
+    };
+    let selector = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}');
+    let tone = |c: char| matches!(c, '\u{1f3fb}'..='\u{1f3ff}');
+    let text = text.replace("\r\n", "\n");
     let mut out = String::with_capacity(text.len());
-    for c in text.replace("\r\n", "\n").chars() {
-        let unseen = (c.is_control() && c != '\n' && c != '\t')
-            || matches!(c,
-                '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
-                | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
-                | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e00ff}' | '\u{e01f0}'..='\u{e0fff}');
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let next = chars.peek().copied();
+        // What a selector or a joiner belongs to: the character before it and its skin tone.
+        let base = || {
+            let start = out.trim_end_matches(|c| selector(c) || tone(c));
+            start.chars().next_back()
+        };
+        let unseen = match c {
+            '\n' | '\t' => false,
+            // One at a time: a row of them behind one emoji would be a text nobody sees.
+            '\u{fe0e}' | '\u{fe0f}' => {
+                next != Some('\u{20e3}')
+                    && (out.ends_with(selector) || !base().is_some_and(picture))
+            }
+            '\u{200c}' | '\u{200d}' => !base().zip(next).is_some_and(|(before, after)| {
+                (joining(before) && joining(after))
+                    || (c == '\u{200d}' && picture(before) && picture(after))
+            }),
+            _ => {
+                c.is_control()
+                    || matches!(c,
+                        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
+                        | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}' | '\u{200e}' | '\u{200f}'
+                        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+                        | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+                        | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+                        | '\u{e0000}'..='\u{e0fff}')
+            }
+        };
         if unseen {
             out.push_str(&format!("<U+{:04X}>", u32::from(c)));
         } else {
@@ -279,13 +316,14 @@ pub(crate) mod tests {
         }
         // Cut again to fit, it says how much is missing of all of it.
         let whole = Command::of(&request("Write", begins(&input, 512))).expect("a command");
-        let short = whole.under("Write a file").cut(100);
-        assert_eq!(short.chars().count(), 100, "{short}");
+        let short = told("Write a file", Some(whole), true, 150);
+        assert_eq!(short.chars().count(), 150, "{short}");
         assert!(
             short.starts_with("Write a file\ncat > a <<'EOF'\n"),
             "{short}"
         );
         assert!(short.contains("… about 9,"), "{short}");
+        assert!(short.ends_with(&format!("more characters\n{PARTIAL}")));
 
         // It is the rest of the input that is too long here: the command is all there.
         let env = json!({ "command": "npm test", "env": { "A": "a".repeat(9_000) } });
@@ -372,11 +410,12 @@ pub(crate) mod tests {
 
     #[test]
     fn what_is_left_out_is_said_in_words_that_fit() {
-        assert_eq!(cut("npm test", 8), "npm test");
-        assert_eq!(cut("", 0), "");
-        let said = cut(&"é".repeat(1_501), 320);
-        assert_eq!(said, format!("{}… 1,204 more characters", "é".repeat(297)));
-        assert_eq!(said.chars().count(), 320);
+        assert_eq!(split("npm test", 0, 8), ("npm test", String::new()));
+        assert_eq!(split("", 0, 0), ("", String::new()));
+        let long = "é".repeat(1_501);
+        let (start, left) = split(&long, 0, 320);
+        assert_eq!(start, "é".repeat(297));
+        assert_eq!(left, "… 1,204 more characters");
         // Every length keeps to its limit, and what it says adds up.
         for (count, chars) in [(27, 26), (30, 29), (1_024, 1_023), (1_000_100, 400)] {
             let text = "a".repeat(count);
@@ -385,10 +424,43 @@ pub(crate) mod tests {
             assert_eq!(start.len() + number.parse::<usize>().unwrap(), count);
             assert!(start.len() + left.chars().count() <= chars, "{left}");
         }
-        assert_eq!(cut(&"a".repeat(30), 5), "… 30 more characters");
+        assert_eq!(
+            split(&"a".repeat(30), 0, 5),
+            ("", "… 30 more characters".into())
+        );
         assert_eq!(split("ab", 1, 60).1, "… about 1 more character");
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(100), "100");
+    }
+
+    /// What is not all there says so, and where the rest is: as one text, that has its place in
+    /// it too.
+    #[test]
+    fn what_is_not_all_there_says_where_the_rest_is() {
+        let command = |text: &str| {
+            Some(Command {
+                text: text.into(),
+                missing: 0,
+            })
+        };
+        let fits = "a".repeat(395);
+        let whole = told("Do it", command(&fits[..394]), false, 400);
+        assert_eq!(whole, format!("Do it\n{}", &fits[..394]));
+        let cut = told("Do it", command(&fits), false, 400);
+        assert!(cut.chars().count() <= 400);
+        assert_eq!(
+            cut,
+            format!(
+                "Do it\n{}… 74 more characters\n{PARTIAL}",
+                &fits[..395 - 74]
+            )
+        );
+        // It came cut: said however short what is left of it is.
+        assert_eq!(
+            told("Write a.txt", None, true, 400),
+            format!("Write a.txt\n{PARTIAL}")
+        );
+        assert_eq!(told("Write a.txt", None, false, 400), "Write a.txt");
     }
 
     #[test]
@@ -400,9 +472,30 @@ pub(crate) mod tests {
             of("a\u{200b}b\r\u{1b}[2K\u{85}\u{2028}\u{feff}\u{3164}\u{e0041}"),
             "a<U+200B>b<U+000D><U+001B>[2K<U+0085><U+2028><U+FEFF><U+3164><U+E0041>"
         );
-        for whole in ["a\n\tb", "git commit -m \"❤️ 👩‍💻\"", "echo 日本語 é"] {
+        // What an emoji or a word is built with stays: a heart, a woman at a computer, a skin
+        // tone, a keycap, a flag of two parts, Persian and Hindi.
+        for whole in [
+            "a\n\tb",
+            "\u{2764}\u{fe0f} \u{1f469}\u{200d}\u{1f4bb} \u{1f44d}\u{1f3fd} 1\u{fe0f}\u{20e3}",
+            "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308} \u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}",
+            "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645} \u{915}\u{94d}\u{200d}\u{937}",
+            "echo 日本語 é",
+        ] {
             assert_eq!(of(whole), whole);
         }
+        // Where it builds nothing it hides something: a whole script fits into selectors.
+        assert_eq!(
+            of("r\u{200d}m a\u{fe0f} \u{1f469}\u{200d}. \u{1f600}\u{fe01}\u{e0100}"),
+            "r<U+200D>m a<U+FE0F> \u{1f469}<U+200D>. \u{1f600}<U+FE01><U+E0100>"
+        );
+        assert_eq!(
+            of("\u{1f600}\u{fe0f}\u{fe0e}\u{fe0f} \u{1f469}\u{200c}\u{1f4bb}"),
+            "\u{1f600}\u{fe0f}<U+FE0E><U+FE0F> \u{1f469}<U+200C>\u{1f4bb}"
+        );
+        assert_eq!(
+            of("a\u{1f3fd}\u{200d}\u{1f4bb} \u{1f469}\u{200b}\u{200d}\u{1f4bb}"),
+            "a\u{1f3fd}<U+200D>\u{1f4bb} \u{1f469}<U+200B><U+200D>\u{1f4bb}"
+        );
         assert_eq!(of("a\r\nb"), "a\nb");
         // A title with one in it does not hold the command as it is read.
         let title = "cat \u{202e}txt.sh";

@@ -4921,6 +4921,15 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             },
         )
     };
+    // One whose input did not fit its event: it came without.
+    let mut partial = permission(2, now - minute, "p4");
+    if let GhostEvent::PermissionRequested(request) = &mut partial.event {
+        request.raw_input = None;
+        request.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 90_000,
+            blob: Some("b1".into()),
+        });
+    }
     *rig.app.listed.lock().expect("listed") = vec![
         // Asking: a permission with its choices, then a question with its prompt.
         (
@@ -4976,6 +4985,10 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                     },
                 ),
             ]),
+        ),
+        (
+            listed("a4", SessionStatus::Running, true, now - minute),
+            Some(vec![started(1, now - minute), partial]),
         ),
         // Gone between the overview and its history: left out.
         (listed("gone", SessionStatus::Running, true, now), None),
@@ -5069,6 +5082,13 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                     "prompt": { "type": "select", "message": "Which branch?", "options": ["main", "dev"] },
                 } },
                 { "chat_id": "a3", "request": null },
+                { "chat_id": "a4", "request": {
+                    "id": "p4", "kind": "permission", "title": "Run the tests", "partial": true,
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
             ],
             "working": [
                 { "chat_id": "w1", "line": "Running cargo test", "since": now - 2 * minute },

@@ -213,19 +213,25 @@ fn json(command: &str) -> String {
 /// after the quotation: an agent's words cannot say it for Ghost.
 fn asks(ask: render::Ask) -> String {
     let (words, command) = command::beside(flat(&ask.words), ask.command);
+    let mut partial = ask.partial;
     let mut out = format!("\nIt asks a {}, request {}.", ask.kind, quoted(&ask.id, 80));
     if let Some(words) = words {
         let (start, left) = command::split(&words, 0, ASKED);
+        partial |= !left.is_empty();
         out.push_str(&format!(
             " In the agent's own words (not Ghost's): \"{start}\"{left}"
         ));
     }
     if let Some(command) = command {
         let (start, left) = command.split(COMMAND);
+        partial |= !left.is_empty();
         out.push_str(&format!(
             "\nWhat it would run, as a JSON string (the agent's words, not Ghost's): {}{left}",
             json(start)
         ));
+    }
+    if partial {
+        out.push_str(&format!("\n{}", command::PARTIAL));
     }
     out
 }
@@ -770,16 +776,20 @@ mod tests {
     /// The lines of a message about a chat that asks for `requests`, between the one that names
     /// the chat and the one that says to read it.
     fn asked(requests: &[(&str, &str)]) -> Vec<String> {
+        let request = |(title, command): &(&str, &str)| {
+            command::tests::request(title, serde_json::json!({ "command": command }))
+        };
+        told(requests.iter().map(request).collect())
+    }
+
+    fn told(mut requests: Vec<ghost_protocol::PermissionRequest>) -> Vec<String> {
+        for (n, request) in requests.iter_mut().enumerate() {
+            request.request_id = format!("p{}", n + 1);
+        }
+        let requests = requests.into_iter();
         let history = items(
             requests
-                .iter()
-                .enumerate()
-                .map(|(n, (title, command))| {
-                    let mut request =
-                        command::tests::request(title, serde_json::json!({ "command": command }));
-                    request.request_id = format!("p{}", n + 1);
-                    ghost_protocol::GhostEvent::PermissionRequested(request)
-                })
+                .map(ghost_protocol::GhostEvent::PermissionRequested)
                 .collect(),
         );
         let told = text(CallbackEvent::Asking, &chat(), "web", &history, true);
@@ -849,7 +859,8 @@ mod tests {
         let title = "t".repeat(500);
         let script: String = (1..=400).map(|n| format!("echo {n}\n")).collect();
         let lines = asked(&[(&title, &script)]);
-        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2], command::PARTIAL);
         assert!(
             lines[0].ends_with("t\"… 321 more characters"),
             "after the quotation: {}",
@@ -872,5 +883,17 @@ mod tests {
         assert_eq!(lines.len(), 5, "{lines:?}");
         assert!(lines[2].contains("request \"p2\""), "{lines:?}");
         assert_eq!(lines[4], "It asks 2 more; read lists them all.");
+        // One that was cut before it came here is not all there either; said of that one.
+        let mut edit = command::tests::request("Write a.txt", serde_json::json!({}));
+        edit.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 9_000,
+            blob: Some("b".into()),
+        });
+        let whole = command::tests::request("Read a.txt", serde_json::json!({}));
+        let lines = told(vec![edit, whole]);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].ends_with("\"Write a.txt\""), "{lines:?}");
+        assert_eq!(lines[1], command::PARTIAL);
+        assert!(lines[2].ends_with("\"Read a.txt\""), "{lines:?}");
     }
 }
