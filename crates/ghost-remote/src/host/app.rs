@@ -5,6 +5,7 @@
 use super::*;
 use crate::{
     backend::{Action, Diff, Outcome, PictureOf, PrChecks, PullRequest},
+    command::{self, Command},
     push::{Env, Prefs, Scope},
     registry::{ActivityToken, By, Push},
     render::{self, Waiting},
@@ -149,6 +150,9 @@ async fn page(
 fn asked(request: Waiting) -> Asked {
     match request {
         Waiting::Permission(request) => Asked {
+            command: command::beside(request.title.clone(), Command::of(&request))
+                .1
+                .map(|command| command.cut(usize::MAX)),
             id: request.request_id,
             kind: "permission",
             title: request.title,
@@ -159,6 +163,7 @@ fn asked(request: Waiting) -> Asked {
             id: request.request_id,
             kind: "question",
             title: render::question(&request.prompt),
+            command: None,
             options: None,
             prompt: Some(request.prompt),
         },

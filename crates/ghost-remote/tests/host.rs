@@ -4880,9 +4880,9 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             GhostEvent::PermissionRequested(PermissionRequest {
                 request_id: id.into(),
                 tool_call_id: None,
-                title: "Run `npm test`".into(),
+                title: "Run the tests".into(),
                 kind: Some(ToolKind::Execute),
-                raw_input: None,
+                raw_input: Some(json!({ "command": "npm ci\nnpm test" })),
                 content: vec![],
                 locations: vec![],
                 options: vec![
@@ -5057,7 +5057,8 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
         json!({
             "asking": [
                 { "chat_id": "a1", "request": {
-                    "id": "p1", "kind": "permission", "title": "Run `npm test`",
+                    "id": "p1", "kind": "permission", "title": "Run the tests",
+                    "command": "npm ci\nnpm test",
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
@@ -6635,7 +6636,8 @@ fn words(seq: u32, text: &str) -> HistoryItem {
     )
 }
 
-/// A permission the agent asks for: to run the tests, once or always, or not.
+/// A permission the agent asks for: to run a command its title only says the purpose of, once or
+/// always, or not.
 fn permission_asked(seq: u32, id: &str) -> HistoryItem {
     use ghost_protocol::{PermissionOption, PermissionOptionKind, PermissionRequest, ToolKind};
     let option = |id: &str, kind| PermissionOption {
@@ -6649,9 +6651,9 @@ fn permission_asked(seq: u32, id: &str) -> HistoryItem {
         GhostEvent::PermissionRequested(PermissionRequest {
             request_id: id.into(),
             tool_call_id: None,
-            title: "Run `npm test`".into(),
+            title: "Clear `a/**/b`".into(),
             kind: Some(ToolKind::Execute),
-            raw_input: None,
+            raw_input: Some(json!({ "command": "rm -rf a/**/b\nnpm test" })),
             content: vec![],
             locations: vec![],
             options: vec![
@@ -6759,7 +6761,7 @@ async fn a_notification_waits_for_a_relay_that_says_it_sends_them() {
     assert_eq!(said["title"], "Fix the login form");
     assert_eq!(said["project"], "app");
     assert_eq!(said["agent"], "Claude Code");
-    assert_eq!(said["line"], "Run `npm test`");
+    assert_eq!(said["line"], "Clear `a/**/b`\nrm -rf a/**/b\nnpm test");
     assert_eq!(said["asking_count"], 1);
     // Allow is the option that allows once, never the one that allows always.
     assert_eq!(
@@ -7405,7 +7407,8 @@ async fn a_live_activity_follows_the_computers_work() {
     assert_eq!(state["working"], 1);
     assert_eq!(state["lead"], "Claude Code: Running cargo test");
     assert!(state["since"].as_i64().is_some(), "{state}");
-    // It asks: at once, at Apple's high priority, in plain words.
+    // It asks: at once, at Apple's high priority, in the request's own words: a mark in them may
+    // be a command's.
     rig.app.stands(
         "a1",
         SessionStatus::Running,
@@ -7420,7 +7423,7 @@ async fn a_live_activity_follows_the_computers_work() {
         (
             &json!(1),
             &json!(0),
-            &json!("Fix the login form: Run npm test")
+            &json!("Fix the login form: Clear `a/**/b`")
         )
     );
 }

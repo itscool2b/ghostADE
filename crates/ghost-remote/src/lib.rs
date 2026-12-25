@@ -9,6 +9,7 @@
 pub mod backend;
 pub mod bot;
 pub mod callback;
+pub mod command;
 pub mod crypto;
 pub mod host;
 pub mod plan;

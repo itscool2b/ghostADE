@@ -219,7 +219,8 @@ pub struct Payload {
     pub project: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
-    /// What is asked, or what happened, in one line.
+    /// What happened, in one line; or what is asked, and on the lines after it the command that
+    /// would run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
     /// How many chats on this computer wait on the person now.
@@ -258,16 +259,17 @@ impl Payload {
 
     /// The payload as it is sealed, at most [`MAX_PAYLOAD`] bytes. One that is longer loses the
     /// end of its line (all of it, if need be), then of its title, then its optional parts one at
-    /// a time. Its version, id, time, computer, kind and chat always stay; `None` only if even
-    /// they are too long.
+    /// a time. What is asked is not cut here: it says itself how much of it was, and it goes
+    /// last, with the request that would answer it. Its version, id, time, computer, kind and
+    /// chat always stay; `None` only if even they are too long.
     pub fn encoded(mut self) -> Option<Vec<u8>> {
         if let Some(bytes) = fits(&self) {
             return Some(bytes);
         }
         let texts: [fn(&mut Self) -> &mut Option<String>; 2] =
             [|payload| &mut payload.line, |payload| &mut payload.title];
-        for text in texts {
-            if let Some(bytes) = trim(&mut self, text) {
+        for text in &texts[usize::from(self.kind == Kind::Asking)..] {
+            if let Some(bytes) = trim(&mut self, *text) {
                 return Some(bytes);
             }
             // Not even its start fits: it goes.
@@ -282,7 +284,8 @@ impl Payload {
             |payload| payload.review = None,
             |payload| payload.queued = None,
             |payload| payload.asking_count = None,
-            |payload| payload.request = None,
+            // Nobody may allow what they cannot read.
+            |payload| (payload.line, payload.request) = (None, None),
         ];
         for drop in parts {
             drop(&mut self);
@@ -337,7 +340,8 @@ pub struct Activity {
     pub since: Option<i64>,
 }
 
-/// Words without Markdown's marks, on one line of at most `chars` characters.
+/// Words without Markdown's marks, on one line of at most `chars` characters. Only for what an
+/// agent said or does: in what it asks, a mark may belong to the command.
 pub fn plain(text: &str, chars: usize) -> String {
     let words: Vec<&str> = text
         .split_whitespace()
@@ -629,7 +633,7 @@ mod tests {
 
     #[test]
     fn a_long_payload_loses_its_line_then_its_title_then_its_extras() {
-        let mut long = payload(Kind::Asking);
+        let mut long = payload(Kind::Finished);
         long.title = Some("Title ".repeat(50));
         long.line = Some("é".repeat(3_000));
         long.project = Some("app".into());
@@ -655,23 +659,50 @@ mod tests {
         assert!(read.get("line").is_none(), "{read}");
         assert!(read["title"].as_str().expect("title").ends_with('…'));
         assert_eq!(read["project"], "app", "kept while the title could be cut");
+        let mut hopeless = payload(Kind::Finished);
+        hopeless.chat = Some("c".repeat(3_000));
+        assert_eq!(hopeless.encoded(), None, "the chat is never cut");
+    }
+
+    /// What is asked stands there as its computer wrote it, with how much of it was cut, or not at
+    /// all: the chat's title makes room for it, and without it nothing can be allowed.
+    #[test]
+    fn what_is_asked_is_never_cut_again_and_goes_only_with_its_answers() {
+        let mut asking = payload(Kind::Asking);
+        let line = format!(
+            "Run this command\n{}… 1,204 more characters",
+            "é".repeat(700)
+        );
+        asking.line = Some(line.clone());
+        asking.title = Some("t".repeat(1_500));
+        asking.project = Some("app".into());
+        asking.request = Some(Request {
+            id: "p1".into(),
+            kind: "permission",
+            allow: Some("allow".into()),
+            deny: None,
+        });
+        let bytes = asking.clone().encoded().expect("fits");
+        let read: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(read["line"], line);
+        assert_eq!(read["request"]["allow"], "allow");
+        assert!(read["title"].as_str().expect("title").ends_with("t…"));
+        assert_eq!(read["project"], "app", "kept while the title could be cut");
 
         // Parts the computer does not cut (an agent's option ids) go one by one, never the
         // version, id, time, computer, kind or chat.
-        let mut wild = payload(Kind::Asking);
+        let mut wild = asking;
         wild.request = Some(Request {
             id: "r".repeat(3_000),
             kind: "permission",
             allow: None,
             deny: None,
         });
-        wild.project = Some("app".into());
         let read: serde_json::Value =
             serde_json::from_slice(&wild.encoded().expect("fits")).expect("json");
-        assert!(
-            read.get("request").is_none() && read.get("project").is_none(),
-            "{read}"
-        );
+        for gone in ["request", "line", "project"] {
+            assert!(read.get(gone).is_none(), "{read}");
+        }
         assert_eq!(
             (&read["v"], &read["kind"], &read["chat"], &read["host"]),
             (
@@ -681,9 +712,6 @@ mod tests {
                 &serde_json::json!("Studio")
             )
         );
-        let mut hopeless = payload(Kind::Finished);
-        hopeless.chat = Some("c".repeat(3_000));
-        assert_eq!(hopeless.encoded(), None, "the chat is never cut");
     }
 
     #[test]

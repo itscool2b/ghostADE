@@ -921,6 +921,10 @@ pub struct Asked {
     /// What it asks, as the agent wrote it: a permission's title, a question's message (a
     /// grouped prompt's first question).
     pub title: String,
+    /// What a permission would run, where the title does not hold it word for word
+    /// ([`crate::command`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     /// A permission's options.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<PermissionOption>>,
@@ -1534,7 +1538,8 @@ mod tests {
                     request: Some(Asked {
                         id: "r1".into(),
                         kind: "permission",
-                        title: "Run `npm test`".into(),
+                        title: "Run the tests".into(),
+                        command: Some("npm test".into()),
                         options: Some(vec![PermissionOption {
                             option_id: "allow".into(),
                             kind: PermissionOptionKind::AllowOnce,
@@ -1549,6 +1554,7 @@ mod tests {
                         id: "q1".into(),
                         kind: "question",
                         title: "Deploy now?".into(),
+                        command: None,
                         options: None,
                         prompt: Some(UiPrompt::Confirm {
                             message: "Deploy now?".into(),
@@ -1597,7 +1603,7 @@ mod tests {
             serde_json::json!({
                 "asking": [
                     { "chat_id": "c1", "request": {
-                        "id": "r1", "kind": "permission", "title": "Run `npm test`",
+                        "id": "r1", "kind": "permission", "title": "Run the tests", "command": "npm test",
                         "options": [{ "option_id": "allow", "kind": "allow_once", "label": "Allow once" }],
                     } },
                     { "chat_id": "c2", "request": {
