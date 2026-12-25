@@ -113,6 +113,53 @@ describe("a message box that fits its text", () => {
     expect([box.style.height, box.collapsed]).toEqual(["20px", measured]);
   });
 
+  it("keeps its height out of sight, and is measured as it comes back or gets narrower", () => {
+    let tell: (entries: readonly { readonly target: unknown }[]) => void = () => {};
+    const watched = new Set<unknown>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(changed: typeof tell) {
+          tell = changed;
+        }
+        observe(node: unknown) {
+          watched.add(node);
+        }
+        unobserve(node: unknown) {
+          watched.delete(node);
+        }
+      },
+    );
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (next: () => void) => frames.push(next));
+    const box = field("one\ntwo\nthree");
+    fit(box);
+    expect([box.style.height, watched.has(box)]).toEqual(["60px", true]);
+    // Its chat goes behind Settings, and there its hint changes: nothing is measured.
+    box.columns = 0;
+    box.placeholder = "Message it";
+    const measured = box.collapsed;
+    fit(box);
+    tell([{ target: box }]);
+    expect([box.style.height, box.collapsed]).toEqual(["60px", measured]);
+    box.value = "one\ntwo";
+    fit(box);
+    expect(box.style.height).toBe("60px");
+    box.columns = 10;
+    tell([{ target: box }]);
+    expect(box.style.height).toBe("40px");
+    // Its own new height is no news to it, and it looks again from the next frame on.
+    expect(watched.has(box)).toBe(false);
+    for (const next of frames.splice(0)) next();
+    expect(watched.has(box)).toBe(true);
+    const settled = box.collapsed;
+    tell([{ target: box }]);
+    expect(box.collapsed).toBe(settled);
+    box.columns = 2;
+    tell([{ target: box }]);
+    expect(box.style.height).toBe("80px");
+  });
+
   it("makes room for words still being dictated, and gives it back", () => {
     const box = field("one");
     let ghost = 60;
