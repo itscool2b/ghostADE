@@ -393,12 +393,14 @@ public actor MockComputer {
         var recent: [JSONValue] = []
         for chat in chats {
             if let request = chat.pending {
+                // Beside a title that does not hold it, as the computer sends it.
+                let command = request.rawInput?["command"]?.string.flatMap { request.title.contains($0) ? nil : $0 }
                 asking.append(
                     .object([
                         "chat_id": .string(chat.id),
                         "request": .object([
                             "id": .string(request.requestId), "kind": .string("permission"),
-                            "title": .string(request.title),
+                            "title": .string(request.title), "command": command.map(JSONValue.string) ?? .null,
                             "options": (try? JSONValue.of(request.options)) ?? .array([]),
                         ]),
                     ]))

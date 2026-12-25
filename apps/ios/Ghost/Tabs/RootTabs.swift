@@ -184,7 +184,7 @@ struct WorkingAccessory: View {
                         .minimumScaleFactor(0.75)
                     // The strip keeps the system's height: its second line goes when text grows.
                     if placement != .inline, dynamicTypeSize <= .large, let chat {
-                        Text(inline(detail(computer, chat, waiting), code: .primary))
+                        Text(detail(computer, chat, waiting))
                             .ghostFont(.ui(12))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -221,10 +221,13 @@ struct WorkingAccessory: View {
         return parts.joined(separator: " · ")
     }
 
-    private func detail(_ computer: ComputerStore?, _ chat: WorkspaceChat, _ waiting: Bool) -> String {
-        let title = chat.chat.title ?? "Untitled chat"
-        if waiting, let ask = computer?.asking(chat.chat.id)?.request { return "\(title): \(ask.title)" }
-        if let line = computer?.workingLine(chat.chat.id)?.line { return "\(chat.chat.agentName): \(line)" }
+    /// A request keeps every mark it was written with: one may belong to a command.
+    private func detail(_ computer: ComputerStore?, _ chat: WorkspaceChat, _ waiting: Bool) -> AttributedString {
+        let title = inline(chat.chat.title ?? "Untitled chat", code: .primary)
+        if waiting, let ask = computer?.asking(chat.chat.id)?.request { return title + AttributedString(": \(ask.title)") }
+        if let line = computer?.workingLine(chat.chat.id)?.line {
+            return inline("\(chat.chat.agentName): \(line)", code: .primary)
+        }
         return title
     }
 }

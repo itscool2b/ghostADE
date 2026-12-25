@@ -89,7 +89,9 @@ public struct NotificationWords: Sendable, Hashable {
             level = .active
             relevance = 0.3
         }
-        body = Self.clip(Self.plain(body), 400)
+        // What a request asks stays as the computer wrote it: a mark may belong to a command, and
+        // what is cut says so already.
+        if payload.kind != .asking { body = Self.clip(Self.plain(body), 400) }
         title = Self.plain(title)
         sound = level != .passive && !opened.stale
         if opened.stale { level = .passive }

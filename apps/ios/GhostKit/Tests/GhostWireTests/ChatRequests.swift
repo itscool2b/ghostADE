@@ -23,6 +23,18 @@ import Testing
     #expect(RemoteOp.close.identified(by: id) == .close)
 }
 
+@Test func aRequestInTheInboxSaysWhatItWouldRunAndWhetherThatIsAll() throws {
+    let json = #"""
+        {"asking":[
+          {"chat_id":"a","request":{"id":"p1","kind":"permission","title":"Clear the cache",
+            "command":"rm -rf /tmp/`whoami`/cache","partial":true,"options":[]}},
+          {"chat_id":"b","request":{"id":"p2","kind":"permission","title":"Run `ls`","options":[]}}]}
+        """#
+    let asks = try JSONDecoder().decode(InboxSnapshot.self, from: Data(json.utf8)).asking.compactMap(\.request)
+    #expect(asks.map(\.command) == ["rm -rf /tmp/`whoami`/cache", nil])
+    #expect(asks.map(\.partial) == [true, nil])
+}
+
 @Test func aPreviewUsesItsChatAndMessageAndRejectsActiveFormats() throws {
     let read = RemoteOp.messageImages("c", context: .turn("turn-1"))
     let image = RemoteOp.image("c", source: .message(.turn("turn-1"), 0), full: true)

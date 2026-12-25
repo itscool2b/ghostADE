@@ -106,6 +106,8 @@ let endpoint = RelayEndpoint(site: URL(string: "https://onghost.dev")!)!
     let inbox = try await again.send(.inbox, as: InboxSnapshot.self)
     #expect(inbox.asking.first?.request?.title == "Run `pnpm lint --fix`")
     #expect(inbox.asking.first?.request?.options?.first?.kind == .allowOnce)
+    // Its title holds the command, so nothing stands beside it.
+    #expect(inbox.asking.first?.request?.command == nil)
     await again.stop()
 }
 
@@ -178,6 +180,12 @@ let endpoint = RelayEndpoint(site: URL(string: "https://onghost.dev")!)!
         if case .permissionRequested(let request) = event { return request }
         return nil
     }.first!
+    // The agent asks in its own words: the Inbox has the command beside them.
+    let inbox = try await connection.send(.inbox, as: InboxSnapshot.self)
+    let ask = try #require(inbox.asking.first { $0.chatId == "c1" }?.request)
+    #expect(ask.title == request.title)
+    #expect(ask.command?.hasSuffix("EOF\nnpm test") == true)
+    #expect(ask.command == request.rawInput?["command"]?.string)
     try await connection.perform(.permission("c1", request: request.requestId, option: "allow"), timeout: .act)
     _ = try await watcher.wait("turn end") {
         if case .frame(let batch) = $0 {

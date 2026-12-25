@@ -242,7 +242,12 @@ struct RequestCard: View {
                 Text(ask.kind == "permission" ? "Waiting on you" : "A question for you")
                     .ghostFont(.ui(13, weight: .medium))
                     .foregroundStyle(style.fg1)
-                InlineCode(text: ask.title)
+                if ask.kind == "permission" {
+                    AskedView(request: request(ask), partial: ask.partial == true)
+                } else {
+                    // The chat has the rest of a long one, and its answers.
+                    Text(ask.title).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)
+                }
                 if ask.kind == "permission", let options = ask.options, !options.isEmpty {
                     // Side by side at the usual text sizes; one per row once text grows, so no
                     // answer is ever cut short.
@@ -267,6 +272,12 @@ struct RequestCard: View {
         .padding(14)
         .askingCard()
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
+    }
+
+    /// What a permission asks, as the chat's own card holds it.
+    private func request(_ ask: InboxSnapshot.Request) -> PermissionRequest {
+        let input = ask.command.map { JSONValue.object(["command": .string($0)]) }
+        return PermissionRequest(requestId: ask.id, title: ask.title, rawInput: input, options: [])
     }
 
     private func choices(_ ask: InboxSnapshot.Request, _ options: [PermissionOption], fit: Bool) -> some View {
@@ -306,22 +317,6 @@ struct RequestCard: View {
         } catch {
             failed = (error as? LocalizedError)?.errorDescription ?? "Not sent."
         }
-    }
-}
-
-/// A command or a path, set as code.
-struct InlineCode: View {
-    @Environment(\.style) private var style
-    let text: String
-    var body: some View {
-        Text(text.replacingOccurrences(of: "`", with: ""))
-            .ghostFont(.code)
-            .foregroundStyle(style.codeText)
-            .lineLimit(4)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.codeBackground, in: .rect(cornerRadius: 10))
     }
 }
 

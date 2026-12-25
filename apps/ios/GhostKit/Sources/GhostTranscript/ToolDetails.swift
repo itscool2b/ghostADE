@@ -12,7 +12,7 @@ public struct InputField: Sendable, Hashable, Codable {
 private let maxFields = 20
 private let maxValueChars = 2000
 /// An edit's texts, which its diff shows.
-private let inTheDiff = ExactSet(["old_string", "new_string", "old_text", "new_text", "content", "edits"])
+let inTheDiff = ExactSet(["old_string", "new_string", "old_text", "new_text", "content", "edits"])
 
 /// The call's input worth showing: everything it was given, except what the call already shows (an
 /// edit's texts in its diff; Claude's to-do list in the turn's plan), and nothing when the title

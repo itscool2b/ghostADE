@@ -69,12 +69,19 @@ private func startsWithProse(_ text: Units) -> Bool {
     }
 }
 
-/// `value.replace(/^`([^`]+)`$/, "$1")`: one pair of backticks around the whole value comes off.
-private func unwrap(_ value: Units) -> Units {
-    guard value.count >= 3, value.first == 0x60, value.last == 0x60 else { return value }
-    let inner = value[1..<(value.count - 1)]
-    return inner.contains(0x60) ? value : Array(inner)
+/// `/^`((?:\\`|[^`])+)`$/.exec(text)?.[1]`: what a pair of backticks holds, where it holds all of a
+/// text. One of the text's own is `\``, and stays that way here.
+func paired(_ text: Units) -> Units? {
+    guard text.count >= 3, text.first == 0x60, text.last == 0x60 else { return nil }
+    let inner = text[1..<(text.count - 1)]
+    let marked = inner.indices.allSatisfy { inner[$0] != 0x60 || ($0 > inner.startIndex && inner[$0 - 1] == 0x5C) }
+    return marked ? Array(inner) : nil
 }
+
+/// `text.replaceAll("\\`", "`")`
+func unescaped(_ text: Units) -> Units { JS.join(JS.split(text, [0x5C, 0x60]), [0x60]) }
+
+private func unwrap(_ text: Units) -> Units { paired(text).map(unescaped) ?? text }
 
 /// `/^[A-Z][a-z]+$/`
 private func isCapitalizedWord(_ text: Units) -> Bool {
@@ -93,8 +100,8 @@ public struct ToolTitle: Sendable, Hashable, Codable {
     public var command: Bool
 }
 
-public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
-    let text = unwrap(JS.trim(title.units))
+/// A title's leading verb with its particle, and the rest of it as it is written.
+func leading(_ text: Units) -> (verb: Units?, particle: Units, rest: Units) {
     let space = JS.indexOf(text, [0x20])
     let first = space > 0 ? Array(text[..<space]) : text
     // The test of the first word is ASCII, so its lowercase is too.
@@ -106,16 +113,17 @@ public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
             rest = JS.trim(JS.slice(rest, words.count + 1))
             break
         }
-        if !rest.isEmpty {
-            return ToolTitle(
-                verb: String(units: first), particle: String(units: particle),
-                object: String(units: unwrap(rest)), command: false)
-        }
+        if !rest.isEmpty { return (first, particle, rest) }
     }
-    if kind == .execute && looksLikeCommand(text) {
-        return ToolTitle(verb: nil, particle: "", object: String(units: unwrap(text)), command: true)
-    }
-    return ToolTitle(verb: nil, particle: "", object: String(units: text), command: false)
+    return (nil, [], text)
+}
+
+public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
+    let (verb, particle, rest) = leading(unwrap(JS.trim(title.units)))
+    let command = verb == nil && kind == .execute && looksLikeCommand(rest)
+    return ToolTitle(
+        verb: verb.map { String(units: $0) }, particle: String(units: particle),
+        object: String(units: verb != nil || command ? unwrap(rest) : rest), command: command)
 }
 
 /// A base verb in the tense of a call's state, keeping its capital. The verbs are ASCII.

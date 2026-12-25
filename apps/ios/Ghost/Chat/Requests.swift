@@ -17,8 +17,8 @@ struct WaitingLine: View {
     }
 }
 
-/// What an agent asks before a tool runs. Waiting: one raised card, "Waiting on you", the command or
-/// file in mono, and the agent's own choices. Answered: one line.
+/// What an agent asks before a tool runs. Waiting: one raised card, "Waiting on you", all it would act
+/// on, and the agent's own choices. Answered: one line.
 struct PermissionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
@@ -28,14 +28,16 @@ struct PermissionCard: View {
 
     var body: some View {
         if let resolution = card.resolution {
-            Text("\(card.request.title.replacingOccurrences(of: "`", with: "")): \(words(resolution))")
+            let ask = card.request
+            let title = titleParts(ask.title, kind: ask.kind, command: ask.rawInput?["command"]?.string)
+            Text(titled(title) { $0.font = GhostFont.mono(12) } + AttributedString(": \(words(resolution))"))
                 .ghostFont(.meta)
                 .foregroundStyle(style.fg3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 WaitingLine()
-                InlineCode(text: card.request.title)
+                AskedView(request: card.request)
                 if card.request.options.isEmpty {
                     choice(nil, label: "Decline", prominent: false)
                 } else {
@@ -75,7 +77,8 @@ struct PermissionCard: View {
             .frame(maxWidth: .infinity, minHeight: 28)
         }
         .answerStyle(acts: prominent)
-        .disabled(answering != nil)
+        // Only the answers wait for the computer: what is asked can be read to its end without it.
+        .disabled(answering != nil || !chat.ready)
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
     }
 

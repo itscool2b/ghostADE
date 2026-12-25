@@ -328,6 +328,10 @@ public struct InboxSnapshot: Codable, Hashable, Sendable {
         /// "permission" or "question".
         public var kind: String
         public var title: String
+        /// What a permission would run, where the title does not hold it word for word.
+        public var command: String?
+        /// The computer shortened it: this is not all of it, and the rest is there.
+        public var partial: Bool?
         public var options: [PermissionOption]?
         public var prompt: UiPrompt?
     }

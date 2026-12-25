@@ -199,11 +199,35 @@ enum Script {
         RemoteAgent(id: "grok", name: "Grok Build", available: false),
     ]
 
-    /// The turn a message starts: it reads, asks to run the tests, and finishes once answered.
+    /// What the agent of a new turn asks to run.
+    static let command = """
+        cat > tests/login.test.ts <<'EOF'
+        import { expect, test } from "vitest";
+        import { submit } from "../src/login";
+
+        test("refuses an empty email", async () => {
+          expect(await submit("")).toBe("Enter your email address.");
+        });
+
+        test("refuses a name alone", async () => {
+          expect(await submit("sam")).toBe("Enter your email address.");
+        });
+
+        test("sends a whole address", async () => {
+          expect(await submit("sam@example.com")).toBe("Sent");
+        });
+        EOF
+        npm test
+        """
+
+    /// The turn a message starts: it reads, asks to run the tests, and finishes once answered. It asks
+    /// as Claude Code does, in its own words, with the command itself in what it sends along.
     static func turn(chat: String, number: Int, text: String) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
         let turn = "\(chat)-t\(number)"
+        let words = "Test the email check and run the suite"
         let request = PermissionRequest(
-            requestId: "\(turn)-p", toolCallId: "\(turn)-run", title: "Run `npm test`", kind: .execute,
+            requestId: "\(turn)-p", toolCallId: "\(turn)-run", title: words, kind: .execute,
+            rawInput: .object(["command": .string(command), "description": .string(words)]),
             options: [
                 PermissionOption(optionId: "allow", kind: .allowOnce, label: "Allow once"),
                 PermissionOption(optionId: "reject", kind: .rejectOnce, label: "Reject"),
@@ -214,7 +238,7 @@ enum Script {
             .messageDelta(messageId: "\(turn)-m1", text: "Looking at the **login form** now."),
             .messageCompleted(messageId: "\(turn)-m1"),
             .toolCall(ToolCall(toolCallId: "\(turn)-read", kind: .read, title: "Read src/login.ts", status: .completed)),
-            .toolCall(ToolCall(toolCallId: "\(turn)-run", kind: .execute, title: "Run `npm test`", status: .pending)),
+            .toolCall(ToolCall(toolCallId: "\(turn)-run", kind: .execute, title: words, status: .pending)),
             .permissionRequested(request),
         ]
         let after: [GhostEvent] = [

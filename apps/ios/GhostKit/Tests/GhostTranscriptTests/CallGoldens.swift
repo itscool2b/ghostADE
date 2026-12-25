@@ -142,6 +142,11 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "toolsSummary": return .string(toolsSummary(try a[0].arg([GroupedTool].self)))
     case "groupResult": return try .golden(groupResult(try a[0].arg([GroupedTool].self)))
 
+    // chat/asked.ts
+    case "asked": return try .golden(asked(try a[0].arg(PermissionRequest.self)))
+    case "askedContent": return try .golden(askedContent(try a[0].arg(PermissionRequest.self)))
+    case "seen": return .string(seen(try a[0].text))
+
     // chat/toolDetails.ts
     case "toolInput": return try .golden(toolInput(try a[0].arg(ToolItem.self)))
     case "prettyJson": return .golden(prettyJson(try a[0].text))

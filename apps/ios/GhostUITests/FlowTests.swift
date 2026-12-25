@@ -83,6 +83,37 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow once"].firstMatch.waitForExistence(timeout: 15))
     }
 
+    /// An agent asks in its own words: the command itself stands below them, a long one folded over
+    /// the button that opens it to its end, with the answers still under it. The Inbox's card says as
+    /// much. The pictures are kept.
+    func testReadsAllOfALongCommandBeforeAnswering() {
+        let app = launch(paired: true)
+        let work = app.buttons["New work"].firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.start("Refuse an empty email")
+        XCTAssertTrue(app.staticTexts["Test the email check and run the suite"].firstMatch.waitForExistence(timeout: 15))
+        let show = app.buttons["Show all 17 lines"]
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        let command = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'npm test'")).firstMatch
+        let folded = command.frame.height
+        keep(app, "A long command, folded")
+        show.tap()
+        let less = app.buttons["Show less"]
+        XCTAssertTrue(less.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(command.frame.height, folded)
+        XCTAssertTrue(app.buttons["Allow once"].firstMatch.exists)
+        keep(app, "A long command, open")
+        less.tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Allow once"].firstMatch.exists)
+        keep(app, "A long command in the Inbox")
+    }
+
     /// A chat opens at its end, and its end stays above the message box as the box grows: with the
     /// keyboard, and with a longer message. At large text, where this chat is longer than the
     /// screen, its last line once stood under the box every other time.
@@ -309,6 +340,16 @@ extension XCUIApplication {
     /// A chat's title in its bar: a menu (rename), so a button, not plain text.
     func chatTitle(_ title: String) -> XCUIElement {
         descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
+    /// Writes what should happen in New work and starts it: the new chat opens by itself.
+    func start(_ goal: String) {
+        let box = textViews["What should happen?"].exists
+            ? textViews["What should happen?"] : textFields["What should happen?"]
+        XCTAssertTrue(box.waitForExistence(timeout: 5))
+        box.tap()
+        box.typeText(goal)
+        buttons["Start"].firstMatch.tap()
     }
 }
 

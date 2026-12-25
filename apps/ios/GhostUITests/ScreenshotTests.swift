@@ -3,9 +3,9 @@ import XCTest
 
 /// Every theme, light and dark, at the usual text size and a large one, on every main screen: the
 /// welcome, pairing and what follows it, Search and a search that finds nothing; the Inbox, New
-/// work, Settings, Projects and a project, Tonight, a chat and its changes. The screenshots are kept
-/// in the test results. Run on purpose only (`TEST_RUNNER_GHOST_SCREENSHOTS=1`, or the iPhone app
-/// workflow's screenshots input): each theme is eight launches, minutes in all.
+/// work, Settings, Projects and a project, Tonight, a chat, its changes and a request. The
+/// screenshots are kept in the test results. Run on purpose only (`TEST_RUNNER_GHOST_SCREENSHOTS=1`,
+/// or the iPhone app workflow's screenshots input): each theme is eight launches, minutes in all.
 /// `TEST_RUNNER_GHOST_SCREENSHOT_THEMES=aura,obsidian,claude` narrows the themes (the workflow's
 /// screenshot_themes input); empty means every theme.
 final class ScreenshotTests: XCTestCase {
@@ -103,7 +103,8 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// With the demo computer paired: the Inbox and the sheets it opens, Projects and a project,
-    /// Tonight, then a chat and its changes (a chat hides the tabs, so it comes last).
+    /// Tonight, then a chat and its changes (a chat hides the tabs, so it comes last), and what the
+    /// agent of a new one asks.
     private func mainScreens(_ name: String, _ look: [String]) {
         let app = XCUIApplication()
         app.launchArguments = ["-GhostBackend", "mock", "-GhostMockPaired"] + look
@@ -198,8 +199,24 @@ final class ScreenshotTests: XCTestCase {
             } else {
                 XCTFail("\(name): the changes did not open")
             }
+            app.buttons["Done"].firstMatch.tap()
         } else {
             XCTFail("\(name): the chat's branch strip did not show")
+        }
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let work = app.buttons["New work"].firstMatch
+        guard work.waitForExistence(timeout: 10) else {
+            XCTFail("\(name): the Inbox did not come back from the chat")
+            return
+        }
+        work.tap()
+        app.start("Refuse an empty email")
+        if app.buttons["Show all 17 lines"].waitForExistence(timeout: 15) {
+            sleep(1)
+            shoot(app, "\(name): request")
+        } else {
+            XCTFail("\(name): the agent did not ask")
         }
     }
 

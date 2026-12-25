@@ -342,18 +342,18 @@ final class LiveActivities {
         }
     }
 
-    /// The chat that leads, in plain words: the Lock Screen draws no Markdown.
+    /// The chat that leads, in plain words: the Lock Screen draws no Markdown. A request keeps every
+    /// mark it was written with: one may belong to a command.
     private func lead(_ computer: ComputerStore) -> String? {
-        let words: String?
+        let plain = { (text: String?) in text?.replacingOccurrences(of: "`", with: "") }
+        let words: [String?]
         if let chat = computer.needsYou.first {
-            let ask = computer.asking(chat.chat.id)?.request?.title
-            words = [chat.chat.title, ask].compactMap { $0 }.joined(separator: ": ")
+            words = [plain(chat.chat.title), computer.asking(chat.chat.id)?.request?.title]
         } else if let chat = computer.working.first {
-            let line = computer.workingLine(chat.chat.id)?.line
-            words = [chat.chat.agentName, line ?? chat.chat.title].compactMap { $0 }.joined(separator: ": ")
+            words = [chat.chat.agentName, plain(computer.workingLine(chat.chat.id)?.line ?? chat.chat.title)]
         } else {
-            words = nil
+            return nil
         }
-        return words?.replacingOccurrences(of: "`", with: "")
+        return words.compactMap { $0 }.joined(separator: ": ")
     }
 }

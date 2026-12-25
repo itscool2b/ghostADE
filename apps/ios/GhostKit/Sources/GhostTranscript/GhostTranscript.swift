@@ -8,6 +8,7 @@
 //   lib/format.ts      Format.swift (formatCount, formatCost, formatDuration)
 //   working.ts         Working.swift
 //   toolWords.ts       ToolWords.swift
+//   asked.ts           Asked.swift
 //   toolDetails.ts     ToolDetails.swift, URLHost.swift (`new URL(...).hostname`)
 //   workFold.ts        WorkFold.swift
 //   present.ts         Present.swift
@@ -25,7 +26,8 @@
 //   - An event type this copy does not know is skipped; the desktop's reducer throws.
 //   - Wire enums read values they do not know as their fallback (`LenientEnum`).
 //   - JSON objects arrive without their key order (Foundation's decoder does not keep it), so a
-//     tool's input lists its fields in code unit order of their names.
+//     tool's input and a request's list their fields in code unit order of their names (a
+//     request's command still first).
 //   - Swift strings cannot hold lone surrogates: slicing that would cut a surrogate pair gives
 //     U+FFFD for the half, and an escaped lone surrogate in a wire string fails to decode.
 //   - Map keys made of ids are compared code unit by code unit, as JavaScript does; dictionaries

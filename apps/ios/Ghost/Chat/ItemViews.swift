@@ -41,7 +41,7 @@ struct ItemView: View {
         case .tool:
             StepsGroup(tools: [item], chat: chat)
         case .permission(let card):
-            PermissionCard(card: card, chat: chat).disabled(!chat.ready)
+            PermissionCard(card: card, chat: chat)
         case .question(let card):
             QuestionCard(card: card, chat: chat).disabled(!chat.ready)
         case .notice(let notice):
@@ -300,7 +300,7 @@ extension View {
     /// Copy on a press and hold, for words a control just above opens and closes. Not
     /// `.textSelection(.enabled)`: on iOS 27 selectable text takes the taps near it, so the control
     /// above could open the words and never close them again.
-    fileprivate func copyMenu(_ text: String) -> some View {
+    func copyMenu(_ text: String) -> some View {
         contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
         }

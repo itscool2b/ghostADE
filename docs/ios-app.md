@@ -15,11 +15,14 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
    `https://onghost.dev/remote#...` links, asks "Pair with this computer?" with a name for the phone, and
    pairs only after the tap. It shows each step as it happens: reaching the relay, proving the code,
    receiving the phone's key. Then it opens the computer, in the computer's own theme.
-3. **Use it.** The Inbox shows what needs you (with Allow and Deny right there), what works (with the
-   step it is on), and what ended today. A chat reads as it does on the computer: messages, steps,
-   thoughts, plans, requests, the working line. Send, queue, stop, answer, start a chat, choose the
-   model, thinking level or agent. Ghost checks the choice on the computer before confirming
-   it and follows the chat the computer returns after a handoff. The computer must be idle in
+3. **Use it.** The Inbox shows what needs you (what a request would run, with Allow and Deny right
+   there), what works (with the step it is on), and what ended today. A chat reads as it does on the
+   computer: messages, steps, thoughts, plans, requests, the working line. A request shows all it
+   would act on, character for character: a long command or change is folded over a button that
+   opens it to its end ("Show all 40 lines"), and what did not all reach the phone says so, and that
+   the rest is on the computer. Send, queue, stop, answer, start a chat, choose the model, thinking
+   level or agent. Ghost checks the choice on the computer before confirming it and follows the chat
+   the computer returns after a handoff. The computer must be idle in
    that chat to switch agents or accounts. In **Settings > Remote access > Devices**, expand
    the iPhone and turn on **Saved Claude accounts** to allow choosing a saved sign-in for one
    Claude chat. Only names and opaque ids reach the picker. Tokens stay on the computer.
@@ -68,9 +71,10 @@ chat or only those started or answered from this phone.
 - **Opened on the phone.** The notification extension (`GhostNotificationService`) opens it with the
   push key, which the app keeps in the App Group's Keychain group; the device key itself never
   leaves the app's own Keychain. It writes the chat as the title, the project and agent under it,
-  and the ask or the result as the body, one thread per chat. A repeat or an older one than the
-  newest from that computer comes in quietly. Before the phone's first unlock after it starts, the
-  key cannot be read: the fixed words stay, with no buttons.
+  and the ask (with the command it would run) or the result as the body, one thread per chat. The
+  ask stays as the computer wrote it: no mark is taken out of it, and nothing is cut again. A repeat
+  or an older one than the newest from that computer comes in quietly. Before the phone's first
+  unlock after it starts, the key cannot be read: the fixed words stay, with no buttons.
 - **Answering.** A permission gets **Allow once** and **Deny**, a yes-or-no question **Yes** and
   **No**, a question in words a text field; each asks for the phone's own unlock first, and only a
   notification that opened gets buttons, so nothing is allowed unread. The app answers through its
@@ -102,7 +106,7 @@ phone once.
 | Messages | `GhostKit/Sources/GhostWire` | The protocol's messages as Swift types. Every enum reads values it does not know as its fallback, as the desktop's `lenient_enum!` does, so the app can be older or newer than the computer. |
 | Sealed channel | `GhostKit/Sources/GhostCrypto` | HKDF-SHA256 and AES-256-GCM as `crypto.rs` and `channel.ts` do them, held to the same vectors (`crates/ghost-remote/tests/vectors.json`) and the same refusals. Pairing links are read only in their canonical form and only from Ghost's site. |
 | Session | `GhostKit/Sources/GhostClient` | One actor per computer: the relay's frames, the handshake (exactly one welcome per hello), sealing in send order through one writer, the first request held alone until the computer accepts the socket, keep-alive, waking a quiet socket, backing off. |
-| Transcript | `GhostKit/Sources/GhostTranscript` | The desktop's reducer (`apps/desktop/src/lib/chat/transcript.ts` and its helpers) ported line by line, held to goldens the real TypeScript writes (`apps/ios/scripts/write-goldens.mts`). |
+| Transcript | `GhostKit/Sources/GhostTranscript` | The desktop's reducer (`apps/desktop/src/lib/chat/transcript.ts` and its helpers) and its rule for what a request shows (`asked.ts` beside it) ported line by line, held to goldens the real TypeScript writes (`apps/ios/scripts/write-goldens.mts`). |
 | Keys | `GhostKit/Sources/GhostStore` | Device keys in the Keychain, on this device only, readable after the first unlock; the list of computers beside them. A fresh install starts with none. |
 | Look | `GhostKit/Sources/GhostTheme`, `GhostMarks` | The desktop's themes (Ghost's own looks, Gruvbox and one per agent), generated from `packages/ui/src/graphite/themes.ts`; the ghost, standing still (`GhostLogo`) and alive (`LivingGhost`); the agents' marks and logos and the pixel loader; Timeless Sans and Geist Mono; and the desktop's drawings for empty screens, traced out of `apps/desktop/src/components/art/Drawings.tsx` by `apps/ios/scripts/write-drawings.mts`. |
 | Words | `GhostMarkdown`, `GhostHighlight` | Markdown from Foundation's parser; code coloured by the desktop's own highlight.js, run in JavaScriptCore. |
@@ -165,15 +169,16 @@ this is how they are kept here.
   the desktop's real connection task (`demo_host`), through the app path.
 - The app on a simulator: `apps/ios/scripts/project.sh`, then build and run the `Ghost` scheme; the UI
   tests run against the computer in a box (pairing, pasting a copied link as text and as an address
-  alone, answering, sending, queueing and cancelling tonight's work, changes and a diff, renaming,
-  editing a brief, and the accessibility audit). The paste tests tap Paste and wait for the app's
-  answer: the system's paste control reports itself on to the tests even when it is drawn off.
+  alone, answering, reading all of a long command, sending, queueing and cancelling tonight's work,
+  changes and a diff, renaming, editing a brief, and the accessibility audit). The paste tests tap
+  Paste and wait for the app's answer: the system's paste control reports itself on to the tests even
+  when it is drawn off.
 - `.github/workflows/ios-app.yml` (by hand): all of the above on GitHub's Macs. With
   `screenshots=true` it photographs every main screen in each theme, light and dark, at the usual
   and a large text size: the welcome, pairing and its answer, Search and a search that finds nothing,
   then with the demo computer paired the Inbox, New work, Settings, Projects, a project, Tonight, a
-  chat and its changes. `screenshot_themes` narrows the themes (`aura,obsidian,claude` is Ghost, one
-  colorway and one agent's theme); empty takes all sixteen. The pictures are the artifact
+  chat, its changes and a request. `screenshot_themes` narrows the themes (`aura,obsidian,claude` is
+  Ghost, one colorway and one agent's theme); empty takes all sixteen. The pictures are the artifact
   `ios-screenshot-pictures-xcode-27`, with a `manifest.json` naming each one's theme, appearance
   and text size.
 
