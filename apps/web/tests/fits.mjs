@@ -16,8 +16,9 @@ export const TOUCHED = [
   [820, 1180],
   [1024, 768],
 ];
-/** Low laptops, the usual desks, half a screen, and screens as wide as they come. */
+/** A small window, low laptops, the usual desks, half a screen, and screens as wide as they come. */
 export const POINTED = [
+  [585, 810],
   [1024, 640],
   [1142, 1272],
   [1280, 720],

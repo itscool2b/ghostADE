@@ -1,7 +1,9 @@
 // What the owner has ruled about how the site looks (docs/design/visual-language.md), asked of the
 // page itself: checked in a page that browser.mjs has opened, where nothing moves.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { PARTS } from "./ghost.mjs";
+import { eventually } from "./page.mjs";
 
 /**
  * Every part is told in one window, or in a low one nearly ("this section is too long", 24 December
@@ -223,14 +225,13 @@ export async function linesHold(page) {
 
 /**
  * The page ends in one field of blue: the close runs on into the foot without a line between them,
- * and at the very end all of it is in the window, the crowd under the bar.
+ * and at the very end all of it is in the window, the crowd under the bar. A page whose window has
+ * just got another size is as high as it stays a frame or two later.
  */
 export async function closeWhole(page) {
-  await page.evaluate(() =>
-    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }),
-  );
   const end = () =>
     page.evaluate(() => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
       const box = (what) => document.querySelector(what).getBoundingClientRect();
       const ground = (what) => getComputedStyle(document.querySelector(what)).backgroundColor;
       const bar = box(".site-nav").bottom;
@@ -245,11 +246,17 @@ export async function closeWhole(page) {
       };
     });
   const { width, height } = page.viewportSize();
-  assert.deepEqual(
-    await end(),
-    { one: true, gap: false, whole: true, over: 0 },
-    `the end of the page in a window of ${width} by ${height}`,
-  );
+  const where = `the end of the page in a window of ${width} by ${height}`;
+  const wanted = { one: true, gap: false, whole: true, over: 0 };
+  let seen;
+  await eventually(
+    page,
+    async () => {
+      seen = await end();
+      return isDeepStrictEqual(seen, wanted);
+    },
+    where,
+  ).catch(() => assert.deepEqual(seen, wanted, where));
 }
 
 /**

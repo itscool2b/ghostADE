@@ -638,6 +638,9 @@ async function still({ open, base, name }) {
     await linesHold(page);
     await closeWhole(page);
   }
+  // And in a small one, whose scroll bar takes its room from the page.
+  await resize(page, 585, 810);
+  await closeWhole(page);
   await resize(page, 1440, 1000);
   await toTop(page);
   // This Windows WebKit harness does not expose OS full-keyboard-access settings.

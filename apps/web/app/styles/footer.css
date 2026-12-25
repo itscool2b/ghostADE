@@ -115,6 +115,10 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   font-size: var(--t-1);
   line-height: var(--l-1);
 }
+/* No word of it alone on a line. */
+.footer-legal > span {
+  text-wrap: balance;
+}
 .footer-base .footer-top {
   flex: none;
   width: 34px;
@@ -138,6 +142,13 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
     align-items: flex-start;
     gap: var(--sp-5);
   }
+  /* No wider than their names, so all four stand beside each other. Two and two are twice as high,
+     and the end of the home page, from the crowd down, was more than a window. */
+  .footer-links {
+    grid-template-columns: repeat(4, auto);
+  }
+}
+@media (max-width: 479px) {
   .footer-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
