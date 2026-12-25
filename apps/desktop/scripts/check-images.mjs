@@ -17,7 +17,8 @@ await mkdir(out, { recursive: true });
  * are drawn with the place of the picture over them, in the picture's own shape, and the picture
  * comes into that place. The words used to be drawn first; the picture's place came over them, for a
  * frame on top of the rows below it, and grew once more with the picture. Its dialog opens with the
- * picture in it. Asked of every frame as it is painted.
+ * picture in it. Asked of every frame as it is painted. The picture takes its time (`picture`), so
+ * that a slow computer's first frame still comes before it.
  */
 async function picturesHaveTheirPlace(browser, what) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -47,7 +48,9 @@ async function picturesHaveTheirPlace(browser, what) {
     };
   };
   await page.addInitScript({ content: painted(recorded) });
-  await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=images&one&late`);
+  await page.goto(
+    `${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=images&one&late&picture=900`,
+  );
   await page.waitForFunction(() => window.__words.filter(({ here }) => here).length > 20);
   const seen = await page.evaluate(() => window.__words);
   const [{ here, ...first }] = seen;

@@ -1,6 +1,7 @@
 /**
  * Owned image fixture. Uses generated PNGs and an in-memory transport, never native files. With
- * `one` the saved message holds one picture and nothing else; `late` answers as late as the app.
+ * `one` the saved message holds one picture and nothing else; `late` answers as late as the app, and
+ * `picture=900` has the pictures in the chat take that many milliseconds to read.
  */
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +21,10 @@ import {
 import type { ChatImagesApi } from "../lib/chatImages";
 import { late } from "./late";
 import { withPreviewContext } from "./previewContext";
+
+/** How long a picture takes to read, in the chat and in its dialog. */
+const DIALOG_MS = 70;
+const CHAT_MS = Number(new URLSearchParams(location.search).get("picture")) || DIALOG_MS;
 
 function Preview() {
   const [revision, setRevision] = useState(0);
@@ -110,7 +115,7 @@ function Preview() {
       }),
       preview: async (_id, source, full) => {
         calls.push({ source, full });
-        await new Promise((resolve) => setTimeout(resolve, 70));
+        await new Promise((resolve) => setTimeout(resolve, full ? DIALOG_MS : CHAT_MS));
         if (source.type === "project" && source.path === "missing.png")
           throw new Error("The file is missing from this chat folder.");
         if (failing) throw new Error("The image could not be read. Try again.");
