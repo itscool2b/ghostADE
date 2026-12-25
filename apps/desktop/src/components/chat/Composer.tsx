@@ -9,6 +9,7 @@ import { fitTextarea } from "../../lib/fitTextarea";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
 import { holdsWords } from "../../lib/typed";
+import { takeTyping } from "../../lib/typing";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -163,6 +164,10 @@ ${value}`
     if (variableWasOpen.current && !variableOpen) input.current?.focus();
     variableWasOpen.current = variableOpen;
   }, [variableOpen]);
+  // Whoever was writing in the chat that made way for this one goes on writing here.
+  useLayoutEffect(() => {
+    if (context.ready && input.current) takeTyping(input.current);
+  }, [context.ready]);
   const [mentionsFound, setMentionsFound] = useState<{
     readonly chat: string;
     readonly query: string;

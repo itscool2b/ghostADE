@@ -11,7 +11,8 @@
  * `&late` answers about chats, drafts, models and reading aloud as late as the app does (late.ts), and
  * with `&join=25` a chat itself is there after that many milliseconds, whatever the rest takes.
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
- * really done, for `scripts/check-tour.mjs`.
+ * really done, for `scripts/check-tour.mjs`; with `&starting` the agent of a chat you make starts
+ * until its `tell` says that it is ready (`scripts/check-chat.mjs`).
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
@@ -20,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import type {
   AgentEntry,
   AppInfo,
+  ChatStatusUpdate,
   ProjectFolder,
   ProjectSummary,
   WorkspaceSnapshot,
@@ -79,6 +81,10 @@ declare global {
       readonly acts: () => Readonly<
         Record<"sent" | "started" | "stopped" | "created" | "shells", number>
       >;
+      /** The chats joined, in their order. */
+      readonly joins: () => readonly string[];
+      /** What the core says to every window of a chat: that its agent is ready, for one. */
+      readonly tell: (update: ChatStatusUpdate) => void;
     };
   }
 }
@@ -238,6 +244,8 @@ const agents = [
   agent("grok", "Grok Build", "1.4.2"),
 ];
 const acts = { sent: 0, started: 0, stopped: 0, created: 0 };
+const joins: string[] = [];
+const cores: FakeTransport[] = [];
 /** A turn under way, for the chat whose agent is at work. */
 const underWay = [
   ev.turnStarted("tour-more"),
@@ -326,50 +334,51 @@ export function TourWindow() {
     mobile ??= new FakeMobile();
     // The tour's chat is a game's, so the header shows the Game button the tour stops at.
     game ??= Object.assign(new FakeGame(), { everyChat: true });
-    const transport = withPreviewContext(
-      new FakeTransport({
-        accounts: createAccountsFixture(["Work"]),
-        pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
-        chatsList: async () =>
-          structuredClone(
-            snapshot.chats.filter((entry) => !entry.archived).map((entry) => entry.chat),
-          ),
-        ...late(
-          {
-            attach: async (id: string) => {
-              const chat = chats.find((entry) => entry.id === id);
-              if (!chat) throw new Error("Unknown fixture chat.");
-              const busy = chat.status === "running";
-              const events = [...told, ...answered, ...(busy ? underWay : [])];
-              return attachResult(
-                id,
-                events.length,
-                historyPage(id, items(numbered(events.map((event) => [null, event])))),
-                {
-                  chat,
-                  session: sessionInfo({ status: chat.status }),
-                  open_turn_id: busy ? "tour-more" : null,
-                },
-              );
-            },
-          },
-          Number(params.get("join")) || CORE_MS,
+    const core = new FakeTransport({
+      accounts: createAccountsFixture(["Work"]),
+      pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
+      chatsList: async () =>
+        structuredClone(
+          snapshot.chats.filter((entry) => !entry.archived).map((entry) => entry.chat),
         ),
-        agentsList: async () => agents,
-        agentsRefresh: async () => agents,
-        send: () => {
-          acts.sent += 1;
-          return unavailable();
+      ...late(
+        {
+          attach: async (id: string) => {
+            joins.push(id);
+            const chat = chats.find((entry) => entry.id === id);
+            if (!chat) throw new Error("Unknown fixture chat.");
+            const busy = chat.status === "running";
+            const events = [...told, ...answered, ...(busy ? underWay : [])];
+            return attachResult(
+              id,
+              events.length,
+              historyPage(id, items(numbered(events.map((event) => [null, event])))),
+              {
+                chat,
+                session: sessionInfo({ status: chat.status }),
+                open_turn_id: busy ? "tour-more" : null,
+              },
+            );
+          },
         },
-        chatCreate: unavailable,
-        ...(LATE ? { lists: late({ offered }).offered } : {}),
-        start: async () => {
-          acts.started += 1;
-        },
-        interrupt: stopTurn,
-        forceStop: stopTurn,
-      }),
-    );
+        Number(params.get("join")) || CORE_MS,
+      ),
+      agentsList: async () => agents,
+      agentsRefresh: async () => agents,
+      send: () => {
+        acts.sent += 1;
+        return unavailable();
+      },
+      chatCreate: unavailable,
+      ...(LATE ? { lists: late({ offered }).offered } : {}),
+      start: async () => {
+        acts.started += 1;
+      },
+      interrupt: stopTurn,
+      forceStop: stopTurn,
+    });
+    cores.push(core);
+    const transport = withPreviewContext(core);
     const api: WorkspaceApi = {
       snapshot: async () => structuredClone(snapshot),
       createProject: async ({ project: input, folder: path }) => {
@@ -444,7 +453,8 @@ export function TourWindow() {
           title: "A chat of your own",
           updated_at: Date.now(),
           folder: place.path ?? "",
-          status: "ready",
+          // `&starting`: its agent starts until `tell` says otherwise.
+          status: params.has("starting") ? "starting" : "ready",
           agent_id,
           agent_name: made.name,
         });
@@ -567,6 +577,10 @@ export function prepareTourPreview(): void {
     })),
     notToured: NOT_TOURED,
     acts: () => ({ ...acts, shells: shells() }),
+    joins: () => [...joins],
+    tell: (update) => {
+      for (const core of cores) for (const { onUpdate } of core.statusChannels) onUpdate(update);
+    },
   };
 }
 

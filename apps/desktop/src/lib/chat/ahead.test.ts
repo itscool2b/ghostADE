@@ -38,15 +38,14 @@ describe("a chat opened ahead of its view", () => {
   it("is there once it is joined and its draft is read, and is joined once", async () => {
     const { composer, answers, answer } = drafts();
     const fake = Object.assign(new FakeTransport(), { composer });
-    const opening = openAhead(CHAT, fake, OK_STORAGE);
+    const { store, ready } = openAhead(CHAT, fake, OK_STORAGE);
     expect(fake.attaches).toHaveLength(1);
     expect(answers).toHaveLength(1);
     fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
-    expect(await settled(opening)).toBe(false);
+    expect(await settled(ready)).toBe(false);
     answer("half a thought");
-    expect(await settled(opening)).toBe(true);
+    expect(await settled(ready)).toBe(true);
 
-    const store = await opening;
     expect(store.getSnapshot()).toMatchObject({ phase: "live", storage: OK_STORAGE });
     // Its message box finds the draft there, and does not ask for it again.
     expect(composerDraft(CHAT, composer).getSnapshot()).toMatchObject({
@@ -68,12 +67,11 @@ describe("a chat opened ahead of its view", () => {
   it("does not wait for a chat that takes long, which goes on opening", async () => {
     const fake = new FakeTransport();
     for (const ms of [undefined, MADE_MS]) {
-      const opening = openAhead(CHAT, fake, null, ms);
+      const { store, ready } = openAhead(CHAT, fake, null, ms);
       await vi.advanceTimersByTimeAsync((ms ?? AHEAD_MS) - 1);
-      expect(await settled(opening)).toBe(false);
+      expect(await settled(ready)).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(await settled(opening)).toBe(true);
-      const store = await opening;
+      expect(await settled(ready)).toBe(true);
       expect(store.getSnapshot()).toMatchObject({ phase: "attaching", chat: null });
       fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
       await vi.advanceTimersByTimeAsync(0);
@@ -84,12 +82,23 @@ describe("a chat opened ahead of its view", () => {
 
   it("is there with its reason when it cannot be joined, and is not tried again for that", async () => {
     const fake = new FakeTransport();
-    const opening = openAhead(CHAT, fake, OK_STORAGE);
+    const { store, ready } = openAhead(CHAT, fake, OK_STORAGE);
     fake.lastAttach().reject(new Error("no such chat"));
-    const store = await opening;
+    await ready;
     expect(store.getSnapshot()).toMatchObject({ phase: "failed", attachError: "no such chat" });
     store.storageChanged(OK_STORAGE);
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.attaches).toHaveLength(1);
+  });
+
+  it("is let go at any moment, and joins nothing that is answered later", async () => {
+    const fake = new FakeTransport();
+    const { store } = openAhead(CHAT, fake, OK_STORAGE);
+    store.close();
+    expect(fake.callsOf("detach")).toEqual([]);
+    fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.callsOf("detach")).toEqual([["sub-c1-0"]]);
+    expect(store.getSnapshot()).toMatchObject({ phase: "attaching", chat: null });
   });
 });

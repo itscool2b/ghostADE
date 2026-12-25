@@ -15,18 +15,19 @@ export const MADE_MS = 3000;
 /**
  * Joins a chat before its view is drawn, and asks for what its message box holds: the view is then
  * whole from its first frame. A view that joined its chat itself stood empty until the answer came,
- * two or three frames at every change of chat and a quarter of a second on a slow Mac.
+ * two or three frames at every change of chat and a quarter of a second on a slow Mac. `ready`
+ * settles once the chat can be drawn, or was waited for long enough.
  */
-export async function openAhead(
+export function openAhead(
   chatId: string,
   transport: Transport,
   storage: StorageStatus | null,
   ms = AHEAD_MS,
-): Promise<ChatStore> {
+): { readonly store: ChatStore; readonly ready: Promise<void> } {
   const store = new ChatStore(chatId, transport);
   const opening = store.open();
   // As its view would say it at once: a change of it is what a failed join is tried again for.
   if (storage !== null) store.storageChanged(storage);
-  await atMost(Promise.all([opening, composerDraft(chatId, transport.composer).load()]), ms);
-  return store;
+  const draft = composerDraft(chatId, transport.composer).load();
+  return { store, ready: atMost(Promise.all([opening, draft]), ms) };
 }

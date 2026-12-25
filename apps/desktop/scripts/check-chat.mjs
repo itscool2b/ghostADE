@@ -287,6 +287,8 @@ async function chatsTakeTurns(context, engine) {
     const between = late > 300 ? [said] : [];
     await page.goto(`${url}/?preview=tour&open&late=${late}`);
     await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    // Something else had the keyboard once: it is not to have it back while the box is on its way.
+    await page.locator('[data-testid="chat-row"][data-test-chat-id="tour-guide"]').focus();
     await composer.click();
     for (const [chat, before, act, keyboard] of [
       ["tour-search", "tour-checkout", () => page.keyboard.press("ControlOrMeta+2"), true],
@@ -305,8 +307,19 @@ async function chatsTakeTurns(context, engine) {
         frames.some((frame) => frame.shown === before && frame.row === chat),
         what(`the row of ${chat} is not the chosen one until it is there`),
       );
-      if (keyboard && late < 300)
-        assert.equal(frames.at(-1).keyboard, "composer-input", what("the keyboard is left behind"));
+      if (keyboard) {
+        // A chat that is slow to answer has its message box long after its view.
+        await page
+          .waitForFunction(() => window.__pane.at(-1)?.keyboard === "composer-input")
+          .catch(() => undefined);
+        const now = await page.evaluate(() => window.__pane.map((frame) => frame.keyboard));
+        assert.equal(now.at(-1), "composer-input", what("the keyboard is left behind"));
+        assert.deepEqual(
+          now.filter((at) => at !== "composer-input" && at !== "nothing"),
+          [],
+          what("the keyboard is elsewhere on the way"),
+        );
+      }
     }
     // What was asked for last is what opens, whichever answers first.
     await to("tour-checkout", async () => {
@@ -354,6 +367,161 @@ async function chatsTakeTurns(context, engine) {
     frames.at(-1).keyboard,
     "composer-input",
     `${engine}: the keyboard in the chat made`,
+  );
+  await page.close();
+}
+
+/**
+ * What is pressed while a chat is on its way is for that chat (keysAhead.ts): the one still in the
+ * pane sends nothing, stops nothing and is not written in any more, a shortcut is the next one's,
+ * and what is typed stands in the message box that comes, behind what its draft held. Until 25
+ * December 2026 Enter, straight after Ctrl+2, sent the other chat's half-written message.
+ */
+async function keysGoAhead(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const composer = page.getByTestId("composer-input");
+  const what = (words) => `${engine}, a chat on its way: ${words}`;
+  const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
+  const now = () =>
+    page.evaluate(() => {
+      const chosen = document.querySelector('[data-testid="chat-row"][aria-current="true"]');
+      const form = document.querySelector('[data-testid="new-chat"]');
+      return {
+        pane: form?.getClientRects().length
+          ? "New chat"
+          : document.querySelector('[data-testid="chat-view"]')?.dataset.testChatId,
+        row: chosen?.dataset.testChatId,
+        keyboard: document.activeElement?.dataset.testid,
+      };
+    });
+  const there = async (chat) => {
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForFunction(
+      () => document.activeElement?.dataset.testid === "composer-input",
+      undefined,
+    );
+  };
+  /**
+   * The second chat is asked for from the first, whose message box holds a thought, and `act` is
+   * done before it is there. A machine that was too slow for that does it again.
+   */
+  const onItsWay = async (query, act) => {
+    for (let go = 0; go < 8; go += 1) {
+      await page.goto(`${url}/?preview=tour&open&late=280${query}`);
+      await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+      await composer.click();
+      await page.keyboard.press("ControlOrMeta+2");
+      await there("tour-search");
+      await composer.fill("In search: ");
+      await page.keyboard.press("ControlOrMeta+1");
+      await there("tour-checkout");
+      await composer.fill("half a thought");
+      await page.keyboard.press("ControlOrMeta+2");
+      const before = await now();
+      await act();
+      const after = await now();
+      if (before.pane === "tour-checkout" && after.pane === "tour-checkout") return after;
+    }
+    throw new Error(what("it was there before anything could be pressed"));
+  };
+  const acts = () => page.evaluate(() => window.tourFixture.acts());
+
+  const waiting = await onItsWay("", async () => {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("soon");
+    await page.keyboard.press("Backspace");
+  });
+  assert.equal(waiting.row, "tour-search", what("its row"));
+  await there("tour-search");
+  assert.equal(await composer.inputValue(), "In search: soo", what("what was typed is its own"));
+  await page.keyboard.press("ControlOrMeta+1");
+  await there("tour-checkout");
+  assert.equal(await composer.inputValue(), "half a thought", what("the other's thought"));
+  assert.equal((await acts()).sent, 0, what("Enter sent the other chat's message"));
+
+  await onItsWay("&working", () => page.keyboard.press("Escape"));
+  await there("tour-search");
+  await page.waitForTimeout(200);
+  assert.equal((await acts()).stopped, 0, what("Escape stopped the other chat's turn"));
+
+  // Asked for back in time, the first chat goes on as if nothing had been.
+  await onItsWay("", async () => {
+    await page.keyboard.press("x");
+    await page.keyboard.press("ControlOrMeta+1");
+  });
+  await page.keyboard.type("!");
+  await page.waitForTimeout(500);
+  assert.deepEqual(
+    await now(),
+    { pane: "tour-checkout", row: "tour-checkout", keyboard: "composer-input" },
+    what("left for the one before it"),
+  );
+  assert.equal(await composer.inputValue(), "half a thought!", what("the thought goes on"));
+
+  // Find, a shortcut of the pane's: it opens in the chat that comes, which comes at once for it.
+  const seen = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      return [view.dataset.testChatId, view.contains(document.activeElement)];
+    });
+  for (let go = 0; ; go += 1) {
+    assert.ok(go < 8, what("it was there before Find could be asked for"));
+    await page.goto(`${url}/?preview=tour&open&late=280`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await composer.click();
+    await page.keyboard.press("ControlOrMeta+2");
+    const before = await now();
+    await page.keyboard.press("ControlOrMeta+f");
+    const [pane] = await seen();
+    if (before.pane !== "tour-checkout") continue;
+    assert.equal(pane, "tour-search", what("Find brings it at once"));
+    break;
+  }
+  await page.getByTestId("find-bar").waitFor();
+  assert.deepEqual(await seen(), ["tour-search", true], what("Find is open in it"));
+
+  // A double click opens a chat as one click does: joined twice, the second join ended the first.
+  const joined = async (chat, act) => {
+    const from = (await page.evaluate(() => window.tourFixture.joins())).length;
+    await act(row(chat));
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForTimeout(500);
+    const joins = await page.evaluate(() => window.tourFixture.joins());
+    return joins.slice(from).filter((id) => id === chat).length;
+  };
+  const once = await joined("tour-guide", (one) => one.click());
+  assert.equal(await joined("tour-search", (one) => one.dblclick()), once, what("joined again"));
+
+  // A chat that New chat made is in the list from the start, and what the core says of it before it
+  // is open is not undone by its opening. What is typed after Send goes into its message box.
+  await page.goto(`${url}/?preview=tour&late=900&starting`);
+  await page.getByTestId("new-chat-button").click();
+  await choose(page.getByLabel("Project folder", { exact: true }), "shop-folder");
+  await page.getByTestId("new-chat-message").fill("Add a refund button");
+  await page.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.tourFixture.acts().created === 1);
+  await row("tour-made-1").waitFor();
+  await page.keyboard.type("Then test it.");
+  await page.evaluate(() =>
+    window.tourFixture.tell({
+      chat_id: "tour-made-1",
+      status: "ready",
+      needs_attention: false,
+      title: null,
+      updated_at: Date.now(),
+    }),
+  );
+  const made = await now();
+  assert.deepEqual([made.pane, made.row], ["New chat", "tour-made-1"], what("the one made"));
+  await there("tour-made-1");
+  // The fixture sends nothing, so the first message comes back into the box, above it.
+  assert.match(await composer.inputValue(), /(^|\n)Then test it\.$/, what("typed after Send"));
+  assert.equal(
+    await row("tour-made-1").getAttribute("data-test-status"),
+    "ready",
+    what("its agent was ready before it was open"),
   );
   await page.close();
 }
@@ -2357,6 +2525,7 @@ async function inspect(engine, launcher) {
     uncaught(page, errors);
     if (runs("1")) {
       await chatsTakeTurns(context, engine);
+      await keysGoAhead(context, engine);
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
       await chatInView(context, engine);

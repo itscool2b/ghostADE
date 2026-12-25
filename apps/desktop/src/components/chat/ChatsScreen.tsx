@@ -23,7 +23,7 @@ import {
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
-import { MADE_MS, openAhead } from "../../lib/chat/ahead";
+import { MADE_MS } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
   type ChatsView,
@@ -796,15 +796,14 @@ export function ChatsScreen({
               rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
               onCreated={async (chat) => {
+                // It is in the list before it is opened: what the core says of it meanwhile, that
+                // its agent is ready, is said of a chat the list has.
+                app.addChat(chat);
+                void workspace?.refresh();
                 // New chat stays as it is, its Send saying that it starts, until the chat it made
                 // can be drawn: the pane stood empty in between.
-                const made = await openAhead(chat.id, transport, snapshot.storage, MADE_MS);
-                app.addChat(chat);
-                if (createdChatOpens(showing.current, draft)) {
-                  showChat(chat.id, made);
-                  touring.created();
-                } else made.close();
-                void workspace?.refresh();
+                if (createdChatOpens(showing.current, draft))
+                  await openChat(chat.id, touring.created, MADE_MS);
               }}
             />
           </div>

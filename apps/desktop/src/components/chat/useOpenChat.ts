@@ -1,14 +1,28 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { StorageStatus } from "../../bindings";
 import { openAhead } from "../../lib/chat/ahead";
 import type { ChatStore } from "../../lib/chat/chatStore";
 import type { Transport } from "../../lib/chat/transport";
-import { focusTyping, typing } from "../../lib/typing";
+import { oweTyping, typing } from "../../lib/typing";
+import { keyAhead, typedAhead } from "./keysAhead";
 
 /** What the pane shows: a chat, with its store if it was joined ahead of its view, or none. */
 interface Shown {
   readonly id: string | null;
   readonly store: ChatStore | null;
+}
+
+/** A chat on its way to the pane. */
+interface Ahead {
+  readonly id: string;
+  readonly store: ChatStore;
+  /** What else changes with it. */
+  readonly also: (() => void)[];
+  /** What was typed for it meanwhile (keysAhead.ts). */
+  typed: string;
+  /** Settles once it is in the pane, or was left. */
+  readonly there: Promise<void>;
 }
 
 const NONE: Shown = { id: null, store: null };
@@ -22,9 +36,10 @@ export interface OpenChat {
   readonly joined: ChatStore | null;
   /**
    * Opens a chat. What stands in the pane stays until the chat can be drawn, a frame or two, and
-   * the one takes the other's place in one step; `then` is what else changes with it.
+   * the one takes the other's place in one step; `also` is what else changes with it. Settles once
+   * it is there, or was left for another.
    */
-  readonly open: (id: string, then?: () => void) => void;
+  readonly open: (id: string, also?: () => void, ms?: number) => Promise<void>;
   /** Shows a chat, or none, at once, whatever was on its way. */
   readonly show: (id: string | null, store?: ChatStore) => void;
 }
@@ -34,63 +49,105 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
   const [shown, setShown] = useState(NONE);
   const [coming, setComing] = useState<string | null>(null);
   const now = useRef(NONE);
-  /** Every change has a number: a chat that answers after the next one was asked for is left. */
-  const turn = useRef(0);
-  const written = useRef(false);
+  const ahead = useRef<Ahead | null>(null);
   const stored = useRef(storage);
   stored.current = storage;
 
-  const show = useCallback((id: string | null, store: ChatStore | null = null) => {
-    turn.current += 1;
-    setComing(null);
-    if (now.current.id === id) {
-      if (store !== now.current.store) store?.close();
-      return;
-    }
-    // Its view closes it too, if it ever had one.
-    now.current.store?.close();
-    now.current = { id, store };
-    written.current = typing();
-    setShown(now.current);
+  /** The chat on its way is not opened any more. */
+  const leave = useCallback(() => {
+    ahead.current?.store.close();
+    ahead.current = null;
   }, []);
 
-  const open = useCallback(
-    (id: string, then?: () => void) => {
+  const show = useCallback(
+    (id: string | null, store: ChatStore | null = null) => {
+      leave();
+      setComing(null);
       if (now.current.id === id) {
-        then?.();
-        show(id);
+        if (store !== now.current.store) store?.close();
         return;
       }
-      turn.current += 1;
-      const asked = turn.current;
-      setComing(id);
-      void openAhead(id, transport, stored.current).then((store) => {
-        if (turn.current !== asked) {
-          store.close();
-          return;
-        }
-        then?.();
-        show(id, store);
-      });
+      // Its view closes it too, if it ever had one.
+      now.current.store?.close();
+      now.current = { id, store };
+      oweTyping();
+      setShown(now.current);
     },
-    [transport, show],
+    [leave],
   );
 
-  // Whoever was writing goes on writing: the message box that went away gives the keyboard to the
-  // one that takes its place, and it does not fall to nothing.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The view that came is what it follows.
-  useLayoutEffect(() => {
-    if (written.current && document.activeElement === document.body) focusTyping();
-    written.current = false;
-  }, [shown]);
+  const arrive = useCallback(() => {
+    const came = ahead.current;
+    if (came === null) return;
+    ahead.current = null;
+    // Drawn here and now: a key pressed before React got round to it would reach the other chat.
+    flushSync(() => {
+      for (const change of came.also) change();
+      show(came.id, came.store);
+    });
+    // Its message box has the keyboard by now, if somebody was writing (lib/typing.ts), and hears
+    // what was typed meanwhile as it hears any other key.
+    if (came.typed && typing()) document.execCommand("insertText", false, came.typed);
+  }, [show]);
+
+  const open = useCallback(
+    (id: string, also?: () => void, ms?: number): Promise<void> => {
+      const before = ahead.current;
+      if (before?.id === id) {
+        // Pressed twice, as a double click does. A second join would only end the first.
+        if (also) before.also.push(also);
+        return before.there;
+      }
+      if (now.current.id === id) {
+        also?.();
+        show(id);
+        return Promise.resolve();
+      }
+      leave();
+      const { store, ready } = openAhead(id, transport, stored.current, ms);
+      const asked: Ahead = {
+        id,
+        store,
+        also: also ? [also] : [],
+        typed: "",
+        there: ready.then(() => {
+          if (ahead.current === asked) arrive();
+        }),
+      };
+      ahead.current = asked;
+      setComing(id);
+      return asked.there;
+    },
+    [transport, show, arrive, leave],
+  );
+
+  // What is pressed while a chat is on its way is for that chat, not for the one that still stands
+  // in the pane (keysAhead.ts).
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent): void => {
+      const chat = ahead.current;
+      if (chat === null || document.querySelector("dialog[open]")) return;
+      const what = keyAhead(event);
+      if (what === "brings") arrive();
+      if (what !== "waits") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (typing()) chat.typed = typedAhead(chat.typed, event);
+    };
+    // One that nothing took would stop a turn: that of the chat in sight, which is not the one meant.
+    const escaped = (event: KeyboardEvent): void => {
+      if (ahead.current !== null && event.key === "Escape") event.stopPropagation();
+    };
+    window.addEventListener("keydown", pressed, true);
+    document.addEventListener("keydown", escaped);
+    return () => {
+      window.removeEventListener("keydown", pressed, true);
+      document.removeEventListener("keydown", escaped);
+    };
+  }, [arrive]);
 
   // A chat still on its way as the screen goes is not opened any more.
-  useEffect(
-    () => () => {
-      turn.current += 1;
-    },
-    [],
-  );
+  useEffect(() => leave, [leave]);
 
   return { selected: shown.id, coming, joined: shown.store, open, show };
 }
