@@ -43,13 +43,23 @@ const CLAMP_SLACK = 2;
 export class StickToBottom {
   readonly #scroller: Scroller;
   readonly #onPinnedChange?: (pinned: boolean) => void;
+  readonly #onFollowed?: () => void;
   #pinned = true;
   /** The position last written or seen: an echo of a write matches it, a reader's scroll does not. */
   #lastTop: number;
 
-  constructor(scroller: Scroller, onPinnedChange?: (pinned: boolean) => void) {
+  /**
+   * `onFollowed` hears of each step to the bottom that moved the view, the browser's own step to a
+   * bottom that has come up as well.
+   */
+  constructor(
+    scroller: Scroller,
+    onPinnedChange?: (pinned: boolean) => void,
+    onFollowed?: () => void,
+  ) {
     this.#scroller = scroller;
     this.#onPinnedChange = onPinnedChange;
+    this.#onFollowed = onFollowed;
     this.#lastTop = scroller.scrollTop;
   }
 
@@ -70,9 +80,12 @@ export class StickToBottom {
     // A large scroll up whose event has not arrived yet (WebKit) and that had no intent event.
     if (this.#pinned && this.#scrolledUpFrom(this.#lastTop)) this.#setPinned(false);
     if (!this.#pinned) return;
+    const known = this.#lastTop;
+    const from = scroller.scrollTop;
     scroller.scrollTop = scroller.scrollHeight;
     // Read back the clamped position, to recognise this write's own scroll event.
     this.#lastTop = scroller.scrollTop;
+    if (this.#lastTop !== from || from !== known) this.#onFollowed?.();
   }
 
   /** A `scroll` event. */
@@ -159,6 +172,40 @@ export function isScrollUpKey(event: {
     default:
       return false;
   }
+}
+
+/** What moves a long log for its reader, whose rows beyond the view are not drawn yet. */
+export interface LogMoves {
+  /** To a place in it, or to one of its ends, with the rows there in the same frame. */
+  goTo(place: number | "start" | "end"): void;
+  /** A key is about to move it by a line or a page: the rows on that way are drawn before it does. */
+  ready(towards: -1 | 1): void;
+}
+
+/** The end of the log a key goes to: Home and End, and Command with an arrow on a Mac. */
+export function edgeKey(event: {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+}): "start" | "end" | null {
+  if (event.shiftKey || event.altKey) return null;
+  if (event.key === "Home" || (event.metaKey && event.key === "ArrowUp")) return "start";
+  if (event.key === "End" || (event.metaKey && event.key === "ArrowDown")) return "end";
+  return null;
+}
+
+/** Which way a key moves the log by a line or a page: -1 is up. */
+export function stepKey(event: {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+}): -1 | 1 | null {
+  if (event.altKey || event.ctrlKey || event.metaKey) return null;
+  if (isScrollUpKey(event)) return -1;
+  return event.key === "PageDown" || event.key === "ArrowDown" || event.key === " " ? 1 : null;
 }
 
 /**

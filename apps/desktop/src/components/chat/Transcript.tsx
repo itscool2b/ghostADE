@@ -26,7 +26,7 @@ import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
 import { workingContext, workingSince } from "../../lib/chat/working";
 import { formatDuration } from "../../lib/format";
 import { useStickToBottom } from "../../lib/hooks";
-import type { StickToBottom } from "../../lib/stick";
+import type { LogMoves, StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
 import { Hold, useHeld } from "../whole";
 import { type DisclosureChoices, DisclosureMemory } from "./DisclosureMemory";
@@ -166,9 +166,9 @@ export function Transcript({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef<StickToBottom | null>(null);
   const captureHistory = useRef<(() => void) | null>(null);
-  const goTo = useRef<((top: number) => void) | null>(null);
+  const moves = useRef<LogMoves | null>(null);
   const [pinned, setPinned] = useState(true);
-  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setPinned);
+  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setPinned, moves);
   const scrollRef = useCallback(
     (node: HTMLDivElement | null) => {
       scroller.current = node;
@@ -624,7 +624,7 @@ export function Transcript({
       }
       if (!element || !range) return;
       const by = bringIntoSight(range, element);
-      if (fold || by !== 0) goTo.current?.(element.scrollTop + by);
+      if (fold || by !== 0) moves.current?.goTo(element.scrollTop + by);
     });
     return () => cancelAnimationFrame(frame);
   }, [matched, findNonce]);
@@ -674,7 +674,7 @@ export function Transcript({
               historyRevision={state.historyRevision}
               historyError={state.earlierError}
               captureHistory={captureHistory}
-              goTo={goTo}
+              moves={moves}
               focusedKey={focusedKey}
               onFocusKey={setFocusedKey}
               revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
@@ -689,7 +689,7 @@ export function Transcript({
           data-testid="jump-latest"
           onClick={() => {
             scroller.current?.focus({ preventScroll: true });
-            stick.current?.pin();
+            moves.current?.goTo("end");
           }}
         >
           <span aria-hidden="true">↓</span> Latest
