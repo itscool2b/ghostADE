@@ -588,7 +588,7 @@ function NoChats({
       art={<ChatDrawing />}
       testId="project-empty"
       action={
-        <button type="button" className="g-button g-button-outline g-button-28" onClick={onNewChat}>
+        <button type="button" className="g-button g-button-primary g-button-28" onClick={onNewChat}>
           <Plus size={14} aria-hidden="true" />
           New chat
         </button>

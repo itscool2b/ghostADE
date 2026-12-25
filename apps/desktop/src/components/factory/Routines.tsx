@@ -178,11 +178,11 @@ function RoutineDialog({
             {coordination.error ?? "The routine was not saved."}
           </p>
         ) : null}
-        <div className="g-dialog-actions factory-form-actions">
+        <div className="g-dialog-actions">
           {routine ? (
             <button
               type="button"
-              className="g-button g-button-ghost factory-danger"
+              className="g-button g-button-ghost g-dialog-end"
               disabled={coordination.busy}
               onClick={async () => {
                 if (await coordination.apply({ type: "routine_delete", id: routine.id })) onClose();
@@ -191,7 +191,6 @@ function RoutineDialog({
               <Trash2 size={14} aria-hidden="true" /> Remove
             </button>
           ) : null}
-          <span className="factory-space" />
           <button type="button" className="g-button g-button-ghost" onClick={onClose}>
             Cancel
           </button>

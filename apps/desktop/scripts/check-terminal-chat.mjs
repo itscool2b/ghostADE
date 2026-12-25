@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { insideWell } from "./edges.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /**
@@ -123,6 +124,7 @@ export async function checkTerminalChat(browser, url, out, engine) {
           ?.textContent?.includes("hello there"),
       );
       assert.match(await screen(), /hello there/);
+      await insideWell(page, ".terminal-chat-screen", `${engine}/${theme}`);
       await checkKeys(page, `${engine}/${theme}`);
       // The frame fills the pane without a page scrollbar or another surface showing through.
       assert.equal(

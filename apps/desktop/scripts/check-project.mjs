@@ -241,12 +241,20 @@ try {
           return el.scrollTop;
         });
         assert.ok(offset > 0);
+        // Its rows go under the line over it: one was cut in half in the air below that line.
+        const [above, list] = await Promise.all(
+          [".chat-nav-actions", ".chat-project-scroll"].map((part) =>
+            sidebar.locator(part).boundingBox(),
+          ),
+        );
+        assert.ok(Math.abs(above.y + above.height - list.y) < 1, "the list ends short of the line");
         await sidebar.getByRole("button", { name: "Search", exact: true }).click();
         await page.getByRole("combobox", { name: "Search and commands" }).fill("New project");
         await page.getByRole("option", { name: /^New project/ }).click();
         await createProject("Z");
         await heading.click();
-        await page.getByTestId("project-empty").waitFor();
+        // What an empty page is waiting for is its one filled button.
+        await page.getByTestId("project-empty").locator(".g-button-primary").waitFor();
         assert.equal(await words(page.locator(".project-panel-name")), "Z");
         await page.keyboard.press("Escape");
         await page.getByTestId("project-panel").waitFor({ state: "hidden" });
@@ -631,6 +639,36 @@ try {
         assert.equal(starting.hidden, 0, "a starting agent's hint is cut off");
         assert.ok(starting.tall > idle, `the box stays ${idle}px tall round two lines`);
         assert.equal((await hinted("ready")).tall, idle, "the box keeps the room of a hint gone");
+        await page.setViewportSize({ width: 1280, height: 800 });
+        // A draft keeps its lines while its chat is behind Settings, though the agent's hint changes
+        // there; and the box makes room for the lines a narrower window breaks the words into.
+        const draft = () =>
+          box.evaluate((field) => ({ tall: field.clientHeight, words: field.scrollHeight }));
+        await box.fill("one\ntwo\nthree\nfour\nfive\nsix");
+        const written = await draft();
+        assert.equal(written.tall, written.words, "six lines do not fit their box");
+        const behind = (hidden) =>
+          page.locator(".chat-composer").evaluate(async (part, hide) => {
+            part.parentElement.style.display = hide ? "none" : "";
+            await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+          }, hidden);
+        await behind(true);
+        await hinted("starting");
+        await hinted("ready");
+        await behind(false);
+        assert.deepEqual(await draft(), written, "a draft came back squashed");
+        await box.fill(
+          "A sentence that fills one line of this window and needs two of a narrow one.",
+        );
+        const wide = await draft();
+        await page.setViewportSize({ width: 480, height: 640 });
+        await page.waitForFunction(
+          (tall) => document.querySelector("[data-testid=composer-input]").clientHeight > tall,
+          wide.tall,
+        );
+        const narrow = await draft();
+        assert.equal(narrow.tall, narrow.words, "words are cut off in a narrower window");
+        await box.fill("");
         await page.setViewportSize({ width: 1280, height: 800 });
         // "+" adds a variable to the chat's project.
         await page.locator('summary[aria-label="Add to message"]').click();

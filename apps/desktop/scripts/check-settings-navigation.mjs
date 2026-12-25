@@ -191,6 +191,15 @@ async function everyPageInReach(page, url) {
   await about.waitFor();
   assert.ok((await room(about)) >= 0, "the open page's row is out of view");
   await still("as it opens at its last page");
+  // The rows go under the search field itself: one was cut in half in the air below it.
+  assert.equal(
+    await list.evaluate((node) => {
+      const field = document.querySelector(".settings-search-input").getBoundingClientRect();
+      return Math.round(node.getBoundingClientRect().top - field.bottom);
+    }),
+    0,
+    "the list ends short of the search field",
+  );
   // What the search finds starts at the first match, which Enter opens, wherever the last list was.
   const search = page.getByRole("searchbox", { name: "Search settings" });
   await search.fill("a");

@@ -198,17 +198,17 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           <div className="g-actions">
             <button
               type="button"
-              className="g-button g-button-ghost g-button-28"
-              onClick={() => setConfirm(false)}
-            >
-              Keep working
-            </button>
-            <button
-              type="button"
               className="g-button g-button-primary g-button-28"
               onClick={() => void run("install")}
             >
               Install and restart
+            </button>
+            <button
+              type="button"
+              className="g-button g-button-ghost g-button-28"
+              onClick={() => setConfirm(false)}
+            >
+              Keep working
             </button>
           </div>
         </Notice>

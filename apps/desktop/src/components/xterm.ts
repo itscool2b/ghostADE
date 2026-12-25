@@ -9,6 +9,7 @@ import {
   scrollsTerminal,
   typesText,
 } from "./terminalKeys";
+import "./xterm.css";
 
 /** An opened xterm view in Graphite's terminal colours, fitted to its element. */
 export interface XtermView {
@@ -166,7 +167,12 @@ export function createXterm(
     domEvent.stopPropagation();
     if (cancelsDefault(domEvent)) domEvent.preventDefault();
   });
-  term.open(element);
+  // xterm's fit counts the padding and the border of the box it is opened in as room for rows and
+  // columns, and the last of each were cut. It gets a box that has neither.
+  const host = document.createElement("div");
+  host.className = "xterm-host";
+  element.append(host);
+  term.open(host);
   term.textarea?.setAttribute("aria-label", options.inputLabel);
   term.textarea?.setAttribute("aria-description", "Ctrl+Tab leaves the terminal.");
   // The canvas renderer is optional; terminal IO stays usable if WebGL is unavailable or lost.
@@ -241,6 +247,7 @@ export function createXterm(
       clipboard.dispose();
       held.dispose();
       term.dispose();
+      host.remove();
     },
   };
 }

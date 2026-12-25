@@ -191,7 +191,8 @@ function Reveal({
   useLayoutEffect(() => {
     const [view, target] = [list.current, part.current];
     if (!thing || !view || !target) return;
-    view.scrollTop = target.offsetTop - (target.offsetParent === view ? 0 : view.offsetTop);
+    const place = target.offsetTop - (target.offsetParent === view ? 0 : view.offsetTop);
+    view.scrollTop = place - Number.parseFloat(getComputedStyle(view).paddingTop);
   }, [list, part, thing]);
   return null;
 }

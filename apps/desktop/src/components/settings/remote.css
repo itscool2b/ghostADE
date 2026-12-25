@@ -250,6 +250,14 @@
   box-shadow: inset 0 0 0 1px var(--g-line);
 }
 
+/* In the lowest window the code gives way, so the dialog still stands whole and nothing scrolls. */
+@media (max-height: 632px) {
+  .remote-qr {
+    width: 184px;
+    height: 184px;
+  }
+}
+
 /* The link is out and nothing opened it yet: that it waits, how long it has, and what it opens. */
 .remote-waiting {
   display: grid;
@@ -459,12 +467,6 @@ textarea.remote-secret {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--g-space-12);
-}
-
-/* The one action in a dialog's foot that ends something stands apart, at the far end, in red ink. */
-.g-dialog-actions > .remote-stop {
-  margin-right: auto;
-  color: var(--g-red);
 }
 
 /*

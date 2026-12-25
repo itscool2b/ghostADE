@@ -644,7 +644,8 @@
 
 /*
  * In a low window the pages scroll by themselves under the search, out to the sidebar's edges, as
- * the chats do in theirs. (Nothing scrolled them, so the last ones could not be reached.)
+ * the chats do in theirs. (Nothing scrolled them, so the last ones could not be reached.) They reach
+ * up to the field itself: a row was cut in half in the air under it.
  */
 .settings-sidebar nav {
   display: grid;
@@ -652,11 +653,12 @@
   align-content: start;
   gap: var(--g-space-2);
   min-height: 0;
-  margin: 0 calc(var(--g-space-12) * -1);
-  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-16) var(--g-space-12);
+  margin: calc(var(--g-space-8) * -1) calc(var(--g-space-12) * -1) 0;
+  padding: var(--g-space-8) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-16)
+    var(--g-space-12);
   overflow-y: auto;
   scrollbar-gutter: stable;
-  scroll-padding-bottom: var(--g-space-16);
+  scroll-padding-block: var(--g-space-8) var(--g-space-16);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }

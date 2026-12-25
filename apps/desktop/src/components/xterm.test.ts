@@ -26,11 +26,16 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** The box a terminal is opened in, and the element that box is put into. */
+const box = { className: "", remove: vi.fn() };
+const well = { append: vi.fn() };
+const createElement = () => box;
+
 describe("terminal appearance", () => {
   it("updates existing and detached terminal views without replacing their buffers or sessions", () => {
     const root = {};
     let colors: Record<string, string> = { "--g-terminal-bg": "#141516", "--g-code-fg": "#d4d4d4" };
-    vi.stubGlobal("document", { documentElement: root });
+    vi.stubGlobal("document", { documentElement: root, createElement });
     vi.stubGlobal("getComputedStyle", (element: unknown) => {
       expect(element).toBe(root);
       return { getPropertyValue: (name: string) => colors[name] ?? "" };
@@ -61,7 +66,11 @@ describe("terminal appearance", () => {
         onContextLoss() {}
       },
     } as unknown as Parameters<typeof createXterm>[0];
-    const view = createXterm(modules, {} as HTMLElement, { inputLabel: "Terminal" });
+    const view = createXterm(modules, well as unknown as HTMLElement, { inputLabel: "Terminal" });
+    // Fitted to a box of its own: xterm counts the padding of the one it is opened in as room.
+    expect(well.append).toHaveBeenCalledExactlyOnceWith(box);
+    expect(view.term.open).toHaveBeenCalledExactlyOnceWith(box);
+    expect(box.className).toBe("xterm-host");
     colors = { "--g-terminal-bg": "#f4f4f5", "--g-code-fg": "#24292f", "--g-ansi-red": "#b42318" };
     appearance.change();
     expect(Terminal).toHaveBeenCalledTimes(1);
@@ -82,7 +91,9 @@ describe("terminal appearance", () => {
     expect(Terminal).toHaveBeenCalledTimes(1);
     expect(view.term.buffer).toBe(buffer);
     expect(dispose).not.toHaveBeenCalled();
+    expect(box.remove).not.toHaveBeenCalled();
     view.dispose();
+    expect(box.remove).toHaveBeenCalledOnce();
     expect(appearance.unsubscribe).toHaveBeenCalledOnce();
     expect(theme.unsubscribe).toHaveBeenCalledOnce();
     expect(dispose).toHaveBeenCalledOnce();
@@ -103,7 +114,11 @@ describe("the font a terminal draws with", () => {
   const page = (here: () => boolean, status: FontFaceSetLoadStatus = "loaded") => {
     const face = later<void>();
     const load = vi.fn((_font: string) => face.promise);
-    vi.stubGlobal("document", { documentElement: {}, fonts: { status, check: here, load } });
+    vi.stubGlobal("document", {
+      documentElement: {},
+      createElement,
+      fonts: { status, check: here, load },
+    });
     vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
     return { face, load };
   };
@@ -182,7 +197,7 @@ describe("the font a terminal draws with", () => {
         onContextLoss() {}
       },
     } as unknown as Parameters<typeof createXterm>[0];
-    return createXterm(modules, {} as HTMLElement, { inputLabel: "Terminal" });
+    return createXterm(modules, well as unknown as HTMLElement, { inputLabel: "Terminal" });
   };
 
   it("is measured again when its face outlasted the wait, and not after the terminal closed", async () => {

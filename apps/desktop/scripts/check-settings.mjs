@@ -350,6 +350,11 @@ async function checkPages(browser, engine) {
     await page.evaluate(() => window.settingsFixture.calls().includes("install")),
     false,
   );
+  // A row of answers that starts at the left starts with the one that acts.
+  assert.deepEqual(await page.locator(".g-notice .g-actions button").allTextContents(), [
+    "Install and restart",
+    "Keep working",
+  ]);
   await page.getByRole("button", { name: "Keep working", exact: true }).click();
   await page.getByRole("button", { name: "Install update", exact: true }).click();
   await page.getByRole("button", { name: "Install and restart", exact: true }).click();

@@ -293,7 +293,11 @@ export async function checkFactorySettings(browser, url, out, engine) {
       const none = factory.getByTestId("settings-factory-no-agents");
       await none.waitFor();
       await audit("no agent ready");
-      await none.getByRole("button", { name: "Open Agents" }).click();
+      // What an empty page is waiting for is its one filled button.
+      await none
+        .getByRole("button", { name: "Open Agents" })
+        .and(page.locator(".g-button-primary"))
+        .click();
       await page.locator('[data-settings-page="agents"]').waitFor();
 
       assert.deepEqual(errors, [], what("no page errors"));

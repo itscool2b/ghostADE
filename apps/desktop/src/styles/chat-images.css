@@ -265,6 +265,11 @@
   overflow-wrap: anywhere;
 }
 
+/* What is said about a file stands over it, a step away. */
+.ui-muted + .chat-file-body.ui-pre {
+  margin-top: var(--g-space-12);
+}
+
 .composer-context {
   max-height: min(196px, 28vh);
   overflow-y: auto;

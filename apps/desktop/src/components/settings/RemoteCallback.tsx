@@ -202,7 +202,7 @@ export function CallbackDialog({
           </div>
           <div className="g-dialog-actions">
             <button
-              className="g-button g-button-ghost remote-stop"
+              className="g-button g-button-ghost g-dialog-end"
               type="button"
               disabled={busy !== null}
               onClick={() => void act("remove", () => api.clearBotCallback(bot.id))}

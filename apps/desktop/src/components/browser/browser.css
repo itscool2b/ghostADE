@@ -733,12 +733,13 @@
   flex-direction: column;
 }
 
+/* The field starts under the tabs and the close button stands under the pane's own. */
 .browser-history-bar {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-12);
+  padding: var(--g-space-12) var(--g-space-2);
   border-bottom: 1px solid var(--g-glass-rim);
 }
 
@@ -778,7 +779,7 @@
 .browser-history-scroll {
   flex: 1;
   min-height: 0;
-  padding: var(--g-space-4) var(--g-space-8) var(--g-space-16);
+  padding: var(--g-space-4) var(--g-space-8) var(--g-space-16) var(--g-space-6);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;

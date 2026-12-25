@@ -115,10 +115,13 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await brief.scrollIntoViewIfNeeded();
       await page.getByTestId("sticky-prompt").waitFor({ state: "detached" });
       await brief.click();
-      await page
-        .getByRole("dialog", { name: "Brief.pdf" })
-        .getByText("Make the controls easy to reach on a narrow screen.")
-        .waitFor();
+      const file = page.getByRole("dialog", { name: "Brief.pdf" });
+      await file.getByText("Make the controls easy to reach on a narrow screen.").waitFor();
+      const apart = await file.locator(".chat-file-body").evaluate((text) => {
+        const said = text.previousElementSibling.getBoundingClientRect();
+        return Math.round(text.getBoundingClientRect().top - said.bottom);
+      });
+      assert.ok(apart >= 8, `what is said about a file is ${apart}px over its text`);
       await page.keyboard.press("Escape");
       await page.getByTestId("worked-for").click();
       await page.getByTestId("tool-group").click();

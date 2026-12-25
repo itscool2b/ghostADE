@@ -313,11 +313,11 @@ function TaskDialog({
             {coordination.error ?? failure}
           </p>
         ) : null}
-        <div className="g-dialog-actions factory-form-actions">
+        <div className="g-dialog-actions">
           {task ? (
             <button
               type="button"
-              className="g-button g-button-ghost factory-danger"
+              className="g-button g-button-ghost g-dialog-end"
               disabled={coordination.busy}
               onClick={async () => {
                 if (await coordination.apply({ type: "task_delete", number: task.number }))
@@ -327,7 +327,6 @@ function TaskDialog({
               <Trash2 size={14} aria-hidden="true" /> Delete
             </button>
           ) : null}
-          <span className="factory-space" />
           <button type="button" className="g-button g-button-ghost" onClick={onClose}>
             Cancel
           </button>

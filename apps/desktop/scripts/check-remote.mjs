@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { choose } from "./choose.mjs";
+import { endsApart } from "./edges.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const settled = (page) =>
@@ -212,6 +213,19 @@ export async function checkRemote(browser, url, out, engine) {
     await settled(page);
     assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
     await page.screenshot({ path: resolve(out, `${engine}-${colorScheme}-remote-pairing.png`) });
+    // The lowest window there is (960 by 640 on a display at 150%) still shows all of it: its last
+    // line was cut by the dialog's foot.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 946, height: 603 });
+    await settled(page);
+    assert.equal(
+      await dialog
+        .locator(".g-dialog-body")
+        .evaluate((body) => body.scrollHeight - body.clientHeight),
+      0,
+      "the pairing dialog scrolls in the lowest window",
+    );
+    await page.setViewportSize(size);
 
     // A device opens the link: the dialog says which, and the list shows it connected.
     await page.evaluate(() => window.remoteFixture.pairDevice("Pixel (Chrome)"));
@@ -463,6 +477,7 @@ export async function checkRemote(browser, url, out, engine) {
     await linked.getByRole("button", { name: "Call back: on, Research bot" }).waitFor();
     assert.equal(await linked.getByTestId("remote-bot-callback").textContent(), "Call back: on");
     await linked.getByTestId("remote-bot-callback").click();
+    await endsApart(telling, "Stop telling it");
     await telling.getByRole("button", { name: "Stop telling it" }).click();
     assert.equal((await calls()).at(-1), "clear-callback:bot-1");
     assert.equal(await linked.getByTestId("remote-bot-callback").textContent(), "Call back");

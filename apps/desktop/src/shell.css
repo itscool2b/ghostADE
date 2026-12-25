@@ -1145,15 +1145,18 @@ details.setup-install-review[open] > summary::before {
   margin-top: var(--g-space-6);
 }
 
+/* The list reaches up to the line over it, so its rows go under that line and not into thin air. */
 .chat-project-scroll {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--g-space-16);
   min-height: 0;
-  margin: 0 calc(var(--g-space-12) * -1);
-  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-8) var(--g-space-12);
+  margin: calc(var(--g-space-16) * -1) calc(var(--g-space-12) * -1) 0;
+  padding: var(--g-space-16) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-8)
+    var(--g-space-12);
   overflow-y: auto;
+  scroll-padding-top: var(--g-space-16);
   /* The rows are as wide with a bar beside them as without. */
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -2710,7 +2713,7 @@ details.setup-install-review[open] > summary::before {
   )
   > .g-button:not(.g-button-primary, .g-button-danger, .g-button-outline) {
   background-color: transparent;
-  color: var(--g-fg-2);
+  color: var(--foot-ink, var(--g-fg-2));
 }
 
 .g-dialog
@@ -2728,7 +2731,7 @@ details.setup-install-review[open] > summary::before {
     )
     > .g-button:not(.g-button-primary, .g-button-danger, .g-button-outline):hover:not(:disabled) {
     background-color: var(--g-glass-control);
-    color: var(--g-fg-1);
+    color: var(--foot-ink, var(--g-fg-1));
   }
 }
 
@@ -2738,7 +2741,18 @@ details.setup-install-review[open] > summary::before {
   )
   > .g-button:not(.g-button-primary, .g-button-danger, .g-button-outline):active:not(:disabled) {
   background-color: var(--g-glass-control-hover);
-  color: var(--g-fg-1);
+  color: var(--foot-ink, var(--g-fg-1));
+}
+
+/*
+ * The one that ends or deletes what the dialog is about stands apart, at the foot's other end, in
+ * red ink: its words start on the form's edge, its fill reaching past it under the hand.
+ */
+.g-dialog-actions > .g-dialog-end {
+  --foot-ink: var(--g-red);
+
+  margin-right: auto;
+  margin-left: calc(var(--g-space-12) * -1);
 }
 
 /* A field with its one action beside it, on the field's own line. */

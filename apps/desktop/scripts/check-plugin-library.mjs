@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { insideWell } from "./edges.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
@@ -98,6 +99,7 @@ async function checkLibrary(page, engine) {
     .getByText("Type /mcp for MCP servers or /plugin for plugins.", { exact: false })
     .waitFor();
   await terminal.getByText("Changes here are Claude Code's own.", { exact: false }).waitFor();
+  await insideWell(page, ".agent-terminal-view", engine);
   // What the keyboard types goes to the program, and only that.
   assert.equal(
     await page.evaluate(() => document.activeElement?.closest(".agent-terminal-view") !== null),

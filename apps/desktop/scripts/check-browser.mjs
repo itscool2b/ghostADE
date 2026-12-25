@@ -794,12 +794,24 @@ export async function checkBrowser(browser, url, out, engine) {
       const history = page.getByTestId("browser-history");
       await history.waitFor();
       await axe(page, `${label} history`);
+      // Its field starts under the tabs, its close button stands under the pane's own.
+      const edge = (part, side) =>
+        part.evaluate((node, side) => node.getBoundingClientRect()[side], side);
+      const close = page.getByRole("button", { name: "Close the browser", exact: true });
+      const own = page.getByRole("button", { name: "Close history" });
+      const search = history.locator(".browser-history-search");
+      assert.equal(await edge(own, "right"), await edge(close, "right"), `${label}: close history`);
+      assert.equal(
+        await edge(search, "left"),
+        await edge(page.locator(".browser-tabs > *").first(), "left"),
+        `${label}: search history`,
+      );
       const rows = () => history.locator(".browser-history-row").count();
       const before = await rows();
       assert.ok(before > 0, `${label}: history lists pages`);
       await history.locator(".browser-history-remove").first().click();
       await until(async () => (await rows()) === before - 1, `${label}: a page comes off`);
-      await page.getByRole("button", { name: "Close history" }).click();
+      await own.click();
       assert.deepEqual(errors, [], `${label}: no page errors`);
 
       // Browser use on its own Settings page, with what agents get said outright.

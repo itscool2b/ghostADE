@@ -239,16 +239,6 @@
   gap: var(--g-space-12);
 }
 
-.factory-form-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-8);
-}
-
-.factory-space {
-  flex: 1;
-}
-
 /* The quiet way to delete: the ghost button in the red ink. */
 .g-button-ghost.factory-danger:enabled {
   color: var(--g-red);

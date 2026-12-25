@@ -25,6 +25,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { goesAlong } from "./along.mjs";
 import { choose, chosen } from "./choose.mjs";
+import { endsApart } from "./edges.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
@@ -227,6 +228,7 @@ try {
         await lane(page, "review")
           .getByRole("button", { name: /Load test the new queue/ })
           .click();
+        await endsApart(form, "Delete");
         await form.getByRole("button", { name: "Delete" }).click();
         await form.waitFor({ state: "detached" });
         await shows(page, "review", [3]);
@@ -371,6 +373,11 @@ try {
         // A new file takes a plain name, and a path that climbs out is refused.
         await page.getByTestId("project-file-new").click();
         const name = page.getByLabel("New file's name");
+        // As in every form: what gives up first, what acts last.
+        assert.deepEqual(await page.locator(".factory-new-file button").allTextContents(), [
+          "Cancel",
+          "Add",
+        ]);
         await name.fill("../secrets");
         await name.press("Enter");
         await page.getByTestId("project-error").waitFor();
@@ -646,6 +653,37 @@ try {
         await choose(switcher, "project-site");
         assert.equal(await chosen(switcher), "project-site");
 
+        // A file is deleted: the sheet is the next one's from then on, and waits empty for its
+        // text instead of showing what is gone under another file's name.
+        await open("&late=300");
+        await tab("context");
+        await page.waitForFunction(() =>
+          document
+            .querySelector('[data-testid="project-file-sheet"] textarea')
+            ?.value.startsWith("# How to test"),
+        );
+        const texts = await page.evaluate(async () => {
+          const part = (name) =>
+            document.querySelector(`[data-testid="project-file-sheet"] ${name}`);
+          const seen = new Set();
+          [...document.querySelectorAll('[data-testid="project-file-sheet"] button')]
+            .find((button) => button.textContent === "Delete")
+            .click();
+          for (let frame = 0; frame < 600; frame++) {
+            await new Promise(requestAnimationFrame);
+            if (part("strong").textContent !== "preferences.md") continue;
+            const text = part("textarea").value;
+            seen.add(text.split("\n")[0]);
+            if (text !== "" && !text.startsWith("# How to test")) break;
+          }
+          return [...seen];
+        });
+        assert.deepEqual(
+          texts,
+          ["", "# How the work should be done"],
+          "a deleted file's text under the next one's name",
+        );
+
         // No project at all: it says so and offers to make one.
         await open("&case=none");
         await page.getByTestId("factory-no-project").waitFor();
@@ -671,7 +709,7 @@ try {
         await context.close();
       }
       console.log(
-        `${engine}: off by default, the row and focus, tasks given and started, modes and routes, Escape in dialogs, the unsaved task, the board and drag, agents, the brief, Context edits and conflicts, versions, decisions, routines, pause, events folded by origin, two projects, no project, a narrow window and accessibility in both appearances passed`,
+        `${engine}: off by default, the row and focus, tasks given and started, modes and routes, Escape in dialogs, the unsaved task, the board and drag, agents, the brief, Context edits and conflicts, versions, a deleted file, decisions, routines, pause, events folded by origin, two projects, no project, a narrow window and accessibility in both appearances passed`,
       );
     } finally {
       await browser.close();

@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { insideWell } from "./edges.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
@@ -123,6 +124,7 @@ async function inspect(engine, launcher) {
     await panel(page).waitFor();
     await shows(page, "sidebar-scan>");
     await focusInShell(page);
+    await insideWell(page, ".terminal-panel-viewport", engine);
     assert.deepEqual(
       (await calls(page)).map((call) => call.replace(/:\d+x\d+$/, "")),
       ["review", "reserve", "start:power_shell"],

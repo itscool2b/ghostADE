@@ -196,7 +196,11 @@ export function FactoryPage({
             art={<AgentsDrawing />}
             action={
               onAgents ? (
-                <button type="button" className="g-button g-button-outline" onClick={onAgents}>
+                <button
+                  type="button"
+                  className="g-button g-button-primary g-button-28"
+                  onClick={onAgents}
+                >
                   Open Agents
                 </button>
               ) : undefined

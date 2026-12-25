@@ -238,18 +238,18 @@ function Files({
             }}
           />
           <button
-            type="submit"
-            className="g-button g-button-outline g-button-28"
-            disabled={!naming.trim() || coordination.busy}
-          >
-            Add
-          </button>
-          <button
             type="button"
             className="g-button g-button-ghost g-button-28"
             onClick={() => setNaming(null)}
           >
             Cancel
+          </button>
+          <button
+            type="submit"
+            className="g-button g-button-outline g-button-28"
+            disabled={!naming.trim() || coordination.busy}
+          >
+            Add
           </button>
         </form>
       ) : null}
@@ -304,7 +304,8 @@ function Files({
                 aria-describedby={size}
                 spellCheck={false}
                 rows={18}
-                value={text}
+                // After Delete the sheet is the next file's at once: never with the text just deleted.
+                value={read === null ? "" : text}
                 aria-busy={read === null && failure === null}
                 readOnly={viewing !== null || read === null}
                 disabled={coordination.busy}
