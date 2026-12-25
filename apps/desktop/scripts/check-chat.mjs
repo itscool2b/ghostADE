@@ -223,6 +223,142 @@ async function longChatOpens(context, engine) {
 }
 
 /**
+ * One chat makes way for the next in one step (useOpenChat.ts): in no painted frame does the pane
+ * stand empty, not at a change of chat and not between New chat and the chat it makes, however long
+ * the core takes to answer. The row is the chosen one at once, and whoever was writing goes on
+ * writing in the chat that came. Until 25 December 2026 the pane was empty for as long as the
+ * answer took: two or three frames, and a quarter of a second on a slow Mac.
+ */
+async function chatsTakeTurns(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const reading = () => {
+    window.__pane = [];
+    return () => {
+      const main = document.querySelector(".chat-main");
+      if (!main) return;
+      const form = main.querySelector('[data-testid="new-chat"]');
+      const chat = main.querySelector('[data-testid="chat-view"]');
+      const shown = [];
+      if (form?.getClientRects().length) shown.push("New chat");
+      if (chat?.querySelector(".chat-header")) shown.push(chat.dataset.testChatId);
+      else if (chat) {
+        const words = chat.querySelector(".chat-centered");
+        const seen = Number(words && getComputedStyle(words).opacity) === 1;
+        shown.push(seen ? words.textContent : "nothing");
+      }
+      const row = document.querySelector('[data-testid="chat-row"][aria-current="true"]');
+      const box = form?.querySelector('[data-testid="new-chat-message"]');
+      const send = form?.querySelector('[data-testid="new-chat-create"]');
+      const field = document.activeElement;
+      const frame = {
+        shown: shown.join(" and ") || "nothing",
+        row: row?.dataset.testChatId ?? "none",
+        words: box?.value,
+        send: send?.getAttribute("aria-label"),
+        // What does not fit into the disc runs out of it.
+        spills: send ? send.scrollWidth - send.offsetWidth : 0,
+        keyboard: field === document.body ? "nothing" : (field?.dataset.testid ?? field?.tagName),
+      };
+      const last = window.__pane.at(-1);
+      if (JSON.stringify(frame) !== JSON.stringify(last)) window.__pane.push(frame);
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  const composer = page.getByTestId("composer-input");
+  const said = "Opening the chat…";
+  const to = async (chat, act) => {
+    await page.evaluate(() => {
+      window.__pane.length = 0;
+    });
+    await act();
+    await page
+      .locator(`[data-testid="chat-view"][data-test-chat-id="${chat}"] .chat-header`)
+      .waitFor();
+    await page.waitForTimeout(200);
+    return page.evaluate(() => [...window.__pane]);
+  };
+  const steps = (frames, key) =>
+    frames.map((frame) => frame[key]).filter((one, at, all) => one !== all[at - 1]);
+
+  // The core answers after a tenth of a second, and then after longer than a chat is waited for.
+  for (const late of [100, 700]) {
+    const what = (words) => `${engine}, answers after ${late} ms: ${words}`;
+    const between = late > 300 ? [said] : [];
+    await page.goto(`${url}/?preview=tour&open&late=${late}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await composer.click();
+    for (const [chat, before, act, keyboard] of [
+      ["tour-search", "tour-checkout", () => page.keyboard.press("ControlOrMeta+2"), true],
+      [
+        "tour-guide",
+        "tour-search",
+        () => page.locator('[data-testid="chat-row"][data-test-chat-id="tour-guide"]').click(),
+        false,
+      ],
+    ]) {
+      const frames = await to(chat, act);
+      const shown = steps(frames, "shown");
+      if (shown[0] !== before) shown.unshift(before);
+      assert.deepEqual(shown, [before, ...between, chat], what(`the pane on the way to ${chat}`));
+      assert.ok(
+        frames.some((frame) => frame.shown === before && frame.row === chat),
+        what(`the row of ${chat} is not the chosen one until it is there`),
+      );
+      if (keyboard && late < 300)
+        assert.equal(frames.at(-1).keyboard, "composer-input", what("the keyboard is left behind"));
+    }
+    // What was asked for last is what opens, whichever answers first.
+    await to("tour-checkout", async () => {
+      await page.keyboard.press("ControlOrMeta+2");
+      await page.keyboard.press("ControlOrMeta+1");
+    });
+    await page.waitForTimeout(late + 200);
+    const last = await page.evaluate(() => window.__pane.at(-1));
+    assert.deepEqual(
+      [last.shown, last.row],
+      ["tour-checkout", "tour-checkout"],
+      what("two chats asked for in a hurry"),
+    );
+  }
+
+  // New chat stays as it was sent until the chat it made is there, and its Send says that it starts.
+  await page.goto(`${url}/?preview=tour&late=400`);
+  await page.getByTestId("new-chat-button").click();
+  await choose(page.getByLabel("Project folder", { exact: true }), "shop-folder");
+  const words = "Add a refund button";
+  await page.getByTestId("new-chat-message").fill(words);
+  await page.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
+  const frames = await to("tour-made-1", () => page.keyboard.press("Enter"));
+  assert.deepEqual(
+    steps(frames, "shown"),
+    ["New chat", "tour-made-1"],
+    `${engine}: the pane between New chat and its chat`,
+  );
+  const before = frames.filter(({ shown }) => shown === "New chat");
+  assert.deepEqual(
+    [...new Set(before.map((frame) => frame.words))],
+    [words],
+    `${engine}: the words sent`,
+  );
+  assert.deepEqual(
+    steps(before, "send").slice(-1),
+    ["Starting…"],
+    `${engine}: New chat's Send as its chat starts`,
+  );
+  assert.ok(
+    before.every(({ spills }) => spills <= 0),
+    `${engine}: New chat's Send has more in it than fits`,
+  );
+  assert.equal(
+    frames.at(-1).keyboard,
+    "composer-input",
+    `${engine}: the keyboard in the chat made`,
+  );
+  await page.close();
+}
+
+/**
  * A reader's ways through a long chat (`?preview=history`, 500 turns): Home and End arrive after one
  * press, a page key goes a page, and no painted frame misses the rows of a part of the pane. Until
  * 25 December 2026 a key's smooth scroll ended where a row it passed was higher than had been
@@ -414,14 +550,19 @@ async function longChatMoves(context, engine) {
     assert.equal(steps, 0, `${engine}: ${which} comes in ${steps + 1} steps`);
   }
 
-  // What is inside keeps its keys: a field, and a part that has a scroll of its own.
+  // What is inside keeps its keys: a field, and a part that has a scroll of its own. WebKit on a
+  // Mac has no use for Home in a field: the caret stays where it is, and so does the chat.
   await page.goto(`${url}/?preview=history-question`);
   const answer = page.getByTestId("question-input");
   await answer.fill("An answer");
   const stood = await log.evaluate((node) => node.scrollTop);
   await page.keyboard.press("Home");
   await page.keyboard.type("Not ");
-  assert.equal(await answer.inputValue(), "Not An answer", `${engine}: Home leaves a field`);
+  assert.equal(
+    await answer.inputValue(),
+    engine === "webkit" && process.platform === "darwin" ? "An answerNot " : "Not An answer",
+    `${engine}: Home leaves a field`,
+  );
   assert.equal(await log.evaluate((node) => node.scrollTop), stood, `${engine}: a field's Home`);
   await page.setViewportSize({ width: 960, height: 640 });
   await page.goto(`${url}/?preview=diff`);
@@ -2141,6 +2282,7 @@ async function inspect(engine, launcher) {
     retryStrandedNavigation(page);
     uncaught(page, errors);
     if (runs("1")) {
+      await chatsTakeTurns(context, engine);
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
       await chatInView(context, engine);

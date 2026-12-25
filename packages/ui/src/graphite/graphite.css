@@ -714,6 +714,28 @@
   fill: var(--g-red);
 }
 
+/* In a filled button the loader wears the ink its words would have. */
+.g-button-primary .g-px,
+.g-button-accent .g-px {
+  fill: currentColor;
+  fill-opacity: 0.24;
+}
+
+.g-button-primary .g-px-1,
+.g-button-accent .g-px-1 {
+  fill-opacity: 0.44;
+}
+
+.g-button-primary .g-px-2,
+.g-button-accent .g-px-2 {
+  fill-opacity: 0.68;
+}
+
+.g-button-primary .g-px-3,
+.g-button-accent .g-px-3 {
+  fill-opacity: 1;
+}
+
 /* -------------------------------------------------------------------- AgentMark (4.13) */
 
 .g-agent-mark {

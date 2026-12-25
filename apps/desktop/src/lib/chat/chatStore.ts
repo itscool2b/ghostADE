@@ -308,6 +308,8 @@ export class ChatStore {
   #attachedEntries = 0;
   #beforeSeq: number | null = null;
   #closed = false;
+  /** The first attach, while the view is open: it is one, whoever asks for it. */
+  #opening: Promise<void> | null = null;
 
   #listsTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -366,15 +368,17 @@ export class ChatStore {
 
   readonly getSnapshot = (): ChatState => this.#state;
 
-  /** Opens the view: the first attach. */
+  /** Opens the view: the first attach. A store opened ahead of its view (ahead.ts) is open. */
   open(): Promise<void> {
     this.#closed = false;
-    return this.#attach();
+    this.#opening ??= this.#attach();
+    return this.#opening;
   }
 
   /** Closes the view (unmount): detaches and stops every timer. */
   close(): void {
     this.#closed = true;
+    this.#opening = null;
     this.#generation += 1;
     this.#clearTimers();
     const subscription = this.#subscriptionId;
@@ -1396,7 +1400,7 @@ function pageEntries(page: HistoryPage): Entry[] {
 }
 
 /** Settles with `work`, which never fails, or after `ms` when it takes longer. */
-function atMost(work: Promise<void>, ms: number): Promise<void> {
+export function atMost(work: Promise<unknown>, ms: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
     void work.then(() => {

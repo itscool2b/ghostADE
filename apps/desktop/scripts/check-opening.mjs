@@ -116,7 +116,7 @@ async function firstChatIsWhole(page, what) {
   }
   assert.equal(frames[0].says, "", what("a draft that opens at once is not mentioned"));
   // One that takes long enough to wonder is, and only then.
-  const slow = await open("=900", 1200);
+  const slow = await open("=900&join=25", 1200);
   const said = slow.filter((frame) => frame.says);
   assert.equal(said[0]?.says, "Opening draft…", what("a slow draft is said to be opening"));
   assert.ok(said[0].waited >= 250, what(`not before it is slow, but ${said[0].waited} ms`));

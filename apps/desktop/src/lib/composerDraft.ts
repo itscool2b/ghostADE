@@ -25,7 +25,7 @@ export class ComposerDraftStore {
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #saving: Promise<void> | null = null;
-  #loading = false;
+  #loading: Promise<void> | null = null;
   constructor(
     readonly chatId: string | undefined,
     readonly api: ComposerTransport | undefined,
@@ -52,11 +52,18 @@ export class ComposerDraftStore {
     for (const listener of this.#listeners) listener();
   }
 
-  async load() {
-    if (!this.api || !this.chatId || this.#loading || this.#state.ready) return;
-    this.#loading = true;
+  /** Settles once the draft is there, or has said why it is not. */
+  load(): Promise<void> {
+    if (!this.api || !this.chatId || this.#state.ready) return Promise.resolve();
+    if (this.#loading) return this.#loading;
+    this.#loading = this.#read(this.api, this.chatId).finally(() => {
+      this.#loading = null;
+    });
+    return this.#loading;
+  }
+  async #read(api: ComposerTransport, chatId: string): Promise<void> {
     try {
-      const draft = await this.api.draft(this.chatId);
+      const draft = await api.draft(chatId);
       this.#emit({
         text: draft.input.text,
         attachments: draft.files,
@@ -70,8 +77,6 @@ export class ComposerDraftStore {
         ...this.#state,
         error: `Could not open the saved draft. ${errorMessage(error)}`,
       });
-    } finally {
-      this.#loading = false;
     }
   }
   update(change: Partial<Pick<DraftState, "text" | "attachments" | "mentions" | "annotations">>) {

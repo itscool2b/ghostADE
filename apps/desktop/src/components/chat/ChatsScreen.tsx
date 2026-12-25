@@ -23,6 +23,7 @@ import {
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
+import { MADE_MS, openAhead } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
   type ChatsView,
@@ -78,6 +79,7 @@ import { ProjectDialog } from "./ProjectDialog";
 import { RemoteLight, type RemoteLightApi } from "./RemoteLight";
 import { SidebarFooter } from "./SidebarFooter";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
+import { useOpenChat } from "./useOpenChat";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
@@ -342,7 +344,14 @@ export function ChatsScreen({
   const legal = legalNotice(undefined, legalPublished);
   // Startup notices put away for this run.
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(new Set());
-  const [selected, setSelected] = useState<string | null>(null);
+  // The chat in the pane, and the one on its way there.
+  const {
+    selected,
+    coming,
+    joined,
+    open: openChat,
+    show: showChat,
+  } = useOpenChat(transport, snapshot.storage);
   // A chat switch by keyboard (Ctrl+1 to 9) takes the focused terminal or composer away with the
   // old chat: focus returns to what held it last and is on screen (lib/focusReturn.ts).
   useEffect(() => {
@@ -355,7 +364,7 @@ export function ChatsScreen({
   // What shows now, for a create that finishes later: its chat opens only while its draft shows.
   const showing = useRef<ChatsView<NewChatDraft>>({ selected, composing, draft });
   useLayoutEffect(() => {
-    showing.current = { selected, composing, draft };
+    showing.current = { selected: coming ?? selected, composing, draft };
   });
   // Settings' default agent, read again whenever the chats come back into view (from Settings).
   const [defaultAgent, setDefaultAgent] = useState<string | null | undefined>(undefined);
@@ -525,7 +534,7 @@ export function ChatsScreen({
         const data = organization.data;
         if (!data) return;
         flyGhost(() => {
-          setSelected(null);
+          showChat(null);
           setComposing(true);
           setArchived(false);
           setDraft(new NewChatDraft(transport, projectChatContext(project, data)));
@@ -557,7 +566,7 @@ export function ChatsScreen({
     const next = new NewChatDraft(transport);
     preselected.current.add(next);
     next.chooseAgent(newChatRequest.agent);
-    setSelected(null);
+    showChat(null);
     setComposing(true);
     setDraft(next);
   }, [newChatRequest]);
@@ -579,10 +588,7 @@ export function ChatsScreen({
     });
     if (target.kind === "wait") return;
     setPendingOpen(null);
-    if (target.kind === "open") {
-      setArchived(target.archived);
-      setSelected(target.chatId);
-    }
+    if (target.kind === "open") openChat(target.chatId, () => setArchived(target.archived));
   }, [
     pendingOpen,
     snapshot.chats,
@@ -590,6 +596,7 @@ export function ChatsScreen({
     snapshot.chatsError,
     organization,
     workspace,
+    openChat,
   ]);
 
   useEffect(() => {
@@ -612,7 +619,7 @@ export function ChatsScreen({
     onSeen: setTourSeen,
     view: { selected, composing, collapsed, archived },
     show: (view) => {
-      if (view.selected !== undefined) setSelected(view.selected);
+      if (view.selected !== undefined) showChat(view.selected);
       if (view.composing !== undefined) setComposing(view.composing);
       if (view.collapsed !== undefined) setCollapsed(view.collapsed);
       if (view.archived !== undefined) setArchived(view.archived);
@@ -626,7 +633,7 @@ export function ChatsScreen({
     // A first prompt begun in the tour is shown again instead of a new one.
     const kept = touring.keepsDraft();
     const open = () => {
-      setSelected(null);
+      showChat(null);
       setComposing(true);
       if (!kept) setDraft(new NewChatDraft(transport));
     };
@@ -714,10 +721,10 @@ export function ChatsScreen({
           }
           factoryOpen={factory !== null}
           members={members}
-          selected={selected}
-          onSelect={setSelected}
+          selected={coming ?? selected}
+          onSelect={openChat}
           onNewChat={openNewChat}
-          composing={composing && selected === null}
+          composing={composing && selected === null && coming === null}
         />
         <SidebarFooter
           onSettings={onSettings}
@@ -790,12 +797,15 @@ export function ChatsScreen({
               draft={draft}
               rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
-              onCreated={(chat) => {
+              onCreated={async (chat) => {
+                // New chat stays as it is, its Send saying that it starts, until the chat it made
+                // can be drawn: the pane stood empty in between.
+                const made = await openAhead(chat.id, transport, snapshot.storage, MADE_MS);
                 app.addChat(chat);
                 if (createdChatOpens(showing.current, draft)) {
-                  setSelected(chat.id);
+                  showChat(chat.id, made);
                   touring.created();
-                }
+                } else made.close();
                 void workspace?.refresh();
               }}
             />
@@ -810,7 +820,7 @@ export function ChatsScreen({
                   api={coordinator}
                   member={member}
                   chats={snapshot.chats ?? []}
-                  onOpenChat={setSelected}
+                  onOpenChat={openChat}
                   onBoard={() => setFactory({ projectId: member.project_id, task: false })}
                 />
               ) : null
@@ -819,12 +829,13 @@ export function ChatsScreen({
             visited={touring.visiting}
             rehearsesView={touring.rehearsesView}
             onOpenChat={(id) => {
-              setSelected(id);
+              openChat(id);
               void app.reloadChats();
               void workspace?.refresh();
             }}
             key={selected}
             chatId={selected}
+            joined={joined}
             onCommands={setChatCommands}
             terminals={terminals}
             transport={transport}
@@ -852,7 +863,7 @@ export function ChatsScreen({
           transport={transport}
           chatId={selected}
           onClose={() => setPalette(false)}
-          onChat={setSelected}
+          onChat={openChat}
           onProject={
             workspace
               ? (id) => {
@@ -982,9 +993,10 @@ export function ChatsScreen({
                               setFactory({ projectId: selectedProject?.id ?? null, task: true });
                               return;
                             }
-                            setArchived(false);
-                            setComposing(false);
-                            setSelected(projectCoordinator.chat_id);
+                            openChat(projectCoordinator.chat_id, () => {
+                              setArchived(false);
+                              setComposing(false);
+                            });
                           },
                         },
                         {
@@ -1060,10 +1072,7 @@ export function ChatsScreen({
           initialTab={projectPanel.tab}
           // The page closes itself first, through its guard, then each of these runs.
           onClose={() => setProjectPanel(null)}
-          onOpenChat={(chatId) => {
-            setComposing(false);
-            setSelected(chatId);
-          }}
+          onOpenChat={(chatId) => openChat(chatId, () => setComposing(false))}
           onNewChat={(project) => newChatIn?.(project)}
           onLocated={() => app.reloadChats()}
           onInstructions={
@@ -1108,9 +1117,10 @@ export function ChatsScreen({
           agents={snapshot.agents}
           defaultMode={factoryMode}
           onOpenChat={(chatId) => {
-            setArchived(false);
-            setComposing(false);
-            setSelected(chatId);
+            openChat(chatId, () => {
+              setArchived(false);
+              setComposing(false);
+            });
             void app.reloadChats();
             void workspace.refresh();
           }}

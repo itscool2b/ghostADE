@@ -47,6 +47,7 @@ import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from 
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import type { TerminalPanels } from "../../lib/terminalPanel";
+import { focusTyping } from "../../lib/typing";
 import { runLabel } from "../../lib/worktreeRun";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
@@ -91,26 +92,19 @@ import { UsageLimitCard } from "./UsageLimitCard";
 
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
-/** Back to the conversation after the terminal panel hides. */
-/** Where typing goes in the open chat: its composer, or a terminal chat's terminal. */
-const focusComposer = () =>
-  document
-    .querySelector<HTMLElement>(
-      '[data-testid="composer-input"], [data-testid="terminal-chat"] .xterm-helper-textarea',
-    )
-    ?.focus();
 
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
 
 /**
- * One open chat: its store joins the chat when the view mounts and detaches when it unmounts (the
- * parent keys the view by chat, so each chat gets its own store). Esc interrupts the running turn,
- * and a second Esc force-stops it.
+ * One open chat: its store joins the chat when the view mounts, if it was not joined ahead of it
+ * (lib/chat/ahead.ts), and detaches when it unmounts (the parent keys the view by chat, so each
+ * chat gets its own store). Esc interrupts the running turn, and a second Esc force-stops it.
  */
 export function ChatView({
   chatId,
   transport,
+  joined = null,
   listed,
   project = null,
   projectId = null,
@@ -135,6 +129,8 @@ export function ChatView({
 }: {
   readonly chatId: string;
   readonly transport: Transport;
+  /** The store that has joined the chat already. */
+  readonly joined?: ChatStore | null;
   /** The chat as the chat list has it, which follows its folder state after the join. */
   readonly listed: ChatSummary | null;
   /** The name of the project the chat belongs to, when the workspace knows it. */
@@ -173,7 +169,7 @@ export function ChatView({
   /** The tour shows Chat or Terminal: Terminal is only shown, and starts nothing. */
   readonly rehearsesView?: boolean;
 }) {
-  const [store] = useState(() => new ChatStore(chatId, transport));
+  const [store] = useState(() => joined ?? new ChatStore(chatId, transport));
   // Reading aloud belongs to the chat it was started in: closing the chat, or opening another,
   // ends it, so no voice is left talking with its stop button out of reach.
   useEffect(() => () => speechPlayer.stop(), []);
@@ -451,7 +447,7 @@ export function ChatView({
         else {
           const hiding = terminals.panel(chatId).open;
           terminals.toggle(chatId);
-          if (hiding) focusComposer();
+          if (hiding) focusTyping();
         }
         return;
       }
@@ -745,7 +741,7 @@ export function ChatView({
     )
       return;
     if (requestId !== null) requestDock.current?.focus();
-    else focusComposer();
+    else focusTyping();
   }, [requestId, active]);
 
   // A start that failed because the folder is missing, where the folder is this chat's app-owned
@@ -1510,7 +1506,8 @@ export function ChatView({
             </button>
           </div>
         ) : (
-          <p className="chat-centered g-slow">Opening the chat…</p>
+          // Joined ahead and still without an answer, it has been waited for long enough to say so.
+          <p className={joined ? "chat-centered" : "chat-centered g-slow"}>Opening the chat…</p>
         )}
       </div>
     );
@@ -2115,7 +2112,7 @@ export function ChatView({
                   chatId={chatId}
                   panels={terminals}
                   agent={{ id: state.chat.agent_id, name: agentName }}
-                  onHidden={focusComposer}
+                  onHidden={focusTyping}
                   onRun={run?.command ? startRun : undefined}
                   review={
                     setup &&

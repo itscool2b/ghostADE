@@ -29,8 +29,6 @@ import type {
   ChatSummary,
   FolderMatches,
   ManagedWorktree,
-  WorktreeChatPlan,
-  WorktreeChatResult,
 } from "../../bindings";
 import { agentLineup } from "../../lib/chat/agentLineup";
 import { agentChoice, type NewChatDraft } from "../../lib/chat/appStore";
@@ -226,7 +224,8 @@ export function NewChat({
   readonly refreshing: boolean;
   readonly draft: NewChatDraft;
   readonly onRefreshAgents: () => void;
-  readonly onCreated: (chat: ChatSummary) => void;
+  /** The chat is made. This page stays as it was sent until the promise settles. */
+  readonly onCreated: (chat: ChatSummary) => void | Promise<void>;
   readonly workspace?: WorkspaceStore;
   readonly worktreeApi?: WorktreeChatApi;
   readonly recoveryApi?: WorktreeRecoveryApi;
@@ -463,7 +462,10 @@ export function NewChat({
   const messageBox = useRef<HTMLTextAreaElement>(null);
   const starting = state.creating || worktree.creating || submitting;
   const context = useComposerContext(undefined, attachmentsApi, terminalMode || starting);
-  const hasMessage = !terminalMode && (message.trim() !== "" || context.attachments.length > 0);
+  /** The files as they were sent, on the page until the chat they went to takes its place. */
+  const [sent, setSent] = useState<typeof context | null>(null);
+  const files = sent ?? context;
+  const hasMessage = !terminalMode && (message.trim() !== "" || files.attachments.length > 0);
   // The box takes the keyboard as the page opens, so typing starts at once.
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
@@ -516,11 +518,12 @@ export function NewChat({
   // Every way a chat is made ends here: it opens as chosen, Chat for agents without a terminal,
   // and a chat that opens as Chat sends the words it was started with (its view sends them, and
   // keeps them in its message box if they cannot go).
-  const created = (chat: ChatSummary) => {
+  const created = async (chat: ChatSummary) => {
     const opensIn = terminalSupported(chat.agent_id, agents) ? interfaceChoice : "chat";
     chatInterfaces.set(chat.id, opensIn);
     if (opensIn === "chat") {
       holdFirstMessage(chat.id, message, { files: context.attachments, api: attachmentsApi });
+      setSent(context);
       // The new chat now owns the selection. Do not release those ids on unmount.
       context.consume({
         text: "",
@@ -528,7 +531,8 @@ export function NewChat({
         mentions: [],
       });
     }
-    onCreated(chat);
+    await onCreated(chat);
+    setSent(null);
   };
   // Rust reviews the worktree for the chosen agent, or the first one that can run until one is.
   const reviewAgent = selected?.id ?? available[0]?.id ?? null;
@@ -538,10 +542,6 @@ export function NewChat({
   // Leaving New chat drops every review on its way.
   useEffect(() => () => folderChoice.target(null, null), [folderChoice]);
   const worktreeMode = worktree.kind === "git" && worktree.options.mode === "worktree";
-  // Rust persisted setup admission before exposing the chat. Its normal composer remains usable.
-  const madeWorktree = (result: WorktreeChatResult, _plan: WorktreeChatPlan) => {
-    created(result.chat.chat);
-  };
   const choiceState = (agent: AgentEntry): ChoiceState =>
     agent.availability.state === "checking"
       ? "detecting"
@@ -607,11 +607,13 @@ export function NewChat({
       ),
   );
   const selectedState = selected ? choiceState(selected) : null;
-  const startLabel = hasMessage
-    ? "Start chat and send"
-    : terminalMode
-      ? "Open terminal"
-      : "Start chat";
+  const startLabel = starting
+    ? "Starting…"
+    : hasMessage
+      ? "Start chat and send"
+      : terminalMode
+        ? "Open terminal"
+        : "Start chat";
   return (
     <form
       className="new-chat"
@@ -625,9 +627,15 @@ export function NewChat({
         }
         if (!canCreate || (busy && !allowBusy) || submitted.current) return;
         if (!workspace) {
-          void draft.create().then((chat) => {
-            if (chat) created(chat);
-          });
+          submitted.current = true;
+          setSubmitting(true);
+          void draft
+            .create()
+            .then((chat) => (chat ? created(chat) : undefined))
+            .finally(() => {
+              submitted.current = false;
+              setSubmitting(false);
+            });
           return;
         }
         const agentId = state.agentId;
@@ -669,7 +677,7 @@ export function NewChat({
               // A folder first reviewed by this Create shows its worktree before making one.
               if (added) return null;
               const result = await folderChoice.create(decision.plan);
-              return { type: "worktree" as const, result, plan: decision.plan };
+              return { type: "worktree" as const, result };
             }
             const checked = await workspace.api.preview(destination);
             setPreview(checked);
@@ -681,16 +689,14 @@ export function NewChat({
             });
             return { type: "local" as const, entry };
           })
-          .then((outcome) => {
+          .then(async (outcome) => {
+            const made = outcome.ok ? outcome.value : null;
+            // Rust persisted a worktree's setup admission before exposing its chat.
+            if (made)
+              await created(made.type === "local" ? made.entry.chat : made.result.chat.chat);
             submitted.current = false;
             setSubmitting(false);
-            if (!outcome.ok) {
-              setCreateError(outcome.error);
-              return;
-            }
-            const made = outcome.value;
-            if (made?.type === "local") created(made.entry.chat);
-            else if (made?.type === "worktree") madeWorktree(made.result, made.plan);
+            if (!outcome.ok) setCreateError(outcome.error);
           });
       }}
     >
@@ -725,7 +731,7 @@ export function NewChat({
       >
         {!terminalMode ? (
           <ChatImagesProvider chatId="" api={attachmentsApi.images}>
-            <ContextChips context={context} readOnly={starting} />
+            <ContextChips context={files} readOnly={starting} />
           </ChatImagesProvider>
         ) : null}
         {terminalMode ? (
@@ -951,9 +957,12 @@ export function NewChat({
               data-with-message={hasMessage ? "" : undefined}
               disabled={!rehearsal && (!canCreate || (busy && !allowBusy))}
               aria-label={startLabel}
-              title={hasMessage ? `${startLabel} (Enter)` : undefined}
+              title={hasMessage && !starting ? `${startLabel} (Enter)` : undefined}
             >
-              {starting ? (
+              {starting && hasMessage ? (
+                // The disc has no room for the word its name says.
+                <PixelLoader size={16} tempo="tool" />
+              ) : starting ? (
                 "Starting…"
               ) : hasMessage ? (
                 <ArrowUp size={16} strokeWidth={2.25} aria-hidden="true" />

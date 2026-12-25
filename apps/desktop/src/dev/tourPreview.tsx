@@ -8,7 +8,8 @@
  * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
  * `&full` fills every chat with a long conversation, so there are words all round the controls;
  * `&run` gives every chat a worktree with a saved command, so the header has its Run button;
- * `&late` answers about drafts, models and reading aloud as late as the app does (late.ts).
+ * `&late` answers about chats, drafts, models and reading aloud as late as the app does (late.ts), and
+ * with `&join=25` a chat itself is there after that many milliseconds, whatever the rest takes.
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
@@ -59,7 +60,7 @@ import { FixtureBrowser } from "./browserPreview";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
-import { LATE, late } from "./late";
+import { CORE_MS, LATE, late } from "./late";
 import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
@@ -333,22 +334,27 @@ export function TourWindow() {
           structuredClone(
             snapshot.chats.filter((entry) => !entry.archived).map((entry) => entry.chat),
           ),
-        attach: async (id) => {
-          const chat = chats.find((entry) => entry.id === id);
-          if (!chat) throw new Error("Unknown fixture chat.");
-          const busy = chat.status === "running";
-          const events = [...told, ...answered, ...(busy ? underWay : [])];
-          return attachResult(
-            id,
-            events.length,
-            historyPage(id, items(numbered(events.map((event) => [null, event])))),
-            {
-              chat,
-              session: sessionInfo({ status: chat.status }),
-              open_turn_id: busy ? "tour-more" : null,
+        ...late(
+          {
+            attach: async (id: string) => {
+              const chat = chats.find((entry) => entry.id === id);
+              if (!chat) throw new Error("Unknown fixture chat.");
+              const busy = chat.status === "running";
+              const events = [...told, ...answered, ...(busy ? underWay : [])];
+              return attachResult(
+                id,
+                events.length,
+                historyPage(id, items(numbered(events.map((event) => [null, event])))),
+                {
+                  chat,
+                  session: sessionInfo({ status: chat.status }),
+                  open_turn_id: busy ? "tour-more" : null,
+                },
+              );
             },
-          );
-        },
+          },
+          Number(params.get("join")) || CORE_MS,
+        ),
         agentsList: async () => agents,
         agentsRefresh: async () => agents,
         send: () => {
