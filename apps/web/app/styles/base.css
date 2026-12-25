@@ -316,7 +316,9 @@ body {
  * What lies past the end of a page is the ground behind it: Safari shows it under its floating bar
  * on an iPhone, and a page that bounces shows it anywhere. In the lower half of a page (enhance.tsx),
  * hidden by the page itself, the ground has the colour of the foot, so the last window is one piece
- * to the edge of the screen. What stands over the foot therefore has a white of its own.
+ * to the edge of the screen. What stands over the foot therefore has a white of its own. A scroll bar
+ * that takes room shows the ground in its track (Safari, on a Mac that always shows its bars): there
+ * it stays white.
  */
 .site > main {
   background-color: var(--s-bg);

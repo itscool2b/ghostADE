@@ -722,6 +722,24 @@ async function still({ open, base, name }) {
   await ready(awake.page);
   await scenesAsPrinted(awake.page, printed.page);
   assert.deepEqual([...awake.failures, ...printed.failures], []);
+  if (name === "chromium") await endsBesideABar(base);
+}
+
+/** The end of the page beside a scroll bar that takes room, which only Chromium shows without a screen. */
+async function endsBesideABar(base) {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1142, height: 1272 } });
+    await page.goto(base);
+    await ready(page);
+    assert.ok(
+      await page.evaluate(() => window.innerWidth > document.documentElement.clientWidth),
+      "the scroll bar takes room",
+    );
+    await closeWhole(page);
+  } finally {
+    await browser.close();
+  }
 }
 
 /** The home page on phones: the same, one thing under another, with its menu. */

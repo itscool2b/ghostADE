@@ -27,7 +27,8 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
  *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
  *   What the reader has gone past has arrived as well, and stands there on the way back up;
- * - in the lower half of a page the ground behind it has the colour of its foot (base.css).
+ * - in the lower half of a page the ground behind it has the colour of its foot (base.css), unless
+ *   the window's scroll bar takes room of its own: its track shows that ground.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -48,7 +49,8 @@ export function Enhancements() {
     const place = () =>
       root.toggleAttribute(
         "data-lower-half",
-        window.scrollY * 2 > root.scrollHeight - window.innerHeight,
+        window.innerWidth <= root.clientWidth &&
+          window.scrollY * 2 > root.scrollHeight - window.innerHeight,
       );
     place();
     window.addEventListener("scroll", place, { passive: true });

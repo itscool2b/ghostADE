@@ -225,20 +225,24 @@ export async function linesHold(page) {
 
 /**
  * The page ends in one field of blue: the close runs on into the foot without a line between them,
- * and at the very end all of it is in the window, the crowd under the bar. A page whose window has
- * just got another size is as high as it stays a frame or two later.
+ * and at the very end all of it is in the window, the crowd under the bar. Past the end the same
+ * field goes on, under Safari's bar on an iPhone and in a bounce; where the window's scroll bar takes
+ * room of its own that ground stays white, for its track shows it. A page whose window has just got
+ * another size is as high as it stays a frame or two later.
  */
 export async function closeWhole(page) {
   const end = () =>
-    page.evaluate(() => {
+    page.evaluate(async () => {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      // The page hears of its place in the next frame (WebKit in the one after it).
+      for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
       const box = (what) => document.querySelector(what).getBoundingClientRect();
       const ground = (what) => getComputedStyle(document.querySelector(what)).backgroundColor;
       const bar = box(".site-nav").bottom;
+      const barred = window.innerWidth > document.documentElement.clientWidth;
       return {
         one: ground(".close-field") === ground(".site-footer"),
-        // Past the end the same field goes on: under Safari's bar on an iPhone, and in a bounce.
-        past: ground("html") === ground(".site-footer"),
+        past: ground("html") === ground(barred ? "main" : ".site-footer"),
         gap: box(".site-footer").top > box(".close-field").bottom,
         whole: Math.abs(box(".site-footer").bottom - window.innerHeight) < 1,
         over: [...document.querySelectorAll(".crowd-spot")]
