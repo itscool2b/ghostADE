@@ -9,6 +9,9 @@
  * A look nobody has just asked for, the system's own, is there at once: no word and no row of the page
  * eases to it a beat after the rest.
  *
+ * A dark page on glass is clear while a light look grows over it, and has its own ground again before
+ * the pictures go: a Mac's window showed grey behind the sidebar for the frame between the two.
+ *
  * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
  * on a slow machine too. An engine without view transitions changes at once and passes the same way.
  * Usage: node scripts/check-turn.mjs [--server URL] [--engines chromium,webkit]
@@ -116,6 +119,25 @@ async function inspect(engine, launcher) {
     });
     await page.close();
 
+    const glass = await open("preview=settings&page=appearance&theme=dark&glass=vibrancy");
+    await glass.getByTestId("appearance-light").waitFor();
+    await glass.evaluate(() => {
+      const root = document.documentElement;
+      window.grounds = [];
+      new MutationObserver(() => {
+        const { turn = "still", turnGlass } = root.dataset;
+        window.grounds.push(`${turn}, ${turnGlass === undefined ? "its own ground" : "clear"}`);
+      }).observe(root, { attributeFilter: ["data-turn", "data-turn-glass"] });
+    });
+    await press(glass, glass.getByTestId("appearance-light"));
+    await glass.waitForFunction(() => window.grounds.at(-1)?.startsWith("still"));
+    assert.deepEqual(
+      await glass.evaluate(() => window.grounds),
+      ["grow, its own ground", "grow, clear", "grow, its own ground", "still, its own ground"],
+      `${engine}: a dark page on glass turns light`,
+    );
+    await glass.close();
+
     // The system turns in the evening and back in the morning, with nobody's hand on it.
     const system = await open("preview=settled&theme=system");
     await system.locator(".chat-composer").waitFor();
@@ -167,6 +189,7 @@ async function inspect(engine, launcher) {
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
     console.log(`${engine}: the system's own change of look is there at once`);
+    console.log(`${engine}: glass never shows through a page that has just turned light`);
   } finally {
     await browser.close();
   }

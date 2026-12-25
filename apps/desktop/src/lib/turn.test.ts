@@ -41,10 +41,15 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
   // A turn that is cut short is over at once.
   const skipTransition = vi.fn(() => ends.shift()?.());
   const cancel = vi.fn();
+  const moved: { onfinish: (() => void) | null }[] = [];
   const root = {
     dataset: { theme: "dark", glass } as Record<string, string>,
     style: { setProperty: vi.fn(), removeProperty: vi.fn() },
-    animate: vi.fn(() => ({ cancel })),
+    animate: vi.fn((_frames: object, _timing: { duration: number; pseudoElement: string }) => {
+      const animation = { cancel, onfinish: null as (() => void) | null };
+      moved.push(animation);
+      return animation;
+    }),
   };
   const said: Record<string, string> = { "--g-dur-ink": ink, "--g-window": "#0b0d12" };
   const style = { getPropertyValue: (name: string) => said[name] ?? "ease-out" };
@@ -86,6 +91,7 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     ...module,
     root,
     drawn,
+    moved,
     cancel,
     skipTransition,
     /** A press on `target`, or with none on the page's own ground. */
@@ -214,7 +220,7 @@ describe("the window turning", () => {
   });
 
   it("keeps the glass behind a dark page until the light covers it, then lets the window follow", async () => {
-    const { turn, press, shoot, finish, root, drawn } = await page({ glass: "mica" });
+    const { turn, press, shoot, finish, root, drawn, moved } = await page({ glass: "mica" });
     vi.useFakeTimers();
     try {
       press();
@@ -233,15 +239,20 @@ describe("the window turning", () => {
       await vi.advanceTimersByTimeAsync(60);
       expect(root.style.setProperty.mock.calls).toEqual([ground]);
       expect(mayFollow).toBe(true);
-      // The light picture keeps the ground it brought until the turn is over: the page's own would
-      // ease in under it, and the window show through meanwhile.
+      // The light picture keeps the ground it brought until it covers the page.
       expect(root.dataset.turnGlass).toBe("");
       expect(root.dataset.turn).toBe("grow");
+      // The pictures stay a little longer than the circle grows. Meanwhile, unseen under them, the page
+      // takes its own ground, at once and while nothing eases: WebKit draws it before it says that a
+      // turn is over, and without a ground the window would show through.
+      const [circle, stays] = root.animate.mock.calls.map(([, timing]) => timing);
+      expect(stays?.pseudoElement).toBe("::view-transition");
+      expect(stays?.duration).toBeGreaterThan((circle?.duration ?? 0) + 3 * (1000 / 60));
+      moved[0]?.onfinish?.();
+      expect(drawn.at(-1)).toEqual({ theme: "dark", glass: "mica", turn: "grow", turning: "" });
       finish();
       await vi.advanceTimersByTimeAsync(0);
       expect(root.style.removeProperty).toHaveBeenCalledWith("--turn-ground");
-      // Then the page has its ground at once, drawn while nothing eases.
-      expect(drawn.at(-1)).toEqual({ theme: "dark", glass: "mica", turning: "" });
       expect(root.dataset).toEqual({ theme: "dark", glass: "mica" });
     } finally {
       vi.useRealTimers();

@@ -124,7 +124,8 @@ describe("appearance preferences", () => {
     const told = async (...look: Parameters<typeof setLook>) => {
       invoke.mockClear();
       await setLook(...look);
-      await new Promise((painted) => setTimeout(painted, 20));
+      // Rounds of the timers the wait for a paint is made of here: never too short on a busy machine.
+      for (let round = 0; round < 10; round += 1) await new Promise((next) => setTimeout(next, 0));
       return invoke.mock.calls.map(([command]) => command);
     };
     expect(await told("light", "aura")).toEqual(["look_settled"]);

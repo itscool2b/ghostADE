@@ -45,6 +45,12 @@ const FRESH = 1500;
  */
 const COVERED = 0.6;
 
+/**
+ * How long the pictures stay once a light look covers a dark page on glass: a few frames, in which the
+ * page takes its own ground back unseen.
+ */
+const STAYS = 80;
+
 let press: { readonly at: number; readonly point: Point | null } | null = null;
 /** What a press came down on while pictures of the page moved over it. */
 let under: Element | null = null;
@@ -187,6 +193,12 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
   });
   running = transition;
   let circle: Animation | undefined;
+  // The page takes its own ground back at once: while it faded in, the window would show through.
+  const ownGround = () => {
+    if (root.dataset.turnGlass === undefined) return;
+    delete root.dataset.turnGlass;
+    void getComputedStyle(document.body).backgroundColor;
+  };
   // Cut short before its pictures were taken, a turn has nothing to move.
   const cut = () => {};
   const covered = transition.ready.then(async () => {
@@ -205,6 +217,12 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
         pseudoElement: `::view-transition-${kind === "grow" ? "new" : "old"}(root)`,
       },
     );
+    if (root.dataset.turnGlass !== undefined) {
+      // Under the picture that hides it whole. WebKit draws the page once before it says that a
+      // transition is over, and for that frame the window was all there was behind its words.
+      circle.onfinish = ownGround;
+      root.animate({}, { duration: duration + STAYS, pseudoElement: "::view-transition" });
+    }
     if (kind !== "grow") return;
     await new Promise((later) => setTimeout(later, duration * COVERED));
     if (leaves && running === transition) ground();
@@ -215,11 +233,7 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
     running = null;
     delete root.dataset.turn;
     root.style.removeProperty("--turn-ground");
-    if (root.dataset.turnGlass !== undefined) {
-      // The page takes its own ground back at once: while it faded in, the window would show through.
-      delete root.dataset.turnGlass;
-      void getComputedStyle(document.body).backgroundColor;
-    }
+    ownGround();
     // Controls ease again. That styles the whole page once more, so it waits until nothing moves.
     delete root.dataset.turning;
   };
