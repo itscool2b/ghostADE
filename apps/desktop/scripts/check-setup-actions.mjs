@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { insideWell } from "./edges.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whole } from "./whole.mjs";
 
@@ -320,6 +321,7 @@ try {
       await start.click();
       await page.waitForFunction(() => window.setupActionsFixture.calls().includes("start"));
       await whole(well);
+      await insideWell(page, ".terminal-sheet__viewport", engine);
       assert.ok((await at()) > 0);
       await page.screenshot({ path: resolve(out, `${engine}-install-low.png`) });
       // What detection finds is read as it is drawn, however late it answers, and a sheet or a
