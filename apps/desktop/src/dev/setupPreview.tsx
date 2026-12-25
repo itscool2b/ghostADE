@@ -162,10 +162,14 @@ const setConnection = (agentId: string, connection: string | null) => {
   agent.launch = option?.launch ?? agent.launch;
 };
 // `?detect` resolves one agent per detection poll, so rows can be seen settling one by one.
+// `?detect=up` begins with the last one, so each that is found takes its place before the others.
 let resolved = params.has("detect") ? 0 : agents.length;
+const upward = params.get("detect") === "up";
 const detected = (): AgentEntry[] =>
   agents.map((agent, index) =>
-    index < resolved ? agent : { ...agent, availability: { state: "checking" } },
+    (upward ? agents.length - 1 - index : index) < resolved
+      ? agent
+      : { ...agent, availability: { state: "checking" } },
   );
 // `?update=fail`: the vendor's command fails and leaves output behind. Otherwise Update finds the
 // newer release installed. Nothing here runs a command.

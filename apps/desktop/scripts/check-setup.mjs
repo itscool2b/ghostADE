@@ -5,12 +5,13 @@
  *
  * The four steps are walked through with reduced motion, by the pointer and by the keyboard: a reload
  * in the middle, a save that fails, an assistant linked, a phone offered, a repository cloned. The look
- * is chosen on the first page and turns the window at once. In the picture no words lie on a tile,
- * however many agents there are. With motion, the first launch draws the ghost while the page already
- * works, the ghost lands where the page keeps its place, and it is handed on where it last stood when
- * setup closes. The window setup opens (`?preview=first-run`) is filmed frame by frame: there is one
- * ghost in every one, all the way home to the sidebar's foot. While a step is saved nothing looks
- * different for its first 300 ms and no other press is taken.
+ * is chosen on the first page and turns the window at once. While a step is saved nothing looks
+ * different for 300 ms, and no other press is taken. In the picture no words lie on a tile, however
+ * many agents there are. With motion, an agent that flies in lies over what it passes, the first
+ * launch draws the ghost while the page already works, the ghost lands where the page keeps its place,
+ * and it is handed on where it last stood when setup closes. The window setup opens
+ * (`?preview=first-run`) is filmed frame by frame: there is one ghost in every one, all the way home
+ * to the sidebar's foot.
  * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit] [--only motion,window]
  */
 import assert from "node:assert/strict";
@@ -26,7 +27,17 @@ import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
-const PARTS = ["walk", "saving", "look", "fullest", "clone", "motion", "window", "projects"];
+const PARTS = [
+  "walk",
+  "saving",
+  "look",
+  "fullest",
+  "flights",
+  "clone",
+  "motion",
+  "window",
+  "projects",
+];
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
@@ -704,6 +715,68 @@ class Setup {
         await page.close();
       }),
     );
+    await context.close();
+  }
+
+  /* ------------------------------------------------------------------- the agents that fly in */
+
+  /**
+   * An agent on its way in lies over every place it passes: the rings where more will stand, and the
+   * agents that were found before it. Its flight is stopped again and again, and whatever it touches
+   * is asked which of the two is on top.
+   */
+  async flights() {
+    const { engine } = this;
+    const context = await this.profile({ reducedMotion: "no-preference" });
+    for (const [agents, before] of [
+      ["found=9", 0],
+      ["found=9&detect=up", 4],
+    ]) {
+      const page = await this.page(context);
+      await page.goto(`${url}/?preview=setup&${agents}`);
+      await page.locator(".setup-skip-intro, .setup-shell:not([data-cinematic])").first().waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Get started" }).click();
+      const seen = await page.evaluate(async (before) => {
+        const tiles = () => [...document.querySelectorAll(".setup-map [data-tile]")];
+        const flights = () =>
+          document.getAnimations().filter((way) => way.effect.target?.matches("[data-tile]"));
+        while (flights().length === 0 || tiles().length - 6 <= before)
+          await new Promise((done) => requestAnimationFrame(done));
+        const ways = flights();
+        for (const way of ways) way.pause();
+        const [met, under] = [new Set(), new Set()];
+        const ends = ways.map((way) => way.effect.getComputedTiming().endTime);
+        for (let time = 0; time < Math.max(...ends); time += 20) {
+          const flying = ways.filter((way, index) => {
+            way.currentTime = Math.min(time, ends[index] - 0.01);
+            return time >= way.effect.getComputedTiming().delay && time < ends[index];
+          });
+          const air = new Set(flying.map((way) => way.effect.target));
+          for (const tile of air)
+            for (const other of tiles()) {
+              if (air.has(other)) continue;
+              const [a, b] = [tile.getBoundingClientRect(), other.getBoundingClientRect()];
+              const [left, right] = [Math.max(a.left, b.left), Math.min(a.right, b.right)];
+              const [top, bottom] = [Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)];
+              if (right - left < 2 || bottom - top < 2) continue;
+              const pair = `${tile.dataset.tile} over ${other.dataset.tile}`;
+              met.add(pair);
+              const first = document
+                .elementsFromPoint((left + right) / 2, (top + bottom) / 2)
+                .find((node) => tile.contains(node) || other.contains(node));
+              if (other.contains(first)) under.add(pair);
+            }
+        }
+        return { met: [...met], under: [...under] };
+      }, before);
+      assert.ok(
+        seen.met.some((pair) => (before ? / over agent-/ : / over (bot-|project)/).test(pair)),
+        `${engine}: with ${agents} nothing was passed: ${seen.met}`,
+      );
+      assert.deepEqual(seen.under, [], `${engine}: with ${agents} a flight went under what stands`);
+      await page.close();
+    }
     await context.close();
   }
 

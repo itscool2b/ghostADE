@@ -66,6 +66,8 @@ interface Drawn {
   readonly mark: (size: number) => ReactNode;
   /** Its step has not come yet: a small ring on the ring, which opens into the tile. */
   readonly shut?: boolean;
+  /** How high it lies. A flight goes over every place on its way. */
+  readonly over?: number;
   /** An outline of a thing that is not there yet. */
   readonly hollow?: boolean;
   readonly label?: string;
@@ -160,6 +162,8 @@ export function SetupMap({
       place: places.agents[index] as Place,
       standing: none ? ("open" as const) : ("joined" as const),
       title: agent.name,
+      // Its way in leads past the assistants, the project and every agent after it.
+      over: shown.length - index,
       mark: (size: number) => (
         <AgentMark agent={agent.id} size={size} label={agent.name} ghost={none} />
       ),
@@ -396,6 +400,7 @@ export function SetupMap({
               {
                 left: share(item.place.x),
                 top: share(item.place.y),
+                zIndex: item.over,
                 "--tile": `${size}px`,
                 "--order": item.order ?? 0,
               } as CSSProperties
