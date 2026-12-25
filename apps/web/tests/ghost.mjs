@@ -114,6 +114,35 @@ export async function ghostFollows(page) {
   assert.equal(most.length, 1, `there are never two of it in the window: ${most.join(" and ")}`);
 }
 
+/**
+ * On a narrow page the phone stands under its words. Once the answer on it went well its ghost comes
+ * out from behind it and turns round twice, and in no frame of that does it reach the words.
+ */
+export async function twirlsUnderWords(page) {
+  await bring(page, ".away-phone");
+  await page.evaluate(() => {
+    const perch = document.querySelector(".away-ghost");
+    const body = perch.querySelector(".g-ghost-body");
+    const words = document.querySelector(".away-line");
+    window.hop = { air: null, over: false };
+    const follow = () => {
+      const { pose } = perch.dataset;
+      const out = pose === "out" || window.hop.air !== null;
+      if (out) {
+        const air = body.getBoundingClientRect().top - words.getBoundingClientRect().bottom;
+        window.hop.air = Math.min(window.hop.air ?? air, air);
+      }
+      window.hop.over = out && pose === "up";
+      if (!window.hop.over) requestAnimationFrame(follow);
+    };
+    follow();
+  });
+  // The scene plays by itself, up to the answer.
+  await until(page, () => window.hop.over, null, "the phone's ghost twirls", 4 * PATIENT);
+  const { air } = await page.evaluate(() => window.hop);
+  assert.ok(air > 0, `the phone's ghost twirls ${Math.round(-air)}px into the words over it`);
+}
+
 /** Where motion is not welcome a ghost stands in every part, whole, still, as the HTML has it. */
 export async function ghostsRest(page, html) {
   await eventually(

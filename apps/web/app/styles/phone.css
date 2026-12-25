@@ -1622,6 +1622,13 @@ button.r-pill:disabled {
   .away-list {
     justify-self: stretch;
   }
+  /* The words stand over the ghost here: it hops less high, and they leave it room for all of it. */
+  .away-head {
+    padding-bottom: calc(var(--wide) * 0.06);
+  }
+  .away-ghost[data-pose="out"] > .g-ghost {
+    translate: 0 10%;
+  }
   .away-shapes {
     grid-area: 2 / 1 / 3 / 2;
     overflow: visible;

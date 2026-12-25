@@ -28,6 +28,7 @@ import {
   headingClear,
   heroVisits,
   questionsRead,
+  twirlsUnderWords,
 } from "./ghost.mjs";
 import {
   cardsLevel,
@@ -1139,9 +1140,10 @@ async function everythingArrives(page) {
 /** The home page in motion: everything on it that tells itself, and what a reader can do to it. */
 async function stories({ open, base }) {
   const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
-  // Two readers at once: each of them has to wait for scenes to play.
+  // Three readers at once, one of them with a phone: each of them has to wait for scenes to play.
   const one = await open(wide);
   const other = await open(wide);
+  const small = await open({ ...wide, viewport: { width: 390, height: 844 } });
   await Promise.all([
     (async () => {
       await comeAlive(one.page, base);
@@ -1157,8 +1159,12 @@ async function stories({ open, base }) {
       await libraryPlays(other.page, base);
       await answerGiven(other.page);
     })(),
+    (async () => {
+      await comeAlive(small.page, base);
+      await twirlsUnderWords(small.page);
+    })(),
   ]);
-  assert.deepEqual([...one.failures, ...other.failures], []);
+  assert.deepEqual([...one.failures, ...other.failures, ...small.failures], []);
 }
 
 /**
