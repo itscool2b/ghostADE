@@ -33,6 +33,8 @@ export function Layout({ children }: { children: ReactNode }) {
       lang="en"
       className="g-root"
       data-theme={tool ? undefined : "light"}
+      // The foot goes on from the close under the home page and is neutral under any other (footer.css).
+      data-foot={tool ? undefined : path === "/" ? "close" : "page"}
       // The hashed boot script marks the root as scripted before React arrives.
       suppressHydrationWarning
     >

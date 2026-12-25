@@ -1,15 +1,31 @@
 /*
  * The page's foot (footer.tsx): one panel to the end of the page, with the lockup, its links and who
- * makes it. Neutral under a page; under the home page the close's own field goes on in it.
+ * makes it. Neutral under a page; under the home page the close's own field goes on in it. Its colour
+ * stands on the root, which goes on in it past the end of the page (base.css); the air over the foot
+ * has a white of its own. (Not a shadow: Chromium then draws the foot's words without the screen's
+ * subpixels.)
  */
+html[data-foot] {
+  --s-foot: var(--s-stage);
+}
+html[data-foot="close"] {
+  --s-foot: var(--s-block);
+}
 .site-footer {
   --rule: rgb(var(--s-k) / 0.12);
   position: relative;
   margin-top: var(--s-section);
   padding-block: var(--sp-10) var(--sp-6);
-  background: var(--s-stage);
+  background-color: var(--s-foot);
   font-size: var(--t-2);
   line-height: var(--l-2);
+}
+.site-footer::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--s-section)) 0 100%;
+  background-color: var(--s-bg);
+  pointer-events: none;
 }
 /* The close has said it all, and its field has no seam. */
 .home + .site-footer {
@@ -17,7 +33,9 @@
   --s-focus: var(--s-ink);
   margin-top: -1px;
   padding-top: var(--sp-8);
-  background: var(--s-block);
+}
+.home + .site-footer::before {
+  content: none;
 }
 .footer-call {
   display: flex;

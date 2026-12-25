@@ -312,6 +312,20 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/*
+ * What lies past the end of a page is the ground behind it: Safari shows it under its floating bar
+ * on an iPhone, and a page that bounces shows it anywhere. In the lower half of a page (enhance.tsx),
+ * hidden by the page itself, the ground has the colour of the foot, so the last window is one piece
+ * to the edge of the screen. What stands over the foot therefore has a white of its own.
+ */
+.site > main {
+  background-color: var(--s-bg);
+}
+html[data-lower-half],
+html[data-lower-half] > .site {
+  background-color: var(--s-foot);
+}
+
 :where(h1, h2, h3, p, ul, ol, figure, dl, dd, blockquote) {
   margin: 0;
 }

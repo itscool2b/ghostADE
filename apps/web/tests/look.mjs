@@ -237,6 +237,8 @@ export async function closeWhole(page) {
       const bar = box(".site-nav").bottom;
       return {
         one: ground(".close-field") === ground(".site-footer"),
+        // Past the end the same field goes on: under Safari's bar on an iPhone, and in a bounce.
+        past: ground("html") === ground(".site-footer"),
         gap: box(".site-footer").top > box(".close-field").bottom,
         whole: Math.abs(box(".site-footer").bottom - window.innerHeight) < 1,
         over: [...document.querySelectorAll(".crowd-spot")]
@@ -247,7 +249,7 @@ export async function closeWhole(page) {
     });
   const { width, height } = page.viewportSize();
   const where = `the end of the page in a window of ${width} by ${height}`;
-  const wanted = { one: true, gap: false, whole: true, over: 0 };
+  const wanted = { one: true, past: true, gap: false, whole: true, over: 0 };
   let seen;
   await eventually(
     page,

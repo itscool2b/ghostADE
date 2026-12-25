@@ -26,7 +26,8 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  *   arrives then too, wherever it is. Until the scripts come the page stands as it is printed,
  *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
  *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
- *   What the reader has gone past has arrived as well, and stands there on the way back up.
+ *   What the reader has gone past has arrived as well, and stands there on the way back up;
+ * - in the lower half of a page the ground behind it has the colour of its foot (base.css).
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -40,6 +41,19 @@ export function Enhancements() {
       target.scrollIntoView();
     }
   }, [hash]);
+  useEffect(() => {
+    const root = document.documentElement;
+    // A scroll-driven animation would do it too, but in Chromium the page's words then lose the
+    // screen's subpixels.
+    const place = () =>
+      root.toggleAttribute(
+        "data-lower-half",
+        window.scrollY * 2 > root.scrollHeight - window.innerHeight,
+      );
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+    return () => window.removeEventListener("scroll", place);
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
     if (!root.hasAttribute("data-ready")) {
