@@ -27,14 +27,28 @@
 
 /*
  * What lies round the page and behind it is the theme's as well: the browser's own lists and
- * scrollbars, a pull past the end, the seam over a keyboard. (The site pins its own on the root.)
+ * scrollbars, a pull past the end, the seam over a keyboard, and on an iPhone what stands behind
+ * Safari's bars, over the page and under it. It is the ground of the screen in front, and a browser
+ * that asks the page for its bars' colour gets the same (useLook in remote.tsx). (The site pins its
+ * own on the root.)
  */
 html:has(.remote) {
+  --remote-ground: var(--g-window);
   color-scheme: var(--g-color-scheme);
 }
 
+/* The chat sits on the pane's layer, a step off the window, as on the desktop. */
+html:has(.remote-chat-screen) {
+  --remote-ground: var(--g-glass-layer);
+}
+
 :is(html, body):has(.remote) {
-  background-color: var(--g-window);
+  background-color: var(--remote-ground);
+}
+
+/* The page lies under the body and over its ground (.remote). */
+body:has(.remote) {
+  isolation: isolate;
 }
 
 .remote {
@@ -54,6 +68,13 @@ html:has(.remote) {
    * header stays in view. Without script it is the screen.
    */
   position: fixed;
+  /*
+   * Under the body, for Safari's sake (WebKit's fixedContainerEdges). From iOS 26.2 on it takes the
+   * colour behind its bars from a fixed box that fills the window, once, as the box first stood: a
+   * dark computer's page then lay between two white bars. It leaves out a box that lies under the
+   * page, and shows the page's own ground there, whatever that changes to.
+   */
+  z-index: -1;
   top: var(--remote-top, 0px);
   right: 0;
   left: 0;
@@ -61,7 +82,7 @@ html:has(.remote) {
   flex-direction: column;
   height: var(--remote-height, 100dvh);
   overflow: hidden auto;
-  background-color: var(--g-window);
+  background-color: var(--remote-ground);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   -webkit-tap-highlight-color: transparent;
@@ -244,9 +265,7 @@ html:has(.remote) {
   min-height: 0;
 }
 
-/* The chat sits on the pane's layer, a step off the window, as on the desktop. */
 .remote-chat-screen {
-  background-color: var(--g-glass-layer);
   animation: remote-deeper var(--g-dur-panel) var(--g-ease-expo) backwards;
 }
 
@@ -279,7 +298,7 @@ html:has(.remote) {
   min-height: calc(60px + env(safe-area-inset-top));
   /* The signs at its ends stand over the edges of the words below. */
   padding: env(safe-area-inset-top) calc(4px + var(--bar-side)) 0;
-  background-color: inherit;
+  background-color: var(--remote-ground);
   box-shadow: inset 0 -1px 0 var(--g-line-faint);
 }
 
@@ -950,6 +969,17 @@ html:has(.remote) {
   line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-semibold);
   overflow-wrap: anywhere;
+}
+
+/* A command or a path in what an agent asks, set as in its answers. */
+:is(.remote-card-title, .remote-notice) code {
+  padding: 1px 5px;
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-control-active);
+  font-family: var(--g-mono);
+  font-size: 0.88em;
+  font-weight: var(--g-weight-regular);
+  font-variant-ligatures: none;
 }
 
 .remote-card-actions {

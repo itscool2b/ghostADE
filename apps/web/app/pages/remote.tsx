@@ -22,6 +22,7 @@ import {
 import type {
   PermissionOption,
   SessionStatus,
+  ToolKind,
   UiAnswer,
   UiPrompt,
   UiQuestion,
@@ -34,7 +35,12 @@ import {
 } from "../../../desktop/src/components/art/Drawings";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
-import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
+import {
+  askedParts,
+  groupResult,
+  toolPhrase,
+  toolsSummary,
+} from "../../../desktop/src/lib/chat/toolWords";
 import {
   type RenderedItem,
   type RenderedSegment,
@@ -45,6 +51,7 @@ import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
 import { formatDuration } from "../../../desktop/src/lib/format";
 import {
   type Look,
+  lookOf,
   type OpenChat,
   type Overview,
   parsePairing,
@@ -59,6 +66,7 @@ import {
   StepOutput,
   UploadProgress,
 } from "../remote/images";
+import { keptLook, LOOK_SCRIPT } from "../remote/lastLook";
 import { takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { type Draft, draftFor } from "../remote/messages";
@@ -87,11 +95,26 @@ function relayOrigin(): string {
 const DEFAULT_LOOK: Look = { theme: "aura", appearance: "system" };
 
 /**
- * Puts the computer's theme on the page: its palette, its appearance (the system's when it follows
- * the system, followed live), and the browser's own bars in the window's colour.
+ * What the page wears: its computer's look. Until the pairings are read it is the look the page
+ * opened in (remote/lastLook.ts), and with a computer that has not said, or none, Ghost's own.
  */
-function useLook(look: Look | null) {
-  const { theme, appearance } = look ?? DEFAULT_LOOK;
+function wornLook(state: State): Look {
+  const known = state.host !== null || state.phase.name === "empty";
+  return state.look ?? (known ? null : lookOf(keptLook())) ?? DEFAULT_LOOK;
+}
+
+/** The browser's own bars, where it asks the page for their colour, in the ground of the screen in front. */
+function paintBars() {
+  const ground = getComputedStyle(document.documentElement).getPropertyValue("--remote-ground");
+  for (const tag of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    if (ground) tag.content = ground.trim();
+}
+
+/**
+ * Puts the computer's theme on the page: its palette, its appearance (the system's when it follows
+ * the system, followed live), and the browser's own bars in the ground of the screen in front.
+ */
+function useLook({ theme, appearance }: Look, screen: string) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const query = window.matchMedia("(prefers-color-scheme: light)");
@@ -99,14 +122,14 @@ function useLook(look: Look | null) {
       root.dataset.palette = theme;
       root.dataset.theme =
         appearance === "system" ? (query.matches ? "light" : "dark") : appearance;
-      const paint = getComputedStyle(root).getPropertyValue("--g-window").trim();
-      for (const tag of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
-        if (paint) tag.content = paint;
+      paintBars();
     };
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, [theme, appearance]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another screen has another ground.
+  useLayoutEffect(paintBars, [screen]);
   useEffect(
     () => () => {
       // Leaving the page gives the site its own appearance back.
@@ -213,6 +236,8 @@ export default function RemotePage() {
   }, []);
   return (
     <main id="main" className="remote">
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed script. */}
+      <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
       {client && asking !== null ? (
         <Themed client={client}>
           <PairQuestion
@@ -314,7 +339,8 @@ function Themed({
   readonly children: ReactNode;
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
-  useLook(state.look);
+  const inside = state.chat !== null || state.opening !== null;
+  useLook(wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
   return children;
 }
 
@@ -1447,6 +1473,7 @@ const Turn = memo(function Turn(props: TurnProps) {
             item.kind === "permission" ? (
               <PermissionCard
                 title={item.request.title}
+                kind={item.request.kind}
                 options={item.request.options}
                 chosen={
                   item.resolution === null
@@ -1657,21 +1684,28 @@ function Steps({
 
 function PermissionCard({
   title,
+  kind,
   options,
   chosen,
   onChoose,
 }: {
   readonly title: string;
+  readonly kind: ToolKind | null;
   readonly options: readonly PermissionOption[];
   /** `undefined` while it waits; the chosen option, or `null` when it was declined. */
   readonly chosen: string | null | undefined;
   readonly onChoose: (optionId: string | null) => void;
 }) {
+  // What its agent wrote between backticks is a command or a path: code, as on the desktop.
+  const words = askedParts(title, kind).map(({ text, code }, at) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
+    code ? <code key={at}>{text}</code> : text,
+  );
   if (chosen !== undefined) {
     const option = options.find((entry) => entry.option_id === chosen);
     return (
       <p className="remote-notice">
-        {title}: {option ? option.label : "declined"}
+        {words}: {option ? option.label : "declined"}
       </p>
     );
   }
@@ -1681,7 +1715,7 @@ function PermissionCard({
         <StatusDot tone="volt" size={7} />
         Waiting on you
       </p>
-      <p className="remote-card-title">{title}</p>
+      <p className="remote-card-title">{words}</p>
       <div className="remote-card-actions">
         {options.map((option) => (
           <button

@@ -6,6 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -38,6 +39,62 @@ const server = spawn(process.execPath, [vite, "--host", host, "--port", "1493", 
   windowsHide: true,
   stdio: ["ignore", "inherit", "inherit"],
 });
+
+/** The colour of one dot of a page's picture, as its styles write one. */
+async function dot(page, x, y) {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  const parts = [];
+  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12)
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT")
+      parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  // The one row there is: how it was packed, then red, green and blue.
+  const [, red, green, blue] = inflateSync(Buffer.concat(parts));
+  return `rgb(${red}, ${green}, ${blue})`;
+}
+
+/**
+ * What an iPhone's Safari shows behind its bars. It looks for a fixed box at the middle of the
+ * window's upper and lower edge, and one that fills the window keeps the colour it first had, which
+ * left a dark computer's page between two white bars; with none it shows the page's own ground. So
+ * there is none, the ground is what the screen in front stands on, up to both edges, and a browser
+ * that asks the page for its bars' colour gets the same.
+ */
+async function barsBlend(page, what) {
+  const { fixed, body, root, asked, width, height } = await page.evaluate(() => {
+    const held = (y) => {
+      for (let box = document.elementFromPoint(innerWidth / 2, y); box; box = box.parentElement) {
+        const { position, zIndex } = getComputedStyle(box);
+        const across = box.getBoundingClientRect().width >= innerWidth * 0.9;
+        if (/fixed|sticky/.test(position) && across && !(Number(zIndex) < 0))
+          return [box.className];
+      }
+      return [];
+    };
+    const probe = document.body.appendChild(document.createElement("i"));
+    const asked = [...document.querySelectorAll('meta[name="theme-color"]')].map((tag) => {
+      probe.style.color = tag.content;
+      return getComputedStyle(probe).color;
+    });
+    probe.remove();
+    return {
+      fixed: [...held(4), ...held(innerHeight - 4)],
+      root: getComputedStyle(document.documentElement).backgroundColor,
+      body: getComputedStyle(document.body).backgroundColor,
+      asked,
+      width: innerWidth,
+      height: innerHeight,
+    };
+  });
+  assert.deepEqual(fixed, [], `${what}: Safari colours its bars by a fixed box`);
+  assert.deepEqual([body, ...asked], Array(asked.length + 1).fill(root), `${what}: the bars`);
+  // Under the message box the last of its shadow is left at the edge, a few parts in 255.
+  const parts = (colour) => colour.match(/\d+/g).map(Number);
+  for (const y of [1, height - 2]) {
+    const seen = await dot(page, width / 2, y);
+    const off = Math.max(...parts(seen).map((part, at) => Math.abs(part - parts(root)[at])));
+    assert.ok(off <= 5, `${what}: ${seen} at ${y}, and the bars are ${root}`);
+  }
+}
 
 async function inspect(browser, name, theme, appearance) {
   const context = await browser.newContext({
@@ -96,12 +153,14 @@ async function inspect(browser, name, theme, appearance) {
       appearance === "light" ? "rgb(255, 255, 255)" : "rgb(8, 9, 11)",
     );
     await shot("unpaired");
+    await barsBlend(page, "unpaired");
 
     // The list, a sheet that rises and goes back down, and a chat that comes in and goes back.
     await page.goto(`${base}remote?fixture&theme=${theme}&appearance=${appearance}`);
     const start = page.getByRole("button", { name: "New chat" });
     await start.waitFor();
     await shot("list");
+    await barsBlend(page, "the list");
     // By the keyboard: a press with the pointer leaves the focus where it was in Safari.
     await start.press("Enter");
     const sheet = page.getByRole("dialog", { name: "New chat" });
@@ -131,9 +190,18 @@ async function inspect(browser, name, theme, appearance) {
       "Send wears the theme's mark",
     );
     await shot("typed");
+    await barsBlend(page, "a chat");
     await page.getByRole("button", { name: "All chats" }).click();
     await start.waitFor();
     await settled(".remote-list-screen");
+    await barsBlend(page, "the list again");
+
+    // A command an agent asks for is code, without the backticks it was written between.
+    await open("asking");
+    const ask = page.locator(".remote-card-title");
+    assert.doesNotMatch(await ask.textContent(), /`/);
+    assert.equal(await ask.locator("code").textContent(), "pnpm test -- sidebar");
+    await shot("asking");
 
     await open("images");
     await page.locator(".remote-document summary").click();
@@ -191,6 +259,112 @@ async function inspect(browser, name, theme, appearance) {
   } catch (error) {
     await shot("unexpected");
     throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * The page opens in its computer's look and stays in it: from before its scripts have come, while
+ * the pairings are read, and after. Nothing else is worn in between, as the phone goes light and
+ * dark no more than when the computer follows it. Without a computer nothing is kept.
+ */
+async function opensInLook(browser, name) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    colorScheme: "light",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  let scripts = true;
+  await page.route("**/*", (route) => {
+    const request = route.request();
+    if (new URL(request.url()).hostname !== host) return route.abort();
+    return request.resourceType() === "script" && !scripts ? route.abort() : route.continue();
+  });
+  // Its list, once the pairings are read: the computer's name, and nothing of what it would answer.
+  const listed = page.locator(".remote-list-screen").getByText("Studio");
+  const ground = () =>
+    page.locator(".remote").evaluate((node) => getComputedStyle(node).backgroundColor);
+  try {
+    await page.goto(`${base}favicon.svg`);
+    const pair = (look) =>
+      page.evaluate(async (look) => {
+        const key = await crypto.subtle.importKey("raw", new Uint8Array(32), "HKDF", false, [
+          "deriveKey",
+        ]);
+        await new Promise((done, fail) => {
+          const request = indexedDB.open("auracode-remote", 1);
+          request.onupgradeneeded = () =>
+            request.result.createObjectStore("hosts", { keyPath: "hostId" });
+          request.onerror = () => fail(request.error);
+          request.onsuccess = () => {
+            const work = request.result.transaction("hosts", "readwrite");
+            const store = work.objectStore("hosts");
+            store.clear();
+            if (look)
+              store.put({
+                hostId: "AAAAAAAAAAAAAAAAAAAAAA",
+                hostName: "Studio",
+                deviceId: "device",
+                key,
+                pairedAt: 1,
+                look,
+              });
+            work.oncomplete = () => {
+              request.result.close();
+              done();
+            };
+          };
+        });
+      }, look);
+    const kept = () => page.evaluate(() => localStorage.getItem("ghost-remote-look"));
+
+    // The page once with its computer, which keeps the look, and again: every look it wears.
+    await pair({ theme: "void", appearance: "dark" });
+    await page.goto(`${base}remote`, { timeout: 45_000 });
+    await listed.waitFor();
+    assert.deepEqual(JSON.parse(await kept()), { theme: "void", appearance: "dark" });
+    await page.addInitScript(() => {
+      window.worn = [];
+      const read = () => {
+        const { palette, theme } = document.documentElement?.dataset ?? {};
+        const look = `${palette} ${theme}`;
+        if (palette && window.worn.at(-1) !== look) window.worn.push(look);
+        requestAnimationFrame(read);
+      };
+      read();
+    });
+    await page.reload();
+    await listed.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.worn), ["void dark"], `${name}: looks worn`);
+    await barsBlend(page, "a computer's list");
+
+    // Before the page's scripts, and in the phone's own light or dark where the computer follows it.
+    scripts = false;
+    await page.goto(`${base}remote`, { waitUntil: "commit" });
+    await page.locator(".remote").waitFor();
+    assert.equal(await ground(), "rgb(0, 0, 0)", `${name}: the first paint is the computer's`);
+    scripts = true;
+    await page.goto(`${base}favicon.svg`);
+    await pair({ theme: "void", appearance: "system" });
+    await page.goto(`${base}remote`);
+    await listed.waitFor();
+    await barsBlend(page, "a computer that follows the phone, light");
+    assert.equal(await ground(), "rgb(255, 255, 255)");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    await barsBlend(page, "a computer that follows the phone, dark");
+    assert.equal(await ground(), "rgb(0, 0, 0)");
+
+    // The computer is gone: Ghost's own look, and nothing kept of the other.
+    await page.goto(`${base}favicon.svg`);
+    await pair(null);
+    await page.goto(`${base}remote`);
+    await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
+    assert.equal(await kept(), null);
+    assert.equal(await ground(), "rgb(8, 9, 11)");
   } finally {
     await context.close();
   }
@@ -284,6 +458,9 @@ try {
             console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
           }),
           small(browser, name).then(() => console.log(`Remote chat: ${name} small passed`)),
+          opensInLook(browser, name).then(() =>
+            console.log(`Remote chat: ${name} opens in its look passed`),
+          ),
         ]);
       } finally {
         await browser.close();
