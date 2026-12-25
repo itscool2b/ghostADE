@@ -602,8 +602,10 @@ async fn drive() {
         .find(|device| device.id == "o7_iphone_1")
         .unwrap();
     assert_eq!(sim.state, DeviceState::Stopped);
-    // A second start is the same simulator, booted again.
-    let again = run.ok("mobile_start", json!({ "platform": "ios" })).await;
+    // A second start is the same simulator, booted again: on a slow Mac that too outlasts a call.
+    let again = run
+        .ok_after(5, "mobile_start", json!({ "platform": "ios" }))
+        .await;
     assert!(again.contains(&udid), "the same simulator: {again}");
     Box::pin(manager.shutdown()).await;
     assert!(

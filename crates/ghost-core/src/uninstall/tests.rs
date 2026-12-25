@@ -687,5 +687,11 @@ fn a_running_profile_is_detected_without_creating_locks() {
     let busy = in_use(std::slice::from_ref(&root));
     assert_eq!(busy, [root.join("profiles").join("local")]);
     drop(lock);
-    assert!(in_use(std::slice::from_ref(&root)).is_empty());
+    // On Unix a program another test is just starting holds a copy of every open file, this lock
+    // too, until it has begun: a moment, but one a loaded machine can be caught in.
+    let limit = std::time::Instant::now() + Duration::from_secs(20);
+    while !in_use(std::slice::from_ref(&root)).is_empty() {
+        assert!(std::time::Instant::now() < limit, "the lock is still held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
