@@ -191,7 +191,10 @@ export function initializeAppearance(): void {
     },
     // What System means is known only once the window follows it, which is after the press: the
     // window turns here then. A change nobody has just asked for simply happens (turn.ts).
-    (resolved, change) => void turn({ appearance: resolved, theme }, change, true),
+    (resolved, change) => {
+      const turned = turn({ appearance: resolved, theme }, change);
+      if (resolved === "light") void letWindowFollow(turned);
+    },
   );
 }
 
@@ -212,14 +215,27 @@ export function setAppearancePreference(preference: AppearancePreference): void 
 }
 
 /**
- * Tells the window once the page covers it. It waits for that before it turns light behind the page
- * and round it (Rust's `appearance::choose`), and follows by itself soon after if it never hears.
+ * Tells the window once the page covers it, unless it has gone dark again by then. The window waits for
+ * that before it turns light behind the page and round it (Rust's `appearance::choose`), and follows by
+ * itself soon after if it never hears.
  */
 const letWindowFollow = (covers: Promise<void>) =>
   covers
     .then(() => afterPaint())
-    .then(() => commands.lookSettled())
+    .then(() => (controller?.resolved() === "dark" ? null : commands.lookSettled()))
     .catch(() => undefined);
+
+/** As long as a page waits for the window to go dark before it: a hand never notices, a hang would. */
+const WINDOW_MS = 150;
+
+/** Has the window go dark, and settles when it has. */
+const windowFirst = (appearance: AppearancePreference, next: ThemePreference) => () =>
+  Promise.race([
+    Promise.resolve()
+      .then(() => commands.lookComing(appearance, next))
+      .catch(() => undefined),
+    new Promise((later) => setTimeout(later, WINDOW_MS)),
+  ]);
 
 /**
  * Paints an appearance and a theme together: the window turns to them from the press, and this
@@ -232,8 +248,7 @@ export function setLook(appearance: AppearancePreference, next: ThemePreference)
     setThemePreference(next);
   };
   const look = { appearance: resolve(appearance), theme: next };
-  // What System means is known only once the window follows it, so there the window goes first.
-  const turned = turn(look, change, appearance === "system");
+  const turned = turn(look, change, windowFirst(appearance, next));
   // Said as soon as the page covers it: a choice is painted before it is saved.
   if (look.appearance === "light") void letWindowFollow(turned);
   return turned;

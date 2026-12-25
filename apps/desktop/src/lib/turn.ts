@@ -7,6 +7,9 @@
  * the person has just asked for turns. The system's own change, the profile's look as the window
  * opens, reduced motion, a window the processor paints and a webview without view transitions
  * simply change, everything at once.
+ *
+ * What stands behind a dark page on glass is dark for as long as the page is: the window turns light
+ * only once the page covers it, and dark before the page does (Rust's `appearance`).
  */
 
 import { afterPaint } from "./ready";
@@ -54,7 +57,7 @@ const STAYS = 80;
 let press: { readonly at: number; readonly point: Point | null } | null = null;
 /** What a press came down on while pictures of the page moved over it. */
 let under: Element | null = null;
-/** What the turn on its way will do once the webview has its picture of the old look. */
+/** What the turn on its way will do once the webview has its picture of the old look, and the window is ready. */
 let waiting: (() => void) | null = null;
 let running: ViewTransition | null = null;
 /** Settles once the page covers the window with the last look it was given: at once, or in its turn. */
@@ -141,12 +144,24 @@ function simply(root: HTMLElement, change: () => void): void {
   });
 }
 
+/** Does what waits, which may be a choice made later than the one it waited for. */
+function changeNow(): void {
+  const last = waiting;
+  waiting = null;
+  last?.();
+}
+
 /**
  * Paints a look by calling `change`, turning the window to it where that is welcome. Settles once
  * the window behind the page may follow, for the look covers it; painting the same look again settles
- * with the turn that is on its way. `ahead` says that the window has followed the choice already.
+ * with the turn that is on its way. `windowFirst` has the window go dark: asked where a light page is
+ * about to be clear over it, and waited for.
  */
-export function turn(to: Look, change: () => void, ahead = false): Promise<void> {
+export function turn(
+  to: Look,
+  change: () => void,
+  windowFirst?: () => Promise<unknown>,
+): Promise<void> {
   // The last look asked for before the page changes is the one this turn uncovers.
   if (waiting) {
     waiting = change;
@@ -168,10 +183,17 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
   const from = able && paint !== "cpu" ? hand() : null;
   const style = from && getComputedStyle(root);
   const duration = style ? milliseconds(style.getPropertyValue("--g-dur-ink")) : 0;
+  // Until it answers the page stays as it is, light and opaque.
+  const ready = from && kind === "shrink" && glass !== "none" ? windowFirst?.() : undefined;
   // Choosing again while the window still turns shows the new choice at once.
   if (!from || !style || duration === 0 || running) {
     running?.skipTransition();
-    simply(root, change);
+    if (!ready) {
+      simply(root, change);
+      return shown;
+    }
+    waiting = change;
+    shown = ready.then(() => simply(root, changeNow));
     return shown;
   }
   const easing = style.getPropertyValue("--g-ease").trim();
@@ -182,15 +204,13 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
   const leaves = kind === "grow" && appearance === "dark" && glass !== "none";
   const night = style.getPropertyValue("--g-window").trim();
   const ground = () => root.style.setProperty("--turn-ground", `rgb(from ${night} r g b / 85%)`);
-  if (leaves && ahead) ground();
-  const transition = start.call(document, () => {
-    const last = waiting;
-    waiting = null;
+  const update = () => {
     // Nothing fades to the new look on its own while the window turns to it (motion.css).
     root.dataset.turning = "";
-    if (leaves && !ahead) root.dataset.turnGlass = "";
-    last?.();
-  });
+    if (leaves) root.dataset.turnGlass = "";
+    changeNow();
+  };
+  const transition = start.call(document, ready ? () => ready.then(update) : update);
   running = transition;
   let circle: Animation | undefined;
   // The page takes its own ground back at once: while it faded in, the window would show through.

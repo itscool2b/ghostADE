@@ -49,12 +49,27 @@ pub fn native_theme(preference: AppearancePreference) -> Option<Theme> {
 /// follows anyway: well past the turn itself (`--g-dur-ink`).
 const TURN_FALLBACK: Duration = Duration::from_millis(1500);
 
-/// A light look the page is turning to, which the window has yet to follow.
+/// A light look the page is turning to, which the window has yet to follow, and what is behind the
+/// page until then.
 #[derive(Debug, Default)]
 struct Behind {
     /// Counts the looks waited for, so an old wait never ends a newer one.
     last: u64,
     look: Option<Look>,
+    /// The theme of the dark page that is clear over the window's material.
+    dark: Option<ThemePreference>,
+    /// Whether the page has said that it covers the window in light, or nobody can see it.
+    covered: bool,
+}
+
+/// What stands behind the page once the window has another appearance.
+#[derive(Debug, PartialEq, Eq)]
+enum Ground {
+    /// The look's own.
+    Own,
+    /// Still a dark one, in the theme the page shows, until it covers the window with its light look:
+    /// the wait for that has this number.
+    Dark(ThemePreference, u64),
 }
 
 impl Behind {
@@ -71,18 +86,39 @@ impl Behind {
         }
         self.look.take()
     }
+
+    /// The window turns to `theme` in `look`. A dark page is clear over the window's material, so what
+    /// is behind it may turn dark at any time and light only once a light page covers it. The system
+    /// can turn first, or be what a person chose: then the page hears of it from the window.
+    fn ground(&mut self, theme: Theme, look: Look) -> Ground {
+        if theme == Theme::Dark {
+            self.dark = Some(look.theme);
+            self.covered = false;
+            return Ground::Own;
+        }
+        match self.dark {
+            Some(shown) if !self.covered => Ground::Dark(shown, self.wait(look)),
+            _ => {
+                self.dark = None;
+                Ground::Own
+            }
+        }
+    }
 }
 
 static BEHIND: Mutex<Behind> = Mutex::new(Behind {
     last: 0,
     look: None,
+    dark: None,
+    covered: false,
 });
 
 /// Whether the window waits for its page. A light look grows out of the press and comes to the window's
 /// edge last: a title bar that is light before it stands apart, and a material that is light before
 /// it shows through what is left of a dark page, which is clear over it. A dark look closes in from
 /// the edge, so there the window goes first, behind a page that still covers it. System is light as
-/// long as it stays chosen in a light window; a new one is known only once the window follows it.
+/// long as it stays chosen in a light window; a new one is known only once the window follows it, and
+/// if it is light then, what is behind the page still waits ([`Behind::ground`]).
 fn waits(worn: Look, shown: Option<Theme>, next: Look) -> bool {
     match next.appearance {
         AppearancePreference::Light => true,
@@ -106,30 +142,69 @@ pub fn choose(app: &AppHandle, look: Look) {
     }
 }
 
+/// A light page is about to turn to a dark look the person has just chosen, and does so once this
+/// answers: a dark page is clear over the window, which is dark by then. The save that follows brings
+/// the same choice ([`choose`]) and changes nothing more.
+pub async fn coming(app: &AppHandle, look: Look) {
+    let (done, followed) = tokio::sync::oneshot::channel();
+    let window = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        follow(&window, look);
+        // A page that no longer waits has given up on it.
+        let _ = done.send(());
+    });
+    match asked {
+        Ok(()) => drop(followed.await),
+        Err(error) => tracing::warn!(%error, "the window could not go before its page"),
+    }
+}
+
 fn follow(app: &AppHandle, look: Look) {
     let shown = app
         .get_webview_window(crate::window::MAIN_WINDOW)
         .and_then(|window| window.theme().ok());
-    if !waits(worn(), shown, look) {
-        lock(&BEHIND).end(None);
-        apply(app, look);
-        return;
+    let number = {
+        let mut behind = lock(&BEHIND);
+        // The one it wears or waits for already.
+        if behind.look.unwrap_or_else(worn) == look {
+            return;
+        }
+        if waits(worn(), shown, look) {
+            Some(behind.wait(look))
+        } else {
+            behind.end(None);
+            None
+        }
+    };
+    match number {
+        Some(number) => not_for_long(app, number),
+        None => apply(app, look),
     }
-    let number = lock(&BEHIND).wait(look);
+}
+
+/// Follows without the page if it never says that it covers the window.
+fn not_for_long(app: &AppHandle, number: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(TURN_FALLBACK).await;
-        let behind = lock(&BEHIND).end(Some(number));
-        if let Some(look) = behind {
-            apply(&app, look);
-        }
+        covers(&app, Some(number));
     });
 }
 
-/// The page covers the window with the look it was given: the window follows, if it waited.
+/// The page covers the window with the light look it was given: the window follows, if it waited. If
+/// not, the page was faster than what the window hears of the system.
 pub fn settled(app: &AppHandle) {
-    let behind = lock(&BEHIND).end(None);
-    if let Some(look) = behind {
+    covers(app, None);
+}
+
+fn covers(app: &AppHandle, only: Option<u64>) {
+    let look = {
+        let mut behind = lock(&BEHIND);
+        let look = behind.end(only);
+        behind.covered |= look.is_some() || only.is_none();
+        look
+    };
+    if let Some(look) = look {
         apply(app, look);
     }
 }
@@ -161,14 +236,29 @@ pub fn refresh(app: &AppHandle) {
         .and_then(|service| service.preferences().ok())
         .map(|preferences| Look::from(&preferences))
         .unwrap_or_default();
-    // A look still waited for belongs to the profile that was open until now.
-    lock(&BEHIND).end(None);
+    {
+        let mut behind = lock(&BEHIND);
+        // A look still waited for belongs to the profile that was open until now.
+        behind.end(None);
+        // Nobody sees what is behind the page of a window that has yet to open.
+        behind.covered |= app
+            .try_state::<AppState>()
+            .is_some_and(|state| !state.window_shown.is_claimed());
+    }
     apply(app, look);
 }
 
 /// ThemeChanged reports the effective theme, including automatic OS changes in System mode.
 pub fn repaint(app: &AppHandle, window: &tauri::WebviewWindow, theme: Theme) {
-    crate::window::paint_appearance(window, theme, worn().theme, opaque(app));
+    let look = worn();
+    let ground = lock(&BEHIND).ground(theme, look);
+    match ground {
+        Ground::Own => crate::window::paint_appearance(window, theme, look.theme, opaque(app)),
+        Ground::Dark(shown, number) => {
+            crate::window::keep_dark(window, shown, opaque(app));
+            not_for_long(app, number);
+        }
+    }
 }
 
 /// Whether the window has no material behind it.
@@ -227,5 +317,56 @@ mod tests {
         assert_eq!(behind.end(Some(second)), None, "a newer choice replaced it");
         assert_eq!(behind.end(Some(third)), Some(claude));
         assert_eq!(behind.end(None), None);
+    }
+
+    /// The system turns light by itself, or System is chosen where it is light: the page, which is dark
+    /// and clear over the window, hears of it from the window.
+    #[test]
+    fn a_dark_page_keeps_a_dark_ground_until_it_covers_the_window() {
+        let system = |theme| Look {
+            appearance: AppearancePreference::System,
+            theme,
+        };
+        let (ghost, void) = (system(ThemePreference::Aura), system(ThemePreference::Void));
+        let mut behind = Behind::default();
+        assert_eq!(
+            behind.ground(Theme::Light, ghost),
+            Ground::Own,
+            "as it opens"
+        );
+        // Behind a light page, which covers the window, dark comes at once.
+        assert_eq!(behind.ground(Theme::Dark, void), Ground::Own);
+        let Ground::Dark(shown, first) = behind.ground(Theme::Light, ghost) else {
+            panic!("the dark page had nothing behind it");
+        };
+        assert_eq!(shown, ThemePreference::Void, "in the theme it still shows");
+        // The window hears of the same change more than once.
+        let Ground::Dark(_, second) = behind.ground(Theme::Light, ghost) else {
+            panic!("the second time it had nothing");
+        };
+        assert_eq!(behind.end(Some(first)), None);
+        assert_eq!(behind.end(Some(second)), Some(ghost));
+        behind.covered = true;
+        assert_eq!(behind.ground(Theme::Light, ghost), Ground::Own);
+        assert_eq!(behind.dark, None);
+        assert_eq!(behind.look, None, "nothing is waited for");
+        // What the page said once counts for that light look alone.
+        assert_eq!(behind.ground(Theme::Dark, ghost), Ground::Own);
+        assert!(matches!(
+            behind.ground(Theme::Light, ghost),
+            Ground::Dark(ThemePreference::Aura, _)
+        ));
+    }
+
+    /// A Mac tells the window of the system's change through a message that can come after the page has
+    /// long turned.
+    #[test]
+    fn a_page_that_was_faster_than_the_window_is_not_waited_for() {
+        let look = Look::default();
+        let mut behind = Behind::default();
+        behind.ground(Theme::Dark, look);
+        behind.covered = true;
+        assert_eq!(behind.ground(Theme::Light, look), Ground::Own);
+        assert_eq!(behind.look, None);
     }
 }

@@ -147,6 +147,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::whats_new::whats_new_seen,
             crate::onboarding::setup_snapshot,
             crate::onboarding::setup_apply,
+            crate::onboarding::look_coming,
             crate::onboarding::look_settled,
             crate::plugin_library::plugin_library_snapshot,
             crate::coordinator_commands::coordinator_snapshot,

@@ -344,6 +344,70 @@ pub fn paint_appearance(
     if let Ok(hwnd) = window.hwnd() {
         caption::paint(hwnd.0, caption_paint(palette, theme, opaque));
     }
+    #[cfg(target_os = "macos")]
+    if !opaque {
+        let dark = matches!(theme, tauri::Theme::Dark);
+        let holder = window.clone();
+        let asked = window.run_on_main_thread(move || {
+            if let Ok(content) = holder.ns_view() {
+                material::stays_dark(content, dark);
+            }
+        });
+        if let Err(error) = asked {
+            tracing::debug!(%error, "the window's material could not follow appearance");
+        }
+    }
+}
+
+/// Keeps a dark ground behind a page that is still dark, in the theme it shows, while the window's own
+/// look is light already ([`crate::appearance::repaint`]). Windows has turned the material with that
+/// look, so a solid ground stands in for it until the page is light, and the caption with it. A Mac's
+/// material stays dark by itself (`material`), and an opaque window simply keeps what it had.
+pub fn keep_dark(window: &WebviewWindow, palette: ThemePreference, opaque: bool) {
+    #[cfg(windows)]
+    if !opaque {
+        let view: &tauri::Webview = window.as_ref();
+        let ground = window_color(palette, tauri::Theme::Dark);
+        if let Err(error) = view.set_background_color(Some(ground)) {
+            tracing::debug!(%error, "the page's ground could not stay dark");
+        }
+        if let Ok(hwnd) = window.hwnd() {
+            caption::paint(hwnd.0, caption_colors(palette, tauri::Theme::Dark));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, palette, opaque);
+}
+
+/// The window's material on a Mac: a view of its own under the page, which has the window's appearance
+/// unless it is given one.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod material {
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSView,
+    };
+
+    /// The tags window-vibrancy gives that view: Liquid Glass's, and that of the vibrancy before it.
+    const TAGS: [isize; 2] = [96_945_937, 91_376_254];
+
+    /// Keeps the material dark whatever the system turns to, or lets it follow. A light material behind
+    /// a dark page, which is clear over it, is a grey sidebar.
+    pub fn stays_dark(content: *mut core::ffi::c_void, dark: bool) {
+        // SAFETY: the content view of this process's live main window, on the main thread.
+        let Some(content) = (unsafe { content.cast::<NSView>().as_ref() }) else {
+            return;
+        };
+        let look = if dark {
+            // SAFETY: a constant name of AppKit's, on every system Ghost installs on.
+            NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua })
+        } else {
+            None
+        };
+        for material in TAGS.into_iter().filter_map(|tag| content.viewWithTag(tag)) {
+            material.setAppearance(look.as_deref());
+        }
+    }
 }
 
 /// What stands between a page and the window's material: in light the window's own colour, for light

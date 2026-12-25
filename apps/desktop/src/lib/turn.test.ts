@@ -72,11 +72,12 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     activeElement: null,
     // What the page shows at a point; while pictures of it move, the root alone (watchPresses).
     elementFromPoint: vi.fn(() => null),
-    startViewTransition: (update: () => void) => {
+    startViewTransition: (update: () => void | Promise<void>) => {
       const ready = new Promise<void>((resolve) => {
         shots.push(() => {
-          update();
-          resolve();
+          const waits = update();
+          if (waits) void waits.then(resolve);
+          else resolve();
         });
       });
       const finished = new Promise<void>((resolve) => {
@@ -200,23 +201,59 @@ describe("the window turning", () => {
   // About as dark as a dark page on its glass.
   const ground = ["--turn-ground", "rgb(from #0b0d12 r g b / 85%)"];
 
-  it("gives a dark page a ground when the light window is already behind its glass", async () => {
-    const choose = async (glass: string, to: ReturnType<typeof look>) => {
-      const { turn, press, shoot, finish, root } = await page({ glass });
+  /** The window behind the page: `ready` once it has gone dark. */
+  const windowBehind = () => {
+    let ready = () => {};
+    const dark = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    return { first: vi.fn(() => dark), ready };
+  };
+
+  it("keeps a light page on glass until the window behind it is dark", async () => {
+    // With the turn, and under reduced motion, where the look simply changes.
+    for (const ink of ["560ms", "0ms"]) {
+      const { turn, press, shoot, finish, root } = await page({ glass: "mica", ink });
+      root.dataset.theme = "light";
+      const { first, ready } = windowBehind();
       press();
-      const turned = turn(to, () => {}, true);
-      const first = [...root.style.setProperty.mock.calls];
+      const change = vi.fn();
+      const turned = turn(look("dark"), change, first);
+      // The window hears of it at once, not after the picture of the old look.
+      expect(first).toHaveBeenCalledTimes(1);
       shoot();
+      expect(await settled(turned)).toBe(false);
+      expect(change).not.toHaveBeenCalled();
+      // Whoever chooses again meanwhile gets that.
+      const again = vi.fn();
+      void turn(look("dark", "claude"), again, first);
+      expect(first).toHaveBeenCalledTimes(1);
+      ready();
+      await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+      expect(change).not.toHaveBeenCalled();
+      expect(root.dataset.turning).toBe(ink === "0ms" ? undefined : "");
       finish();
-      await turned;
-      return { first, removed: root.style.removeProperty.mock.calls };
+      expect(await settled(turned)).toBe(true);
+    }
+  });
+
+  it("asks nothing of the window where a dark page has nothing of it to show, or it is dark", async () => {
+    const asked = async (glass: string, from: string, to: ReturnType<typeof look>, by = true) => {
+      const { turn, press, shoot, root } = await page({ glass });
+      root.dataset.theme = from;
+      const { first } = windowBehind();
+      if (by) press();
+      const change = vi.fn();
+      void turn(to, change, first);
+      shoot();
+      expect(change).toHaveBeenCalledTimes(1);
+      return first.mock.calls.length;
     };
-    const system = await choose("mica", look("light"));
-    expect(system.first).toEqual([ground]);
-    expect(system.removed).toEqual([["--turn-ground"]]);
-    // Without glass nothing is behind the page, and a dark look needs none.
-    expect((await choose("none", look("light"))).first).toEqual([]);
-    expect((await choose("mica", look("dark", "claude"))).first).toEqual([]);
+    expect(await asked("none", "light", look("dark"))).toBe(0);
+    expect(await asked("mica", "dark", look("dark", "claude"))).toBe(0);
+    expect(await asked("mica", "dark", look("light"))).toBe(0);
+    // Nobody has just pressed anything: the window has gone before, as a profile opens.
+    expect(await asked("mica", "light", look("dark"), false)).toBe(0);
   });
 
   it("keeps the glass behind a dark page until the light covers it, then lets the window follow", async () => {

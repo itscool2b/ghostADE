@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ghost_core::onboarding::{
-    OnboardingStore, SetupAction, SetupError, SetupPreferences, SetupSnapshot, ThemePreference,
+    AppearancePreference, OnboardingStore, SetupAction, SetupError, SetupPreferences,
+    SetupSnapshot, ThemePreference,
 };
 use tauri::{AppHandle, State};
 
@@ -158,6 +159,14 @@ pub async fn setup_apply(
         crate::general_preferences::apply(&app, &preferences.general);
     })?;
     Ok(snapshot)
+}
+
+/// A light page is about to turn to this dark look, and does once the window has answered: it is clear
+/// over the window then, which has gone dark behind it (`appearance::coming`).
+#[tauri::command]
+#[specta::specta]
+pub async fn look_coming(app: AppHandle, appearance: AppearancePreference, theme: ThemePreference) {
+    crate::appearance::coming(&app, Look { appearance, theme }).await;
 }
 
 /// The page covers the window with the light look it was given. The window waits for this before it

@@ -18,6 +18,11 @@ function worn({ dataset }: { dataset: Record<string, string> }) {
   return look;
 }
 
+/** Rounds of the timers the wait for a paint is made of here: never too short on a busy machine. */
+const rest = async () => {
+  for (let round = 0; round < 10; round += 1) await new Promise((next) => setTimeout(next, 0));
+};
+
 function system(dark: boolean) {
   const target = Object.assign(new EventTarget(), { matches: dark });
   return {
@@ -124,15 +129,78 @@ describe("appearance preferences", () => {
     const told = async (...look: Parameters<typeof setLook>) => {
       invoke.mockClear();
       await setLook(...look);
-      // Rounds of the timers the wait for a paint is made of here: never too short on a busy machine.
-      for (let round = 0; round < 10; round += 1) await new Promise((next) => setTimeout(next, 0));
+      await rest();
       return invoke.mock.calls.map(([command]) => command);
     };
     expect(await told("light", "aura")).toEqual(["look_settled"]);
     expect(await told("system", "bone")).toEqual(["look_settled"]);
-    os.change(true);
+    // The system itself turns the page, and light is said of that too.
+    const turned = async (dark: boolean) => {
+      invoke.mockClear();
+      os.change(dark);
+      await rest();
+      return invoke.mock.calls.map(([command]) => command);
+    };
+    expect(await turned(true)).toEqual([]);
+    expect(await turned(false)).toEqual(["look_settled"]);
+    await turned(true);
     expect(await told("system", "moss")).toEqual([]);
     expect(await told("dark", "moss")).toEqual([]);
+    // One that is dark again before it was painted light says nothing.
+    invoke.mockClear();
+    void setLook("light", "moss");
+    void setLook("dark", "moss");
+    await rest();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("has a window on glass go dark before a light page does, and never hangs on it", async () => {
+    vi.resetModules();
+    const os = system(false);
+    const invoke = vi.fn((_command: string, _what?: object) => Promise.resolve(null));
+    const heard = new Map<string, (event: object) => void>();
+    const root = {
+      dataset: { glass: "mica" } as Record<string, string>,
+      style: {} as Record<string, string>,
+    };
+    vi.stubGlobal("requestAnimationFrame", (paint: () => void) => setTimeout(paint, 0));
+    // No view transitions: the look changes at once, as under reduced motion.
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "0ms" }));
+    vi.stubGlobal("window", {
+      location: { search: "" },
+      matchMedia: () => os.media,
+      __TAURI_INTERNALS__: { invoke },
+      addEventListener: (type: string, listener: (event: object) => void) =>
+        heard.set(type, listener),
+    });
+    vi.stubGlobal("document", {
+      documentElement: root,
+      visibilityState: "visible",
+      startViewTransition: () => {},
+    });
+    const { setLook } = await import("./appearance");
+    const { watchPresses } = await import("./turn");
+    watchPresses(window);
+    const press = () => heard.get("pointerdown")?.({ clientX: 1, clientY: 1, target: {} });
+    await setLook("light", "aura");
+    invoke.mockClear();
+    press();
+    const turned = setLook("dark", "void");
+    expect(root.dataset.theme).toBe("light");
+    await turned;
+    expect(invoke.mock.calls).toEqual([
+      ["look_coming", { appearance: "dark", theme: "void" }, undefined],
+    ]);
+    expect(root.dataset).toMatchObject({ theme: "dark", palette: "void" });
+    // A window that never answers.
+    await setLook("light", "aura");
+    invoke.mockImplementation(() => new Promise(() => {}));
+    press();
+    const began = performance.now();
+    await setLook("dark", "aura");
+    expect(root.dataset.theme).toBe("dark");
+    expect(performance.now() - began).toBeLessThan(1000);
+    await rest();
   });
 
   it("previews a theme from the query or the last one chosen, and keeps a new choice", async () => {
