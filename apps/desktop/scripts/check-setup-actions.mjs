@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { uncaught } from "./uncaught.mjs";
+import { whole } from "./whole.mjs";
 
 // Dialogs fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -265,6 +266,81 @@ try {
       );
       assert.equal(await started(), 0);
       assert.deepEqual(errors, []);
+      // In the smallest window the sheet is what scrolls, and nothing in it does: the review stands at
+      // its own height with all it says, a wheel and the keys reach the rest, and Start, always in
+      // view, brings the terminal with it.
+      await page.setViewportSize({ width: 960, height: 640 });
+      await page.goto(url);
+      await page.getByRole("button", { name: "Review installation" }).click();
+      await start.waitFor();
+      await page.waitForFunction(
+        () => !document.querySelector(".terminal-sheet__button--primary")?.disabled,
+      );
+      const well = page.locator(".terminal-sheet__viewport");
+      const body = page.locator(".terminal-sheet > .g-dialog-body");
+      const at = () => body.evaluate((node) => Math.round(node.scrollTop));
+      const inside = await page.locator(".setup-install-review").evaluate((review) => {
+        const own = [review, ...review.querySelectorAll("*")];
+        return own.filter(
+          (part) => part.scrollHeight > part.clientHeight + 1 && part.clientHeight > 0,
+        ).length;
+      });
+      assert.equal(inside, 0, `${engine}: nothing in the review scrolls by itself`);
+      await whole(start);
+      for (const notice of await page.locator(".setup-install-review > ul li").all())
+        await whole(notice);
+      await page.mouse.move(480, 300);
+      await page.mouse.wheel(0, 2000);
+      await whole(well);
+      await page.mouse.wheel(0, -2000);
+      await page.waitForFunction(
+        () => document.querySelector(".terminal-sheet > .g-dialog-body").scrollTop === 0,
+      );
+      await start.focus();
+      await page.keyboard.press("End");
+      await whole(well);
+      await page.keyboard.press("Home");
+      await page.waitForFunction(
+        () => document.querySelector(".terminal-sheet > .g-dialog-body").scrollTop === 0,
+      );
+      // Up to WebKit 18 a flex box counts its padding again after a part that reaches over it: the
+      // sheet had a bar at its foot on macOS 15 and could be pushed aside. No engine here does, so
+      // what is asked is that nothing in such a body reaches over its padding.
+      const reaches = await body.evaluate((node) =>
+        [...node.children]
+          .filter((part) => Number.parseFloat(getComputedStyle(part).marginRight) < 0)
+          .map((part) => part.localName),
+      );
+      assert.deepEqual(reaches, [], `${engine}: nothing reaches over the sheet's padding`);
+      const room = await body.evaluate((node) => {
+        const foot = node.querySelector("footer").getBoundingClientRect();
+        return node.getBoundingClientRect().left + node.clientWidth - foot.right;
+      });
+      assert.ok(Math.abs(room) < 1, `${engine}: the foot ends ${room}px from the sheet's edge`);
+      await start.click();
+      await page.waitForFunction(() => window.setupActionsFixture.calls().includes("start"));
+      await whole(well);
+      assert.ok((await at()) > 0);
+      await page.screenshot({ path: resolve(out, `${engine}-install-low.png`) });
+      // What detection finds is read as it is drawn, however late it answers, and a sheet or a
+      // setup that has gone meanwhile asks for nothing more.
+      for (const late of ["", "&late=300"]) {
+        await finish(`ready${late}`);
+        assert.equal(await sheet.getAttribute("data-outcome"), "passed", `${engine}${late}`);
+      }
+      for (const leaves of ["Close installation terminal", "Leave setup"]) {
+        await page.goto(`${url}?ends=ready&late=300`);
+        await page.getByRole("button", { name: "Review installation" }).click();
+        await page.getByRole("button", { name: "Start installation" }).click();
+        await page.waitForFunction(() => window.setupActionsFixture.calls().includes("refresh"));
+        await page
+          .getByRole("button", { name: leaves, includeHidden: true })
+          .evaluate((button) => button.click());
+        await page.locator(".terminal-sheet").waitFor({ state: "detached" });
+        await page.waitForTimeout(500);
+        assert.equal(await page.locator(".terminal-sheet").count(), 0);
+      }
+      await page.setViewportSize({ width: 1440, height: 1100 });
       // Recovery is record-only: no clone starts, reuse revalidates, retry needs a new folder.
       await page.goto(`${url}?recovery`);
       await page.getByRole("button", { name: "Clone a repository", exact: true }).click();

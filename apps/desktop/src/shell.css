@@ -2630,6 +2630,25 @@ details.setup-install-review[open] > summary::before {
   padding-right: calc(var(--g-space-24) - var(--ui-bar));
 }
 
+/*
+ * A body laid out as a flex box: up to WebKit 18 (macOS 15) its padding is counted once more after
+ * a foot that reaches over it, and the sheet could be pushed 24px aside, with a bar for that. Its
+ * rows keep the room on that side themselves, so the foot reaches over nothing.
+ */
+:is(.terminal-sheet, .annotation-dialog) > .g-dialog-body {
+  padding-right: 0;
+}
+
+:is(.terminal-sheet, .annotation-dialog) > .g-dialog-body > * {
+  margin-right: calc(var(--g-space-24) - var(--ui-bar));
+}
+
+:is(.terminal-sheet, .annotation-dialog)
+  > .g-dialog-body
+  > :is(.g-dialog-actions, footer):last-child {
+  margin-right: 0;
+}
+
 /* On its way to another height, where all of it fits (dialogPlace.ts): no bar comes and goes. */
 .g-dialog[data-gliding="whole"] > .g-dialog-body {
   overflow-y: hidden;

@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { findSetupToken } from "../lib/setupToken";
 import { type SignedIn, watchSignIn } from "../lib/signInWatch";
@@ -10,6 +10,7 @@ import {
   terminalTransport,
 } from "../lib/terminal";
 import { DialogBody, DialogClose, dialogClassName, usePlace } from "./chat/Modal";
+import { roomTiming } from "./MakeRoom";
 import { openXterm } from "./xterm";
 import "@xterm/xterm/css/xterm.css";
 import "./TerminalSheet.css";
@@ -377,6 +378,15 @@ export function TerminalSheet({
     started.current = true;
     void session.current?.start(agentId, { rows: term.rows, cols: term.cols });
   }, [autoStart, round, ready, state.state, agentId]);
+
+  // Start is pressed for what the terminal shows then: in a low window it stood under the held foot.
+  useLayoutEffect(() => {
+    if (!asks)
+      container.current?.scrollIntoView({
+        block: "nearest",
+        behavior: roomTiming() ? "smooth" : "auto",
+      });
+  }, [asks]);
 
   const ended = state.state === "finished" || state.state === "failed";
   // Once the command is over the keyboard is on the answer, not in a terminal that takes no keys.

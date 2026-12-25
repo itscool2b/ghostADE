@@ -514,10 +514,9 @@
 
 /* ------------------------------------------------------- reviewed installation */
 
+/* It stands at its own height: the sheet it is in is what scrolls, so there is one bar at most. */
 .setup-install-review {
-  max-height: 44vh;
   margin: 0 0 var(--g-space-16);
-  overflow: auto;
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);

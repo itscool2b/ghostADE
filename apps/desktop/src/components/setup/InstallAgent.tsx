@@ -84,6 +84,9 @@ export function InstallAgent({
   const checked = useRef(false);
   const latest = useRef({ availability, onRefresh });
   latest.current = { availability, onRefresh };
+  // Called once React has drawn what was there when it was set.
+  const [drawn, setDrawn] = useState<{ tell: () => void } | null>(null);
+  useEffect(() => drawn?.tell(), [drawn]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -124,8 +127,9 @@ export function InstallAgent({
     } catch {
       refreshed = false;
     }
-    // The row draws what detection found before this reads it.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The row draws what detection found before this reads it. WebKit before 26 let a timer go
+    // first, and an agent that had just been installed was called one Ghost cannot start.
+    await new Promise<void>((tell) => setDrawn({ tell }));
     checked.current = true;
     return installVerdict(agentName, exitCode, refreshed, latest.current.availability);
   };
