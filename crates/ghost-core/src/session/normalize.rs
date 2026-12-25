@@ -15,9 +15,10 @@
 //! question choices 64, each location path 512 bytes, notice and error messages and error detail
 //! 2 KiB each, `SessionInfo` strings (detail 256 characters, title 200, labels and names 128,
 //! version 64). A permission request's title and its options' names end with "…" where they were
-//! cut, since somebody allows what they read there, and a title its raw input does not hold in
-//! full keeps the complete event in a blob. Then a tool call, tool update or permission request
-//! still over the budget is cut, in this order, until it fits:
+//! cut, and so do a question's texts (2 KiB each), since somebody answers what they read there. A
+//! title that is not in full in its raw input's command keeps the complete event in a blob. Then a
+//! tool call, tool update or permission request still over the budget is cut, in this order, until
+//! it fits:
 //!
 //! 1. its raw input becomes `{"_auracode_truncated": true, "bytes": n, "preview": "<first 512 bytes of its JSON>"}`;
 //! 2. its locations keep the longest prefix within 1 KiB of JSON;
@@ -651,7 +652,7 @@ pub(crate) fn cap_chars(text: String, chars: usize) -> String {
     }
 }
 
-/// What a cut title or option name of a request ends with.
+/// What a cut title, option name or question ends with.
 const MARK: char = '…';
 
 /// `text` in at most `chars` characters, [`MARK`] the last of them where it was cut.
@@ -1113,12 +1114,20 @@ fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
     update
 }
 
-/// Whether the command in a request's raw input holds all of `text`: that is shown whole wherever
-/// somebody answers. No other input is sure to be (an id beside a command, new text whose diff
-/// comes along).
-fn command_holds(raw: Option<&serde_json::Value>, text: &str) -> bool {
+/// Whether the command in a request's raw input holds all of `title`, or all it names after "Run"
+/// and between two backticks (Claude's adapter writes a command's own backticks as `\``): that is
+/// shown whole wherever somebody answers. No other input is sure to be (an id beside a command, new
+/// text whose diff comes along).
+fn command_holds(raw: Option<&serde_json::Value>, title: &str) -> bool {
+    let named = title.strip_prefix("Run ").unwrap_or(title);
+    let code = named
+        .strip_prefix('`')
+        .and_then(|code| code.strip_suffix('`'))
+        .map(|code| code.replace("\\`", "`"));
     raw.and_then(|raw| raw.get("command")?.as_str())
-        .is_some_and(|command| command.contains(text))
+        .is_some_and(|command| {
+            command.contains(named) || code.is_some_and(|code| command.contains(&code))
+        })
 }
 
 fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> PermissionRequest {
@@ -1194,12 +1203,13 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
 }
 
 fn fit_question(mut request: UiRequest) -> UiRequest {
+    let marked = |text: String| prefix_marked(&text, MESSAGE_BYTES);
     request.prompt = match request.prompt {
         UiPrompt::Confirm { message } => UiPrompt::Confirm {
-            message: cap_escaped(message, MESSAGE_BYTES),
+            message: marked(message),
         },
         UiPrompt::Select { message, options } => UiPrompt::Select {
-            message: cap_escaped(message, MESSAGE_BYTES),
+            message: marked(message),
             options: options
                 .into_iter()
                 .map(|option| cap_chars(option, OPTION_NAME_CHARS))
@@ -1209,11 +1219,11 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             message,
             placeholder,
         } => UiPrompt::Input {
-            message: cap_escaped(message, MESSAGE_BYTES),
+            message: marked(message),
             placeholder: placeholder.map(|text| cap_chars(text, PLACEHOLDER_CHARS)),
         },
         UiPrompt::Notify { message } => UiPrompt::Notify {
-            message: cap_escaped(message, MESSAGE_BYTES),
+            message: marked(message),
         },
         UiPrompt::Questions {
             message,
@@ -1222,16 +1232,14 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             for question in &mut questions {
                 question.header =
                     cap_chars(std::mem::take(&mut question.header), OPTION_NAME_CHARS);
-                question.question =
-                    cap_escaped(std::mem::take(&mut question.question), MESSAGE_BYTES);
+                question.question = marked(std::mem::take(&mut question.question));
                 for option in &mut question.options {
                     option.label = cap_chars(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
-                    option.description =
-                        cap_escaped(std::mem::take(&mut option.description), MESSAGE_BYTES);
+                    option.description = marked(std::mem::take(&mut option.description));
                 }
             }
             UiPrompt::Questions {
-                message: cap_escaped(message, MESSAGE_BYTES),
+                message: marked(message),
                 questions,
             }
         }
@@ -1244,10 +1252,7 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
         } => {
             for field in &mut fields {
                 field.label = cap_chars(std::mem::take(&mut field.label), OPTION_NAME_CHARS);
-                field.description = field
-                    .description
-                    .take()
-                    .map(|text| cap_escaped(text, MESSAGE_BYTES));
+                field.description = field.description.take().map(marked);
                 if let ghost_protocol::forms::UiFieldKind::Choice { options, .. } = &mut field.kind
                 {
                     for option in options {
@@ -1256,7 +1261,7 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
                 }
             }
             UiPrompt::Form {
-                message: cap_escaped(message, MESSAGE_BYTES),
+                message: marked(message),
                 source: source.map(|name| cap_chars(name, OPTION_NAME_CHARS)),
                 fields,
             }
@@ -1267,7 +1272,7 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             source,
             url,
         } => UiPrompt::Link {
-            message: cap_escaped(message, MESSAGE_BYTES),
+            message: marked(message),
             source: source.map(|name| cap_chars(name, OPTION_NAME_CHARS)),
             url,
         },
@@ -1282,7 +1287,7 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
         }
         let each = EVENT_BUDGET.saturating_sub(size(&bare)) / count.max(1);
         for text in question_strings(&mut request.prompt) {
-            *text = prefix_escaped(text, each).to_owned();
+            *text = prefix_marked(text, each);
         }
     }
     if size(&request) > EVENT_BUDGET
@@ -1314,7 +1319,7 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             },
         });
         let message_room = EVENT_BUDGET.saturating_sub(with_choices);
-        let message = prefix_escaped(message, message_room).to_owned();
+        let message = prefix_marked(message, message_room);
         let options = if with_choices > EVENT_BUDGET && count > 0 {
             let each = room / count;
             options
@@ -1735,17 +1740,31 @@ mod tests {
         assert_eq!(fitted.title, shown);
         assert!(fitted.truncated.is_some(), "its end is in the blob alone");
 
-        // A command that holds all of it shows the end by itself.
-        for held in [
-            serde_json::json!({ "cwd": "/work", "command": command }),
-            serde_json::json!({ "command": format!("cd /work && {command}\n") }),
+        // A command that holds all of it shows the end by itself, however the title sets it: as it
+        // is, after "Run", or as code, where its own backticks are marked.
+        let own = format!("{command} `date`");
+        for (title, held) in [
+            (format!(" {command}\n"), command.clone()),
+            (format!(" {command}\n"), format!("cd /work && {command}\n")),
+            (format!("`{command}`"), command.clone()),
+            (format!("Run {command}"), command.clone()),
+            (format!("Run `{command}`"), command.clone()),
+            (format!("`{}`", own.replace('`', "\\`")), own),
         ] {
             let fitted = fit(PermissionRequest {
-                raw_input: Some(held),
-                ..request(&format!(" {command}\n"))
+                raw_input: Some(serde_json::json!({ "cwd": "/work", "command": held })),
+                ..request(&title)
             });
-            assert_eq!(fitted.truncated, None);
+            assert_eq!(fitted.truncated, None, "{title}");
             assert!(fitted.title.ends_with(MARK));
+        }
+        // It says more than the command, or something else.
+        for title in [format!("`{command} ~`"), format!("Run `{command}` twice")] {
+            let fitted = fit(PermissionRequest {
+                raw_input: Some(serde_json::json!({ "command": command })),
+                ..request(&title)
+            });
+            assert!(fitted.truncated.is_some(), "{title}");
         }
         // Whatever else holds it may be left out where the request is shown: an id beside a
         // command, the new text of an edit whose diff is there.
@@ -1833,6 +1852,76 @@ mod tests {
         assert_eq!(prefix_marked("ééé", 4), MARK.to_string());
         assert_eq!(prefix_marked("ééé", 2), "é");
         assert_eq!(prefix_marked("ééé", 0), "");
+    }
+
+    /// Nothing keeps a question's end once it is cut, so whoever answers it is told by a mark.
+    #[test]
+    fn a_question_that_was_cut_says_so() {
+        let fit = |prompt: UiPrompt| {
+            let asked = GhostEvent::UiRequest(UiRequest {
+                request_id: "t.q1".into(),
+                prompt,
+            });
+            let (events, _) = Normalizer::default().apply(asked, Some("t"), 1);
+            assert!(json_len(&events[0]) <= EVENT_BUDGET);
+            let GhostEvent::UiRequest(fitted) = &events[0] else {
+                panic!("a question")
+            };
+            fitted.prompt.clone()
+        };
+        let confirm = |message: String| match fit(UiPrompt::Confirm { message }) {
+            UiPrompt::Confirm { message } => message,
+            other => panic!("a yes or no: {other:?}"),
+        };
+        let whole = "é".repeat(MESSAGE_BYTES / 2);
+        assert_eq!(confirm(whole.clone()), whole);
+        let cut = confirm(format!("{whole}é"));
+        assert_eq!(
+            cut,
+            format!("{}{MARK}", "é".repeat((MESSAGE_BYTES - 3) / 2))
+        );
+
+        // Several questions share one event's room: each of them that is cut again says so.
+        let long = "Which? \"One\"\n".repeat(400);
+        let question = |id: usize| ghost_protocol::UiQuestion {
+            id: id.to_string(),
+            header: "Pick".into(),
+            question: long.clone(),
+            options: vec![ghost_protocol::UiQuestionOption {
+                label: "One".into(),
+                description: long.clone(),
+            }],
+            multi_select: false,
+            allow_free_text: false,
+        };
+        for count in [1, 6] {
+            let asked = fit(UiPrompt::Questions {
+                message: "Choose".into(),
+                questions: (0..count).map(question).collect(),
+            });
+            let UiPrompt::Questions { questions, .. } = asked else {
+                panic!("questions")
+            };
+            for question in &questions {
+                let texts = [&question.question, &question.options[0].description];
+                for text in texts {
+                    assert!(
+                        text.starts_with("Which? ") && text.ends_with(MARK),
+                        "{text}"
+                    );
+                }
+            }
+        }
+        // So does one whose choices leave its message less than its cap.
+        let asked = fit(UiPrompt::Select {
+            message: long,
+            options: vec!["choice ".repeat(8); 250],
+        });
+        assert!(
+            matches!(&asked, UiPrompt::Select { message, .. }
+                if message.ends_with(MARK) && message.len() < MESSAGE_BYTES - 100),
+            "{asked:?}"
+        );
     }
 
     #[test]
