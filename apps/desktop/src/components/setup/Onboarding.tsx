@@ -87,7 +87,7 @@ const LOCKUP_STYLE = {
 
 /** The first launch draws the ghost in about 1.2 s. The page never waits longer than this. */
 const INTRO_MOST_MS = 2600;
-/** A save that takes longer than this says that it is saving. */
+/** A save that takes longer than this says that it is saving, and what waits for it looks off. */
 const SLOW_MS = 300;
 
 /** Setups saved before motion left the steps resume at the step that followed it. */
@@ -132,8 +132,10 @@ export function Onboarding({
   const legalPublished = usePublishedLegal(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // A save is over before a word about it could be read; only one that takes its time gets it.
+  // A save is over before a word about it could be read, so until then nothing on the page looks
+  // different: a press is only not taken (`run`, `free`).
   const [slow, setSlow] = useState(false);
+  const late = busy && slow;
   const [cinematic, setCinematic] = useState(!restart);
   const [skipped, setSkipped] = useState(false);
   // The ghost has left the opening for its place on the page.
@@ -420,6 +422,10 @@ export function Onboarding({
       setBusy(false);
     }
   };
+  /** A press that is not taken while the one before it is still being saved. */
+  const free = (act: () => void) => () => {
+    if (!lock.current) act();
+  };
   /** Saves one change after another, so a look that is still being saved never blocks a button. */
   const apply = (action: SetupAction) => {
     const next = queue.current.then(async () => {
@@ -585,10 +591,11 @@ export function Onboarding({
       type={adding ? "submit" : "button"}
       form={adding ? "setup-project-form" : undefined}
       className={`g-button setup-next ${phoneAction ? "g-button-ghost" : "g-button-primary"}`}
-      disabled={busy || !saved || (adding && !name.trim())}
+      disabled={late || !saved || (adding && !name.trim())}
+      aria-busy={busy || undefined}
       onClick={adding ? undefined : advance}
     >
-      {slow
+      {late
         ? "Saving…"
         : adding
           ? project
@@ -638,7 +645,7 @@ export function Onboarding({
                   data-state={at < index ? "done" : at === index ? "current" : "next"}
                   aria-current={at === index ? "step" : undefined}
                   aria-label={`${item.label}, step ${at + 1} of ${STEPS.length}`}
-                  disabled={busy || !saved || cloning || at === index}
+                  disabled={late || !saved || cloning || at === index}
                   onClick={() => open(item.id)}
                 >
                   <span className="setup-step-bar" aria-hidden="true" />
@@ -651,12 +658,12 @@ export function Onboarding({
         <button
           type="button"
           className="g-button g-button-ghost g-button-28 setup-skip"
-          disabled={busy}
-          onClick={() => {
+          disabled={late}
+          onClick={free(() => {
             acceptLegal(undefined, legalPublished);
             if (saved) void run(() => apply({ type: "finish" }));
             else onDone();
-          }}
+          })}
         >
           Skip setup
         </button>
@@ -754,8 +761,8 @@ export function Onboarding({
                                     className="remote-bot-pick"
                                     type="button"
                                     data-testid={`setup-link-${bot.id}`}
-                                    disabled={busy}
-                                    onClick={() => setLinking(bot.id)}
+                                    disabled={late}
+                                    onClick={free(() => setLinking(bot.id))}
                                   >
                                     <BotMark bot={bot.id} size={28} />
                                     <span>
@@ -780,8 +787,8 @@ export function Onboarding({
                             <button
                               type="button"
                               className="g-button g-button-ghost g-button-28 setup-refresh"
-                              disabled={busy}
-                              onClick={() => setLinking("other")}
+                              disabled={late}
+                              onClick={free(() => setLinking("other"))}
                             >
                               Link another assistant
                             </button>
@@ -845,7 +852,7 @@ export function Onboarding({
                         data-hint="project"
                         data-chosen={folder ? true : undefined}
                         data-over={over || undefined}
-                        disabled={busy || !workspace}
+                        disabled={late || !workspace}
                         onClick={pick}
                       >
                         <FolderOpen size={20} aria-hidden="true" />
@@ -872,8 +879,8 @@ export function Onboarding({
                               required
                               maxLength={128}
                               value={name}
-                              disabled={busy}
-                              readOnly={project !== null}
+                              disabled={late}
+                              readOnly={busy || project !== null}
                               onChange={(event) => setName(event.currentTarget.value)}
                             />
                           </label>
@@ -888,11 +895,11 @@ export function Onboarding({
                         <button
                           type="button"
                           className="g-button g-button-ghost g-button-28 setup-clone"
-                          disabled={busy || !workspace}
-                          onClick={() => {
+                          disabled={late || !workspace}
+                          onClick={free(() => {
                             setError(null);
                             setCloning(true);
-                          }}
+                          })}
                         >
                           <GitBranch size={14} aria-hidden="true" />
                           Clone a repository
@@ -901,7 +908,7 @@ export function Onboarding({
                           <Select
                             className="g-select setup-existing"
                             aria-label="Or choose a project"
-                            disabled={busy}
+                            disabled={late}
                             value={chosen?.id ?? ""}
                             onChange={(event) => {
                               const selected = existing.find(
@@ -934,7 +941,7 @@ export function Onboarding({
                     <button
                       type="button"
                       className="g-button g-button-ghost"
-                      disabled={busy}
+                      disabled={late}
                       onClick={() => open(previous.id)}
                     >
                       <ArrowLeft size={14} aria-hidden="true" /> Back
@@ -947,12 +954,12 @@ export function Onboarding({
                     <button
                       type="button"
                       className="g-button g-button-outline"
-                      disabled={busy}
-                      onClick={() => {
+                      disabled={late}
+                      onClick={free(() => {
                         onDemo();
                         if (saved) void run(() => apply({ type: "finish" }));
                         else onDone();
-                      }}
+                      })}
                     >
                       Explore the local demo <ArrowRight size={14} aria-hidden="true" />
                     </button>
@@ -961,7 +968,7 @@ export function Onboarding({
                     <button
                       type="button"
                       className="g-button g-button-ghost"
-                      disabled={busy}
+                      disabled={late}
                       onClick={advance}
                     >
                       Skip project

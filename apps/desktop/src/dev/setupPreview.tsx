@@ -296,8 +296,9 @@ const api: SetupApi = {
     return value;
   },
   apply: async (revision, action) => {
-    // An answer over the bridge never comes within the press that asked for it.
-    await new Promise((done) => setTimeout(done, 0));
+    // An answer over the bridge never comes within the press that asked for it. `slow-setup` is how
+    // many ms this one takes.
+    await new Promise((done) => setTimeout(done, Number(sessionStorage.getItem("slow-setup"))));
     const fail = sessionStorage.getItem("fail-setup");
     if (fail === "once") sessionStorage.removeItem("fail-setup");
     if (fail) throw new Error("Synthetic storage is full. Setup was not saved.");

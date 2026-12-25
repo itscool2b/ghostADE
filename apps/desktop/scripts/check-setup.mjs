@@ -9,7 +9,8 @@
  * however many agents there are. With motion, the first launch draws the ghost while the page already
  * works, the ghost lands where the page keeps its place, and it is handed on where it last stood when
  * setup closes. The window setup opens (`?preview=first-run`) is filmed frame by frame: there is one
- * ghost in every one, all the way home to the sidebar's foot.
+ * ghost in every one, all the way home to the sidebar's foot. While a step is saved nothing looks
+ * different for its first 300 ms and no other press is taken.
  * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit] [--only motion,window]
  */
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
-const PARTS = ["walk", "look", "fullest", "clone", "motion", "window", "projects"];
+const PARTS = ["walk", "saving", "look", "fullest", "clone", "motion", "window", "projects"];
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
@@ -444,6 +445,64 @@ class Setup {
     await this.ghost(page, "setup run again");
     await page.getByRole("button", { name: "Skip setup", exact: true }).click();
     await page.getByRole("heading", { name: "Workspace ready" }).waitFor();
+    await context.close();
+  }
+
+  /* ---------------------------------------------------------------- a step while it is being saved */
+
+  /**
+   * Most saves are over before a word about them could be read. So the page looks as it did for 300 ms
+   * and only the button's state says that it is busy; then the word comes. Whatever is pressed in the
+   * meantime is not taken. The clock is stepped by hand here, and a save takes 900 ms.
+   */
+  async saving() {
+    const { engine } = this;
+    const context = await this.profile({ viewport: { width: 1024, height: 678 } });
+    const page = await this.page(context);
+    await page.addInitScript(() => sessionStorage.setItem("slow-setup", "900"));
+    await page.clock.install({ time: 0 });
+    await page.goto(`${url}/?preview=setup&missing`);
+    await page.getByRole("button", { name: "Get started" }).waitFor();
+    await page.clock.pauseAt(60_000);
+    const main = page.locator(".setup-next");
+    const press = (controls) =>
+      page.evaluate((controls) => {
+        for (const control of document.querySelectorAll(controls)) control.click();
+      }, controls);
+    const saves = () =>
+      page.evaluate(() => JSON.parse(sessionStorage.getItem("setup-fixture")).preferences.revision);
+    const step = async (pressed, heading) => {
+      const say = (what) => `${engine}: on the way to "${heading}" ${what}`;
+      await page.clock.runFor(2000);
+      await settled(page);
+      const [before, count] = [await page.screenshot(), await saves()];
+      await press(pressed);
+      await page.clock.runFor(250);
+      await settled(page);
+      assert.ok(before.equals(await page.screenshot()), say("a save shows at once"));
+      assert.equal(await main.getAttribute("aria-busy"), "true", say("nothing says it is saved"));
+      await press(
+        ".setup-step, .setup-skip, .setup-folder, .setup-clone, .setup-bots button, .setup-navigation button",
+      );
+      await page.clock.runFor(100);
+      await page
+        .locator(".setup-next:disabled", { hasText: "Saving…" })
+        .waitFor()
+        .catch(() => assert.fail(say("a long save has no word")));
+      await page.clock.runFor(900);
+      await page.getByRole("heading", { name: heading }).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 0, say("a dialog opened"));
+      assert.equal(await saves(), count + 1, say("a second press was taken"));
+    };
+    await step(".setup-next", "No agents found.");
+    await step(".setup-next", "Add a first project.");
+    await step(".setup-navigation > button:first-child", "No agents found.");
+    await step(".setup-next", "Add a first project.");
+    // The optional tools are a page of the same saved step.
+    await press(".setup-next");
+    await page.getByRole("button", { name: /^Link an assistant/ }).click();
+    // The demo was pressed on the way as well: without it the window opens on the workspace.
+    await step(".setup-next", "Workspace ready");
     await context.close();
   }
 

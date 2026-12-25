@@ -40,7 +40,8 @@ One row at the top holds the four steps, Welcome, Agents, Project and Extras, an
 right. Each step opens on a press. The button that goes on keeps its place, whatever the list above
 it holds. Moving to a step focuses its heading. Enter goes on, outside controls, menus and dialogs;
 where a folder is chosen it adds the project. Going on accepts the Terms and Privacy Policy, which
-the first page says.
+the first page says. A step is saved before the page changes. No other press is taken meanwhile, and
+nothing looks different until it has taken 300 ms: then the button says Saving….
 
 - **Welcome** says whose sign-in runs an agent, and offers System, Light and Dark as three pictures
   of the window. A choice shows at once and is saved behind it. If the save fails, the look goes
@@ -126,7 +127,8 @@ in development checks.
 (`--engines` for one of them, `--only` for some of its parts) against synthetic command responses.
 It walks the four steps by pointer and by keyboard, at the size Ghost opens in and at its smallest,
 and audits each in light and in dark: the look chosen, saved behind the hand and taken back when it
-cannot be; passive detection and the roster; a project whose save fails and one cloned by keyboard;
+cannot be; a step that is slow to save; passive detection and the roster; a project whose save fails
+and one cloned by keyboard;
 an assistant linked and a phone offered; resuming, also at the retired motion step; Skip, completion
 and setup run again. With motion it holds the drawing of the first launch over a page that already
 works, one ghost on every page's place for it, and one in every frame after setup closes, until the
