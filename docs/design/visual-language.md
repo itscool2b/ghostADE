@@ -359,7 +359,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
 - **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached, with a ring in the strong blue, in ink on the blue field; in high contrast a button keeps an edge and a mark its tile. Targets are 44px. No motion takes the wheel.
 - **It stands from its first frame.** Nothing moves or changes its words as the scripts come. What names the visitor's system is printed for each system and for none (`ForSystem` in `platform.tsx`), and the first script in the head says which is shown, before anything is drawn.
-- **It ends in one piece.** A page ends on its foot, whole in its last window, and what lies past the end has the foot's colour: under Safari's floating bar on an iPhone, and in a page that bounces.
+- **It ends in one piece.** A page ends on its foot, whole in its last window, and what lies past the end has the foot's colour: under Safari's floating bar on an iPhone, and in a page that bounces. Where the window's scroll bar takes room of its own, its track shows that ground and it stays white.
 - **Not on it**: an eyebrow, a glow or a halo, a sky or clouds, a serif, a frame of lines round a section, a badge, a stock picture, a claim the app does not keep.
 
 ### The parts, in order
