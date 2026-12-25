@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { UiAnswer } from "../../bindings";
+import { askedPrompt } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { questionResolutionLabel } from "../../lib/chat/present";
 import type { QuestionItem } from "../../lib/chat/transcript";
@@ -42,7 +43,7 @@ export function QuestionCard({
   /** `null` dismisses the question. */
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
-  const { prompt } = item.request;
+  const prompt = useMemo(() => askedPrompt(item.request.prompt), [item.request.prompt]);
   const closed = item.resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
   return (

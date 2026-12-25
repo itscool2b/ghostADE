@@ -41,9 +41,15 @@ async function requestsWhole(page, url, out, engine, theme) {
   const open = async (ask) => {
     await page.goto(`${url}/?preview=permission&ask=${ask}`);
     await card.waitFor();
+    await page.evaluate(() => document.fonts.ready);
     await settled(page);
     const wide = await card.evaluate((node) =>
-      [node, ...node.querySelectorAll(".chat-kv, .chat-kv *, .chat-block-title")]
+      [
+        node,
+        ...node.querySelectorAll(
+          ".chat-kv, .chat-kv *, .chat-block-title, .chat-answers, .chat-answers *",
+        ),
+      ]
         .filter((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0)
         .map((part) => part.className || part.tagName),
     );
@@ -150,11 +156,23 @@ async function requestsWhole(page, url, out, engine, theme) {
 
   await open("windows");
   assert.equal(await title.textContent(), "Run this command");
+  // Everything it holds, by its agent's names for it; the note says one of them again.
+  const { cwd, reason, additionalPermissions } = REQUESTS.windows.raw_input;
   assert.deepEqual(await rows(), [
     ["command", command("windows")],
-    ["cwd", REQUESTS.windows.raw_input.cwd],
+    ["cwd", cwd],
+    ["reason", reason],
+    ["additionalPermissions", JSON.stringify(additionalPermissions)],
   ]);
-  await card.getByText(REQUESTS.windows.content[0].text, { exact: true }).waitFor();
+  assert.equal(await card.getByText(REQUESTS.windows.content[0].text, { exact: true }).count(), 0);
+
+  // An answer is read whole, however long the rule is that it names.
+  await open("rule");
+  const { label } = REQUESTS.rule.options[1];
+  const always = card.getByRole("button", { name: label, exact: true });
+  const box = await always.boundingBox();
+  assert.ok(box.height > 40, "a long answer is not broken over its lines");
+  assert.ok((await allow.boundingBox()).height < box.height, "a short answer is as high as a long");
 
   await open("hidden");
   assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");

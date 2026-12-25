@@ -1,7 +1,8 @@
 import { AgentMark } from "@ghost/ui/graphite";
 import { Check, ChevronDown, CornerUpLeft, Maximize2, Pencil } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PermissionOption, PermissionRequest } from "../../bindings";
+import { type AskedRow, asked, askedContent, seen } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import {
   isPlanRevision,
@@ -16,6 +17,7 @@ import { permissionResolutionLabel } from "../../lib/chat/present";
 import type { PermissionItem } from "../../lib/chat/transcript";
 import { errorMessage } from "../../lib/errors";
 import { Answer } from "../Markdown";
+import { AskedRows } from "./AskedRows";
 import { commandKey, Keys } from "./Keys";
 import { Modal } from "./Modal";
 
@@ -26,6 +28,10 @@ export interface PlanApproval {
   readonly plan: string;
   readonly accept: PermissionOption;
   readonly decline: PermissionOption;
+  /** What else the request holds (Claude Code's `allowedPrompts`): accepting accepts it too. */
+  readonly beside: readonly AskedRow[];
+  /** The file the agent says it keeps the plan in. */
+  readonly file: string | null;
 }
 
 /**
@@ -33,16 +39,24 @@ export interface PlanApproval {
  * whose input carries the plan, offering both an allow and a reject option. Anything else stays
  * an ordinary permission card.
  */
-export function planApproval(
-  request: PermissionRequest,
-  fullPlan: string | null = null,
-): PlanApproval | null {
+export function planApproval(request: PermissionRequest): PlanApproval | null {
   if (request.kind !== "switch_mode") return null;
-  const plan = fullPlan ?? planText(request.raw_input);
-  if (plan === null) return null;
+  const plan = planText(request.raw_input);
   const accept = request.options.find((option) => option.kind === "allow_once");
   const decline = request.options.find((option) => option.kind === "reject_once");
-  return accept && decline ? { plan, accept, decline } : null;
+  if (plan === null || !accept || !decline) return null;
+  const { rows } = asked(request);
+  const beside = [
+    ...rows.filter(({ key }) => key !== "plan" && key !== "planFilePath"),
+    ...askedContent(request),
+  ];
+  return {
+    plan,
+    accept,
+    decline,
+    beside: beside.filter((row) => !row.said),
+    file: rows.find(({ key }) => key === "planFilePath")?.text ?? null,
+  };
 }
 
 /** The plan a mode switch's input carries, when it carries one. */
@@ -70,14 +84,14 @@ export function longPlanBlob(request: PermissionRequest): string | null {
   return cut ? (request.truncated?.blob ?? null) : null;
 }
 
-/** The plan in a stored request (the complete original event, as JSON). */
-export function planFromStored(text: string): string | null {
+/** A cut request with all it holds, from the complete event that was stored apart (as JSON). */
+export function withStored(request: PermissionRequest, text: string): PermissionRequest {
   try {
-    const event: unknown = JSON.parse(text);
-    if (event === null || typeof event !== "object" || !("raw_input" in event)) return null;
-    return planText(event.raw_input);
+    const event: Partial<PermissionRequest> | null = JSON.parse(text);
+    const { raw_input = request.raw_input, content = request.content } = event ?? {};
+    return { ...request, raw_input, content };
   } catch {
-    return null;
+    return request;
   }
 }
 
@@ -176,7 +190,7 @@ export function PlanCard({
     accepted && resolution?.decision.type === "selected"
       ? (resolution.decision.plan ?? null)
       : null;
-  const shown = approvedEdit ?? approval.plan;
+  const shown = useMemo(() => seen(approvedEdit ?? approval.plan), [approvedEdit, approval.plan]);
   const parts = planParts(shown);
   const sections = planSections(parts.body);
   const edited = planEdited(approval.plan, draft);
@@ -416,6 +430,12 @@ export function PlanCard({
           </div>
         )}
       </div>
+      {approval.beside.length === 0 || folded ? null : (
+        <div className="chat-plan-beside" data-testid="plan-beside">
+          {closed ? null : <p className="chat-plan-hint">Accepting the plan accepts this too.</p>}
+          <AskedRows rows={approval.beside} id={`permission:${ask.request_id}:beside`} />
+        </div>
+      )}
       {outcome !== null ? (
         <p
           className="chat-plan-outcome"
@@ -573,6 +593,7 @@ export function PlanCard({
                       ? `Accept and build hands the plan to ${build.label}, this chat's Build with. Accept plan lets ${agentName} implement it.`
                       : `Accepting lets ${agentName} start implementing.`}
                     {canChange ? " Edit changes the plan's own words before you answer." : ""}
+                    {approval.file ? ` ${agentName} keeps the plan in ${approval.file}.` : ""}
                   </div>
                 </details>
                 <button

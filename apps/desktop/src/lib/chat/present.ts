@@ -15,6 +15,7 @@ import type {
   UsageInfo,
 } from "../../bindings";
 import { formatCost, formatCount } from "../format";
+import { askedPrompt, seen } from "./asked";
 import type { PermissionResolution, QuestionResolution } from "./transcript";
 
 /** The words the chat screens use for protocol values: pure, so tests check them directly. */
@@ -109,7 +110,10 @@ function closedBy(by: PermissionResolution["by"]): string | null {
   }
 }
 
-/** What a resolved permission card says: who closed it, or the choice the user made. */
+/**
+ * What a resolved permission card says: who closed it, or the choice the user made, as its button
+ * read (asked.ts).
+ */
 export function permissionResolutionLabel(
   resolution: PermissionResolution,
   options: readonly PermissionOption[],
@@ -118,12 +122,13 @@ export function permissionResolutionLabel(
   if (closed !== null && resolution.by !== "auto") return closed;
   if (resolution.decision.type === "cancelled") return closed ?? "Dismissed";
   const { option_id } = resolution.decision;
-  const label = options.find((option) => option.option_id === option_id)?.label ?? option_id;
+  const label = seen(options.find((option) => option.option_id === option_id)?.label ?? option_id);
   return closed === null ? `You chose: ${label}` : `${closed}: ${label}`;
 }
 
-/** The answer a question got, in words. */
-export function answerLabel(answer: UiAnswer, prompt: UiPrompt): string {
+/** The answer a question got, in words: its choices as they were read, the person's own as typed. */
+export function answerLabel(answer: UiAnswer, sent: UiPrompt): string {
+  const prompt = askedPrompt(sent);
   switch (answer.type) {
     case "confirm":
       if (prompt.type === "link") return answer.yes ? "Opened in the browser" : "Declined";

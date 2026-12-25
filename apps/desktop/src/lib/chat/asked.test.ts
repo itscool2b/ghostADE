@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { ToolContent, ToolKind, Value } from "../../bindings";
-import { asked, askedContent, seen } from "./asked";
+import type { ToolContent, ToolKind, ToolLocation, UiPrompt, Value } from "../../bindings";
+import { asked, askedContent, askedPrompt, repeated, seen } from "./asked";
 
 const ask = (
   title: string,
   raw_input: Value | null = null,
   kind: ToolKind | null = "execute",
   content: ToolContent[] = [],
-) => ({ title, raw_input, kind, content });
+  locations: ToolLocation[] = [],
+) => ({ title, raw_input, kind, content, locations });
 
 /** A title as it reads: code between angle brackets, words as they are. */
 const title = (words: string, kind: ToolKind | null = "execute", input: Value | null = null) =>
@@ -20,6 +21,14 @@ const rows = (input: Value, words = "Do it", content: ToolContent[] = []) =>
   asked(ask(words, input, "execute", content)).rows.map(({ key, text }) => [key, text]);
 
 const said = (text: string): ToolContent => ({ type: "text", text, truncated: null });
+
+const diff = (old_text: string | null, new_text: string, path = "a.ts"): ToolContent => ({
+  type: "diff",
+  path,
+  old_text,
+  new_text,
+  truncated: null,
+});
 
 describe("a request's title", () => {
   it("sets a command between two backticks as code, without the two", () => {
@@ -128,29 +137,74 @@ describe("what a request holds", () => {
     expect(more("a".repeat(1001))).toBe(`Show all ${(1001).toLocaleString()} characters`);
   });
 
-  it("marks what the title says, and leaves out what stands below it or says nothing", () => {
-    const described = asked(
-      ask("Create a file", { command: "touch a", description: "Create a file" }),
-    );
-    expect(described.rows.map((row) => [row.key, row.said])).toEqual([
-      ["command", false],
-      ["description", true],
+  it("marks what the title says in full, and nothing else", () => {
+    /** Each value's name, between brackets where the title says it. */
+    const names = (words: string, input: Value, kind: ToolKind = "other") =>
+      asked(ask(words, input, kind)).rows.map((row) => (row.said ? `(${row.key})` : row.key));
+    const described = { command: "touch a", description: "Create a file" };
+    expect(names("Create a file", described)).toEqual(["command", "(description)"]);
+    expect(names("Create a file now", described)).toEqual(["command", "description"]);
+    expect(names("Run `touch a`", { command: "touch a" })).toEqual(["(command)"]);
+    // A title that is the command, or names it, says no other value of the same words.
+    expect(names("ls", { command: "ls", query: "ls" })).toEqual(["(command)", "query"]);
+    expect(names("Run `ls`", { command: "ls", query: "ls" })).toEqual(["(command)", "query"]);
+    // It says the only value there is. Of two nobody could tell which it names.
+    expect(names("Read `a`", { path: "a", limit: null }, "read")).toEqual(["(path)"]);
+    expect(names("Delete `a`", { path: "a", all: true }, "delete")).toEqual(["path", "all"]);
+    expect(names("Move `a` to `b`", { from: "b", to: "a" }, "move")).toEqual(["from", "to"]);
+    expect(names("Move `a` to `b`", { to: "a" }, "move")).toEqual(["to"]);
+  });
+
+  it("hides nothing by its name, whatever stands beside it", () => {
+    // Codex files its requests by some of these (its driver leaves them out). For another agent's
+    // tool each may be the very thing that is asked about.
+    const held = {
+      threadId: "t",
+      turn_id: "u",
+      session_id: "s",
+      uuid: "v",
+      startedAtMs: "1",
+      availableDecisions: "accept",
+    };
+    expect(rows({ command: "ls", ...held }, "ls")).toEqual([
+      ["command", "ls"],
+      ...Object.entries(held),
     ]);
-    expect(asked(ask("Run `touch a`", { command: "touch a" })).rows[0]?.said).toBe(true);
-    // Codex files a command under four ids, and says why beside its input.
-    const codex = { threadId: "t", turnId: "u", itemId: "i", startedAtMs: 1, command: "ls" };
-    const why = [said("reason: Needs the network")];
-    expect(rows({ ...codex, reason: "Needs the network" }, "ls", why)).toEqual([["command", "ls"]]);
-    // Without a command such a name may be the very thing asked about.
-    expect(rows({ session_id: "s1" }, "End a session")).toEqual([["session_id", "s1"]]);
-    // An edit's texts are the change that is drawn below.
-    const edit = { file_path: "a.ts", old_string: "b", new_string: "c" };
-    expect(rows(edit, "Edit a.ts")).toHaveLength(3);
+    // A reason that came as a note too stands beside its name: the note is what is left out.
     expect(
-      rows(edit, "Edit a.ts", [
-        { type: "diff", path: "a.ts", old_text: "a\nb\n", new_text: "a\nc\n", truncated: null },
-      ]),
-    ).toEqual([]);
+      rows({ command: "ls", reason: "To look" }, "ls", [said("reason: To look")]),
+    ).toContainEqual(["reason", "To look"]);
+  });
+
+  it("leaves a value to the change below it only where that says all of it", () => {
+    const names = (input: Value, ...content: ToolContent[]) =>
+      rows(input, "Edit a.ts", content).map(([key]) => key);
+    const edit = { file_path: "a.ts", old_string: "b", new_string: "c" };
+    expect(names(edit)).toEqual(["file_path", "old_string", "new_string"]);
+    expect(names(edit, diff("a\nb\n", "a\nc\n"))).toEqual([]);
+    expect(names({ ...edit, replace_all: true }, diff("b b", "c c"))).toEqual(["replace_all"]);
+    // Other agents' names for the same, a new file, and one that has no text yet.
+    expect(names({ filePath: "a.ts", oldString: "b", newString: "c" }, diff("b", "c"))).toEqual([]);
+    expect(names({ path: "a.ts", old_text: "b", new_text: "c" }, diff("b", "c"))).toEqual([]);
+    expect(names({ file_path: "a.ts", content: "c" }, diff(null, "c"))).toEqual([]);
+    expect(names({ path: "a.ts", old_str: "", new_str: "c" }, diff("", "c"))).toEqual([]);
+
+    // One too long to travel comes without its texts, and one too long to be set out shows a part.
+    const cut = { ...diff(null, ""), truncated: { total_bytes: 9000, blob: "b" } };
+    const texts = ["old_string", "new_string"];
+    expect(names(edit, cut)).toEqual(texts);
+    const long = Array.from({ length: 2100 }, (_, at) => at).join("\n");
+    expect(names({ file_path: "a.ts", content: long }, diff(null, long))).toEqual(["content"]);
+    // One that does something else, or shows as no change at all.
+    expect(names(edit, diff("b", "d"))).toEqual(texts);
+    expect(names(edit, diff("x", "c"))).toEqual(texts);
+    expect(names({ ...edit, new_string: "b\n" }, diff("b", "b\n"))).toEqual(texts);
+    expect(names({ file_path: "a.ts", content: "d" }, diff(null, "c"))).toEqual(["content"]);
+    // Another file, one under a name that is no file's, and several edits in one value.
+    expect(names({ ...edit, file_path: "b.ts" }, diff("b", "c"))).toEqual(["file_path"]);
+    expect(names({ keep: "a.ts", content: "c" }, diff(null, "c"))).toEqual(["keep"]);
+    const edits = [{ old_string: "b", new_string: "c" }];
+    expect(names({ file_path: "a.ts", edits }, diff("b", "c"))).toEqual(["edits"]);
   });
 
   it("says so where only the beginning came along", () => {
@@ -215,6 +269,136 @@ describe("what a request holds", () => {
       ],
       ["note", `Half\n⋯ cut here, ${(9000).toLocaleString()} bytes in all`],
     ]);
+  });
+
+  it("says that a change or a note was cut where none of it came along", () => {
+    const truncated = { total_bytes: 9000, blob: "b" };
+    const read = (...content: ToolContent[]) =>
+      askedContent(ask("Edit a.ts", null, "edit", content)).map(({ key, text }) => [key, text]);
+    const cut = `⋯ cut here, ${(9000).toLocaleString()} bytes in all`;
+    expect(read({ ...diff(null, ""), truncated })).toEqual([["a.ts", cut]]);
+    expect(read({ type: "text", text: " \n", truncated })).toEqual([["note", cut]]);
+    expect(read(said(" \n"))).toEqual([]);
+  });
+
+  it("writes out what nobody sees in a change, and its line ends where they are the change", () => {
+    const lines = (before: string | null, after: string) =>
+      askedContent(ask("Edit a.ts", null, "edit", [diff(before, after)]))[0]?.text.split("\n");
+    expect(lines("a", "a\u202eb")).toEqual(["- a", "+ a<U+202E>b"]);
+    expect(lines("a\rb", "ab")).toEqual(["- a<U+000D>b", "+ ab"]);
+    // Every line of a Windows file ends in \r\n, and that is no part of what is changed.
+    expect(lines("a\r\nb\r\n", "a\r\nc\r\n")).toEqual(["  a", "- b", "+ c"]);
+    expect(lines("a\r\nb", "a\r\nc")).toEqual(["  a", "- b", "+ c"]);
+    expect(lines(null, "a\r\nb\r\n")).toEqual(["+ a", "+ b"]);
+    expect(lines("a\r\n", "")).toEqual(["- a"]);
+    // All of them turned, one of them, one that is added at the end, and one before a new line.
+    expect(lines("a\n", "a\r\n")).toEqual(["- a", "+ a<U+000D>"]);
+    expect(lines("a\r\n", "b\n")).toEqual(["- a<U+000D>", "+ b"]);
+    expect(lines("a\r\nb\r\n", "a\r\nb\n")).toEqual(["  a<U+000D>", "- b<U+000D>", "+ b"]);
+    expect(lines("a\r\nb", "a\r\nb\r\n")).toEqual(["  a<U+000D>", "- b", "+ b<U+000D>"]);
+    expect(lines("\na\r\n", "\nb\r\n")).toEqual(["  ", "- a<U+000D>", "+ b<U+000D>"]);
+  });
+
+  it("says a note once: not where the title or a value beside its name says all of it", () => {
+    const again = repeated(ask("List files", { command: "ls", reason: "To look\n" }));
+    for (const text of ["List files", " ls", "command: ls", "reason: To look", "To look", " \n"])
+      expect(again(said(text)), text).toBe(true);
+    for (const text of ["List", "reason: To", "cwd: ls", "ls -la", "reason: To \u200blook"])
+      expect(again(said(text)), text).toBe(false);
+    const output = { type: "terminal", output: "ls", exit_code: null } as const;
+    expect(again({ ...output, truncated: null })).toBe(true);
+    // More of it than came along, and a change, say something of their own.
+    expect(again({ ...output, truncated: { total_bytes: 9000, blob: null } })).toBe(false);
+    expect(again(diff(null, "ls", "ls"))).toBe(false);
+  });
+
+  it("names each place that nothing else names in full", () => {
+    const places = (
+      words: string,
+      input: Value | null,
+      paths: readonly (readonly [string, number | null])[],
+      ...content: ToolContent[]
+    ) =>
+      askedContent(
+        ask(
+          words,
+          input,
+          "edit",
+          content,
+          paths.map(([path, line]) => ({ path, line })),
+        ),
+      )
+        .filter((row) => row.key === "path")
+        .map((row) => row.text);
+    const [a, b] = [["/work/a.ts", 3] as const, ["/work/b\u200b.ts", null] as const];
+    expect(places("Edit two files", null, [a, b])).toEqual(["/work/a.ts:3", "/work/b<U+200B>.ts"]);
+    // The title says it, a value, the change below, or a note. A place is said once.
+    expect(places("Edit /work/a.ts", null, [a])).toEqual([]);
+    expect(places("Edit", { file: "C:\\work\\a.ts" }, [["C:/work/a.ts", 1]])).toEqual([]);
+    expect(places("Edit", null, [a], diff("b", "c", "/work/a.ts"))).toEqual([]);
+    expect(places("Edit", null, [a], said("It is /work/a.ts, as before"))).toEqual([]);
+    expect(places("Edit", null, [a, a])).toEqual(["/work/a.ts:3"]);
+    // Only a part of what is said is another place.
+    for (const words of ["Edit /work/a.tsx", "Edit /old/work/a.ts", "Edit a.ts", "Edit /work"])
+      expect(places(words, null, [a]), words).toEqual(["/work/a.ts:3"]);
+  });
+});
+
+describe("a question", () => {
+  it("is read with what nobody sees written out, and answered by what its agent sent", () => {
+    const raw = "id\u202e";
+    /** One of every kind that says `text` wherever a person reads it. */
+    const prompts = (text: string): UiPrompt[] => [
+      { type: "confirm", message: text },
+      { type: "notify", message: text },
+      { type: "select", message: text, options: [text, text] },
+      { type: "input", message: text, placeholder: text },
+      { type: "input", message: text, placeholder: null },
+      { type: "link", message: text, source: text, url: raw },
+      {
+        type: "questions",
+        message: text,
+        questions: [
+          {
+            id: raw,
+            header: text,
+            question: text,
+            options: [{ label: text, description: text }],
+            multi_select: false,
+            allow_free_text: true,
+          },
+        ],
+      },
+      {
+        type: "form",
+        message: text,
+        source: text,
+        fields: [
+          {
+            id: raw,
+            label: text,
+            description: text,
+            required: true,
+            kind: {
+              type: "choice",
+              options: [text],
+              multiple: false,
+              min_items: null,
+              max_items: null,
+              default: [0],
+            },
+          },
+          {
+            id: raw,
+            label: text,
+            description: null,
+            required: false,
+            kind: { type: "text", format: null, min_length: 1, max_length: 9, default: raw },
+          },
+        ],
+      },
+    ];
+    expect(prompts("Keep \u202eit?").map(askedPrompt)).toEqual(prompts("Keep <U+202E>it?"));
   });
 });
 

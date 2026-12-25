@@ -195,6 +195,41 @@ async function inspect(engine, launcher) {
       await page.keyboard.press("Escape");
       await reader.waitFor({ state: "detached" });
 
+      // What the agent wants allowed with a long plan stands in view over the answers, in the
+      // smallest window too, and leaves the plan room to be read.
+      await page.setViewportSize({ width: 960, height: 640 });
+      await page.goto(`${url}/?preview=plan&longPlan&allows`);
+      const beside = waiting.getByTestId("plan-beside");
+      await beside.getByText("Accepting the plan accepts this too.").waitFor();
+      assert.match(await beside.textContent(), /allowedPrompts.*run the desktop's checks/);
+      // The card has come in: until then it is a step lower, and half clear.
+      await page.waitForFunction(() => {
+        const card = document.querySelector('[data-kind="plan-approval"][data-resolved="false"]');
+        const { opacity, transform } = getComputedStyle(card);
+        return opacity === "1" && ["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(transform);
+      });
+      const [read, comes, foot] = await waiting.evaluate((card) =>
+        [".chat-plan-body", ".chat-plan-beside", ".chat-plan-foot"].map((part) => {
+          const { top, bottom } = card.querySelector(part).getBoundingClientRect();
+          return { top: Math.round(top), bottom: Math.round(bottom) };
+        }),
+      );
+      assert.ok(
+        read.bottom - read.top > 100 &&
+          read.bottom <= comes.top &&
+          comes.bottom <= foot.top &&
+          foot.bottom <= 640,
+        what(`a plan with what comes with it: ${JSON.stringify({ read, comes, foot })}`),
+      );
+      assert.deepEqual(
+        (await new AxeBuilder({ page }).include('[data-kind="plan-approval"]').analyze())
+          .violations,
+        [],
+        what("a plan with what comes with it"),
+      );
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open();
+
       // Edit: the plan's own text. Nothing can be answered until it differs; Escape puts it back.
       await waiting.getByRole("button", { name: "Edit" }).click();
       const editor = waiting.getByLabel("The plan, as Markdown");

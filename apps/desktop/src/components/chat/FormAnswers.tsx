@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { UiAnswer, UiField } from "../../bindings";
+import { seen } from "../../lib/chat/asked";
 import {
   type FieldDraft,
   type FormDrafts,
@@ -257,7 +258,8 @@ function Field({
 /**
  * An MCP server asks the person to finish something in the browser. Open in browser opens the
  * address (http or https only, through the opener as every link does) and accepts; Decline
- * refuses; Dismiss cancels. The host is set apart, so where it leads reads at a glance.
+ * refuses; Dismiss cancels. The host is set apart, so where it leads reads at a glance, and the
+ * rest of the address stands around it: what comes before an `@` often poses as the host.
  */
 export function LinkAnswers({
   source,
@@ -278,17 +280,20 @@ export function LinkAnswers({
       return null;
     }
   })();
+  const user = parsed ? [parsed.username, parsed.password].filter(Boolean).join(":") : "";
+  const path = parsed ? `${parsed.pathname}${parsed.search}${parsed.hash}` : "";
   return (
     <div className="chat-questions">
       <Source source={source} />
-      <p className="chat-link-target" title={url} data-testid="link-target">
+      <p className="chat-link-target" title={seen(url)} data-testid="link-target">
         {parsed ? (
           <>
+            {user ? <span>{`${user}@`}</span> : null}
             <strong className="chat-link-host">{parsed.host}</strong>
-            <span>{`${parsed.pathname === "/" ? "" : parsed.pathname}${parsed.search}`}</span>
+            <span>{path === "/" ? "" : path}</span>
           </>
         ) : (
-          url
+          seen(url)
         )}
       </p>
       <div className="ui-row chat-answers">

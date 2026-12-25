@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ToolContent, ToolLocation, Truncation } from "../../bindings";
+import { seen } from "../../lib/chat/asked";
 import type { BlobState } from "../../lib/chat/chatStore";
 import { diagnosticText, withoutBinary } from "../../lib/chat/stepText";
 import {
@@ -773,19 +774,22 @@ export function ToolContentView({
   readonly disclosureKey?: string;
   readonly running?: boolean;
   readonly failed?: boolean;
-  /** Belongs to a request: its words are what is asked, and no output. */
+  /**
+   * Belongs to a request: its words are what is asked, and no output. They stand as they came,
+   * nothing taken out or set anew, and what nobody would see in them is written out.
+   */
   readonly asked?: boolean;
   /** Where in its file a diff's change is, as the agent said. */
   readonly line?: number | null;
 } & BlobProps) {
   const blob = content.truncated?.blob ? blobs.get(content.truncated.blob) : undefined;
-  const clean = failed ? diagnosticText : withoutBinary;
+  const clean = asked ? seen : failed ? diagnosticText : withoutBinary;
   switch (content.type) {
     case "text": {
       const unkept = unkeptBytes(content.truncated, blob);
       // JSON (an MCP server's reply, mostly) is set out over lines.
       const raw = clean(blob?.text || content.text);
-      const shown = prettyJson(raw) ?? raw;
+      const shown = asked ? raw : (prettyJson(raw) ?? raw);
       return (
         <div
           className="chat-command"
@@ -875,6 +879,7 @@ export function ToolContentView({
           data-test-truncated={String(content.truncated !== null)}
         >
           <DiffView
+            asked={asked}
             disclosureKey={disclosureKey}
             path={content.path}
             oldText={content.old_text}
@@ -909,6 +914,7 @@ function fullDiff(blob: BlobState | undefined): { old: string | null; new: strin
 }
 
 function DiffView({
+  asked,
   disclosureKey,
   path,
   oldText,
@@ -916,6 +922,7 @@ function DiffView({
   line,
   blob,
 }: {
+  readonly asked: boolean;
   readonly disclosureKey: string;
   readonly path: string;
   readonly oldText: string | null;
@@ -928,6 +935,7 @@ function DiffView({
   const after = loaded ? loaded.new : newText;
   return (
     <DiffBlock
+      asked={asked}
       path={path}
       oldText={before}
       newText={after}
@@ -988,9 +996,14 @@ export function FullOutput({
 /** "Show full details": the event's complete original JSON, when more than entry text was cut. */
 export function EventDetails({
   truncation,
+  asked = false,
   blobs,
   onLoadBlob,
-}: { readonly truncation: Truncation } & BlobProps) {
+}: {
+  readonly truncation: Truncation;
+  /** A request's, which is read to be allowed: nothing is taken out of it. */
+  readonly asked?: boolean;
+} & BlobProps) {
   const sha = truncation.blob;
   if (sha === null) return null;
   const blob = blobs.get(sha);
@@ -1001,7 +1014,7 @@ export function EventDetails({
     } catch {
       // Not JSON after all: shown as it is.
     }
-    return <pre className="ui-pre">{diagnosticText(pretty)}</pre>;
+    return <pre className="ui-pre">{(asked ? seen : diagnosticText)(pretty)}</pre>;
   }
   return (
     <div className="ui-row">

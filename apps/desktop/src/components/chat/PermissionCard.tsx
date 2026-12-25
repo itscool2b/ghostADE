@@ -1,17 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type { PermissionDecision } from "../../bindings";
-import { type AskedRow, asked } from "../../lib/chat/asked";
+import { asked, repeated, seen } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { permissionResolutionLabel } from "../../lib/chat/present";
 import type { PermissionItem } from "../../lib/chat/transcript";
-import { useDisclosure } from "./DisclosureMemory";
-import {
-  longPlanBlob,
-  type PlanApproval,
-  PlanCard,
-  planApproval,
-  planFromStored,
-} from "./PlanCard";
+import { AskedRows } from "./AskedRows";
+import { longPlanBlob, type PlanApproval, PlanCard, planApproval, withStored } from "./PlanCard";
 
 /** Handing an accepted plan to the chat's Build with (lib/roles.ts). */
 export interface PlanBuild {
@@ -21,35 +15,6 @@ export interface PlanBuild {
 }
 
 import { type BlobProps, EventDetails, Locations, ToolContentView } from "./ToolBlock";
-
-/** One thing the request holds; a long text stands folded, and its button says how much there is. */
-function InputRow({ row, id }: { readonly row: AskedRow; readonly id: string }) {
-  const [open, setOpen] = useDisclosure(id, "input", false);
-  return (
-    <div>
-      <dt>{row.key}</dt>
-      <dd className="ui-mono">
-        {row.more === null ? (
-          row.text
-        ) : (
-          <>
-            <div className="chat-asked-text" data-folded={!open}>
-              {row.text}
-            </div>
-            <button
-              type="button"
-              className="chat-user-expand"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              {open ? "Show less" : row.more}
-            </button>
-          </>
-        )}
-      </dd>
-    </div>
-  );
-}
 
 /** A decision as `data-test-decision` carries it: the chosen option's id, or `cancelled`. */
 export function decisionMark(decision: PermissionDecision): string {
@@ -107,7 +72,11 @@ export function PermissionCard({
   useEffect(() => {
     if (planBlob !== null && storedWaiting) onLoadBlob(planBlob);
   }, [planBlob, storedWaiting, onLoadBlob]);
-  const plan = planApproval(ask, stored?.eof ? planFromStored(stored.text) : null);
+  const whole = stored?.eof ? stored.text : null;
+  const plan = useMemo(
+    () => planApproval(whole === null ? ask : withStored(ask, whole)),
+    [ask, whole],
+  );
   if (plan === null && planBlob !== null && !stored?.eof && !stored?.error)
     return (
       <div
@@ -151,8 +120,10 @@ export function PermissionCard({
       />
     );
   const { title, rows, cut } = asked(ask);
-  // What the title says is not said twice, but for the command: it is what will be run.
+  // What the title says is not said twice, but for the command: it is what will be run. Nor is a
+  // note that says a row again.
   const shown = rows.filter((row) => !row.said || row.key === "command");
+  const again = repeated(ask);
   const closed = resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
   return (
@@ -175,32 +146,28 @@ export function PermissionCard({
           )}
         </span>
       </div>
-      {shown.length > 0 ? (
-        <dl className="chat-kv" data-testid="permission-input">
-          {shown.map((row) => (
-            <InputRow key={row.key} row={row} id={`permission:${ask.request_id}:in:${row.key}`} />
-          ))}
-        </dl>
-      ) : null}
+      <AskedRows rows={shown} id={`permission:${ask.request_id}:in`} />
       {cut !== null ? (
         <p className="chat-resolution">
           Only the beginning is shown here, of {cut.toLocaleString()} bytes in all.
         </p>
       ) : null}
       <Locations locations={ask.locations} />
-      {ask.content.map((content, index) => (
-        <ToolContentView
-          // biome-ignore lint/suspicious/noArrayIndexKey: a request's content is positional.
-          key={index}
-          asked
-          content={content}
-          disclosureKey={`permission:${ask.request_id}:${index}`}
-          blobs={blobs}
-          onLoadBlob={onLoadBlob}
-        />
-      ))}
+      {ask.content.map((content, index) =>
+        again(content) ? null : (
+          <ToolContentView
+            // biome-ignore lint/suspicious/noArrayIndexKey: a request's content is positional.
+            key={index}
+            asked
+            content={content}
+            disclosureKey={`permission:${ask.request_id}:${index}`}
+            blobs={blobs}
+            onLoadBlob={onLoadBlob}
+          />
+        ),
+      )}
       {ask.truncated ? (
-        <EventDetails truncation={ask.truncated} blobs={blobs} onLoadBlob={onLoadBlob} />
+        <EventDetails asked truncation={ask.truncated} blobs={blobs} onLoadBlob={onLoadBlob} />
       ) : null}
       {resolution !== null ? (
         <p className="chat-resolution" data-testid="permission-resolution">
@@ -223,7 +190,7 @@ export function PermissionCard({
               disabled={busy}
               onClick={() => onRespond(option.option_id)}
             >
-              {option.label}
+              {seen(option.label)}
             </button>
           ))}
           {ask.options.length === 0 ? (

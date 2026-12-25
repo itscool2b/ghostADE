@@ -315,14 +315,17 @@ async function asksWhole(browser, name) {
     );
     assert.deepEqual(wide, [], `${ask}: wider than its place`);
   };
-  /** The answers stand in view, and nothing lies over them. */
+  /** The answers come into view with the chat's end, and nothing lies over them. */
   const answers = async (ask) => {
     const allow = card.getByRole("button", { name: "Allow once" });
-    const over = await allow.evaluate((node) => {
-      const { left, top, width, height } = node.getBoundingClientRect();
-      return document.elementFromPoint(left + width / 2, top + height / 2) === node;
-    });
-    assert.ok(over, `${ask}: its answers are out of sight`);
+    const over = () =>
+      allow.evaluate((node) => {
+        const { left, top, width, height } = node.getBoundingClientRect();
+        return document.elementFromPoint(left + width / 2, top + height / 2) === node;
+      });
+    const deadline = Date.now() + 5000;
+    while (!(await over()) && Date.now() < deadline) await page.waitForTimeout(20);
+    assert.ok(await over(), `${ask}: its answers are out of sight`);
   };
   try {
     // Forty lines behind six plain words of the agent's own.
@@ -360,8 +363,24 @@ async function asksWhole(browser, name) {
     assert.deepEqual(await rows(), [
       ["command", command("windows")],
       ["cwd", REQUESTS.windows.raw_input.cwd],
-      ["note", REQUESTS.windows.content[0].text],
+      ["reason", REQUESTS.windows.raw_input.reason],
+      ["additionalPermissions", JSON.stringify(REQUESTS.windows.raw_input.additionalPermissions)],
     ]);
+
+    // An answer is read whole, however long the rule is that it names, and on a line of its own.
+    await open("rule");
+    await answers("rule");
+    const [once, always, reject] = await card.locator(".remote-button").evaluateAll((all) =>
+      all.map((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return { label: node.textContent, width: Math.round(width), height: Math.round(height) };
+      }),
+    );
+    assert.equal(always.label, REQUESTS.rule.options[1].label);
+    assert.ok(
+      always.width === once.width && always.height > once.height && reject.height === once.height,
+      `a long answer and its neighbours: ${JSON.stringify([once, always, reject])}`,
+    );
 
     await open("hidden");
     assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");

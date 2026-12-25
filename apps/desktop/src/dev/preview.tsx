@@ -1073,6 +1073,14 @@ function synthetic(mode: string): GhostEvent[] {
           "- `pnpm --filter @ghost/desktop check:chat`",
           "- Resize to 960 x 640 and check nothing overflows.",
         ].join("\n"),
+        planFilePath: "/Users/me/.claude/plans/keep-the-active-chat-visible.md",
+        // `&allows`: what Claude Code asks to be allowed along with its plan.
+        ...(new URLSearchParams(location.search).has("allows") && {
+          allowedPrompts: [
+            { tool: "Bash", prompt: "run the desktop's checks" },
+            { tool: "Bash", prompt: "start the preview" },
+          ],
+        }),
       },
       content: [],
       locations: [],

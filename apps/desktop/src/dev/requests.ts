@@ -84,18 +84,15 @@ export const REQUESTS: Readonly<Record<string, Partial<PermissionRequest>>> = {
       folder: "the chat's folder",
     },
   },
-  // Codex titles a request by the command itself, and sends its ids and choices along.
+  // Codex titles a request by the command itself, says why in a note too, and what more the
+  // command would be allowed.
   windows: {
     title: POWERSHELL,
     raw_input: {
-      threadId: "01a2-synthetic-thread",
-      turnId: "01a2-synthetic-turn",
-      itemId: "call_synthetic",
-      startedAtMs: 1_761_300_000_000,
       command: POWERSHELL,
       cwd: "C:\\Users\\me\\code\\orbit",
       reason: "Old snapshots fail the sidebar tests. May I remove them?",
-      availableDecisions: ["accept", "acceptForSession", "cancel"],
+      additionalPermissions: { fileSystem: { write: ["C:\\Users\\me\\code\\orbit"] } },
     },
     content: [
       {
@@ -103,6 +100,24 @@ export const REQUESTS: Readonly<Record<string, Partial<PermissionRequest>>> = {
         text: "reason: Old snapshots fail the sidebar tests. May I remove them?",
         truncated: null,
       },
+    ],
+  },
+  // Claude Code offers the rule it would write: an answer longer than the card is wide.
+  rule: {
+    title: "Test the sidebar in WebKit",
+    raw_input: {
+      command: "pnpm --filter @orbit/web exec playwright test --project=webkit sidebar",
+      description: "Test the sidebar in WebKit",
+    },
+    options: [
+      { option_id: "allow", kind: "allow_once", label: "Allow once" },
+      {
+        option_id: "always:0",
+        kind: "allow_always",
+        label:
+          "Always allow Bash(pnpm --filter @orbit/web exec playwright test:*), Bash(pnpm --filter @orbit/web exec playwright show-report:*) in this project",
+      },
+      { option_id: "reject", kind: "reject_once", label: "Reject" },
     ],
   },
   // It reads `cat notes-hs.txt` where the mark in it is obeyed.

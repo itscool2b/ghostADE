@@ -51,6 +51,12 @@ describe("resolved cards", () => {
     expect(label("system", null)).toBe("Closed when the agent stopped");
     expect(label("other", null)).toBe("Closed");
     expect(label("user", "unknown-option")).toBe("You chose: unknown-option");
+    // An answer reads as its button did.
+    const options = [{ ...OPTIONS[0], label: "Allow \u202eit" } as PermissionOption];
+    const decision = { type: "selected" as const, option_id: "allow" };
+    expect(permissionResolutionLabel({ decision, by: "user" }, options)).toBe(
+      "You chose: Allow <U+202E>it",
+    );
   });
 
   it("show a question's answer, or who closed it", () => {
@@ -70,6 +76,10 @@ describe("resolved cards", () => {
     expect(answerLabel({ type: "confirm", yes: false }, confirm)).toBe("No");
     expect(answerLabel({ type: "input", text: "blue" }, confirm)).toBe("blue");
     expect(answerLabel({ type: "select", index: 5 }, select)).toBe("Choice 6");
+    // The agent's words as they were read, the person's own as they typed them.
+    const hidden = { ...select, options: ["Red \u202eone"] };
+    expect(answerLabel({ type: "select", index: 0 }, hidden)).toBe("Red <U+202E>one");
+    expect(answerLabel({ type: "input", text: "\u200fblue" }, confirm)).toBe("\u200fblue");
   });
 });
 

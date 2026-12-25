@@ -1,12 +1,14 @@
-import type { PermissionRequest, ToolKind, Value } from "../../bindings";
+import type { PermissionRequest, ToolContent, ToolKind, UiPrompt, Value } from "../../bindings";
 import { changeParts, diffLines, numberLines } from "../diff";
 import { leading } from "./toolWords";
 
 /**
  * What a request says, and everything it would act on (docs/design/visual-language.md). A person
  * allows what they read, so what they read is what will be done: no mark leaves a command, nothing
- * is cut without saying how much there is, and a character nobody would see is written out. The
- * desktop and the phone's page read it here; the iPhone app has the same in Swift.
+ * is cut without saying how much there is, a character nobody would see is written out, and a value
+ * stays away only where what stands beside it says it in full. The desktop and the phone's page read
+ * it here; the iPhone app has the same in Swift, and a bot and a notification in Rust
+ * (crates/ghost-remote/src/command.rs).
  */
 
 /** A stretch of a request's title: words, or the code its agent wrote between backticks. */
@@ -34,7 +36,9 @@ export interface Asked {
   readonly cut: number | null;
 }
 
-type Asks = Pick<PermissionRequest, "title" | "kind" | "raw_input" | "content">;
+type Asks = Pick<PermissionRequest, "title" | "kind" | "raw_input" | "content"> &
+  Partial<Pick<PermissionRequest, "locations">>;
+type Held = { readonly [key in string]?: Value };
 
 /** A longer text stands folded: at twelve lines, or at about as much in one line. */
 const LINES = 12;
@@ -144,7 +148,7 @@ function titleParts({ title, kind }: Asks, command: string | null): readonly Tit
 function askedRow(
   key: string,
   text: string,
-  title: ReadonlySet<string> = new Set(),
+  said: (text: string) => boolean = () => false,
   change = false,
 ): AskedRow {
   const words = seen(text);
@@ -155,14 +159,59 @@ function askedRow(
       : words.length > CHARS
         ? `Show all ${words.length.toLocaleString()} characters`
         : null;
-  return { key: seen(key), text: words, more, said: title.has(words.trim()), change };
+  return { key: seen(key), text: words, more, said: said(words.trim()), change };
 }
 
-/** Beside a command: what its agent files the request under, and the answers drawn as buttons. */
-const FILED =
-  /^(?:(?:thread|turn|item|call|request|session|approval)_?id|uuid|startedAtMs|availableDecisions|commandActions|proposedExecpolicyAmendment)$/i;
-/** An edit's texts, where the request also carries the change they make. */
-const IN_THE_CHANGE = /^(?:old_string|new_string|old_text|new_text|content|edits)$/;
+/** How agents name the file they would edit, and its texts, without their underscores. */
+const FILE: ReadonlySet<string> = new Set([
+  "path",
+  "file",
+  "filename",
+  "filepath",
+  "notebookpath",
+  "abspath",
+  "absolutepath",
+  "targetfile",
+]);
+const OLD: ReadonlySet<string> = new Set(["oldstring", "oldtext", "oldstr"]);
+const NEW: ReadonlySet<string> = new Set(["newstring", "newtext", "newstr"]);
+
+/** Whether `old` replaced by `next`, once or everywhere, is what makes a text another. */
+function makes(before: string, after: string, old: string, next: string): boolean {
+  if (old === "") return before === "" && after === next;
+  return (
+    before.includes(old) &&
+    [before.replace(old, () => next), before.replaceAll(old, () => next)].includes(after)
+  );
+}
+
+/**
+ * The names of an input whose values a change below it says in full: its file, the whole text it
+ * leaves there, and the two that make it. A change too long to travel comes without its texts and
+ * says neither of them, nor does one that shows as no change or is too long to be set out in lines.
+ */
+function inTheChange(held: Held, content: readonly ToolContent[]): ReadonlySet<string> {
+  const texts = Object.entries(held).flatMap(([name, value]) =>
+    typeof value === "string"
+      ? [{ name, value, plain: name.replaceAll("_", "").toLowerCase() }]
+      : [],
+  );
+  const old = texts.find(({ plain }) => OLD.has(plain));
+  const next = texts.find(({ plain }) => NEW.has(plain));
+  const names = new Set<string>();
+  for (const entry of content) {
+    if (entry.type !== "diff") continue;
+    const { path, old_text: before, new_text: after } = entry;
+    for (const { name, value, plain } of texts)
+      if (value === path && FILE.has(plain)) names.add(name);
+    const { added, removed, truncated } = diffLines(before, after);
+    if (entry.truncated !== null || truncated || added + removed === 0) continue;
+    if (held.content === after) names.add("content");
+    if (old && next && makes(before ?? "", after, old.value, next.value))
+      names.add(old.name).add(next.name);
+  }
+  return names;
+}
 
 const written = (value: Value): string => {
   if (typeof value === "string") return value === "" ? '""' : value;
@@ -175,7 +224,7 @@ const written = (value: Value): string => {
  * (crates/ghost-core/src/session/normalize.rs). With another beside them it is the agent's own
  * input, and nothing of it may hide behind the mark.
  */
-function beginning(held: { readonly [key in string]?: Value }) {
+function beginning(held: Held) {
   const { _auracode_truncated: mark, preview, bytes, ...own } = held;
   return mark === true &&
     typeof preview === "string" &&
@@ -195,36 +244,46 @@ export function asked(request: Asks): Asked {
   if (held === null) return { title, rows: [askedRow("input", written(input))], cut: null };
   const cut = beginning(held);
   if (cut !== null) return { title, rows: [askedRow("input", `${cut.preview}…`)], cut: cut.bytes };
-  const saying = new Set([
-    title.map((part) => part.text).join(""),
-    ...title.flatMap((part) => (part.code ? [part.text] : [])),
-  ]);
-  // What the agent says beside its input, and the file it would change, stand below the rows.
-  const beside = new Set(
-    content.flatMap((entry) =>
-      entry.type === "text" ? [entry.text.trim()] : entry.type === "diff" ? [entry.path] : [],
+  const drawn = inTheChange(held, content);
+  const entries = Object.entries(held)
+    .filter(([key, value]) => value !== null && !drawn.has(key))
+    .sort(([a], [b]) => Number(b === "command") - Number(a === "command"));
+  if (entries.length > ROWS)
+    return {
+      title,
+      rows: [askedRow("input", JSON.stringify(Object.fromEntries(entries), null, 2))],
+      cut: null,
+    };
+  const words = title.map(({ text }) => text).join("");
+  const codes = title.filter(({ code }) => code);
+  // A title says a command, the words for one, or the only value there is. Of several nobody could
+  // tell which it names ("Move `a` to `b`").
+  const names = (text: string) => text === words || (codes.length === 1 && text === codes[0]?.text);
+  const alone = Object.values(held).filter((value) => value !== null).length === 1;
+  const describes = "command" in held && !(command !== null && words === seen(command.trim()));
+  const rows = entries.map(([key, value]) =>
+    askedRow(key, written(value), (text) =>
+      key === "command" || alone ? names(text) : describes && text === words,
     ),
   );
-  const changes = content.some((entry) => entry.type === "diff");
-  const runs = "command" in held;
-  const entries = Object.entries(held)
-    .filter(([key, value]) => {
-      if (value === null) return false;
-      if (key === "command") return true;
-      if (runs && FILED.test(key)) return false;
-      if (changes && IN_THE_CHANGE.test(key)) return false;
-      return !(beside.has(written(value).trim()) || beside.has(`${key}: ${written(value)}`));
-    })
-    .sort(([a], [b]) => Number(b === "command") - Number(a === "command"));
-  const rows =
-    entries.length > ROWS
-      ? [askedRow("input", JSON.stringify(Object.fromEntries(entries), null, 2))]
-      : entries.map(([key, value]) => askedRow(key, written(value), saying));
   return { title, rows, cut: null };
+}
+
+/**
+ * How a change's lines are read. The `\r` before every line end of a Windows file is none of its
+ * words, but where one line has it and another has not, the change may be nothing else.
+ */
+export function changedLine(before: string | null, after: string): (line: string) => string {
+  const texts = [before ?? "", after].filter((text) => text !== "");
+  const windows =
+    texts.every((text) => text.includes("\r\n") && !/(?:^|[^\r])\n/.test(text)) &&
+    new Set(texts.map((text) => text.endsWith("\n"))).size === 1;
+  return (line) => seen(windows ? line.replace(/\r$/, "") : line);
 }
 
 /** A change as its lines, each behind its sign, with three around it. */
 function changed(before: string | null, after: string): string {
+  const read = changedLine(before, after);
   const { lines, truncated } = diffLines(before, after);
   const rows = numberLines(lines);
   const out = changeParts(rows, 3).flatMap((part) =>
@@ -232,21 +291,114 @@ function changed(before: string | null, after: string): string {
       ? [`⋯ ${part.to - part.from} lines as they are`]
       : rows
           .slice(part.from, part.to)
-          .map(({ op, text }) => `${op === "add" ? "+" : op === "remove" ? "-" : " "} ${text}`),
+          .map(
+            ({ op, text }) => `${op === "add" ? "+" : op === "remove" ? "-" : " "} ${read(text)}`,
+          ),
   );
   return [...out, ...(truncated ? ["⋯ and more than can be shown here"] : [])].join("\n");
 }
 
-/** What the agent sent along to be read, for a page that draws no cards of its own for it. */
+/**
+ * Whether a note that came along says nothing, or only again what stands above it: the title, or a
+ * value beside its name (Codex sends `reason: …` with an input that holds the reason).
+ */
+export function repeated(request: Asks): (entry: ToolContent) => boolean {
+  const title = seen(request.title.trim());
+  const { rows } = asked(request);
+  return (entry) => {
+    if (entry.type === "diff" || entry.truncated !== null) return false;
+    const text = seen((entry.type === "text" ? entry.text : entry.output).trim());
+    return (
+      ["", title].includes(text) ||
+      rows.some(({ key, text: value }) => [value.trim(), `${key}: ${value.trim()}`].includes(text))
+    );
+  };
+}
+
+/** Whether a text names the place at `path`: all of it, and not as a part of a longer one. */
+function placed(text: string, path: string): boolean {
+  const words = seen(text).replaceAll("\\", "/");
+  const place = seen(path).replaceAll("\\", "/");
+  for (let at = words.indexOf(place); at >= 0; at = words.indexOf(place, at + 1))
+    if (
+      !/[\p{Alphabetic}\p{N}/_.~-]$/u.test(words.slice(0, at)) &&
+      !/^[\p{Alphabetic}\p{N}/_.~-]/u.test(words.slice(at + place.length))
+    )
+      return true;
+  return false;
+}
+
+/**
+ * What the agent sent along to be read, for a page that draws no cards of its own for it: its
+ * notes, a change's lines, and the places it names that nothing else does.
+ */
 export function askedContent(request: Asks): readonly AskedRow[] {
-  const saying = new Set([seen(request.title.trim())]);
-  return request.content.flatMap((entry) => {
-    const end = entry.truncated
-      ? `\n⋯ cut here, ${entry.truncated.total_bytes.toLocaleString()} bytes in all`
-      : "";
-    if (entry.type === "diff")
-      return [askedRow(entry.path, changed(entry.old_text, entry.new_text) + end, undefined, true)];
-    const text = entry.type === "text" ? entry.text : entry.output;
-    return text.trim() ? [askedRow("note", text + end, saying)] : [];
+  const again = repeated(request);
+  const rows = request.content.flatMap((entry) => {
+    const bytes = entry.truncated?.total_bytes.toLocaleString();
+    const cut = bytes === undefined ? [] : [`⋯ cut here, ${bytes} bytes in all`];
+    const whole = (text: string) => [...(text.trim() ? [text] : []), ...cut].join("\n");
+    if (entry.type === "diff") {
+      const lines = whole(changed(entry.old_text, entry.new_text));
+      return [askedRow(entry.path, lines, undefined, true)];
+    }
+    const text = whole(entry.type === "text" ? entry.text : entry.output);
+    return text ? [askedRow("note", text, () => again(entry))] : [];
   });
+  const above = asked(request).rows;
+  for (const { path, line } of request.locations ?? []) {
+    const told = [request.title, ...[...above, ...rows].flatMap(({ key, text }) => [key, text])];
+    if (path !== "" && !told.some((text) => placed(text, path)))
+      rows.push(askedRow("path", line === null ? path : `${path}:${line}`));
+  }
+  return rows;
+}
+
+/**
+ * A question as it is read, every character nobody would see written out. What its answer goes by
+ * (ids, positions, a field's limits and its first value) stays as it came.
+ */
+export function askedPrompt(prompt: UiPrompt): UiPrompt {
+  const message = seen(prompt.message);
+  const maybe = (text: string | null) => (text === null ? null : seen(text));
+  switch (prompt.type) {
+    case "confirm":
+    case "notify":
+      return { ...prompt, message };
+    case "select":
+      return { ...prompt, message, options: prompt.options.map((option) => seen(option)) };
+    case "input":
+      return { ...prompt, message, placeholder: maybe(prompt.placeholder) };
+    case "link":
+      return { ...prompt, message, source: maybe(prompt.source) };
+    case "questions":
+      return {
+        ...prompt,
+        message,
+        questions: prompt.questions.map((question) => ({
+          ...question,
+          header: seen(question.header),
+          question: seen(question.question),
+          options: question.options.map(({ label, description }) => ({
+            label: seen(label),
+            description: seen(description),
+          })),
+        })),
+      };
+    case "form":
+      return {
+        ...prompt,
+        message,
+        source: maybe(prompt.source),
+        fields: prompt.fields.map((field) => ({
+          ...field,
+          label: seen(field.label),
+          description: maybe(field.description),
+          kind:
+            field.kind.type === "choice"
+              ? { ...field.kind, options: field.kind.options.map((option) => seen(option)) }
+              : field.kind,
+        })),
+      };
+  }
 }

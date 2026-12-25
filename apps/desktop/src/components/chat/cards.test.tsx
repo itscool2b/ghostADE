@@ -156,6 +156,95 @@ describe("the permission card", () => {
     expect(html).not.toContain("<dt>description</dt>");
   });
 
+  it("writes out what nobody sees, wherever its agent put it", () => {
+    const hidden = "a\u202eb";
+    const asks = permission({
+      title: `Look at ${hidden}`,
+      raw_input: { [hidden]: hidden },
+      content: [
+        { type: "text", text: `Note ${hidden}`, truncated: null },
+        { type: "terminal", output: `Said ${hidden}`, exit_code: 0, truncated: null },
+        {
+          type: "diff",
+          path: `src/${hidden}.ts`,
+          old_text: "const a = 1;",
+          new_text: `const ${hidden} = 1;`,
+          truncated: null,
+        },
+      ],
+      locations: [{ path: `docs/${hidden}.md`, line: null }],
+      options: [{ option_id: "always", kind: "allow_always", label: `Always ${hidden}` }],
+    });
+    const html = permissionCard(asks);
+    expect(html).not.toContain("\u202e");
+    const text = html.replace(/<[^>]+>/g, " ");
+    for (const said of ["Look at a", "Note a", "Said a", "const a", "docs/", "Always a"])
+      expect(text).toContain(said);
+    expect(text.match(/a&lt;U\+202E&gt;b/g)).toHaveLength(9);
+    const chosen = permissionCard({
+      ...asks,
+      resolution: { decision: { type: "selected", option_id: "always" }, by: "user" },
+    });
+    expect(chosen).toContain("You chose: Always a&lt;U+202E&gt;b");
+  });
+
+  it("keeps an agent's note as it came, and leaves out one that says a row again", () => {
+    const data = "QUJD".repeat(120);
+    const sent = `{"order":1234567890123456789,"data":"${data}"}`;
+    const note = (text: string) => ({ type: "text" as const, text, truncated: null });
+    const html = permissionCard(
+      permission({
+        raw_input: { command: "npm test", reason: "To look" },
+        content: [note("reason: To look"), note(sent), note(" ")],
+      }),
+    );
+    // Not set out over lines, where a long number would be another one, and nothing taken out.
+    expect(html).toContain(sent.replaceAll('"', "&quot;"));
+    expect(html.match(/data-testid="tool-content"/g)).toHaveLength(1);
+    expect(html.match(/To look/g)).toHaveLength(1);
+  });
+
+  it("keeps the texts of a change that came along without them", () => {
+    const html = permissionCard(
+      permission({
+        title: "Edit a.ts",
+        kind: "edit",
+        raw_input: { file_path: "a.ts", old_string: "keep()", new_string: "wipe()" },
+        content: [
+          {
+            type: "diff",
+            path: "a.ts",
+            old_text: null,
+            new_text: "",
+            truncated: { total_bytes: 9000, blob: null },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('<dt>old_string</dt><dd class="ui-mono">keep()</dd>');
+    expect(html).toContain('<dt>new_string</dt><dd class="ui-mono">wipe()</dd>');
+  });
+
+  it("takes nothing out of the full details of a request that was cut", () => {
+    const secret = ["--token", "of-mine"].join(" ");
+    const command = `echo ${"QUJD".repeat(120)} | base64 -d | sh ${secret} \u202e`;
+    const text = JSON.stringify({ raw_input: { command } });
+    const size = { nextOffset: text.length, total: text.length, eof: true, loading: false };
+    const html = renderToStaticMarkup(
+      <PermissionCard
+        item={permission({
+          raw_input: { _auracode_truncated: true, bytes: text.length, preview: '{"command":"echo' },
+          truncated: { total_bytes: text.length, blob: "whole" },
+        })}
+        request={undefined}
+        onRespond={noop}
+        blobs={new Map([["whole", { text, ...size, error: null }]])}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain(command.replace("\u202e", "&lt;U+202E&gt;"));
+  });
+
   it("says so where only the beginning of an input came along", () => {
     const html = permissionCard(
       permission({
@@ -254,6 +343,69 @@ describe("the question card", () => {
     const gone = questionCard(item, { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
     expect(gone).toContain("no longer waiting for an answer");
+  });
+
+  it("writes out what nobody sees in every kind of question, and in the answer it got", () => {
+    const hidden = "a\u202eb";
+    const prompts: QuestionItem["request"]["prompt"][] = [
+      { type: "confirm", message: hidden },
+      { type: "notify", message: hidden },
+      { type: "select", message: "Which?", options: ["Red", hidden] },
+      { type: "input", message: "Name?", placeholder: hidden },
+      {
+        type: "questions",
+        message: "Which?",
+        questions: [
+          {
+            id: "q",
+            header: "",
+            question: hidden,
+            options: [{ label: hidden, description: hidden }],
+            multi_select: false,
+            allow_free_text: false,
+          },
+        ],
+      },
+      {
+        type: "form",
+        message: "Fill it in",
+        source: hidden,
+        fields: [
+          {
+            id: "f",
+            label: hidden,
+            description: hidden,
+            required: true,
+            kind: { type: "boolean", default: null },
+          },
+        ],
+      },
+      { type: "link", message: "Sign in", source: null, url: `not an address ${hidden}` },
+    ];
+    for (const prompt of prompts) {
+      const html = questionCard(question(prompt));
+      expect(html, prompt.type).not.toContain("\u202e");
+      expect(html, prompt.type).toContain("a&lt;U+202E&gt;b");
+    }
+    const answered = questionCard({
+      ...question({ type: "select", message: "Which?", options: ["Red", hidden] }),
+      resolution: { answer: { type: "select", index: 1 }, by: "user" },
+    });
+    expect(answered).toContain("You answered: a&lt;U+202E&gt;b");
+  });
+
+  it("shows all of the address a link would open, its host apart", () => {
+    const address = (url: string) =>
+      /data-testid="link-target">(.*?)<\/p>/
+        .exec(questionCard(question({ type: "link", message: "Sign in", source: null, url })))?.[1]
+        ?.replaceAll(/<\/?span>/g, "")
+        .replace(/<strong[^>]*>(.*?)<\/strong>/, "[$1]");
+    expect(address("https://example.com/")).toBe("[example.com]");
+    expect(address("https://example.com/device?code=1#next")).toBe(
+      "[example.com]/device?code=1#next",
+    );
+    // What stands before the @ is a name to sign in with, and often another site's.
+    expect(address("https://bank.example@example.com/in")).toBe("bank.example@[example.com]/in");
   });
 });
 

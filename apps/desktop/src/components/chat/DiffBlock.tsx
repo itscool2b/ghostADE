@@ -1,6 +1,7 @@
 import { MessageSquarePlus, RotateCcw, UnfoldVertical } from "lucide-react";
 import { Fragment, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { LineHunk } from "../../bindings";
+import { changedLine, seen } from "../../lib/chat/asked";
 import { type DiffComment, excerptOf } from "../../lib/chat/review";
 import {
   changeParts,
@@ -149,6 +150,7 @@ export function DiffBlock({
   wholeFile = false,
   copyPath = true,
   line = null,
+  asked = false,
   review,
   context,
   onRevertHunk,
@@ -165,6 +167,8 @@ export function DiffBlock({
    * the head shows it after the name. Its numbers being the excerpt's, a diff knows no line itself.
    */
   readonly line?: number | null;
+  /** Belongs to a request: what nobody would see in a line is written out (lib/chat/asked.ts). */
+  readonly asked?: boolean;
   /** Comments on lines, where line numbers are the file's own (Changes). */
   readonly review?: DiffReview;
   /** Shows each change with this many unchanged lines around it, folding the rest (Changes). */
@@ -178,6 +182,10 @@ export function DiffBlock({
   const scroller = useRef<HTMLElement>(null);
   const diff = useMemo(() => diffLines(oldText, newText), [oldText, newText]);
   const rows = useMemo(() => numberLines(diff.lines), [diff]);
+  const words = useMemo(
+    () => (asked ? changedLine(oldText, newText) : (text: string) => text),
+    [asked, oldText, newText],
+  );
   // The new text's line where the first change starts: where Open puts the cursor.
   const firstChange = useMemo(() => {
     let line = 0;
@@ -352,7 +360,7 @@ export function DiffBlock({
         className="chat-diff-scroll"
         id={bodyId}
         data-pinned={reviewing || parts ? "" : undefined}
-        aria-label={`Line changes for ${path || "supplied text"}`}
+        aria-label={`Line changes for ${seen(path) || "supplied text"}`}
         aria-describedby={explain ? noteId : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll long code lines horizontally.
         tabIndex={0}
@@ -459,7 +467,7 @@ export function DiffBlock({
                         {line.op === "add" ? "+" : line.op === "remove" ? "−" : " "}
                       </td>
                       <td className="chat-diff-code">
-                        <code>{line.text || " "}</code>
+                        <code>{words(line.text) || " "}</code>
                       </td>
                     </tr>
                     {reviewing
