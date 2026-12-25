@@ -13,6 +13,9 @@
  * the pictures go: a Mac's window showed grey behind the sidebar for the frame between the two. A page
  * that opens has its ground with its first content, too, and never eases to it over that grey.
  *
+ * What was chosen is marked, whole, in the picture of the look that goes: eased, two choices stood half
+ * marked in it, side by side, or the mark went back for a moment to the one before.
+ *
  * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
  * on a slow machine too. An engine without view transitions changes at once and passes the same way.
  * Usage: node scripts/check-turn.mjs [--server URL] [--engines chromium,webkit]
@@ -120,6 +123,58 @@ async function inspect(engine, launcher) {
     });
     await page.close();
 
+    const chosen = await open("preview=settings&page=appearance&theme=dark");
+    await chosen.getByTestId("appearance-light").waitFor();
+    await chosen.evaluate(() => {
+      window.pictures = [];
+      const start = document.startViewTransition;
+      if (typeof start !== "function") return;
+      const paint = (node) => {
+        const { backgroundColor, boxShadow } = getComputedStyle(node);
+        return `${backgroundColor} ${boxShadow}`;
+      };
+      // The change comes when the old look has just been pictured.
+      document.startViewTransition = (change) =>
+        start.call(document, () => {
+          const marked = [];
+          const easing = [];
+          for (const node of document.querySelectorAll(".g-choice")) {
+            const now = paint(node);
+            node.style.transition = "none";
+            if (paint(node) !== now) easing.push(node.dataset.testid);
+            node.style.transition = "";
+            if (node.querySelector("input").checked) marked.push(node.dataset.testid);
+          }
+          window.pictures.push({ marked, easing });
+          return change();
+        });
+    });
+    for (const [choice, marked] of [
+      ["appearance-light", ["appearance-light", "theme-aura"]],
+      ["theme-moss", ["appearance-light", "theme-moss"]],
+      ["appearance-dark", ["appearance-dark", "theme-moss"]],
+    ]) {
+      await chosen.evaluate(() => {
+        window.pictures.length = 0;
+      });
+      await press(chosen, chosen.getByTestId(choice));
+      await chosen.waitForFunction(
+        (id) =>
+          document.querySelector(`[data-testid="${id}"] input`).checked &&
+          document.documentElement.dataset.turn === undefined &&
+          document.documentElement.dataset.turning === undefined,
+        choice,
+      );
+      const pictures = await chosen.evaluate(() => window.pictures);
+      const turns = await chosen.evaluate(() => typeof document.startViewTransition === "function");
+      assert.deepEqual(
+        pictures,
+        turns ? [{ marked, easing: [] }] : [],
+        `${engine}: ${choice} in the picture of the look before it`,
+      );
+    }
+    await chosen.close();
+
     const glass = await open("preview=settings&page=appearance&theme=dark&glass=vibrancy");
     await glass.getByTestId("appearance-light").waitFor();
     await glass.evaluate(() => {
@@ -205,6 +260,7 @@ async function inspect(engine, launcher) {
 
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
+    console.log(`${engine}: what was chosen is marked in the picture of the look that goes`);
     console.log(`${engine}: the system's own change of look is there at once`);
     console.log(`${engine}: glass never shows through a page that opens or has just turned light`);
   } finally {

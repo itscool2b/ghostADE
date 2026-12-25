@@ -164,6 +164,14 @@
   view-transition-name: none;
 }
 
+/*
+ * The look that was chosen is marked before the one that goes is pictured. Eased, the mark stood
+ * between two choices in that picture, for as long as the window turned.
+ */
+:root[data-turn] .g-choice {
+  transition: none;
+}
+
 /* The new look is there at once: no control fades to it a beat behind the rest. */
 :root[data-turning] *,
 :root[data-turning] ::before,
