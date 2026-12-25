@@ -21,6 +21,7 @@
  *   is found again in Settings and in Search.
  * - `trail`: in the air the ghost is the flat logo: its trail comes from behind it and never shows in
  *   its eyes, which are holes.
+ * - `caps`: the keys a card names stand in line with its words, as a Mac has them and as Windows does.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
  *
  * Usage: node scripts/check-tour.mjs [--server URL] [--engines chromium,webkit] [--only tries,keys]
@@ -67,6 +68,11 @@ const LARGE = { width: 1440, height: 900 };
 const USUAL = { width: 1280, height: 800 };
 const SMALL = { width: 960, height: 640 };
 const NOTHING_DONE = { sent: 0, started: 0, stopped: 0, created: 0, shells: 0 };
+/** Whose keys a page draws goes by its user agent, and what the key beside K is called there. */
+const SYSTEMS = [
+  ["Command", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"],
+  ["Control", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"],
+];
 /** A terminal with words in it. */
 const SHELL = ".terminal-panel .xterm-accessibility-tree";
 /** Where a terminal asks for the graphics card and there is none, as in WebKit on GitHub's Macs. */
@@ -142,6 +148,21 @@ function measure() {
   const ring = document.querySelector(".tour-ring");
   const scene = card?.querySelector(".scene");
   const step = card?.querySelector(".tour-step");
+  // The keys its words name: how far each stands off the middle of the words in its line.
+  const ask = step?.querySelector(".tour-ask");
+  const said = [...(ask?.childNodes ?? [])].flatMap((node) => {
+    if (node.nodeType !== Node.TEXT_NODE) return [];
+    range.selectNodeContents(node);
+    return [...range.getClientRects()];
+  });
+  const keys = [...(ask?.querySelectorAll(".g-keycap") ?? [])].map((cap) => {
+    const at = cap.getBoundingClientRect();
+    const off = said.map((line) => (at.top + at.bottom - line.top - line.bottom) / 2);
+    return {
+      key: (cap.querySelector(".g-keycap-name") ?? cap).textContent,
+      off: off.sort((a, b) => Math.abs(a) - Math.abs(b))[0],
+    };
+  });
   const layer = document.querySelector('[data-testid="tour"]');
   const logo = document.querySelector(".chat-sidebar-footer-logo");
   const shown = (selector) => {
@@ -154,7 +175,7 @@ function measure() {
     progress: card?.querySelector("progress")?.value ?? null,
     count: card?.querySelector(".tour-count")?.textContent?.replace(/\s+/g, " ") ?? null,
     focused: document.activeElement === card?.querySelector("h2"),
-    asks: step ? { words: step.textContent, done: step.hasAttribute("data-done") } : null,
+    asks: step && { words: step.textContent, done: step.hasAttribute("data-done"), keys },
     scene: scene ? scene.getBoundingClientRect().height : 0,
     card: box(card),
     side: card?.dataset.side ?? null,
@@ -386,6 +407,17 @@ function holds(state, what) {
   }
   assert.equal(state.pressable, true, what(`${stop}: its control can be pressed`));
   assert.equal(state.logo.visibility, "hidden", what(`${stop}: one ghost is out, and not two`));
+  inLine(state, what);
+}
+
+/** The keys a card names stand in the middle of its words, and all at one height. */
+function inLine({ stop, asks }, what) {
+  const keys = asks?.keys ?? [];
+  const off = keys.map((key) => key.off);
+  assert.ok(
+    off.every((far) => Math.abs(far) <= 1 && Math.abs(far - off[0]) <= 0.5),
+    what(`${stop}: a key stands off its line: ${keys.map((key) => `${key.key} ${key.off}px`)}`),
+  );
 }
 
 /* ---------------------------------------------------------------------------- the parts */
@@ -1366,6 +1398,50 @@ async function trail(browser, label) {
   await t.close();
 }
 
+/** The keys that are named, in the words a card opens with and in those that come after. */
+async function caps(browser, label) {
+  for (const [command, userAgent] of SYSTEMS) {
+    const t = await visit(browser, `${label}, ${command}`, {
+      look: { viewport: USUAL, reducedMotion: "reduce", userAgent },
+      fixture: "&go",
+    });
+    const { page, what } = t;
+    /** What the words name now, drawn as this system has it. */
+    const names = async (stop, keys) => {
+      const state = await page.evaluate(measure);
+      assert.deepEqual(
+        state.asks.keys.map(({ key }) => key),
+        keys,
+        what(`${stop}: the keys it names`),
+      );
+      inLine(state, what);
+    };
+    await t.take("intro");
+    await t.until("agents");
+    await openAgents(t);
+    await names("agents", ["Escape"]);
+    await page.keyboard.press("Escape");
+    await t.did("agents");
+    await t.until("first-message");
+    await names("first-message", ["Enter"]);
+    await t.until("search");
+    await names("search", [command, "K"]);
+    // Its scene has the same two.
+    const pictured = await t.card.locator(".scene-keys > .g-keycap").evaluateAll((all) =>
+      all.map((cap) => {
+        const { top, bottom } = cap.getBoundingClientRect();
+        return [top, bottom].join();
+      }),
+    );
+    assert.equal(pictured.length, 2, what("search: its scene has the two keys"));
+    assert.equal(pictured[0], pictured[1], what("search: they stand side by side"));
+    await page.keyboard.press("ControlOrMeta+k");
+    await t.card.getByText("to close it").waitFor();
+    await names("search", ["Escape"]);
+    await t.close();
+  }
+}
+
 /** The smallest window: every stop has room for its card and its ghost. */
 async function small(browser, label) {
   const t = await visit(browser, label, {
@@ -1446,6 +1522,7 @@ const PARTS = {
   keys,
   stays,
   trail,
+  caps,
   small,
   chapters,
   still,

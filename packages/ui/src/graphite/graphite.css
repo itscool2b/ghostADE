@@ -620,6 +620,15 @@
   font-variant-ligatures: none;
 }
 
+/*
+ * In a line of words every key stands alike, lettered or drawn: on the foot of a box as tall as its
+ * capital letters.
+ */
+.g-keycap::before {
+  height: 8px;
+  content: "";
+}
+
 /* A drawn key symbol (Keycap.tsx) sits in the cap's ink, centred, with no text box around it. */
 .g-keycap-glyph {
   display: block;
