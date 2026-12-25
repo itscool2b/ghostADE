@@ -785,7 +785,7 @@ async fn oversized_dialog_is_cancelled_without_a_partial_question() {
     let mut h = Harness::start().await;
     h.ready().await;
     h.send(json!({"type":"extension_ui_request","id":"oversized","method":"select",
-        "title":"Choose","options":[format!("{} allow", "x".repeat(64)), format!("{} deny", "x".repeat(64))]}));
+        "title":"Choose","options":[format!("{} allow", "x".repeat(256)), format!("{} deny", "x".repeat(256))]}));
     assert_eq!(
         h.wire().await,
         json!({"type":"extension_ui_response","id":"oversized","cancelled":true})

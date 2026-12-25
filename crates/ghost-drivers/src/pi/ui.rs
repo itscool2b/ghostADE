@@ -2,7 +2,7 @@
 //! The exceptions are the questions of Ghost's own control extension (`ghost-control.ts`), which
 //! carry the session's token in their title: those become Ghost's approval and plan cards.
 use super::wire::text;
-use ghost_protocol::{UiAnswer, UiPrompt};
+use ghost_protocol::{CHOICE_CHARS, UiAnswer, UiPrompt};
 use serde_json::{Value, json};
 
 pub fn prompt(frame: &Value) -> Option<UiPrompt> {
@@ -77,7 +77,7 @@ pub fn approval(
     // A command of several lines says so: its first line alone could look harmless.
     let command = text(&input, "command").map(|command| {
         let mut lines = command.lines().filter(|line| !line.trim().is_empty());
-        let first = crate::acp::options::truncate(lines.next().unwrap_or("").trim(), 120);
+        let first = marked(lines.next().unwrap_or("").trim(), 120);
         match lines.count() {
             0 => first,
             more => format!(
@@ -92,12 +92,12 @@ pub fn approval(
         (_, _, Some(command)) if !command.is_empty() => format!("Run {command}"),
         _ => format!("Use {tool}"),
     };
-    // The extension cut what it sent: the card says the call holds more than it shows.
-    let title = if question["cut"] == true {
-        format!("{title} (shortened; the call holds more)")
-    } else {
-        title
-    };
+    // The extension cut what it sent: the card says the call holds more than it shows, however
+    // long the title is.
+    let mut title = marked(&title, 200);
+    if question["cut"] == true {
+        title.push_str(" (shortened; the call holds more)");
+    }
     // A call another tool made (`parentToolCallId`) has an id of Pi's own that no block shows.
     let tool_call_id = text(&question, "toolCallId")
         .filter(|_| question["parentToolCallId"].is_null())
@@ -106,7 +106,7 @@ pub fn approval(
     Some(PermissionRequest {
         request_id: id.into(),
         tool_call_id,
-        title: crate::acp::options::truncate(&title, 200),
+        title,
         kind: Some(super::translate::tool_kind(tool)),
         raw_input: Some(input.clone()),
         content: vec![],
@@ -132,6 +132,14 @@ pub fn approval(
         ],
         truncated: None,
     })
+}
+
+/// At most `max` characters of a title, ending in "…" where there was more.
+fn marked(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some(_) => format!("{}…", crate::acp::options::truncate(text, max - 1)),
+        None => text.to_owned(),
+    }
 }
 
 /// The answer to a tool-call question: only Allow runs the call; anything else blocks it.
@@ -200,23 +208,19 @@ fn fits_display(prompt: &UiPrompt) -> bool {
     // shortened dialog; leave room for the request id and event envelope within its 7 KiB cap.
     let message_fits =
         |message: &str| serde_json::to_string(message).is_ok_and(|json| json.len() <= 2048);
+    let named = |text: &str| text.chars().count() <= CHOICE_CHARS;
     if !serde_json::to_vec(prompt).is_ok_and(|json| json.len() <= 6000) {
         return false;
     }
     match prompt {
         UiPrompt::Confirm { message } => message_fits(message),
         UiPrompt::Select { message, options } => {
-            message_fits(message) && options.iter().all(|option| option.chars().count() <= 64)
+            message_fits(message) && options.iter().all(|option| named(option))
         }
         UiPrompt::Input {
             message,
             placeholder,
-        } => {
-            message_fits(message)
-                && placeholder
-                    .as_ref()
-                    .is_none_or(|text| text.chars().count() <= 256)
-        }
+        } => message_fits(message) && placeholder.as_deref().is_none_or(named),
         _ => false,
     }
 }
@@ -347,6 +351,25 @@ mod tests {
             approval("c", &cut, |_| true).unwrap().title,
             "Write a.txt (shortened; the call holds more)"
         );
+        // So is what its title has no room for, and neither takes the other's place.
+        let ask = |tool: &str, input: Value| {
+            let message = json!({"toolName":tool,"input":input,"cut":true}).to_string();
+            approval("l", &json!({ "message": message }), |_| true)
+                .unwrap()
+                .title
+        };
+        let (path, line) = ("p".repeat(300), "echo ".repeat(40));
+        assert_eq!(
+            ask("write", json!({ "path": path })),
+            format!("Write {}… (shortened; the call holds more)", &path[..193])
+        );
+        assert_eq!(
+            ask("bash", json!({"command":format!("{line}\nrm -rf /")})),
+            format!(
+                "Run {}… (and 1 more line) (shortened; the call holds more)",
+                &line[..119]
+            )
+        );
         assert_eq!(card.kind, Some(ghost_protocol::ToolKind::Edit));
         assert!(
             card.tool_call_id.is_none(),
@@ -411,8 +434,8 @@ mod tests {
         for frame in [
             json!({"method":"confirm","title":"Approve","message":"x".repeat(2048)}),
             json!({"method":"confirm","title":"\\\"".repeat(600)}),
-            json!({"method":"select","title":"Choose","options":["x".repeat(65)]}),
-            json!({"method":"input","title":"Name","placeholder":"x".repeat(257)}),
+            json!({"method":"select","title":"Choose","options":["x".repeat(CHOICE_CHARS + 1)]}),
+            json!({"method":"input","title":"Name","placeholder":"x".repeat(CHOICE_CHARS + 1)}),
             json!({"method":"select","title":"Choose","options":vec!["x".repeat(64); 100]}),
         ] {
             assert!(prompt(&frame).is_none(), "oversized dialog was accepted");
@@ -421,10 +444,10 @@ mod tests {
 
     #[test]
     fn display_limits_preserve_unicode_labels_and_native_answers() {
-        let label = "界".repeat(64);
+        let label = "界".repeat(CHOICE_CHARS);
         let frame = json!({"method":"select","title":"Choose","options":[label]});
         let Some(UiPrompt::Select { options, .. }) = prompt(&frame) else {
-            panic!("a complete 64-character label fits");
+            panic!("a long label is shown whole");
         };
         assert_eq!(options, vec![label.clone()]);
         assert_eq!(
@@ -432,8 +455,10 @@ mod tests {
             label
         );
         assert!(
-            prompt(&json!({"method":"input","title":"Name","placeholder":"界".repeat(256)}))
-                .is_some()
+            prompt(
+                &json!({"method":"input","title":"Name","placeholder":"界".repeat(CHOICE_CHARS)})
+            )
+            .is_some()
         );
     }
 }

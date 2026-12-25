@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use ghost_protocol::{UiAnswer, UiPrompt, UiQuestion, UiQuestionOption};
+use ghost_protocol::{CHOICE_CHARS, UiAnswer, UiPrompt, UiQuestion, UiQuestionOption};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -189,6 +189,7 @@ pub fn request(method: &str, params: &Value, cursor: bool) -> DialectReply {
 }
 
 fn fits_display(prompt: &UiPrompt) -> bool {
+    let named = |text: &str| text.chars().count() <= CHOICE_CHARS;
     let escaped_fits =
         |text: &str| serde_json::to_string(text).is_ok_and(|value| value.len() <= 2048);
     if !serde_json::to_vec(prompt).is_ok_and(|value| value.len() <= 6000) {
@@ -199,20 +200,16 @@ fn fits_display(prompt: &UiPrompt) -> bool {
         UiPrompt::Input {
             message,
             placeholder,
-        } => {
-            escaped_fits(message)
-                && placeholder
-                    .as_ref()
-                    .is_none_or(|text| text.chars().count() <= 256)
-        }
+        } => escaped_fits(message) && placeholder.as_deref().is_none_or(named),
         UiPrompt::Questions { message, questions } => {
             escaped_fits(message)
                 && questions.iter().all(|question| {
                     escaped_fits(&question.question)
-                        && question.header.chars().count() <= 64
-                        && question.options.iter().all(|option| {
-                            option.label.chars().count() <= 64 && escaped_fits(&option.description)
-                        })
+                        && named(&question.header)
+                        && question
+                            .options
+                            .iter()
+                            .all(|option| named(&option.label) && escaped_fits(&option.description))
                 })
         }
         _ => false,

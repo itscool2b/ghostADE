@@ -175,6 +175,25 @@ fn omp_ask_dialog_pairs_other_text_and_preserves_multi_select_values() {
     );
 }
 
+/// A choice is shown whole or not at all, and a long one is still shown.
+#[test]
+fn a_choice_is_whole_up_to_what_a_window_shows() {
+    let ask = |chars: usize| {
+        let label = "é".repeat(chars);
+        let params = json!({"toolCallId":"call1","questions":[
+            {"id":"q","prompt":"Choose","options":[{"id":"o","label":label}]}]});
+        request("cursor/ask_question", &params, true)
+    };
+    let DialectReply::Deferred(shown) = ask(256) else {
+        panic!("a question")
+    };
+    assert!(
+        matches!(&shown.prompt, UiPrompt::Questions { questions, .. }
+            if questions[0].options[0].label == "é".repeat(256))
+    );
+    assert!(matches!(ask(257), DialectReply::Error { .. }));
+}
+
 #[test]
 fn unsupported_forms_and_constraints_return_errors_without_a_dialog() {
     for property in [

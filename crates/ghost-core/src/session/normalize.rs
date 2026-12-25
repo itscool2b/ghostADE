@@ -11,14 +11,18 @@
 //! their pieces, since a secret can arrive split between two: the end of a piece that could begin
 //! a secret waits for the next piece, and shows when the text ends or the agent moves on.
 //!
-//! Fixed caps come first, without blobs: titles 256 characters, tool names 128, option names and
-//! question choices 64, each location path 512 bytes, notice and error messages and error detail
-//! 2 KiB each, `SessionInfo` strings (detail 256 characters, title 200, labels and names 128,
-//! version 64). A permission request's title and its options' names end with "…" where they were
-//! cut, and so do a question's texts (2 KiB each), since somebody answers what they read there. A
-//! title that is not in full in its raw input's command keeps the complete event in a blob. Then a
-//! tool call, tool update or permission request still over the budget is cut, in this order, until
-//! it fits:
+//! An integer in a raw input that a double cannot hold becomes its own text first
+//! ([`keep_integers`]), in the complete event that is kept as well: the window and a device's page
+//! read every number as a double.
+//!
+//! Fixed caps come next, without blobs: titles 256 characters, tool names 128, option names,
+//! question choices and form labels 256 (a request's many options share half of the budget), each
+//! location path 512 bytes, notice and error messages and error detail 2 KiB each, `SessionInfo`
+//! strings (detail 256 characters, title 200, labels and names 128, version 64). A permission
+//! request's title and its options' names end with "…" where they were cut, and so does every text
+//! of a question (2 KiB each), since somebody answers what they read there. A title that is not in
+//! full in its raw input's command keeps the complete event in a blob. Then a tool call, tool
+//! update or permission request still over the budget is cut, in this order, until it fits:
 //!
 //! 1. its raw input becomes `{"_auracode_truncated": true, "bytes": n, "preview": "<first 512 bytes of its JSON>"}`;
 //! 2. its locations keep the longest prefix within 1 KiB of JSON;
@@ -27,6 +31,8 @@
 //!    does not fit inline keeps empty texts and a blob of both texts; entries that do not fit even at
 //!    256 bytes are dropped, the last first;
 //! 4. option names shrink to 24 characters.
+//!
+//! A question still over it loses the ends of its longest texts, its choices before its message.
 //!
 //! When anything besides an entry's text was cut, the complete original event goes to one blob
 //! named by the event's `truncated`; when only entry texts were cut, their own blobs hold
@@ -38,9 +44,9 @@ use std::sync::Arc;
 
 use ghost_protocol::tasks::{BackgroundTask, TaskStatus, TaskStep};
 use ghost_protocol::{
-    EVENT_BUDGET, GhostEvent, Millis, PermissionDecision, PermissionRequest, PlanEntry, PlanStatus,
-    ResolvedBy, SessionInfo, ToolCall, ToolContent, ToolLocation, ToolUpdate, Truncation, UiAnswer,
-    UiPrompt, UiRequest,
+    CHOICE_CHARS, EVENT_BUDGET, GhostEvent, Millis, PermissionDecision, PermissionRequest,
+    PlanEntry, PlanStatus, ResolvedBy, SessionInfo, ToolCall, ToolContent, ToolLocation,
+    ToolUpdate, Truncation, UiAnswer, UiPrompt, UiRequest,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -53,8 +59,9 @@ use zeroize::Zeroizing;
 
 const TITLE_CHARS: usize = 256;
 const TOOL_NAME_CHARS: usize = 128;
-const OPTION_NAME_CHARS: usize = 64;
 const OPTION_NAME_SHORT_CHARS: usize = 24;
+/// The largest integer a double holds, as JavaScript reads every number of an event.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 const LOCATION_PATH_BYTES: usize = 512;
 /// Notice and error messages, error detail, question messages, typed answers.
 pub(crate) const MESSAGE_BYTES: usize = 2 * 1024;
@@ -69,7 +76,6 @@ const INFO_NAME_CHARS: usize = 128;
 const INFO_VERSION_CHARS: usize = 64;
 const CURRENCY_CHARS: usize = 16;
 const LIMIT_LABEL_CHARS: usize = 128;
-const PLACEHOLDER_CHARS: usize = 256;
 
 /// Room kept for the event's own `truncated` field while its content is fitted.
 const TRUNCATION_ROOM: usize = 160;
@@ -764,6 +770,26 @@ fn cap_paths(locations: &mut [ToolLocation]) {
     }
 }
 
+/// Writes every integer in a tool's input that a double cannot hold as its own text: the window
+/// would read 1234567890123456789 as another number, and show that one to whoever allows the call.
+fn keep_integers(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Number(number) => {
+            let size = number.as_i64().map(i64::unsigned_abs);
+            if size
+                .or(number.as_u64())
+                .is_some_and(|size| size > MAX_SAFE_INTEGER)
+            {
+                *value = Value::String(number.to_string());
+            }
+        }
+        Value::Array(values) => values.iter_mut().for_each(keep_integers),
+        Value::Object(held) => held.values_mut().for_each(keep_integers),
+        Value::Null | Value::Bool(_) | Value::String(_) => {}
+    }
+}
+
 /// Step 1: a raw input larger than its preview becomes the preview.
 fn shrink_raw(raw: &mut Option<serde_json::Value>) -> bool {
     let Some(value) = raw else {
@@ -1039,6 +1065,7 @@ fn fit_step(task_id: &str, mut step: TaskStep, blobs: &mut Vec<Op>) -> TaskStep 
 }
 
 fn fit_tool_call(mut call: ToolCall, blobs: &mut Vec<Op>) -> ToolCall {
+    call.raw_input.iter_mut().for_each(keep_integers);
     let untouched = call.clone();
     call.title = cap_chars(call.title, TITLE_CHARS);
     call.tool_name = call.tool_name.map(|name| cap_chars(name, TOOL_NAME_CHARS));
@@ -1071,6 +1098,7 @@ fn fit_tool_call(mut call: ToolCall, blobs: &mut Vec<Op>) -> ToolCall {
 }
 
 fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
+    update.raw_input.iter_mut().for_each(keep_integers);
     let untouched = update.clone();
     update.title = update.title.map(|title| cap_chars(title, TITLE_CHARS));
     update.tool_name = update
@@ -1116,8 +1144,8 @@ fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
 
 /// Whether the command in a request's raw input holds all of `title`, or all it names after "Run"
 /// and between two backticks (Claude's adapter writes a command's own backticks as `\``): that is
-/// shown whole wherever somebody answers. No other input is sure to be (an id beside a command, new
-/// text whose diff comes along).
+/// shown beside the title wherever somebody answers. No other value is sure to be: a notification
+/// has little room for them, and an Inbox only says that there is more.
 fn command_holds(raw: Option<&serde_json::Value>, title: &str) -> bool {
     let named = title.strip_prefix("Run ").unwrap_or(title);
     let code = named
@@ -1131,10 +1159,15 @@ fn command_holds(raw: Option<&serde_json::Value>, title: &str) -> bool {
 }
 
 fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> PermissionRequest {
+    request.raw_input.iter_mut().for_each(keep_integers);
     let untouched = request.clone();
     request.title = cap_marked(request.title, TITLE_CHARS);
+    // A few answers may be long (one that lasts names its rule); many leave room for what they
+    // answer.
+    let each = EVENT_BUDGET / 2 / request.options.len().max(1);
+    let each = each.clamp(OPTION_NAME_SHORT_CHARS, CHOICE_CHARS);
     for option in &mut request.options {
-        option.label = cap_marked(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
+        option.label = cap_marked(std::mem::take(&mut option.label), each);
     }
     cap_paths(&mut request.locations);
     // Nobody may allow a thing whose end is nowhere to be read, nor by an answer they see only
@@ -1204,23 +1237,21 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
 
 fn fit_question(mut request: UiRequest) -> UiRequest {
     let marked = |text: String| prefix_marked(&text, MESSAGE_BYTES);
+    let named = |text: String| cap_marked(text, CHOICE_CHARS);
     request.prompt = match request.prompt {
         UiPrompt::Confirm { message } => UiPrompt::Confirm {
             message: marked(message),
         },
         UiPrompt::Select { message, options } => UiPrompt::Select {
             message: marked(message),
-            options: options
-                .into_iter()
-                .map(|option| cap_chars(option, OPTION_NAME_CHARS))
-                .collect(),
+            options: options.into_iter().map(named).collect(),
         },
         UiPrompt::Input {
             message,
             placeholder,
         } => UiPrompt::Input {
             message: marked(message),
-            placeholder: placeholder.map(|text| cap_chars(text, PLACEHOLDER_CHARS)),
+            placeholder: placeholder.map(named),
         },
         UiPrompt::Notify { message } => UiPrompt::Notify {
             message: marked(message),
@@ -1230,11 +1261,10 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             mut questions,
         } => {
             for question in &mut questions {
-                question.header =
-                    cap_chars(std::mem::take(&mut question.header), OPTION_NAME_CHARS);
+                question.header = named(std::mem::take(&mut question.header));
                 question.question = marked(std::mem::take(&mut question.question));
                 for option in &mut question.options {
-                    option.label = cap_chars(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
+                    option.label = named(std::mem::take(&mut option.label));
                     option.description = marked(std::mem::take(&mut option.description));
                 }
             }
@@ -1251,18 +1281,18 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             mut fields,
         } => {
             for field in &mut fields {
-                field.label = cap_chars(std::mem::take(&mut field.label), OPTION_NAME_CHARS);
+                field.label = named(std::mem::take(&mut field.label));
                 field.description = field.description.take().map(marked);
                 if let ghost_protocol::forms::UiFieldKind::Choice { options, .. } = &mut field.kind
                 {
                     for option in options {
-                        *option = cap_chars(std::mem::take(option), OPTION_NAME_CHARS);
+                        *option = named(std::mem::take(option));
                     }
                 }
             }
             UiPrompt::Form {
                 message: marked(message),
-                source: source.map(|name| cap_chars(name, OPTION_NAME_CHARS)),
+                source: source.map(named),
                 fields,
             }
         }
@@ -1273,65 +1303,49 @@ fn fit_question(mut request: UiRequest) -> UiRequest {
             url,
         } => UiPrompt::Link {
             message: marked(message),
-            source: source.map(|name| cap_chars(name, OPTION_NAME_CHARS)),
+            source: source.map(named),
             url,
         },
     };
-    let size = |request: &UiRequest| json_len(request) + tag_len("ui_request");
-    if size(&request) > EVENT_BUDGET && matches!(request.prompt, UiPrompt::Questions { .. }) {
-        let mut bare = request.clone();
-        let strings = question_strings(&mut bare.prompt);
-        let count = strings.len();
-        for text in strings {
-            text.clear();
-        }
-        let each = EVENT_BUDGET.saturating_sub(size(&bare)) / count.max(1);
-        for text in question_strings(&mut request.prompt) {
-            *text = prefix_marked(text, each);
-        }
-    }
-    if size(&request) > EVENT_BUDGET
-        && let UiPrompt::Select { options, .. } = &mut request.prompt
+    // Its longest texts lose their ends, many choices before their question. Answers are ids and
+    // positions, so nothing is ever dropped, and none reads as if it were whole.
+    if !shorten(&mut request, OPTION_NAME_SHORT_CHARS)
+        && let UiPrompt::Select { message, .. } = &mut request.prompt
     {
-        for option in options.iter_mut() {
-            *option = cap_chars(std::mem::take(option), OPTION_NAME_SHORT_CHARS);
-        }
-    }
-    if size(&request) > EVENT_BUDGET
-        && let UiPrompt::Select { message, options } = &request.prompt
-    {
-        // Still too big with many choices: the message and then the choices share what is left.
-        // Answers are indexes, so no choice is ever dropped.
-        let count = options.len();
-        let bare = UiRequest {
-            request_id: request.request_id.clone(),
-            prompt: UiPrompt::Select {
-                message: String::new(),
-                options: vec![String::new(); count],
-            },
-        };
-        let room = EVENT_BUDGET.saturating_sub(size(&bare));
-        let with_choices = size(&UiRequest {
-            request_id: request.request_id.clone(),
-            prompt: UiPrompt::Select {
-                message: String::new(),
-                options: options.clone(),
-            },
-        });
-        let message_room = EVENT_BUDGET.saturating_sub(with_choices);
-        let message = prefix_marked(message, message_room);
-        let options = if with_choices > EVENT_BUDGET && count > 0 {
-            let each = room / count;
-            options
-                .iter()
-                .map(|option| prefix_escaped(option, each).to_owned())
-                .collect()
-        } else {
-            options.clone()
-        };
-        request.prompt = UiPrompt::Select { message, options };
+        *message = cap_marked(std::mem::take(message), TITLE_CHARS);
+        shorten(&mut request, 1);
     }
     request
+}
+
+/// Fits a question over the budget within it: the choices of one, or every text of a group, keep
+/// the most characters each at which that is so, and what is shorter stays whole. `false` where
+/// `least` characters each are too many; then it is as it was.
+fn shorten(request: &mut UiRequest, least: usize) -> bool {
+    let fits = |request: &UiRequest| json_len(request) + tag_len("ui_request") <= EVENT_BUDGET;
+    if fits(request) {
+        return true;
+    }
+    let cut_to = |chars: usize| {
+        let mut cut = request.clone();
+        for text in question_strings(&mut cut.prompt) {
+            *text = cap_marked(std::mem::take(text), chars);
+        }
+        fits(&cut).then_some(cut)
+    };
+    let Some(mut best) = cut_to(least) else {
+        return false;
+    };
+    let (mut low, mut high) = (least, MESSAGE_BYTES);
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        match cut_to(middle) {
+            Some(cut) => (best, low) = (cut, middle),
+            None => high = middle - 1,
+        }
+    }
+    *request = best;
+    true
 }
 
 fn fit_answer(answer: UiAnswer, request_id: &str, by: ResolvedBy) -> UiAnswer {
@@ -1378,8 +1392,10 @@ fn fit_answer(answer: UiAnswer, request_id: &str, by: ResolvedBy) -> UiAnswer {
 
 /// Only display text may shrink. Question IDs and option positions remain exact for answers.
 fn question_strings(prompt: &mut UiPrompt) -> Vec<&mut String> {
-    let UiPrompt::Questions { message, questions } = prompt else {
-        return Vec::new();
+    let (message, questions) = match prompt {
+        UiPrompt::Select { options, .. } => return options.iter_mut().collect(),
+        UiPrompt::Questions { message, questions } => (message, questions),
+        _ => return Vec::new(),
     };
     let mut strings = vec![message];
     for question in questions {
@@ -1690,6 +1706,90 @@ mod tests {
         assert!(normalizer.card("t.p1").is_some(), "tracked as open");
     }
 
+    /// The window reads every number as a double: an integer it could not hold is its own text by
+    /// then, in a request as in the call it is about, and in what is kept whole of a cut one.
+    #[test]
+    fn an_integer_that_a_double_cannot_hold_stays_what_it_is() {
+        let raw = serde_json::json!({
+            "order": 1_234_567_890_123_456_789_u64,
+            "refund": [{ "of": -9_007_199_254_740_992_i64, "all": u64::MAX }],
+            "most": MAX_SAFE_INTEGER,
+            "least": -9_007_199_254_740_991_i64,
+            "rate": 0.25,
+            "code": "9007199254740993",
+        });
+        let shown = serde_json::json!({
+            "order": "1234567890123456789",
+            "refund": [{ "of": "-9007199254740992", "all": "18446744073709551615" }],
+            "most": MAX_SAFE_INTEGER,
+            "least": -9_007_199_254_740_991_i64,
+            "rate": 0.25,
+            "code": "9007199254740993",
+        });
+        let events = |input: &serde_json::Value| {
+            [
+                GhostEvent::ToolCall(ToolCall {
+                    title: "Refund an order".into(),
+                    locations: Vec::new(),
+                    raw_input: Some(input.clone()),
+                    tool_name: None,
+                    ..big_call(Vec::new())
+                }),
+                GhostEvent::ToolUpdate(ToolUpdate {
+                    tool_call_id: "t.call".into(),
+                    status: None,
+                    title: None,
+                    kind: None,
+                    locations: None,
+                    raw_input: Some(input.clone()),
+                    tool_name: None,
+                    content: None,
+                    truncated: None,
+                }),
+                GhostEvent::PermissionRequested(PermissionRequest {
+                    request_id: "t.p1".into(),
+                    tool_call_id: None,
+                    title: "Refund an order".into(),
+                    kind: None,
+                    raw_input: Some(input.clone()),
+                    content: Vec::new(),
+                    locations: Vec::new(),
+                    options: Vec::new(),
+                    truncated: None,
+                }),
+            ]
+        };
+        let long = |input: &serde_json::Value| {
+            let mut input = input.clone();
+            input["note"] = "a".repeat(9_000).into();
+            input
+        };
+        for (raw, shown, cut) in [
+            (raw.clone(), shown.clone(), false),
+            (long(&raw), long(&shown), true),
+        ] {
+            for (event, whole) in events(&raw).into_iter().zip(events(&shown)) {
+                let kind = event.kind();
+                let (fitted, ops) = Normalizer::default().apply(event, Some("t"), 1);
+                let truncated = match &fitted[0] {
+                    GhostEvent::ToolCall(call) => &call.truncated,
+                    GhostEvent::ToolUpdate(update) => &update.truncated,
+                    GhostEvent::PermissionRequested(asked) => &asked.truncated,
+                    other => panic!("{other:?}"),
+                };
+                assert_eq!(truncated.is_some(), cut, "{kind}");
+                let read = match truncated {
+                    Some(kept) => {
+                        let stored = &blob_map(&ops)[kept.blob.as_deref().expect("blob")];
+                        serde_json::from_slice(stored).expect("json")
+                    }
+                    None => fitted[0].clone(),
+                };
+                assert_eq!(read, whole, "{kind}, cut: {cut}");
+            }
+        }
+    }
+
     /// Somebody allows what they read, so what is cut says so, and where its end is nowhere else
     /// to be read the whole request is kept.
     #[test]
@@ -1766,8 +1866,8 @@ mod tests {
             });
             assert!(fitted.truncated.is_some(), "{title}");
         }
-        // Whatever else holds it may be left out where the request is shown: an id beside a
-        // command, the new text of an edit whose diff is there.
+        // Whatever else holds it may not stand where the request is answered: an Inbox has its
+        // title and its command, and says that there is more.
         let diff = ToolContent::Diff {
             path: "a.sh".into(),
             old_text: None,
@@ -1801,7 +1901,7 @@ mod tests {
 
         // An answer's name is whole at its cap, and one over it has lost its end, however little
         // else the request says. So has a path.
-        let label = "ü".repeat(OPTION_NAME_CHARS);
+        let label = "ü".repeat(CHOICE_CHARS);
         for (longer, kept) in [("", false), ("ü", true)] {
             let fitted = fit(PermissionRequest {
                 options: vec![
@@ -1811,7 +1911,7 @@ mod tests {
                 ..request("Pick")
             });
             let names: Vec<&str> = fitted.options.iter().map(|o| o.label.as_str()).collect();
-            let cut = format!("{}{MARK}", "ü".repeat(OPTION_NAME_CHARS - 1));
+            let cut = format!("{}{MARK}", "ü".repeat(CHOICE_CHARS - 1));
             assert_eq!(names, ["Allow once", if kept { &cut } else { &label }]);
             assert_eq!(fitted.truncated.is_some(), kept);
 
@@ -1825,6 +1925,22 @@ mod tests {
             });
             assert_eq!(fitted.locations[0].path, path);
             assert_eq!(fitted.truncated.is_some(), kept);
+        }
+
+        // An answer that lasts may name a long rule, and more than a few leave half of the event
+        // to what they answer.
+        for (answers, longest) in [(4, CHOICE_CHARS), (20, EVENT_BUDGET / 2 / 20)] {
+            let options: Vec<PermissionOption> = (0..answers)
+                .map(|at| answer(at.to_string(), "rule ".repeat(100)))
+                .collect();
+            let fitted = fit(PermissionRequest {
+                raw_input: Some(serde_json::json!({ "content": "a".repeat(1_500) })),
+                options,
+                ..request("Write a file")
+            });
+            let lengths = fitted.options.iter().map(|o| o.label.chars().count());
+            assert!(lengths.into_iter().all(|length| length == longest));
+            assert_eq!(fitted.raw_input.unwrap()["content"], "a".repeat(1_500));
         }
 
         // And a title that many answers leave less room than its cap.
@@ -1912,15 +2028,130 @@ mod tests {
                 }
             }
         }
-        // So does one whose choices leave its message less than its cap.
+        // So does one whose choices leave its message less than its cap, and so do they.
         let asked = fit(UiPrompt::Select {
             message: long,
             options: vec!["choice ".repeat(8); 250],
         });
         assert!(
-            matches!(&asked, UiPrompt::Select { message, .. }
-                if message.ends_with(MARK) && message.len() < MESSAGE_BYTES - 100),
+            matches!(&asked, UiPrompt::Select { message, options }
+                if message.ends_with(MARK) && message.len() < MESSAGE_BYTES - 100
+                    && options.iter().all(|option| option.ends_with(MARK) && option.len() > 15)),
             "{asked:?}"
+        );
+    }
+
+    /// A choice whose end is gone could be the opposite of what it reads as: it is whole up to 256
+    /// characters, and says so where it is not. So does everything else a question names.
+    #[test]
+    fn a_choice_that_was_cut_says_so() {
+        let fit = |prompt: UiPrompt| {
+            let asked = GhostEvent::UiRequest(UiRequest {
+                request_id: "t.q1".into(),
+                prompt,
+            });
+            let (events, _) = Normalizer::default().apply(asked, Some("t"), 1);
+            assert!(json_len(&events[0]) <= EVENT_BUDGET);
+            let GhostEvent::UiRequest(fitted) = &events[0] else {
+                panic!("a question")
+            };
+            fitted.prompt.clone()
+        };
+        let whole = format!("Delete {}, but keep the backup", "é".repeat(228));
+        assert_eq!(whole.chars().count(), CHOICE_CHARS);
+        let long = format!("{whole}s");
+        let cut = format!("Delete {}, but keep the backu{MARK}", "é".repeat(228));
+        let ask = |text: &String| {
+            let option = ghost_protocol::UiQuestionOption {
+                label: text.clone(),
+                description: String::new(),
+            };
+            let question = ghost_protocol::UiQuestion {
+                id: text.clone(),
+                header: text.clone(),
+                question: "Which?".into(),
+                options: vec![option],
+                multi_select: false,
+                allow_free_text: false,
+            };
+            let field = ghost_protocol::forms::UiField {
+                id: text.clone(),
+                label: text.clone(),
+                description: None,
+                required: false,
+                kind: ghost_protocol::forms::UiFieldKind::Choice {
+                    options: vec![text.clone()],
+                    multiple: false,
+                    min_items: None,
+                    max_items: None,
+                    default: Vec::new(),
+                },
+            };
+            let source = Some(text.clone());
+            let mut shown = Vec::new();
+            if let UiPrompt::Select { options, .. } = fit(UiPrompt::Select {
+                message: "Which?".into(),
+                options: vec![text.clone()],
+            }) {
+                shown.extend(options);
+            }
+            if let UiPrompt::Input { placeholder, .. } = fit(UiPrompt::Input {
+                message: "Name it".into(),
+                placeholder: source.clone(),
+            }) {
+                shown.extend(placeholder);
+            }
+            if let UiPrompt::Questions { questions, .. } = fit(UiPrompt::Questions {
+                message: "Choose".into(),
+                questions: vec![question],
+            }) {
+                assert_eq!(&questions[0].id, text, "an id is never cut");
+                shown.push(questions[0].header.clone());
+                shown.push(questions[0].options[0].label.clone());
+            }
+            if let UiPrompt::Form { source, fields, .. } = fit(UiPrompt::Form {
+                message: "Fill it in".into(),
+                source: source.clone(),
+                fields: vec![field],
+            }) {
+                assert_eq!(&fields[0].id, text, "an id is never cut");
+                shown.extend(source);
+                shown.push(fields[0].label.clone());
+                if let ghost_protocol::forms::UiFieldKind::Choice { options, .. } = &fields[0].kind
+                {
+                    shown.extend(options.clone());
+                }
+            }
+            if let UiPrompt::Link { source, .. } = fit(UiPrompt::Link {
+                message: "Sign in".into(),
+                source,
+                url: "https://example.com".into(),
+            }) {
+                shown.extend(source);
+            }
+            shown
+        };
+        assert_eq!(ask(&whole), vec![whole.clone(); 8]);
+        assert_eq!(ask(&long), vec![cut; 8]);
+
+        // Where there is no room for all of them, the longest lose their ends, and the question
+        // keeps its words: two short ones never read the same.
+        let mut options = vec!["path/".repeat(40); 60];
+        options.extend(["Yes, delete it".into(), "No, keep it".into()]);
+        let asked = fit(UiPrompt::Select {
+            message: "Which file is yours?".into(),
+            options,
+        });
+        let UiPrompt::Select { message, options } = asked else {
+            panic!("a choice")
+        };
+        assert_eq!(message, "Which file is yours?");
+        assert_eq!(options[60..], ["Yes, delete it", "No, keep it"]);
+        assert!(
+            options[..60]
+                .iter()
+                .all(|option| option.ends_with(MARK) && option.len() > 90),
+            "{options:?}"
         );
     }
 

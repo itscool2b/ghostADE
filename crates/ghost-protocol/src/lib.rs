@@ -60,6 +60,11 @@ pub const EVENT_BUDGET: usize = MAX_FRAME_BYTES - 1024;
 /// one: what such a request says of its terminal, and what `text` in it means, are Ghost's words.
 pub const TERMINAL_REQUEST: &str = "ghost-terminal-";
 
+/// The longest name of an answer, a choice or a form's field that is shown whole, in characters.
+/// The session's normalizer marks where it cut a longer one, and a driver that would have to give
+/// one back asks nothing instead.
+pub const CHOICE_CHARS: usize = 256;
+
 /// One normalized event in a chat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
