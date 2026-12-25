@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -18,6 +19,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { ChatImageContext } from "../../bindings";
+import { askAgain } from "../../lib/askAgain";
 import { mayHaveAttachments, messageSummary } from "../../lib/chat/messageMedia";
 import {
   captureReadingAnchor,
@@ -25,7 +27,7 @@ import {
   readingAnchorOffset,
 } from "../../lib/chat/readingAnchor";
 import { laidOut } from "../../lib/laidOut";
-import type { StickToBottom } from "../../lib/stick";
+import type { LogMoves, StickToBottom } from "../../lib/stick";
 import { useMessageMedia } from "./ChatImages";
 
 export interface TranscriptRow {
@@ -46,6 +48,12 @@ export interface TranscriptRow {
 
 /** The space between rows; a row's own padding adds to it where the rhythm needs more. */
 const ROW_GAP = 8;
+
+/** So long after the last turn of the wheel the list has come to rest. */
+const WHEEL_RESTS_MS = 250;
+
+/** The rows drawn beyond each end of what shows. */
+const OVERSCAN = 3;
 
 /**
  * The height of a row that glides open or closed. The space after it comes and goes in the same
@@ -80,7 +88,7 @@ export function VirtualRows({
   historyRevision,
   historyError,
   captureHistory,
-  goTo,
+  moves,
   focusedKey,
   onFocusKey,
   promptHost,
@@ -93,8 +101,8 @@ export function VirtualRows({
   readonly historyRevision: number;
   readonly historyError: string | null;
   readonly captureHistory: RefObject<(() => void) | null>;
-  /** Scrolls the list there, in the same frame as rows that change their height. */
-  readonly goTo: RefObject<((top: number) => void) | null>;
+  /** Moves the list, with the rows it comes to drawn in the same frame. */
+  readonly moves: RefObject<LogMoves | null>;
   readonly focusedKey: string | null;
   readonly onFocusKey: (key: string | null) => void;
   readonly promptHost: HTMLDivElement | null;
@@ -110,6 +118,8 @@ export function VirtualRows({
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set by a reader's scroll gesture until its scroll event arrives (see scrollToFn).
   const readerScrolling = useRef(false);
+  /** When the wheel last turned. A trackpad goes on turning it after the fingers are gone. */
+  const wheeled = useRef(Number.NEGATIVE_INFINITY);
   const [leadingHeight, setLeadingHeight] = useState(0);
   const leadingRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -123,8 +133,15 @@ export function VirtualRows({
   }, []);
   const focused = rows.findIndex((row) => row.key === focusedKey);
   const revealed = revealRow === null ? -1 : rows.findIndex((row) => row.key === revealRow.key);
+  /** The rows a key is about to bring into view. */
+  const [coming, setComing] = useState<{ readonly from: number; readonly to: number } | null>(null);
+  const comingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retained = rows.flatMap((row, index) =>
-    row.retain || index === focused || index === revealed || row.key === reading.current?.anchor.key
+    row.retain ||
+    index === focused ||
+    index === revealed ||
+    (coming !== null && index >= coming.from && index <= coming.to) ||
+    row.key === reading.current?.anchor.key
       ? [index]
       : [],
   );
@@ -181,6 +198,16 @@ export function VirtualRows({
       return observeElementOffset(instance, (offset, scrolls) => {
         const hidden = instance.scrollElement !== null && !laidOut(instance.scrollElement);
         report(hidden ? (instance.scrollOffset ?? offset) : offset, scrolls);
+        // A jump lands past the rows kept ready (the scroll bar dragged, a fast wheel). They are
+        // drawn in the frame that shows them: React would do it after a blank one.
+        const seen = instance.range;
+        if (!scrolls || hidden || seen === null) return;
+        const ready = new Set(drawn.current.map((item) => item.index));
+        for (let index = seen.startIndex; index <= seen.endIndex; index += 1)
+          if (!ready.has(index)) {
+            flushSync(follow);
+            return;
+          }
       });
     },
     measureElement: (node, entry, instance) => {
@@ -209,10 +236,11 @@ export function VirtualRows({
         return;
       elementScroll(offset, options, instance);
       stick.current?.acknowledgeAdjustment();
+      if (element && performance.now() - wheeled.current > WHEEL_RESTS_MS) askAgain(element);
     },
     getItemKey: keyAt,
     estimateSize: (index) => rows[index]?.estimate ?? 320,
-    overscan: 3,
+    overscan: OVERSCAN,
     gap: ROW_GAP,
     paddingStart: 24 + (leading ? leadingHeight + 16 : 0),
     paddingEnd: 32,
@@ -230,6 +258,25 @@ export function VirtualRows({
       [retained],
     ),
   });
+  /** Gives every drawn row the height it has, and draws the list with them. */
+  const settleRows = useCallback(() => {
+    away.current = scroller.current === null || !laidOut(scroller.current);
+    if (away.current) return;
+    // React renders what else was waiting with the rows' new places, a picture or an answer. A
+    // row that grows by that is told of in the next frame only, so all are asked until none has.
+    for (let turn = 0; turn < 4; turn += 1) {
+      for (const row of followed.current) {
+        if (!row.isConnected) continue;
+        const index = virtual.indexFromElement(row);
+        const height = glidingHeight(row) ?? row.offsetHeight;
+        const known = virtual.itemSizeCache.get(virtual.options.getItemKey(index));
+        // By one it can differ from what TanStack took for the same height, rounded another way.
+        if (known === undefined || Math.abs(height - known) > 1) virtual.resizeItem(index, height);
+      }
+      if (virtual.getVirtualItems() === drawn.current) return;
+      flushSync(follow);
+    }
+  }, [virtual, scroller]);
   const measureRow = useCallback(
     (node: HTMLDivElement | null) => {
       virtual.measureElement(node);
@@ -249,25 +296,7 @@ export function VirtualRows({
           virtual.resizeItem(index, virtual.options.measureElement(node, undefined, virtual));
       }
       if (typeof ResizeObserver === "undefined") return;
-      follower.current ??= new ResizeObserver(() => {
-        away.current = scroller.current === null || !laidOut(scroller.current);
-        if (away.current) return;
-        // React renders what else was waiting with the rows' new places, a picture or an answer. A
-        // row that grows by that is told of in the next frame only, so all are asked until none has.
-        for (let turn = 0; turn < 4; turn += 1) {
-          for (const row of followed.current) {
-            if (!row.isConnected) continue;
-            const index = virtual.indexFromElement(row);
-            const height = glidingHeight(row) ?? row.offsetHeight;
-            const known = virtual.itemSizeCache.get(virtual.options.getItemKey(index));
-            // By one it can differ from what TanStack took for the same height, rounded another way.
-            if (known === undefined || Math.abs(height - known) > 1)
-              virtual.resizeItem(index, height);
-          }
-          if (virtual.getVirtualItems() === drawn.current) return;
-          flushSync(follow);
-        }
-      });
+      follower.current ??= new ResizeObserver(settleRows);
       if (node) {
         if (!followed.current.has(node)) {
           follower.current.observe(node);
@@ -281,7 +310,7 @@ export function VirtualRows({
           followed.current.delete(element);
         }
     },
-    [virtual, stick, scroller],
+    [virtual, stick, settleRows],
   );
   useLayoutEffect(() => {
     seen.current = { keys: new Set(rows.map((row) => row.key)), revision: historyRevision };
@@ -359,16 +388,56 @@ export function VirtualRows({
       stick.current?.acknowledgeAdjustment();
     }
   });
-  // Let go of the end first, and with it rendered: the next row to grow would go back there.
+  /**
+   * Says that the list was moved. The browser does in the next frame, WebKit in the one after it:
+   * told at once, the rows it came to are drawn in the frame that shows them.
+   */
+  const sayMoved = useCallback(() => {
+    readerScrolling.current = false;
+    scroller.current?.dispatchEvent(new Event("scroll"));
+  }, [scroller]);
   useLayoutEffect(() => {
-    goTo.current = (top) => {
-      flushSync(() => stick.current?.release());
-      virtual.scrollToOffset(top);
+    moves.current = {
+      goTo: (place) => {
+        readerScrolling.current = false;
+        // Let go of the end first, and with it rendered: the next row to grow would go back there.
+        flushSync(() => (place === "end" ? stick.current?.pin() : stick.current?.release()));
+        if (place !== "end") virtual.scrollToOffset(place === "start" ? 0 : place);
+        sayMoved();
+      },
+      // The browser scrolls smoothly for a key, and stops where a row it passes moves the list: one
+      // drawn for the first time has another height than was thought. So they have theirs before.
+      ready: (towards) => {
+        const height = virtual.scrollRect?.height ?? 0;
+        if (height === 0) return;
+        for (let turn = 0; turn < 3; turn += 1) {
+          const top = virtual.scrollOffset ?? 0;
+          const first = virtual.getVirtualItemForOffset(Math.max(0, top + towards * height));
+          const last = virtual.getVirtualItemForOffset(top + (towards < 0 ? 0 : 2 * height));
+          if (!first || !last) break;
+          const from = Math.max(0, first.index - OVERSCAN);
+          const to = Math.min(virtual.options.count - 1, last.index + OVERSCAN);
+          const ready = new Set(drawn.current.map((item) => item.index));
+          let missing = 0;
+          for (let index = from; index <= to; index += 1) if (!ready.has(index)) missing += 1;
+          if (missing === 0) break;
+          flushSync(() => setComing({ from, to }));
+          settleRows();
+        }
+        if (comingTimer.current !== null) clearTimeout(comingTimer.current);
+        comingTimer.current = setTimeout(() => setComing(null), 1000);
+      },
     };
     return () => {
-      goTo.current = null;
+      moves.current = null;
     };
-  }, [goTo, stick, virtual]);
+  }, [moves, stick, virtual, sayMoved, settleRows]);
+  useEffect(
+    () => () => {
+      if (comingTimer.current !== null) clearTimeout(comingTimer.current);
+    },
+    [],
+  );
   const revealNonce = revealRow?.nonce;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request; the row index is read as it is then.
   useLayoutEffect(() => {
@@ -388,6 +457,8 @@ export function VirtualRows({
     }
     stick.current?.release();
     virtual.scrollToIndex(revealed, { align: "center" });
+    // Not inside of React's commit, which cannot draw the rows there.
+    queueMicrotask(sayMoved);
   }, [revealNonce]);
   useLayoutEffect(() => {
     if (historyError !== null) reading.current = null;
@@ -441,6 +512,7 @@ export function VirtualRows({
     };
     const gesture = (event: Event) => {
       if (!inLog(event.target)) return;
+      if (event.type === "wheel") wheeled.current = performance.now();
       cancel();
       // A press scrolls only on the scrollbar, which belongs to the container itself.
       if (event.type === "pointerdown" && event.target !== scroller.current) return;
@@ -544,6 +616,7 @@ export function VirtualRows({
                 scroller.current?.focus({ preventScroll: true });
                 stick.current?.release();
                 virtual.scrollToIndex(promptIndex, { align: "start" });
+                sayMoved();
               }}
             >
               <span aria-hidden="true">↑</span>
