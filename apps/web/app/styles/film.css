@@ -92,8 +92,9 @@
 /*
  * An iPhone and an iPad cut a layer wider than 1280px into tiles, and while the camera moves they
  * paint those that come into view too late: strips of the window stood empty. There the window is
- * smaller and shown as much larger, so it is one layer, painted whole before it moves. It keeps
- * its dots: a layer has as many to a point as the screen has, two on an iPad and three on a phone.
+ * smaller and shown as much larger, so it is one layer, painted whole before it moves, with room for
+ * what stands over its edge. A layer has as many dots to a point as the screen: an iPad has two and
+ * most phones three, so an iPad's window is made as little smaller as will do.
  */
 @supports (-webkit-touch-callout: none) {
   .film-fit {
@@ -105,7 +106,7 @@
   }
   @media (max-resolution: 2.5dppx) {
     .film-fit {
-      --less: 0.8888889;
+      --less: 0.86;
     }
   }
 }
