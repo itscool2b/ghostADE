@@ -222,6 +222,153 @@ async function longChatOpens(context, engine) {
   }
 }
 
+/**
+ * A reader's ways through a long chat (`?preview=history`, 500 turns): Home and End arrive after one
+ * press, a page key goes a page, and no painted frame misses the rows of a part of the pane. Until
+ * 25 December 2026 a key's smooth scroll ended where a row it passed was higher than had been
+ * thought, and every jump showed an empty pane first.
+ */
+async function longChatMoves(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const reading = () => {
+    window.__frames = [];
+    let stood = new Map();
+    return () => {
+      const log = document.querySelector('[data-testid="transcript"]');
+      if (!log?.clientHeight) return;
+      const view = log.getBoundingClientRect();
+      const rows = [...log.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ key: row.dataset.rowKey, box: row.getBoundingClientRect() }))
+        .filter(({ box }) => box.bottom > view.top && box.top < view.bottom)
+        .sort((a, b) => a.box.top - b.box.top);
+      // The highest part of the pane no row covers, and how far the words went since the last frame.
+      let bare = 0;
+      let down = view.top;
+      for (const { box } of rows) {
+        bare = Math.max(bare, box.top - down);
+        down = Math.max(down, box.bottom);
+      }
+      const known = rows.find(({ key }) => stood.has(key));
+      window.__frames.push({
+        above: log.scrollTop,
+        below: log.scrollHeight - log.clientHeight - log.scrollTop,
+        bare: Math.round(Math.max(bare, view.bottom - down)),
+        words: known ? Math.round(known.box.top - stood.get(known.key)) : 0,
+      });
+      stood = new Map(rows.map(({ key, box }) => [key, box.top]));
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  /** Every frame from `act` until the chat has stood still for a third of a second. */
+  const film = async (what, act) => {
+    await page.evaluate(() => {
+      window.__frames.length = 0;
+    });
+    await act();
+    await page.waitForFunction(() => {
+      const last = window.__frames.slice(-20);
+      return last.length === 20 && last.every(({ above }) => above === last[0].above);
+    });
+    const frames = await page.evaluate(() => [...window.__frames]);
+    // The most there is without a row: the room before the first one, with "Load earlier" in it.
+    const empty = frames.findIndex(({ bare }) => bare > 120);
+    assert.equal(
+      empty,
+      -1,
+      `${engine}, ${what}: frame ${empty} of ${frames.length} has ${frames[empty]?.bare}px without a row`,
+    );
+    return frames;
+  };
+  const arrives = async (what, act, side) => {
+    const frames = await film(what, act);
+    const left = Math.round(frames.at(-1)[side]);
+    assert.ok(left <= 1, `${engine}: ${what} stops ${left}px on its way`);
+  };
+  const log = page.getByTestId("transcript");
+  const latest = page.getByTestId("jump-latest");
+
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await film("a chat that opened", () => {});
+  // With the keyboard on it a chat still follows: nothing in it has moved for that.
+  await page.keyboard.press("Shift");
+  await log.focus();
+  await page.waitForTimeout(100);
+  assert.equal(
+    await latest.count(),
+    0,
+    `${engine}: a chat with the keyboard on it lets go of its end`,
+  );
+  await arrives("Home", () => page.keyboard.press("Home"), "above");
+  await arrives("End", () => page.keyboard.press("End"), "below");
+  assert.equal(await latest.count(), 0, `${engine}: End does not follow the chat again`);
+  await arrives("Home once more", () => page.keyboard.press("Home"), "above");
+  await arrives("Latest", () => latest.click(), "below");
+  assert.equal(await latest.count(), 0, `${engine}: Latest does not follow the chat again`);
+  await arrives("Command with an arrow up", () => page.keyboard.press("Meta+ArrowUp"), "above");
+  await arrives("Command with an arrow down", () => page.keyboard.press("Meta+ArrowDown"), "below");
+  const height = await log.evaluate((node) => node.clientHeight);
+  for (const [key, way] of [
+    ["PageUp", 1],
+    ["PageUp", 1],
+    ["PageUp", 1],
+    ["PageDown", -1],
+  ]) {
+    const frames = await film(key, () => page.keyboard.press(key));
+    const steps = frames.map(({ words }) => words * way);
+    const went = steps.reduce((sum, step) => sum + step, 0);
+    assert.ok(went > height * 0.7, `${engine}: ${key} goes ${went}px of ${height}`);
+    // Not by the prompt's own line either, which comes and goes over the chat: its room would stop
+    // the scroll on its way, so it waits for the end.
+    const back = -Math.min(...steps);
+    assert.ok(back <= 2, `${engine}: ${key} takes the words back by ${back}px in a frame`);
+  }
+
+  // The words a prompt's own line leads back to, from the end of a turn of a thousand calls.
+  await page.goto(`${url}/?preview=large-turn`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  await log.focus();
+  await arrives("End of a long turn", () => page.keyboard.press("End"), "below");
+  const line = page.getByTestId("sticky-prompt");
+  const { above } = (await film("a prompt's line", () => line.click())).at(-1);
+  assert.ok(above <= 24, `${engine}: a prompt's line leads to ${above}px after its prompt`);
+
+  // What is inside keeps its keys: a field, and a part that has a scroll of its own.
+  await page.goto(`${url}/?preview=history-question`);
+  const answer = page.getByTestId("question-input");
+  await answer.fill("An answer");
+  const stood = await log.evaluate((node) => node.scrollTop);
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Not ");
+  assert.equal(await answer.inputValue(), "Not An answer", `${engine}: Home leaves a field`);
+  assert.equal(await log.evaluate((node) => node.scrollTop), stood, `${engine}: a field's Home`);
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto(`${url}/?preview=diff`);
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  await page.getByRole("button", { name: "Show 26 more lines", exact: true }).click();
+  const lines = log.locator(".chat-diff-scroll").first();
+  await arrives("the start of a chat with a change", () => log.press("Home"), "above");
+  // The keyboard on it brings it into view, and the chat then stays where that took it.
+  await film("a change with the keyboard on it", () => lines.focus());
+  const held = await log.evaluate((node) => node.scrollTop);
+  await film("a change's own End", () => page.keyboard.press("End"));
+  assert.deepEqual(
+    [
+      await lines.evaluate((part) => part.scrollHeight - part.clientHeight - part.scrollTop < 2),
+      await log.evaluate((node) => node.scrollTop),
+    ],
+    [true, held],
+    `${engine}: End in a change is not the change's own`,
+  );
+  await arrives("End at a change's end", () => page.keyboard.press("End"), "below");
+  await page.close();
+}
+
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
   page.waitForFunction(() =>
@@ -1740,6 +1887,7 @@ async function inspect(engine, launcher) {
     retryStrandedNavigation(page);
     uncaught(page, errors);
     await longChatOpens(context, engine);
+    await longChatMoves(context, engine);
     await findWithoutHighlights(context, engine);
     await findInALiveChat(context, engine);
     await rowsMakeRoom(page);

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  edgeKey,
   isScrollUpKey,
   isScrollUpWheel,
   keyScrollsLog,
@@ -7,6 +8,7 @@ import {
   REPIN_DISTANCE,
   type Scroller,
   StickToBottom,
+  stepKey,
   UNANNOUNCED_SCROLL,
 } from "./stick";
 
@@ -236,6 +238,28 @@ describe("StickToBottom", () => {
     expect(scroller.distance).toBe(0);
   });
 
+  it("tells of each step to the end that moved the view, and of no other", () => {
+    let steps = 0;
+    stick = new StickToBottom(scroller, undefined, () => {
+      steps += 1;
+    });
+    stick.follow();
+    expect(steps).toBe(0); // it stood there
+    commit(scroller, stick);
+    expect(steps).toBe(1);
+    stick.follow();
+    expect(steps).toBe(1);
+    scroller.scrollTop -= 10; // the browser, settling
+    stick.follow();
+    expect(steps).toBe(2);
+    scroller.shrinkTo(1_900); // and holding the view to what is left
+    stick.follow();
+    expect(steps).toBe(3);
+    stick.release();
+    commit(scroller, stick);
+    expect(steps).toBe(3);
+  });
+
   it("does not re-pin a released view on a commit that finds it unmoved", () => {
     stick.release();
     for (let frame = 0; frame < 5; frame += 1) commit(scroller, stick);
@@ -260,6 +284,31 @@ describe("scroll intent", () => {
     expect(isScrollUpKey({ key: " ", shiftKey: true })).toBe(true);
     for (const key of [" ", "PageDown", "ArrowDown", "End", "a"]) {
       expect(isScrollUpKey({ key, shiftKey: false })).toBe(false);
+    }
+  });
+
+  it("knows the keys that go to an end of the log", () => {
+    const plain = { shiftKey: false, altKey: false, metaKey: false };
+    expect(edgeKey({ ...plain, key: "Home" })).toBe("start");
+    expect(edgeKey({ ...plain, key: "End" })).toBe("end");
+    expect(edgeKey({ ...plain, key: "ArrowUp", metaKey: true })).toBe("start");
+    expect(edgeKey({ ...plain, key: "ArrowDown", metaKey: true })).toBe("end");
+    for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", " ", "a"]) {
+      expect(edgeKey({ ...plain, key })).toBeNull();
+    }
+    // Those choose words, or belong to the window.
+    expect(edgeKey({ ...plain, key: "Home", shiftKey: true })).toBeNull();
+    expect(edgeKey({ ...plain, key: "ArrowUp", altKey: true })).toBeNull();
+  });
+
+  it("knows the keys that go a line or a page, and which way", () => {
+    const plain = { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false };
+    for (const key of ["PageUp", "ArrowUp"]) expect(stepKey({ ...plain, key })).toBe(-1);
+    for (const key of ["PageDown", "ArrowDown", " "]) expect(stepKey({ ...plain, key })).toBe(1);
+    expect(stepKey({ ...plain, key: " ", shiftKey: true })).toBe(-1);
+    for (const key of ["a", "Enter", "Tab"]) expect(stepKey({ ...plain, key })).toBeNull();
+    for (const held of ["altKey", "ctrlKey", "metaKey"]) {
+      expect(stepKey({ ...plain, key: "PageUp", [held]: true })).toBeNull();
     }
   });
 
