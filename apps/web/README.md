@@ -28,9 +28,11 @@ headers, and the size of it all against what the Worker may hold (16 MiB, 1,024 
 external requests. Its server answers as the Worker does, the styled page with status 404 for a
 missing page. `tests/browser.mjs` runs twelve passes one after another, about five minutes in each
 engine, as most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit
-film` runs one engine, and one pass of it, by themselves. Install the engines once with `corepack
-pnpm --filter @ghost/web exec playwright install chromium webkit firefox`. (Playwright's WebKit does
-not start on Arch Linux, which lacks the Ubuntu libraries it is built against.)
+film` runs one engine, and one pass of it, by themselves; `webkit looks` and `webkit moves` run the
+page as it stands and the page as it moves, the two steps CI gives each engine on a Mac. A new pass
+goes into one of the two (`HALVES`). Install the engines once with `corepack pnpm --filter
+@ghost/web exec playwright install chromium webkit firefox`. (Playwright's WebKit does not start on
+Arch Linux, which lacks the Ubuntu libraries it is built against.)
 
 | Pass | What it asks |
 | --- | --- |

@@ -282,7 +282,8 @@ jobs:
       # Groups of about 10 to 14 minutes on the Intel machines, the slowest first.
       matrix:
         group:
-          - chat
+          - chat-chromium
+          - chat-webkit
           - settings-webkit
           - fixtures-2
           - website
@@ -317,16 +318,27 @@ jobs:
         id: browsers
         run: pnpm --filter @ghost/desktop exec playwright install --with-deps chromium webkit
 
-      # One engine per step, so each fits its deadline.
-      - name: Check the chat in Chromium
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat' }}
+      # One part per step, so each fits its deadline: by 24 December 2026 the whole took 13 of its 15
+      # minutes in Chromium, before a long chat's jumps came to it.
+      - name: Check how chats open, move and find in Chromium
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-chromium' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop check:chat --engines chromium
+        run: pnpm --filter @ghost/desktop check:chat --engines chromium --part 1
 
-      - name: Check the chat in WebKit
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat' }}
+      - name: Check every state of a chat in Chromium
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-chromium' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop check:chat --engines webkit
+        run: pnpm --filter @ghost/desktop check:chat --engines chromium --part 2
+
+      - name: Check how chats open, move and find in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-webkit' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:chat --engines webkit --part 1
+
+      - name: Check every state of a chat in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-webkit' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:chat --engines webkit --part 2
 
       # The Settings check took a little over ten minutes in each engine on GitHub's Macs by
       # 8 December 2026. The Ghost theme's pass made it a third to a half longer on a desktop
@@ -468,19 +480,33 @@ jobs:
         timeout-minutes: 10
         run: pnpm --filter @ghost/desktop check:setup
 
-      # Both engines on macOS, as the desktop checks: Safari is a browser the website must serve. The
-      # website's scenes are watched as they play: a step for each.
-      - name: Check the website in Chromium and verified release downloads
+      - name: Check verified release downloads
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
-        run: |
-          pnpm --filter @ghost/web test:release
-          pnpm --filter @ghost/web test:browser chromium
+        run: pnpm --filter @ghost/web test:release
 
-      - name: Check the website in WebKit
+      # Both engines on macOS, as the desktop checks: Safari is a browser the website must serve. The
+      # website's scenes are watched as they play, which nothing makes shorter: each engine runs in
+      # two steps, the page as it stands and the page as it moves.
+      - name: Check how the website looks in Chromium
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/web test:browser webkit
+        run: pnpm --filter @ghost/web test:browser chromium looks
+
+      - name: Check how the website moves in Chromium
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/web test:browser chromium moves
+
+      - name: Check how the website looks in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/web test:browser webkit looks
+
+      - name: Check how the website moves in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/web test:browser webkit moves
 
       # Evidence only, so an upload that fails does not fail a job whose checks passed: on 12
       # December 2026 GitHub's Macs twice lost DNS mid-upload (ENOTFOUND) after every check had

@@ -377,9 +377,20 @@ const settled = (page) =>
       .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
   );
 
+// `[--server URL] [--engines chromium,webkit] [--part 1|2]`: CI runs each engine and each part as a
+// step of its own, so that no step nears its deadline on GitHub's slower Macs. Part 1 is how a chat
+// opens, moves, finds and draws what is in it; part 2 is every state of a chat, read for its
+// accessibility and worked through. Without `--part`, both run.
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: {
+    server: { type: "string" },
+    engines: { type: "string", default: "chromium,webkit" },
+    part: { type: "string" },
+  },
 });
+if (values.part !== undefined && !["1", "2"].includes(values.part))
+  throw new Error(`--part is 1 or 2, not ${values.part}`);
+const runs = (part) => values.part === undefined || values.part === part;
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/chat-browser");
 const url = values.server ?? "http://127.0.0.1:1457";
@@ -1886,20 +1897,27 @@ async function inspect(engine, launcher) {
     if (engine === "chromium") await withoutCache(page);
     retryStrandedNavigation(page);
     uncaught(page, errors);
-    await longChatOpens(context, engine);
-    await longChatMoves(context, engine);
-    await findWithoutHighlights(context, engine);
-    await findInALiveChat(context, engine);
-    await rowsMakeRoom(page);
-    for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
-    for (const theme of ["light", "dark"]) await toolDetails(page, theme);
-    for (const theme of ["light", "dark"]) await richAnswer(page, theme);
-    for (const theme of ["light", "dark"]) await nativeRewind(page, theme);
-    for (const theme of ["light", "dark"]) await reviewComments(page, theme);
-    for (const theme of ["light", "dark"]) await hunkRevert(page, theme);
-    for (const theme of ["light", "dark"]) await findInChat(page, theme);
-    for (const theme of ["light", "dark"]) await fileLinks(page, theme);
-    for (const theme of ["light", "dark"]) await sidebarRail(page, engine, theme);
+    if (runs("1")) {
+      await longChatOpens(context, engine);
+      await longChatMoves(context, engine);
+      await findWithoutHighlights(context, engine);
+      await findInALiveChat(context, engine);
+      await rowsMakeRoom(page);
+      for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
+      for (const theme of ["light", "dark"]) await toolDetails(page, theme);
+      for (const theme of ["light", "dark"]) await richAnswer(page, theme);
+      for (const theme of ["light", "dark"]) await nativeRewind(page, theme);
+      for (const theme of ["light", "dark"]) await reviewComments(page, theme);
+      for (const theme of ["light", "dark"]) await hunkRevert(page, theme);
+      for (const theme of ["light", "dark"]) await findInChat(page, theme);
+      for (const theme of ["light", "dark"]) await fileLinks(page, theme);
+      for (const theme of ["light", "dark"]) await sidebarRail(page, engine, theme);
+      assert.deepEqual(errors, [], "browser errors");
+      console.log(
+        `${engine}: long chats open and move, Find, tool details, rich answers, rewind, comments, reverts, links and the sidebar's rail passed`,
+      );
+    }
+    if (!runs("2")) return;
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       for (const mode of [
@@ -3554,23 +3572,24 @@ try {
     await inspect(engine, launcher);
   }
   // Keep real workspace-to-header routing in the normal chat acceptance gate, on its owned server.
-  await new Promise((complete, reject) => {
-    const header = spawn(
-      process.execPath,
-      [
-        resolve(app, "scripts/check-header-labels.mjs"),
-        "--server",
-        url,
-        "--engines",
-        values.engines,
-      ],
-      { cwd: app, windowsHide: true, stdio: "inherit" },
-    );
-    header.once("error", reject);
-    header.once("exit", (code, signal) =>
-      code === 0 ? complete() : reject(new Error(`Header acceptance failed (${code ?? signal})`)),
-    );
-  });
+  if (runs("1"))
+    await new Promise((complete, reject) => {
+      const header = spawn(
+        process.execPath,
+        [
+          resolve(app, "scripts/check-header-labels.mjs"),
+          "--server",
+          url,
+          "--engines",
+          values.engines,
+        ],
+        { cwd: app, windowsHide: true, stdio: "inherit" },
+      );
+      header.once("error", reject);
+      header.once("exit", (code, signal) =>
+        code === 0 ? complete() : reject(new Error(`Header acceptance failed (${code ?? signal})`)),
+      );
+    });
 } catch (error) {
   // A page that never loads may be the dev server's doing (a reload, a failed transform): say
   // what it said last.

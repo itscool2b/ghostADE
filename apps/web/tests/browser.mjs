@@ -1,5 +1,6 @@
 // The built site in owned headless browsers. Requests to anything but the local server are refused.
-// Every pass in both engines, one after another; `browser.mjs webkit moving` runs one by itself.
+// Every pass in every engine, one after another; `browser.mjs webkit moving` runs one by itself, and
+// `browser.mjs webkit looks` or `moves` one half, as CI does.
 import assert from "node:assert/strict";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -1640,23 +1641,15 @@ const hangs = (what) =>
   });
 
 const ENGINES = { chromium, webkit, firefox };
-const PASSES = {
-  still,
-  phone,
-  pages,
-  moving,
-  stories,
-  film,
-  sizes,
-  windows,
-  glide,
-  waking,
-  others,
-  scriptless,
+/** The page as it stands, and the page as it moves: a step each in CI, about as long as each other. */
+const HALVES = {
+  looks: { still, phone, pages, sizes, windows, scriptless },
+  moves: { moving, stories, film, glide, waking, others },
 };
+const PASSES = { ...HALVES.looks, ...HALVES.moves };
 const [engineAsked, passAsked] = process.argv.slice(2);
 assert.ok(!engineAsked || ENGINES[engineAsked], `no such engine: ${engineAsked}`);
-assert.ok(!passAsked || PASSES[passAsked], `no such pass: ${passAsked}`);
+assert.ok(!passAsked || PASSES[passAsked] || HALVES[passAsked], `no such pass: ${passAsked}`);
 
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -1664,8 +1657,8 @@ await mkdir(artifacts, { recursive: true });
 try {
   for (const [name, engine] of Object.entries(ENGINES)) {
     if (engineAsked && engineAsked !== name) continue;
-    for (const [pass, run] of Object.entries(PASSES)) {
-      if (passAsked && passAsked !== pass) continue;
+    for (const [pass, run] of Object.entries(HALVES[passAsked] ?? PASSES)) {
+      if (PASSES[passAsked] && passAsked !== pass) continue;
       const browser = await engine.launch({ headless: true });
       const began = Date.now();
       const pages = [];
