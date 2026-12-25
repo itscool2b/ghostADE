@@ -874,3 +874,20 @@
     bottom: -26px;
   }
 }
+
+/* High contrast paints neither grounds nor shadows, which are all the edge a drawn window has. */
+@media (forced-colors: active) {
+  .app,
+  .app .app-box,
+  .sheet {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+}
+/* On a phone the window holds this one pane alone. */
+@media (forced-colors: active) and (min-width: 768px) {
+  .app-pane {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+}
