@@ -6,7 +6,7 @@ import { SystemGlyph } from "../home/Hero";
 import { Roost } from "../home/Roost";
 import { Perch } from "../home/Thread";
 import { pageMeta } from "../meta";
-import { type Platform, usePlatform } from "../platform";
+import { ForSystem, type Platform, usePlatform } from "../platform";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
 import { InstallArt } from "./install-art";
@@ -95,8 +95,8 @@ function useArm(): boolean {
 }
 
 /**
- * The page's one filled button: the visitor's own installer, once their system is known. Until then,
- * and on a phone, it leads to all of them. It takes the same room either way.
+ * The page's one filled button: the visitor's own installer. Where their system is not known, and on
+ * a phone, it leads to all of them. It takes the same room either way.
  */
 function Own({ platform, onTake }: { platform: Platform | null; onTake: () => void }) {
   const arm = useArm();
@@ -231,7 +231,11 @@ export default function Download() {
           ? `Version ${release.version} for Windows, macOS and Linux. Free and MIT licensed.`
           : "Installers for Windows, macOS and Linux are on the way."
       }
-      action={release ? <Own platform={platform} onTake={take} /> : null}
+      action={
+        release ? (
+          <ForSystem>{(platform) => <Own platform={platform} onTake={take} />}</ForSystem>
+        ) : null
+      }
     >
       {release?.channel === "staging" ? (
         <p className="note page-status" role="status">

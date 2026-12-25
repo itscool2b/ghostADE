@@ -1,7 +1,7 @@
 import { Wordmark } from "@ghost/ui/graphite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { usePlatform } from "./platform";
+import { ForSystem, usePlatform } from "./platform";
 import { GitHubMark, REPOSITORY } from "./repo";
 import { SectionLink } from "./ui";
 
@@ -214,7 +214,11 @@ export function SiteHeader() {
             {/* One flex item, so the button's gap does not open beside the word space. */}
             <span>
               Download
-              {platform ? <span className="nav-cta-for"> for {platform}</span> : null}
+              <ForSystem>
+                {(platform) =>
+                  platform && <span className="nav-cta-for">{` for ${platform}`}</span>
+                }
+              </ForSystem>
             </span>
           </a>
           <details className="nav-menu" ref={menu}>

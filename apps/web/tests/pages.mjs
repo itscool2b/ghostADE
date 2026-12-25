@@ -38,7 +38,8 @@ const sits = (page, box, place, what) =>
  */
 export async function downloadLives(page, base) {
   await visit(page, `${base}/download`);
-  const button = page.locator(".page-act .btn-primary");
+  // Until the page runs it holds one for each system, and shows the visitor's.
+  const button = page.locator(".page-act .btn-primary:visible");
   let system;
   await eventually(
     page,

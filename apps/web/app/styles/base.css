@@ -672,6 +672,21 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   flex: none;
 }
 
+/*
+ * Words that name the visitor's system (platform.tsx) are printed for each system and for none. The
+ * boot script has written which one it is on the root before the first of them is drawn; where it
+ * did not run, and on a phone, they name none.
+ */
+.for-system {
+  display: none;
+}
+:root:not([data-system]) .for-system[data-for="all"],
+:root[data-system="Windows"] .for-system[data-for="Windows"],
+:root[data-system="macOS"] .for-system[data-for="macOS"],
+:root[data-system="Linux"] .for-system[data-for="Linux"] {
+  display: contents;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skip,
   .text-link,

@@ -1426,6 +1426,95 @@ async function glide({ open, base }) {
   assert.deepEqual([...failures, ...others.flatMap((other) => other.failures)], []);
 }
 
+/** Who comes, as their browser names itself, by the system a Download names: a phone's has none. */
+const VISITORS = {
+  Windows:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  macOS:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15",
+  Linux: "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+  none: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+};
+
+/**
+ * What a page has to say about a Download, and what stands beside it: the words on screen, where they
+ * are and how much room they take.
+ */
+const downloadsStand = (page) =>
+  page
+    .locator(".nav-end > *, .hero-actions .btn, .page-act > *, .footer-call > *")
+    .evaluateAll((all) =>
+      all
+        .filter((one) => one.checkVisibility())
+        .map((one) => {
+          const { left, top, width, height } = one.getBoundingClientRect();
+          const box = [left, top + window.scrollY, width, height];
+          return [one.innerText.trim(), ...box.map((side) => side.toFixed(1))].join(" ");
+        }),
+    );
+
+/**
+ * Nothing moves as the scripts come. They are held back until the page has been drawn: by then a
+ * Download names the visitor's system already, and it and what stands beside it have the words and
+ * the place that they keep once the page runs. Each width has a page of its own, as Playwright's
+ * Firefox hangs when a page that waits for its scripts gets another size.
+ */
+async function waking({ open, base }) {
+  const wake = async (system, width) => {
+    const { page, failures } = await open({
+      viewport: { width, height: 900 },
+      userAgent: VISITORS[system],
+      reducedMotion: "reduce",
+    });
+    let scripts;
+    await page.route(/\.js$/, (route) => scripts.then(() => route.fallback()));
+    for (const [path, unnamed] of [
+      ["", "Download Ghost"],
+      ["download", "Choose your installer"],
+      // The foot has a button of its own under a page that has none.
+      ["changelog", "Download Ghost"],
+    ]) {
+      const where = `/${path} at ${width}px, with ${system === "none" ? "a phone" : system}`;
+      let come;
+      scripts = new Promise((go) => {
+        come = go;
+      });
+      await page.goto(`${base}/${path}`, { waitUntil: "commit" });
+      await until(
+        page,
+        () =>
+          document.querySelector(".footer-base") &&
+          document.fonts.status === "loaded" &&
+          [...document.fonts].some(
+            ({ family, status }) => /Timeless Sans/.test(family) && status === "loaded",
+          ),
+        null,
+        `${where} is drawn, in its own letters`,
+      );
+      const drawn = await downloadsStand(page);
+      assert.equal(await page.locator("html[data-ready]").count(), 0, "it has no scripts yet");
+      const words = release && system !== "none" ? `Download for ${system}` : unnamed;
+      const said = drawn.filter((one) => one.startsWith(`${words} `)).length;
+      // In a wide window the bar names the system too. It never says more than Download without one.
+      const most = width > 1023 && words.startsWith("Download for") ? 2 : 1;
+      assert.equal(said, most, `${where} says "${words}": ${drawn.join(" | ")}`);
+      come();
+      await ready(page);
+      await settled(page);
+      assert.deepEqual(await downloadsStand(page), drawn, `${where} stands as it was drawn`);
+    }
+    assert.deepEqual(failures, []);
+  };
+  await Promise.all([
+    wake("Windows", 1440),
+    wake("Windows", 390),
+    wake("macOS", 1440),
+    wake("macOS", 390),
+    wake("Linux", 1440),
+    wake("none", 390),
+  ]);
+}
+
 /** The pages beside the home page, in motion: one ghost lives on each, and one button is filled. */
 async function others({ open, base }) {
   const { page, failures } = await open({
@@ -1552,6 +1641,7 @@ const PASSES = {
   sizes,
   windows,
   glide,
+  waking,
   others,
   scriptless,
 };

@@ -1,5 +1,5 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
-import { usePlatform } from "./platform";
+import { ForSystem } from "./platform";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
@@ -48,14 +48,15 @@ const COLUMNS: readonly { heading: string; links: readonly { href: string; text:
  * the page has a filled button of its own (footer.css).
  */
 export function SiteFooter() {
-  const platform = usePlatform();
   return (
     <footer className="site-footer">
       <div className="wrap">
         <div className="footer-call">
           <p className="heading">Bring your agents together.</p>
           <a className="btn btn-primary" href="/download">
-            {platform ? `Download for ${platform}` : "Download Ghost"}
+            <ForSystem>
+              {(platform) => (platform ? `Download for ${platform}` : "Download Ghost")}
+            </ForSystem>
           </a>
         </div>
         <div className="footer-main">

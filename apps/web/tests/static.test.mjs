@@ -4,6 +4,7 @@ import { access, readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { baseTokens, drawnApp } from "../../../packages/ui/scripts/drawn-app.mts";
 import { pixels } from "../../../packages/ui/scripts/icon.mts";
 import {
@@ -625,6 +626,46 @@ test("static CSP hashes every inline script block, including JSON-LD", async () 
           path,
         );
     }
+  }
+});
+
+test("the first script says which system the visitor has, before any other", async () => {
+  const home = await pageHtml("");
+  const [, first] = /<head>[\s\S]*?<script>([\s\S]*?)<\/script>/.exec(home);
+  assert.ok(home.indexOf(first) < home.indexOf('rel="stylesheet"'), "before anything is drawn");
+  /** What it writes on the root for a browser that names itself so, however little else it can do. */
+  const system = (userAgent) => {
+    const documentElement = { dataset: {} };
+    runInNewContext(first, {
+      document: { documentElement },
+      location: { pathname: "/", hash: "" },
+      navigator: { userAgent },
+      window: {},
+    });
+    return documentElement.dataset.system;
+  };
+  for (const [name, agents] of Object.entries({
+    Windows: ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0"],
+    macOS: ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.1"],
+    Linux: [
+      "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+      "Mozilla/5.0 (X11; Ubuntu; rv:146.0) Gecko/20100101 Firefox/146.0",
+    ],
+    // Ghost does not run on these, and each names a desktop's system too.
+    undefined: [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+      "Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+      "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile",
+      "Lynx/2.9.2",
+    ],
+  }))
+    for (const agent of agents) assert.equal(String(system(agent)), name, agent);
+  // What names the system is printed for each of them and for none (platform.tsx).
+  for (const path of ["", "download", "changelog"]) {
+    const html = await pageHtml(path);
+    for (const name of release ? ["Windows", "macOS", "Linux"] : [])
+      assert.ok(html.includes(`data-for="${name}"`), `/${path} has its words for ${name}`);
+    assert.equal(html.includes('data-for="all"'), Boolean(release), `/${path} has them for none`);
   }
 });
 

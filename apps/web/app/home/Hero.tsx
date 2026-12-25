@@ -1,6 +1,6 @@
 import type { GhostHandle } from "@ghost/ui/graphite";
 import { useCallback, useRef } from "react";
-import { type Platform, usePlatform } from "../platform";
+import { ForSystem, type Platform } from "../platform";
 import { AppWindow } from "./AppWindow";
 import { HeroGhost } from "./HeroGhost";
 import { Subscriptions } from "./Subscriptions";
@@ -44,11 +44,16 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
  * dragged as a link is: Firefox keeps a link pressed in after a drag, until the next click.
  */
 export function DownloadAction() {
-  const platform = usePlatform();
   return (
     <a className="btn btn-primary btn-lg" href="/download" draggable={false}>
-      {platform && <SystemGlyph platform={platform} />}
-      {platform ? `Download for ${platform}` : "Download Ghost"}
+      <ForSystem>
+        {(platform) => (
+          <>
+            {platform && <SystemGlyph platform={platform} />}
+            {platform ? `Download for ${platform}` : "Download Ghost"}
+          </>
+        )}
+      </ForSystem>
     </a>
   );
 }

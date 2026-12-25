@@ -9,11 +9,12 @@ const MOVED = { "#shipped": "/changelog", "#themes": "/#colorways", "#rooftop": 
 
 /**
  * Inline boot script, the first thing in <head>. It sends an old link on before anything is drawn.
- * It marks the page as scripted so a picture that plays on arrival may wait for it, and removes the
- * mark again if the app never hydrates, so nothing stays hidden. The build hashes it into the static
- * CSP (scripts/headers.mjs).
+ * It writes the visitor's desktop system on the root, so what names it does so from the first frame
+ * (platform.tsx); a phone or a tablet has none. It marks the page as scripted so a picture that
+ * plays on arrival may wait for it, and removes the mark again if the app never hydrates, so nothing
+ * stays hidden. The build hashes it into the static CSP (scripts/headers.mjs).
  */
-export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
+export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);var a=navigator.userAgent,s=/Android|iPhone|iPad|iPod/.test(a)?"":/Windows/.test(a)?"Windows":/Macintosh|Mac OS X/.test(a)?"macOS":/Linux|X11/.test(a)?"Linux":"";if(s)d.dataset.system=s;if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 

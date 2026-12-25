@@ -26,7 +26,7 @@ headers, and the size of it all against what the Worker may hold (16 MiB, 1,024 
 
 `test:browser` opens the built site in owned headless Chromium, WebKit and Firefox and blocks
 external requests. Its server answers as the Worker does, the styled page with status 404 for a
-missing page. `tests/browser.mjs` runs eleven passes one after another, about five minutes in each
+missing page. `tests/browser.mjs` runs twelve passes one after another, about five minutes in each
 engine, as most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit
 film` runs one engine, and one pass of it, by themselves. Install the engines once with `corepack
 pnpm --filter @ghost/web exec playwright install chromium webkit firefox`. (Playwright's WebKit does
@@ -43,6 +43,7 @@ not start on Arch Linux, which lacks the Ubuntu libraries it is built against.)
 | `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
 | `windows` | every page in every window, from 320 to 3840px wide, phones lying down and low laptops too, with a finger and with a mouse: nothing wider than the window, cut, over something else, covered or too small to touch |
 | `glide` | a glide to a part, and a page that opens in its middle |
+| `waking` | the page while its scripts are held back, for a visitor on each system and on a phone: what it names and where it stands is the same once they have come |
 | `others` | the ghosts on the other pages, one filled button on each, and links to parts that have moved |
 | `scriptless` | the site without JavaScript |
 
