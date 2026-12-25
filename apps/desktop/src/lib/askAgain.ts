@@ -42,8 +42,13 @@ export function askAgain(
   const ask = (): void => {
     if (waiting.get(scroller) !== wait) return;
     const place = scroller.scrollTop;
+    const end = scroller.scrollHeight - scroller.clientHeight;
+    // All of it is in view: there is no other place, and no answer would come.
+    if (end < 1) {
+      done();
+      return;
+    }
     if (place !== wait.place) {
-      const end = scroller.scrollHeight - scroller.clientHeight;
       // Its reader has moved it since.
       if (place > wait.place || end - place > 1) {
         done();

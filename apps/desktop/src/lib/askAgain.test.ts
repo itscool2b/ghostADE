@@ -49,6 +49,22 @@ describe("askAgain", () => {
     expect(frames).toEqual([]);
   });
 
+  it("asks nothing of a chat that is all in view", () => {
+    log.scrollHeight = log.clientHeight;
+    log.scrollTop = 0;
+    log.take();
+    again();
+    expect(frame()).toEqual([]);
+    expect(frames).toEqual([]);
+
+    // Grown past its pane, it is asked for as any other.
+    log.scrollHeight = 900;
+    log.scrollTop = 500;
+    log.take();
+    again();
+    expect(frame()).toEqual([499, 500]);
+  });
+
   it("asks in every frame until the system answers", () => {
     again();
     expect(frame()).toEqual([1_599, 1_600]);
