@@ -46,6 +46,11 @@ const { chromium, webkit, devices } = createRequire(resolve(here, "../../web/pac
 const SITE_PORT = 1437;
 const RELAY_PORT = 8799;
 const SITE = `http://localhost:${SITE_PORT}`;
+/** What the demo agent asks to run when it is told to clear the caches (demo_host.rs, `asks`). */
+const SCRIPT = Array.from(
+  { length: 40 },
+  (_, at) => `rm -rf /tmp/demo/\`whoami\`/**/cache-${at + 1}`,
+);
 
 /** The built website, as its Worker serves it: files, and each route's own page. */
 function serveSite() {
@@ -206,7 +211,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await tab.locator(".remote-markdown strong", { hasText: "login form" }).waitFor();
     await tab.locator(".remote-steps summary", { hasText: "Read src/login.ts" }).waitFor();
     const card = tab.getByRole("region", { name: "The agent asks for permission" });
-    await card.getByText("Run `npm test`").waitFor();
+    await card.getByText("Run npm test").waitFor();
     await tab.getByText("Demo agent · Needs you").waitFor();
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-permission.png`) });
     await tab.getByRole("button", { name: "Open sample.png" }).click();
@@ -225,7 +230,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await tab.getByText("Demo agent · Idle").waitFor();
     const worked = tab.locator(".remote-work > summary").last();
     await worked.click();
-    await tab.getByText("Run `npm test`: Allow once").waitFor();
+    await tab.getByText("Run npm test: Allow once").waitFor();
     await worked.click();
     assert.equal(await card.count(), 0, "an answered request still asked");
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-chat.png`) });
@@ -275,11 +280,27 @@ async function browserFlow(engine, launcher, host, first, shots) {
     // Stopping a turn that waits declines its request and says the turn stopped.
     await box.fill("Now the signup form");
     await box.press("Control+Enter");
-    await card.getByText("Run `npm test`").waitFor();
+    await card.getByText("Run npm test").waitFor();
     await tab.getByRole("button", { name: "Stop" }).click();
     await tab.getByText("Stopped", { exact: true }).waitFor();
-    await tab.getByText("Run `npm test`: declined").waitFor();
+    await tab.getByText("Run npm test: declined").waitFor();
     assert.equal(await tab.getByRole("button", { name: "Stop" }).count(), 0);
+
+    // An agent that asks in its own words, as Claude Code does: the script itself stands below them,
+    // folded, and opens to its last character before anything is answered.
+    await box.fill("Clear the caches");
+    await box.press("Control+Enter");
+    await card.locator(".remote-card-title", { hasText: "Clear the caches" }).waitFor();
+    const script = card.locator(".remote-asked-text");
+    const seen = () => script.evaluate((text) => text.clientHeight / text.scrollHeight);
+    assert.ok((await seen()) < 0.5, "a long script stood open");
+    if (shots) await tab.screenshot({ path: join(shots, `${engine}-script.png`) });
+    await card.getByRole("button", { name: "Show all 40 lines" }).click();
+    await card.getByRole("button", { name: "Show less" }).waitFor();
+    assert.equal(await seen(), 1, "an opened script is still cut");
+    assert.equal(await script.textContent(), SCRIPT.join("\n"));
+    await card.getByRole("button", { name: "Reject" }).click();
+    await tab.getByText("Demo agent · Idle").waitFor();
 
     // Reloading keeps the pairing (the key is stored, unreadable) and the history.
     await tab.reload();
@@ -308,11 +329,13 @@ async function browserFlow(engine, launcher, host, first, shots) {
       { name: "Demo computer", key: "[object CryptoKey]", extractable: false },
     ]);
     // Nothing of the pairing is kept where a script could read it back: the site's router
-    // remembers scroll positions there, and that is all.
-    assert.deepEqual(
-      await tab.evaluate(() => Object.keys({ ...localStorage, ...sessionStorage })),
-      ["react-router-scroll-positions"],
-    );
+    // remembers scroll positions there, the page how its computer looks, and that is all.
+    const { "ghost-remote-look": look, ...kept } = await tab.evaluate(() => ({
+      ...localStorage,
+      ...sessionStorage,
+    }));
+    assert.deepEqual(Object.keys(kept), ["react-router-scroll-positions"]);
+    assert.deepEqual(Object.keys(JSON.parse(look)).sort(), ["appearance", "theme"]);
 
     // The phone slept and its socket died without closing. Coming back to the page finds that
     // out within moments and connects again: chats open without a reload.
@@ -357,7 +380,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await laptop.getByText("Done. The form now checks the email before it submits:").waitFor();
 
     await laptop.locator(".remote-work > summary").last().click();
-    await laptop.getByText("Run `npm test`: Reject").waitFor();
+    await laptop.getByText("Run npm test: Reject").waitFor();
 
     // Forgetting unpairs: this browser has nothing left, and its key opens nothing.
     await laptop.getByRole("button", { name: "All chats" }).click();
@@ -409,7 +432,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     const photoOnly = tab.locator(".remote-user").last();
     await photoOnly.getByRole("button", { name: "Open sample.png" }).waitFor();
     assert.equal((await photoOnly.innerText()).trim(), "");
-    await card.getByText("Run `npm test`").waitFor();
+    await card.getByText("Run npm test").waitFor();
     await tab.getByRole("button", { name: "Stop" }).click();
     await tab.getByText("Stopped", { exact: true }).waitFor();
 
@@ -685,6 +708,18 @@ async function botFlow(address) {
     (await rpcRaw("tools/call", { name: "list_chats", arguments: {} })).error.code,
     -32602,
   );
+
+  // An agent that asks in its own words, as Claude Code does: a bot reads the script itself, whole,
+  // each of its lines set in so that none can pass for one of Ghost's.
+  const clearing = await tool("send", { chat, text: "Clear the caches", wait: 20 });
+  const lines = SCRIPT.map((line) => `  ${line}\n`).join("");
+  assert.ok(
+    clearing.text.includes(`(permission): Clear the caches\nCommand:\n${lines}Options for answer:`),
+    clearing.text,
+  );
+  const clear = /Waiting request (\S+) \(permission\)/.exec(clearing.text)?.[1];
+  const cleared = await tool("answer", { chat, request: clear, option: "reject", wait: 20 });
+  assert.equal(cleared.error, false, cleared.text);
 
   // A link with another token does not exist.
   const forged = url.replace(/\.[A-Za-z0-9_-]{43}$/, `.${"A".repeat(43)}`);

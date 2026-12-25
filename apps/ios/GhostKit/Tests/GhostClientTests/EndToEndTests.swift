@@ -294,9 +294,9 @@ struct EndToEnd {
             .pushRegister(token: token, env: "sandbox", prefs: .all), as: PushRegistered.self)
         #expect(registered.relay, "the relay announced that it sends notifications")
 
-        // A new chat: every demo turn asks for a permission.
+        // A new chat: every demo turn asks for a permission, this one in its agent's own words.
         let created = try await connection.send(
-            .create(folderId: "f1", agentId: nil, text: "Run the tests"), as: Created.self, timeout: .slow)
+            .create(folderId: "f1", agentId: nil, text: "Clear the caches"), as: Created.self, timeout: .slow)
         let chatId = created.chat.chat.id
         let push = try await Self.push(to: token, of: "alert")
         #expect(push.url == "https://api.sandbox.push.apple.com/3/device/\(token)")
@@ -306,7 +306,7 @@ struct EndToEnd {
         let body = try #require(try JSONSerialization.jsonObject(with: Data(push.body.utf8)) as? [String: Any])
         let alert = try #require((body["aps"] as? [String: Any])?["alert"] as? [String: String])
         #expect(alert == ["title": "Ghost", "body": "Something changed on your computer."])
-        #expect(!push.body.contains("Run the tests"))
+        #expect(!push.body.contains("Clear the caches"))
         let envelope = try #require(PushEnvelope(userInfo: body))
         #expect(envelope.device == device.deviceId)
 
@@ -316,6 +316,14 @@ struct EndToEnd {
         let payload = try JSONDecoder().decode(PushPayload.self, from: plain)
         #expect(payload.kind == .asking)
         #expect(payload.chat == chatId)
+        // What would run stands under those words: here its beginning, in the Inbox all of it.
+        let line = try #require(payload.line)
+        #expect(line.hasPrefix("Clear the caches\nrm -rf /tmp/demo/`whoami`/**/cache-1\n"))
+        #expect(line.hasSuffix("This is not all of it: the rest is on the computer."))
+        let inbox = try await connection.send(.inbox, as: InboxSnapshot.self)
+        let command = try #require(inbox.asking.first { $0.chatId == chatId }?.request?.command)
+        #expect(command.components(separatedBy: "\n").count == 40)
+        #expect(command.hasSuffix("/**/cache-40"))
         let request = try #require(payload.request)
         let allow = try #require(request.allow, "a permission offers Allow once")
         // Answered from the notification, as the phone's button does.

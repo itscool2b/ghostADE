@@ -7,7 +7,8 @@
 //!
 //! It turns remote access on, prints `PAIR <link>` and `BOT <address>`, and prints a new pairing
 //! link for every line read from standard input. Each message sent to a chat starts a turn that
-//! reads a file, asks permission to run the tests, and finishes once that is answered.
+//! reads a file, asks permission to run the tests, and finishes once that is answered. Told to
+//! clear the caches, it asks for a long script instead, in its own words, as Claude Code does.
 //!
 //! Ghost for iPhone reaches it as it reaches a real computer, on the relay's app path: its Inbox
 //! reads these chats (what asks, what works, what finished), and its Search finds them by title
@@ -210,9 +211,10 @@ impl Demo {
             .retain(|_, statuses| statuses(&update));
     }
 
-    /// One scripted turn: read a file, ask to run the tests, finish when that is answered.
+    /// One scripted turn: read a file, ask to run something, finish when that is answered.
     /// `images` are the photos its message carried.
     async fn turn(self: Arc<Self>, chat_id: String, text: String, images: TurnImages) {
+        let (title, raw_input) = asks(&text);
         let (turn, stop) = {
             let mut chats = self.chats.lock().unwrap();
             let (_, chat) = chats.iter_mut().find(|(id, _)| *id == chat_id).unwrap();
@@ -278,9 +280,9 @@ impl Demo {
                 vec![GhostEvent::PermissionRequested(PermissionRequest {
                     request_id: request.clone(),
                     tool_call_id: None,
-                    title: "Run `npm test`".into(),
+                    title,
                     kind: Some(ToolKind::Execute),
-                    raw_input: None,
+                    raw_input,
                     content: vec![],
                     locations: vec![],
                     options: vec![
@@ -380,6 +382,19 @@ impl Demo {
 
 fn missing() -> BackendError {
     BackendError::new("not_found", "That chat is no longer here.")
+}
+
+/// What a turn asks to run, as the request's title and input: the tests, which the title names, or
+/// the script that clears the caches, which only the input holds.
+fn asks(text: &str) -> (String, Option<serde_json::Value>) {
+    if !text.contains("caches") {
+        return ("Run `npm test`".into(), None);
+    }
+    let title = "Clear the caches";
+    let lines = (1..=40).map(|line| format!("rm -rf /tmp/demo/`whoami`/**/cache-{line}"));
+    let script = lines.collect::<Vec<_>>().join("\n");
+    let input = json!({ "command": script, "description": title });
+    (title.into(), Some(input))
 }
 
 /// A PNG of one pixel: what the demo computer's browser shows a full-control bot.
