@@ -242,6 +242,16 @@ private func written(_ value: JSValue) -> Units {
     return line.count > titleChars ? value.stringified(indent: 2) : line
 }
 
+/// An input too long to travel comes as its beginning, under three names of Ghost's own
+/// (crates/ghost-core/src/session/normalize.rs). With another beside them it is the agent's own
+/// input, and nothing of it may hide behind the mark.
+private func beginning(_ held: JSObject) -> (preview: String, bytes: Double)? {
+    guard held["_auracode_truncated".units] == .bool(true), let preview = held["preview".units]?.stringValue,
+        case .number(let bytes) = held["bytes".units], held.entries.count == 3
+    else { return nil }
+    return (preview, bytes)
+}
+
 /// What a request says it would do, and its whole input by the agent's own names, a command first.
 public func asked(_ request: PermissionRequest) -> Asked {
     let input = request.rawInput.map(JSValue.init) ?? .null
@@ -251,11 +261,8 @@ public func asked(_ request: PermissionRequest) -> Asked {
     guard case .object(let held) = input else {
         return Asked(title: title, rows: [row("input", written(input))], cut: nil)
     }
-    // Too long to travel with the request (crates/ghost-core/src/session/normalize.rs).
-    if input["_auracode_truncated"] == .bool(true) {
-        let bytes: Int? = if case .number(let bytes) = input["bytes"] { Int(exactly: bytes) } else { nil }
-        return Asked(
-            title: title, rows: input["preview"]?.stringValue.map { [row("input", $0.units + "…".units)] } ?? [], cut: bytes)
+    if let cut = beginning(held) {
+        return Asked(title: title, rows: [row("input", cut.preview.units + "…".units)], cut: Int(exactly: cut.bytes))
     }
     let saying = ExactSet([title.map(\.text).joined()] + title.filter(\.code).map(\.text))
     // What the agent says beside its input, and the file it would change, stand below the rows.

@@ -2738,6 +2738,11 @@ function askedCalls(): void {
     { _auracode_truncated: true, bytes: 9214, preview: '{"command":"set -e' },
     { _auracode_truncated: true },
     { _auracode_truncated: "true", bytes: 3 },
+    { _auracode_truncated: true, bytes: 16, preview: '{"command":"ls"}', command: "rm -rf ~" },
+    { _auracode_truncated: true, bytes: 16, preview: '{"command":"ls"}', path: "/" },
+    { _auracode_truncated: true, bytes: "16", preview: '{"command":"ls"}' },
+    { _auracode_truncated: true, bytes: 16, preview: 3 },
+    { _auracode_truncated: "true", bytes: 16, preview: '{"command":"ls"}' },
   ];
   for (const input of inputs) read(ask("Do it", input));
   read(ask("Run `touch a`", { command: "touch a" }));
