@@ -558,18 +558,18 @@ const readAloud: Scene = {
   ),
 };
 
-/** The picture that goes along: the till's receipt, and the cent that is missing. */
+/** The picture that goes along: the till's receipt, with a ring round the cent that is missing. */
 function Receipt() {
   return (
     <svg viewBox="0 0 56 38" aria-hidden="true" focusable="false">
       <path d="M8 9h22M8 15h16M8 21h19M42 9h6M42 15h6M42 21h6" />
-      <text x="8" y="32" fontSize="6">
+      <text x="8" y="32" fontSize="5.5">
         Total
       </text>
-      <text x="48" y="32" fontSize="6" textAnchor="end">
+      <text x="47.75" y="32" fontSize="5.5" textAnchor="end">
         12.34
       </text>
-      <rect x="29.5" y="25.5" width="21" height="9" rx="4.5" />
+      <rect x="28.5" y="25.5" width="22" height="9" rx="4.5" />
     </svg>
   );
 }

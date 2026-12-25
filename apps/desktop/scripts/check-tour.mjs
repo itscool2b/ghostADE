@@ -453,6 +453,18 @@ async function flight(browser, label, look, command) {
           what("project-page: the ring includes the menu arrow"),
         );
       }
+      if (stop === "attachments") {
+        // The receipt's ring goes round its number. It went through the first digit.
+        const [before, after] = await page.locator(".scene-picture > svg").evaluate((svg) => {
+          const ring = svg.querySelector("rect").getBBox();
+          const number = svg.querySelector("rect").previousElementSibling.getBBox();
+          return [number.x - ring.x, ring.x + ring.width - number.x - number.width];
+        });
+        assert.ok(
+          Math.min(before, after) >= 2,
+          what(`attachments: the ring leaves its number ${before} and ${after} of room`),
+        );
+      }
       if (at === 0 || at === 7) await t.audit(`the card at ${stop}`);
       if (at === 2 && topic.id === "intro") {
         // Back and forward again by the arrow keys.
