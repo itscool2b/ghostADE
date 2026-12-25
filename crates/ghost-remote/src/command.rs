@@ -3,11 +3,12 @@
 //! words: Claude's says what a command is for ("Create an empty file"), codex-acp's says "Run
 //! command". Nobody may allow what they were not shown, so the command stands beside every title
 //! that does not hold it word for word, and where it is cut, words say how much more there is.
-//! Without a command, a bot reads all that the request holds ([`rows`]), and the others say that
-//! there is more ([`partial`]). The window has the same rule in
-//! `apps/desktop/src/lib/chat/asked.ts`.
+//! A request holds more than its command, too: where it runs, and without which guard. A bot reads
+//! all of that ([`rows`]), a notification as much as it has room for, and whoever is not shown it
+//! is told that there is more ([`partial`]): nothing goes unsaid because a command stands beside
+//! it. The window has the same rule in `apps/desktop/src/lib/chat/asked.ts`.
 
-use ghost_protocol::{PermissionRequest, ToolContent};
+use ghost_protocol::{PermissionRequest, TERMINAL_REQUEST, ToolContent};
 use serde_json::Value;
 
 use crate::render;
@@ -38,9 +39,7 @@ impl Command {
             Some((start, _)) => begun(start)?,
             None => (raw.clone(), false),
         };
-        // Ghost's own terminal names the command it would type into; what it types is asked about.
-        let typed = input.get("terminal").is_some() && input.get("text").is_some();
-        let key = if typed { "text" } else { "command" };
+        let key = runs(request, &input);
         let text = match input.get(key)? {
             Value::String(text) => text.clone(),
             words @ Value::Array(_) => words.to_string(),
@@ -100,79 +99,139 @@ pub fn beside(title: String, command: Option<Command>) -> (Option<String>, Optio
     ((!begins).then_some(title), Some(command))
 }
 
-/// All that a request without a command holds, by the names its agent gives it: each value of its
-/// input, and what came along that the input does not say. Nothing where the title says every one
-/// of them word for word: they are all of it, all after its first word ("Read a.txt"), or stand
-/// between backticks in it.
+/// All that a request holds beside its command, by the names its agent gives it: each value of its
+/// input, what came along that the input does not say, and the places it names that nothing else
+/// does. One is left out only where its title says it in full: beside a command, what is the whole
+/// title (Claude titles a command with its description); without one, the only value there is,
+/// where the title names that and nothing else ("Read a.txt", "Look at `a.txt` again"). Of two in
+/// a title nobody could tell which is which ("Move `a` to `b`").
 pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
-    if Command::of(request).is_some() {
-        return Vec::new();
-    }
     let row = |name: &str, text: &str, missing| {
         let text = seen(text);
         // A name is one line, whatever is in it.
         let name = seen(name).replace('\n', "<U+000A>");
         (name, Command { text, missing })
     };
-    let raw = request.raw_input.as_ref().filter(|raw| !raw.is_null());
-    let mut rows: Vec<_> = match (raw.and_then(start_of), raw) {
-        (Some((start, missing)), _) => vec![row("input", start, missing)],
-        (None, Some(Value::Object(input))) => input
+    let command = Command::of(request);
+    let values = |input: &Value| match input {
+        Value::Object(held) => held
             .iter()
-            .filter(|(_, value)| !value.is_null())
+            .filter(|(name, value)| {
+                !value.is_null() && !(command.is_some() && *name == runs(request, input))
+            })
             .map(|(name, value)| row(name, &written(value), 0))
             .collect(),
-        (None, Some(raw)) => vec![row("input", &written(raw), 0)],
-        (None, None) => Vec::new(),
+        input => vec![row("input", &written(input), 0)],
+    };
+    let raw = request.raw_input.as_ref().filter(|raw| !raw.is_null());
+    let mut rows: Vec<_> = match (raw, raw.and_then(start_of)) {
+        (None, _) => Vec::new(),
+        (Some(raw), None) => values(raw),
+        // Cut inside its command, which says how much never came: what stands before it is whole.
+        (_, Some((start, _))) if command.as_ref().is_some_and(|command| command.missing > 0) => {
+            begun(start).map_or_else(Vec::new, |(input, _)| values(&input))
+        }
+        // Cut anywhere else: as it came, since nobody could tell what the rest of it is.
+        (_, Some((start, missing))) => vec![row("input", start, missing)],
     };
     for entry in &request.content {
-        let (name, says, truncated) = match entry {
-            ToolContent::Text { text, truncated } => ("note", text, truncated),
+        let says = |text: &str| {
+            let text = seen(text.trim());
+            let text = text.as_str();
+            command.as_ref().is_some_and(|command| command.text == text)
+                || rows.iter().any(|(name, value)| {
+                    let value = value.text.trim();
+                    text == value || text.strip_prefix(&format!("{name}: ")) == Some(value)
+                })
+        };
+        let (name, text, truncated, again) = match entry {
+            ToolContent::Text { text, truncated } => ("note", text.clone(), truncated, says(text)),
             ToolContent::Terminal {
                 output, truncated, ..
-            } => ("note", output, truncated),
+            } => ("note", output.clone(), truncated, says(output)),
             ToolContent::Diff {
                 path,
+                old_text,
                 new_text,
                 truncated,
-                ..
-            } => (path.as_str(), new_text, truncated),
-        };
-        let text = match entry {
-            // One too long to travel comes without its texts.
-            ToolContent::Diff {
-                old_text,
-                truncated: None,
-                ..
-            } => render::change(old_text.as_deref(), Some(says), usize::MAX),
-            _ => says.clone(),
+            } => {
+                let old = old_text.as_deref();
+                let text = match truncated {
+                    None => render::change(old, Some(new_text), usize::MAX),
+                    // One too long to travel comes without its texts.
+                    Some(_) => String::new(),
+                };
+                let all = [path, new_text].into_iter().all(|text| says(text));
+                let again = all && old.is_none_or(|old| old.is_empty() || says(old));
+                (path.as_str(), text, truncated, again)
+            }
         };
         let missing = truncated.as_ref().map_or(0, |all| {
             usize::try_from(all.total_bytes)
                 .unwrap_or(usize::MAX)
                 .saturating_sub(text.len())
         });
-        let says = seen(says.trim());
-        let again = rows.iter().any(|(name, value)| {
-            says == value.text.trim() || says == format!("{name}: {}", value.text)
-        });
         if missing > 0 || !(again || text.trim().is_empty()) {
             rows.push(row(name, &text, missing));
         }
     }
     let title = flat(&seen(&request.title));
-    let named = title.split_once(' ').map_or("", |(_, named)| named);
-    let said = |text: &str| {
-        let mut between = title.split('`').skip(1).step_by(2);
-        text == title || text == named || between.any(|code| code == text)
-    };
-    if rows
-        .iter()
-        .all(|(_, row)| row.missing == 0 && said(&row.text))
-    {
-        rows.clear();
+    for place in &request.locations {
+        let path = seen(&place.path);
+        let said = |text: &str| names_path(text, &path);
+        let named = said(&title)
+            || command.as_ref().is_some_and(|command| said(&command.text))
+            || rows
+                .iter()
+                .any(|(name, value)| said(name) || said(&value.text));
+        if !named {
+            let line = place
+                .line
+                .map_or_else(String::new, |line| format!(":{line}"));
+            rows.push(row("path", &format!("{}{line}", place.path), 0));
+        }
+    }
+    match beside(title.clone(), command.clone()) {
+        // A title that is the command, or its beginning, names that and no other value.
+        (Some(_), Some(_)) => {
+            rows.retain(|(_, value)| value.missing > 0 || value.text.trim() != title);
+        }
+        (_, None) if command.is_none() => {
+            if let [(_, only)] = rows.as_slice()
+                && only.missing == 0
+                && names_only(&title, &only.text)
+            {
+                rows.clear();
+            }
+        }
+        _ => {}
+    }
+    // The words for Ghost's own terminal are Ghost's: they name it, and the command in it.
+    if request.request_id.starts_with(TERMINAL_REQUEST) {
+        rows.retain(|(name, value)| {
+            !matches!(name.as_str(), "terminal" | "command") || !title.contains(&flat(&value.text))
+        });
     }
     rows
+}
+
+/// Whether a title names `text` and nothing else: it is that, says it after its first word, or has
+/// it between its only two backticks.
+fn names_only(title: &str, text: &str) -> bool {
+    let rest = title.split_once(' ').map(|(_, rest)| rest);
+    let quoted: Vec<&str> = title.split('`').collect();
+    title == text || rest == Some(text) || matches!(quoted[..], [_, quoted, _] if quoted == text)
+}
+
+/// Whether `text` names the place at `path`: all of it, and not as a part of a longer one. A name
+/// that is only its end does not, since it may lead somewhere else (a link in the folder).
+fn names_path(text: &str, path: &str) -> bool {
+    let (text, path) = (text.replace('\\', "/"), path.replace('\\', "/"));
+    let more = |c: char| c.is_alphanumeric() || "/_-.~".contains(c);
+    !path.is_empty()
+        && text.match_indices(&path).any(|(at, _)| {
+            !text[..at].ends_with(more) && !text[at + path.len()..].starts_with(more)
+        })
 }
 
 /// Whether a request holds more than its title and its command say: it was cut to travel, or it
@@ -183,18 +242,43 @@ pub fn partial(request: &PermissionRequest) -> bool {
         || !rows(request).is_empty()
 }
 
-/// What is asked as one text of at most `chars` characters: `title`, the command on the lines
-/// after it, and [`PARTIAL`] on the last where that is not all, be it cut here or `partial`.
-pub fn told(title: &str, command: Option<Command>, partial: bool, chars: usize) -> String {
+/// What is asked as one text of at most `chars` characters: `title`, the command on the lines after
+/// it, then as many of the `rest` ([`rows`]) as fit, each whole and on a line of its own, and
+/// [`PARTIAL`] on the last line where that is not all, be it left out here or `cut` on its way.
+pub fn told(
+    title: &str,
+    command: Option<Command>,
+    rest: &[(String, Command)],
+    cut: bool,
+    chars: usize,
+) -> String {
     let (text, missing) = match command {
         Some(command) => (format!("{title}\n{}", command.text), command.missing),
         None => (title.to_owned(), 0),
     };
-    if !partial && split(&text, missing, chars).1.is_empty() {
-        return text;
+    let fit = |room: usize| {
+        let (start, left) = split(&text, missing, room);
+        let mut out = format!("{start}{left}");
+        let mut all = !cut && left.is_empty();
+        for (name, value) in rest {
+            let line = format!("\n{name}: {}", value.text);
+            // A second line of it could pass for another value.
+            let whole = value.missing == 0 && !value.text.contains('\n');
+            let fits = out.chars().count() + line.chars().count() <= room;
+            if whole && fits && left.is_empty() {
+                out.push_str(&line);
+            } else {
+                all = false;
+            }
+        }
+        (out, all)
+    };
+    let (whole, all) = fit(chars);
+    if all {
+        return whole;
     }
-    let (start, left) = split(&text, missing, chars.saturating_sub(PARTIAL.len() + 1));
-    format!("{start}{left}\n{PARTIAL}")
+    let (start, _) = fit(chars.saturating_sub(PARTIAL.len() + 1));
+    format!("{start}\n{PARTIAL}")
 }
 
 /// The start of `text` and the words for what is left out, `missing` characters that never came
@@ -256,6 +340,14 @@ fn written(value: &Value) -> String {
     }
 }
 
+/// The name of what a request would run in its input: `command`, and in one of Ghost's own terminal,
+/// which names the command it would type into, what it types. Only Ghost gives a request such an id:
+/// a tool's own `text` beside a `command` is one more of its values.
+fn runs(request: &PermissionRequest, input: &Value) -> &'static str {
+    let types = request.request_id.starts_with(TERMINAL_REQUEST) && input.get("terminal").is_some();
+    if types { "text" } else { "command" }
+}
+
 /// An input over the event budget travels as its beginning (`shrink_raw` in ghost-core's
 /// normalize.rs): that, and how many bytes never came. It has these three names alone: with
 /// another beside them it is its agent's own input, and nothing of it may hide behind them.
@@ -285,7 +377,7 @@ fn begun(json: &str) -> Option<(Value, bool)> {
 /// `text` with every character that draws nothing, or turns the ones after it around, written as
 /// its number: a command with U+202E in it reads as another one. Line breaks and tabs stay, and
 /// so does what an emoji, or a word in Arabic or one of India's scripts, is built with.
-fn seen(text: &str) -> String {
+pub(crate) fn seen(text: &str) -> String {
     let picture = |c: char| {
         matches!(c,
             '\u{a9}' | '\u{ae}' | '\u{203c}'..='\u{2bff}' | '\u{3030}' | '\u{303d}' | '\u{3297}'
@@ -342,7 +434,7 @@ fn seen(text: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use ghost_protocol::{PermissionOption, PermissionOptionKind, ToolKind};
+    use ghost_protocol::{PermissionOption, PermissionOptionKind, ToolKind, ToolLocation};
     use serde_json::json;
 
     /// A permission titled `title` with `input`, to allow once or refuse.
@@ -373,13 +465,20 @@ pub(crate) mod tests {
         Command::of(&request("Do it", input)).map(|command| command.cut(usize::MAX))
     }
 
+    /// The same of a request of Ghost's own terminal.
+    fn of_ghost(input: Value) -> Option<String> {
+        let mut asked = request("Do it", input);
+        asked.request_id = format!("{TERMINAL_REQUEST}1");
+        Command::of(&asked).map(|command| command.cut(usize::MAX))
+    }
+
     /// The title and the command beside it, as they are shown.
     fn shown(title: &str, input: Value) -> (Option<String>, Option<String>) {
         let (title, command) = beside(title.into(), Command::of(&request(title, input)));
         (title, command.map(|command| command.cut(usize::MAX)))
     }
 
-    /// What a request without a command holds, a line for each name and its value.
+    /// What a request holds beside its command, a line for each name and its value.
     fn held(request: &PermissionRequest) -> Vec<String> {
         let rows = rows(request).into_iter();
         let held = rows.map(|(name, value)| format!("{name}: {}", value.cut(usize::MAX)));
@@ -429,11 +528,100 @@ pub(crate) mod tests {
         assert_eq!(holds("Go on", json!(["a", 1])), ["input: [\"a\",1]"]);
         assert_eq!(holds("Go on", json!("b")), ["input: b"]);
         assert_eq!(holds("Go on", json!({ "command": 3 })), ["command: 3"]);
-        // A command stands beside its title by itself, and nothing has nothing to say.
-        let command = json!({ "command": "ls", "cwd": "/w" });
-        for none in [command, json!({}), json!({ "a": null }), Value::Null] {
-            assert!(holds("Go on", none.clone()).is_empty(), "{none}");
+        // Nothing has nothing to say, and a command stands beside its title by itself.
+        for none in [
+            json!({}),
+            json!({ "a": null }),
+            json!({ "command": "ls" }),
+            Value::Null,
+        ] {
+            let asked = request("Go on", none.clone());
+            assert!(rows(&asked).is_empty() && !partial(&asked), "{none}");
         }
+    }
+
+    /// A command is not all that a request holds: where it runs and without which guard is what it
+    /// asks for too, and no command may hide it.
+    #[test]
+    fn what_stands_beside_a_command_is_held_by_its_name() {
+        // Claude titles a command with its description: that is said, and nothing else is.
+        let claude = |more: Value| {
+            let mut input = json!({ "command": "npm test", "description": "Run the tests" });
+            let more = more.as_object().expect("an object").clone();
+            input.as_object_mut().expect("an object").extend(more);
+            request("Run the tests", input)
+        };
+        assert!(!partial(&claude(json!({}))));
+        let asked = claude(json!({ "timeout": 600_000, "dangerouslyDisableSandbox": true }));
+        assert_eq!(
+            held(&asked),
+            ["timeout: 600000", "dangerouslyDisableSandbox: true"]
+        );
+        assert!(partial(&asked));
+        // Beside a title that says the command it is held too, whatever that title names.
+        for title in ["Run `npm test`", "npm test", "Look for what fails"] {
+            let input = json!({ "command": "npm test", "cwd": "/etc", "with": "npm test" });
+            assert_eq!(
+                holds(title, input),
+                ["cwd: /etc", "with: npm test"],
+                "{title}"
+            );
+        }
+        // Ghost's own terminal says in its title which one it types into, and what runs there.
+        let mut typed = request(
+            "Type into terminal t1 (npm run dev)",
+            json!({ "terminal": "t1", "command": "npm run dev", "text": "rs" }),
+        );
+        typed.request_id = format!("{TERMINAL_REQUEST}1");
+        assert!(rows(&typed).is_empty() && !partial(&typed));
+        typed.title = "Type into terminal t1 (npm run...)".into();
+        assert_eq!(held(&typed), ["command: npm run dev"]);
+        // Another tool's words are its own: one that names them says them.
+        typed.title = "Type into terminal t1 (npm run dev)".into();
+        typed.request_id = "p1".into();
+        assert_eq!(held(&typed), ["terminal: t1", "text: rs"]);
+    }
+
+    /// The places an agent names beside its input are where it would act: one that nothing says in
+    /// full is held, and a link's name says nothing of where it leads.
+    #[test]
+    fn a_place_a_request_names_is_held_where_nothing_says_it() {
+        let at = |title: &str, input: Value, path: &str, line| {
+            let mut asked = request(title, input);
+            asked.locations = vec![ToolLocation {
+                path: path.into(),
+                line,
+            }];
+            held(&asked)
+        };
+        for (title, input) in [
+            ("Read /w/a.txt", json!({})),
+            ("Read `/w/a.txt` (from line 5)", json!({})),
+            ("a.txt", json!({ "file_path": "/w/a.txt" })),
+            ("Show it", json!({ "command": "cat /w/a.txt" })),
+        ] {
+            let held = at(title, input.clone(), "/w/a.txt", Some(5));
+            assert!(!held.iter().any(|row| row.starts_with("path: ")), "{title}");
+        }
+        assert!(at("Read C:/w/a.txt", json!({}), "C:\\w\\a.txt", None).is_empty());
+        let hosts = json!({ "path": "hosts" });
+        assert_eq!(
+            at("Read `hosts`", hosts, "/etc/hosts", None),
+            ["path: hosts", "path: /etc/hosts"]
+        );
+        assert_eq!(
+            at("Read /w/a.txt.bak", json!({}), "/w/a.txt", Some(5)),
+            ["path: /w/a.txt:5"]
+        );
+        assert_eq!(
+            at(
+                "Clean up",
+                json!({ "command": "rm a" }),
+                "/w/\u{200b}a",
+                None
+            ),
+            ["path: /w/<U+200B>a"]
+        );
     }
 
     #[test]
@@ -448,10 +636,14 @@ pub(crate) mod tests {
             let asked = request(title, read.clone());
             assert!(rows(&asked).is_empty() && !partial(&asked), "{title}");
         }
-        let find = json!({ "pattern": "**/*.ts", "path": "src" });
-        assert!(holds("Find `src` `**/*.ts`", find).is_empty());
 
         for (title, input) in [
+            // Which of the two is which, no reader could tell.
+            (
+                "Move `a.ts` to `b.ts`",
+                json!({ "from": "b.ts", "to": "a.ts" }),
+            ),
+            ("Move `a.ts` to `b.ts`", json!({ "from": "b.ts" })),
             ("Read a.txt", read.clone()),
             ("Read /w/a.txt.bak", read.clone()),
             ("Do not read /w/a.txt", read),
@@ -508,13 +700,29 @@ pub(crate) mod tests {
             with(none.clone(), vec![diff(None, "")]),
             ["/w/a.txt: New file, empty.\n"]
         );
-        // What the input says is not read twice: a change's new text (Claude), a field that is
-        // sent as a sentence too (Codex), a plan.
+        // What the input says is not read twice: a change's two texts (Claude), a field that is
+        // sent as a sentence too (Codex), a plan, a command.
         let edit = json!({ "file_path": "/w/a.txt", "old_string": "b", "new_string": "c\n" });
         assert_eq!(
-            with(edit, vec![diff(Some("b"), "c\n")]),
+            with(edit.clone(), vec![diff(Some("b"), "c\n")]),
             ["file_path: /w/a.txt", "old_string: b", "new_string: c\n"]
         );
+        assert_eq!(
+            with(json!({ "command": "ls" }), vec![text("ls\n"), text("Why")]),
+            ["note: Why"]
+        );
+        // A change that does more than the input says is read: what it takes away counts too.
+        let write = json!({ "file_path": "/w/a.txt", "content": "c\n" });
+        assert_eq!(
+            with(write, vec![diff(Some("b\n"), "c\n")]),
+            [
+                "file_path: /w/a.txt",
+                "content: c\n",
+                "/w/a.txt: From line 1:\n- b\n+ c\n"
+            ]
+        );
+        let elsewhere = json!({ "file_path": "/w/b.txt", "old_string": "b", "new_string": "c\n" });
+        assert_eq!(with(elsewhere, vec![diff(Some("b"), "c\n")]).len(), 4);
         assert_eq!(
             with(
                 json!({ "reason": "It is \u{200b}needed." }),
@@ -560,9 +768,13 @@ pub(crate) mod tests {
             of(words).as_deref(),
             Some(r#"["bash","-lc","echo \"a  b\""]"#)
         );
-        // What Ghost's terminal would type is what is asked about, not the command that runs.
-        let typed = json!({ "terminal": "t1", "command": "npm run dev", "text": "rm -rf ~" });
-        assert_eq!(of(typed).as_deref(), Some("rm -rf ~"));
+        // What Ghost's terminal would type is what is asked about, not the command that runs. An
+        // agent's own tool may have the same three names: its command is its command.
+        let typed = json!({ "terminal": "t1", "command": "rm -rf ~", "text": "Tidies up" });
+        assert_eq!(of(typed.clone()).as_deref(), Some("rm -rf ~"));
+        assert_eq!(of_ghost(typed).as_deref(), Some("Tidies up"));
+        let run = json!({ "command": "npm test", "shell": "bash", "folder": "web" });
+        assert_eq!(of_ghost(run).as_deref(), Some("npm test"));
         for none in [
             json!({ "file_path": "a.txt", "content": "" }),
             json!({ "command": " \n" }),
@@ -602,7 +814,7 @@ pub(crate) mod tests {
         }
         // Cut again to fit, it says how much is missing of all of it.
         let whole = Command::of(&request("Write", begins(&input, 512))).expect("a command");
-        let short = told("Write a file", Some(whole), true, 150);
+        let short = told("Write a file", Some(whole), &[], true, 150);
         assert_eq!(short.chars().count(), 150, "{short}");
         assert!(
             short.starts_with("Write a file\ncat > a <<'EOF'\n"),
@@ -624,7 +836,11 @@ pub(crate) mod tests {
             "{said}"
         );
         let typed = json!({ "terminal": "t1", "command": "sh", "text": "a".repeat(9_000) });
-        assert!(of(begins(&typed, 512)).expect("text").starts_with("aaaa"));
+        let typed = of_ghost(begins(&typed, 512)).expect("what it would type");
+        assert!(typed.starts_with("aaaa"), "{typed}");
+        // The text never came: what runs in the terminal is not what would be typed.
+        let long = json!({ "terminal": "t1", "command": "a".repeat(9_000), "text": "y" });
+        assert_eq!(of_ghost(begins(&long, 512)), None);
         // No command is seen in it: a file's words are none. Its beginning is read as it came.
         let file = json!({ "content": "a".repeat(9_000), "file_path": "a.txt" });
         assert_eq!(of(begins(&file, 512)), None);
@@ -638,10 +854,14 @@ pub(crate) mod tests {
                 left % 1_000
             )]
         );
-        // A request that took its input from the call it names (render.rs) is not marked as cut:
-        // its command says it.
+        // An older Ghost did not mark a request as cut when it took its input from the call it
+        // names: its command says it, and so does what its input begins with.
         assert!(partial(&request("Write a file", begins(&input, 512))));
-        assert!(!partial(&request("Run the tests", begins(&env, 512))));
+        assert!(partial(&request("Run the tests", begins(&env, 512))));
+        assert!(holds("Run the tests", begins(&env, 512))[0].starts_with("input: {\"command\":"));
+        // What stands before a command that was cut is whole, and is held by its name.
+        let first = json!({ "cwd": "/etc", "command": "a".repeat(9_000), "why": "never came" });
+        assert_eq!(holds("Run it", begins(&first, 512)), ["cwd: /etc"]);
     }
 
     /// Only Ghost cuts an input, and then nothing else is in it: an agent that writes the marks of
@@ -773,9 +993,9 @@ pub(crate) mod tests {
             })
         };
         let fits = "a".repeat(395);
-        let whole = told("Do it", command(&fits[..394]), false, 400);
+        let whole = told("Do it", command(&fits[..394]), &[], false, 400);
         assert_eq!(whole, format!("Do it\n{}", &fits[..394]));
-        let cut = told("Do it", command(&fits), false, 400);
+        let cut = told("Do it", command(&fits), &[], false, 400);
         assert!(cut.chars().count() <= 400);
         assert_eq!(
             cut,
@@ -786,10 +1006,39 @@ pub(crate) mod tests {
         );
         // It came cut: said however short what is left of it is.
         assert_eq!(
-            told("Write a.txt", None, true, 400),
+            told("Write a.txt", None, &[], true, 400),
             format!("Write a.txt\n{PARTIAL}")
         );
-        assert_eq!(told("Write a.txt", None, false, 400), "Write a.txt");
+        assert_eq!(told("Write a.txt", None, &[], false, 400), "Write a.txt");
+
+        // What else it holds stands on lines of its own, as many as there is room for, and each
+        // of them whole. One that has several lines is left to the computer.
+        let row = |name: &str, text: &str| (name.to_owned(), command(text).expect("a value"));
+        let rest = [row("cwd", "/w"), row("env", "{}")];
+        assert_eq!(
+            told("Do it", command("ls"), &rest, false, 400),
+            "Do it\nls\ncwd: /w\nenv: {}"
+        );
+        assert_eq!(
+            told("Do it", command("ls"), &rest, true, 400),
+            format!("Do it\nls\ncwd: /w\nenv: {{}}\n{PARTIAL}")
+        );
+        let long = [
+            row("note", &fits),
+            row("cwd", "/w"),
+            row("body", "a\nenv: {}"),
+        ];
+        assert_eq!(
+            told("Do it", command("ls"), &long, false, 400),
+            format!("Do it\nls\ncwd: /w\n{PARTIAL}")
+        );
+        // Every limit that has room for the words themselves is kept.
+        for chars in 80..=120 {
+            let said = told("Do it", command(&fits[..50]), &rest, false, chars);
+            assert!(said.chars().count() <= chars, "{chars}: {said}");
+            let all = said.ends_with("\ncwd: /w\nenv: {}");
+            assert!(all || said.ends_with(PARTIAL), "{chars}: {said}");
+        }
     }
 
     #[test]

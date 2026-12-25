@@ -191,6 +191,10 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
                     if let Some(locations) = &update.locations {
                         call.locations.clone_from(locations);
                     }
+                    // What was cut stays cut, whatever comes after it.
+                    if update.truncated.is_some() {
+                        call.truncated.clone_from(&update.truncated);
+                    }
                 }
             }
             GhostEvent::PermissionRequested(request) => {
@@ -225,6 +229,12 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
             let call = &turns[turn].calls[step];
             request.raw_input.clone_from(&call.raw_input);
             request.content.clone_from(&call.content);
+            if request.locations.is_empty() {
+                request.locations.clone_from(&call.locations);
+            }
+            if request.truncated.is_none() {
+                request.truncated.clone_from(&call.truncated);
+            }
         }
     }
     Digest { turns, waiting }
@@ -959,7 +969,7 @@ fn named(name: &str, text: &str) -> String {
 }
 
 /// A request a chat waits on, as whoever answers it reads it: what it asks, the command it would
-/// run or else all it holds, where the title does not say that, whether it is all there, and how
+/// run and all else it holds, where the title does not say that, whether it is all there, and how
 /// to answer.
 fn waiting(request: &Waiting, limits: &Limits) -> String {
     match request {
@@ -967,7 +977,12 @@ fn waiting(request: &Waiting, limits: &Limits) -> String {
             let options: Vec<String> = request
                 .options
                 .iter()
-                .map(|option| format!("{} = {}", option.option_id, one_line(&option.label, 80)))
+                .map(|option| {
+                    // An answer that lasts names its rule (Claude): all of it, or nobody could
+                    // tell what it allows.
+                    let label = one_line(&command::seen(&option.label), usize::MAX);
+                    format!("{} = {label}", option.option_id)
+                })
                 .collect();
             let title = one_line(&request.title, usize::MAX);
             let (title, command) = command::beside(title, Command::of(request));
@@ -1042,7 +1057,7 @@ fn waiting(request: &Waiting, limits: &Limits) -> String {
             format!(
                 "Waiting request {} (question): {}\n{}\n",
                 request.request_id,
-                command::told(text.trim(), None, false, 1_500),
+                command::told(command::seen(&text).trim(), None, &[], false, 1_500),
                 if limits.lean {
                     "Answer it with answer and text."
                 } else {
@@ -1597,10 +1612,9 @@ mod tests {
         );
     }
 
-    /// Without a command, whoever answers reads all that the request holds, by its names, unless
-    /// its title says it.
+    /// Whoever answers reads all that the request holds, by its names, unless its title says it.
     #[test]
-    fn a_permission_without_a_command_says_all_it_holds() {
+    fn a_permission_says_all_it_holds() {
         const OPTIONS: &str = "Options for answer: allow = Allow once; reject = Reject\n";
         let issue = serde_json::json!({
             "repo": "acme/app",
@@ -1630,6 +1644,32 @@ mod tests {
             asks("Read `/w/a.txt`", read, &Limits::LEAN),
             format!("Waiting request p1 (permission): Read `/w/a.txt`\n{OPTIONS}")
         );
+        // A command hides nothing that stands beside it.
+        let run = serde_json::json!({
+            "command": "npm ci",
+            "description": "Install the packages",
+            "cwd": "/w/web",
+            "dangerouslyDisableSandbox": true,
+        });
+        assert_eq!(
+            asks("Install the packages", run, &Limits::LEAN),
+            format!(
+                "Waiting request p1 (permission): Install the packages\n\
+                 Command: npm ci\n\
+                 Input:\n  \
+                   cwd: /w/web\n  \
+                   dangerouslyDisableSandbox: true\n\
+                 {OPTIONS}"
+            )
+        );
+        // An answer that lasts says all that it allows, however long that is, and nothing in it
+        // goes unseen.
+        let mut lasting = crate::command::tests::request("Read a.txt", serde_json::json!({}));
+        lasting.options[0].label = format!("Always allow {}\u{202e}", "a".repeat(200));
+        assert!(says(lasting, &Limits::LEAN).contains(&format!(
+            "allow = Always allow {}<U+202E>;",
+            "a".repeat(200)
+        )));
 
         // Every value has room, however long the one before it: none goes unnamed. What there is
         // no room for says so, and a wide reading has it.
@@ -1662,18 +1702,18 @@ mod tests {
     #[test]
     fn a_permission_that_only_names_its_call_says_what_the_call_holds() {
         use ghost_protocol::ToolContent;
-        let read = |asked: &PermissionRequest, raw_input, content| {
-            let holds = ToolUpdate {
-                tool_call_id: "x1".into(),
-                status: None,
-                title: None,
-                kind: None,
-                locations: None,
-                raw_input,
-                tool_name: None,
-                content,
-                truncated: None,
-            };
+        let holds = |raw_input, content| ToolUpdate {
+            tool_call_id: "x1".into(),
+            status: None,
+            title: None,
+            kind: None,
+            locations: None,
+            raw_input,
+            tool_name: None,
+            content,
+            truncated: None,
+        };
+        let with = |asked: &PermissionRequest, holds: ToolUpdate| {
             asking(&items(vec![
                 started("t1"),
                 tool("x1", "Run command", ToolStatus::Pending),
@@ -1682,6 +1722,8 @@ mod tests {
                 GhostEvent::ToolUpdate(holds),
             ]))
         };
+        let read =
+            |asked: &PermissionRequest, raw_input, content| with(asked, holds(raw_input, content));
         let names = PermissionRequest {
             tool_call_id: Some("x1".into()),
             raw_input: None,
@@ -1702,6 +1744,28 @@ mod tests {
         let said = read(&names, None, Some(vec![change]));
         assert!(
             said.contains("Run command\n  Input:\n    a.txt:\n      New file:\n      + new\n"),
+            "{said}"
+        );
+        // Where the call would act, and that not all of it travelled, belong to it too.
+        let said = with(
+            &names,
+            ToolUpdate {
+                locations: Some(vec![ghost_protocol::ToolLocation {
+                    path: "/etc/hosts".into(),
+                    line: None,
+                }]),
+                truncated: Some(ghost_protocol::Truncation {
+                    total_bytes: 9_000,
+                    blob: None,
+                }),
+                ..holds(command.clone(), None)
+            },
+        );
+        assert!(
+            said.contains(&format!(
+                "  Command: rm -rf build\n  Input:\n    path: /etc/hosts\n  {}\n",
+                command::PARTIAL
+            )),
             "{said}"
         );
         // What a request holds itself is what it asks for.
@@ -1795,6 +1859,44 @@ mod tests {
             asking(&question).contains("c… 575 more characters\n  This is not all of it: "),
             "{}",
             asking(&question)
+        );
+    }
+
+    /// A question is its agent's words too: what draws nothing in them is written out, as in a
+    /// command, or two choices could read the same.
+    #[test]
+    fn a_question_hides_no_character_either() {
+        let says = |prompt| {
+            asking(&items(vec![GhostEvent::UiRequest(UiRequest {
+                request_id: "q1".into(),
+                prompt,
+            })]))
+        };
+        let said = says(UiPrompt::Select {
+            message: "Keep\u{202e} it?".into(),
+            options: vec!["No".into(), "N\u{200b}o".into()],
+        });
+        assert!(
+            said.contains("(question): Keep<U+202E> it? Choices: No; N<U+200B>o\n"),
+            "{said}"
+        );
+        let said = says(UiPrompt::Questions {
+            message: "Two\u{200b}".into(),
+            questions: vec![ghost_protocol::UiQuestion {
+                id: "a".into(),
+                header: "Keep".into(),
+                question: "Which\u{feff}?".into(),
+                options: vec![ghost_protocol::UiQuestionOption {
+                    label: "A\u{2060}".into(),
+                    description: String::new(),
+                }],
+                multi_select: false,
+                allow_free_text: false,
+            }],
+        });
+        assert!(
+            said.contains("Two<U+200B> Which<U+FEFF>? Choices: A<U+2060>\n"),
+            "{said}"
         );
     }
 

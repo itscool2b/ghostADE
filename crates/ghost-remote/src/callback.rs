@@ -906,5 +906,18 @@ mod tests {
         assert!(lines[0].ends_with("\"Create issue\""), "{lines:?}");
         assert_eq!(lines[1], command::PARTIAL);
         assert!(lines[2].ends_with("\"Read a.txt\""), "{lines:?}");
+        // Beside a command too: where it runs, and without which guard.
+        let unguarded = serde_json::json!({
+            "command": "npm ci",
+            "description": "Install the packages",
+            "dangerouslyDisableSandbox": true,
+        });
+        let lines = told(vec![command::tests::request(
+            "Install the packages",
+            unguarded,
+        )]);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[1].ends_with("\"npm ci\""), "{lines:?}");
+        assert_eq!(lines[2], command::PARTIAL);
     }
 }

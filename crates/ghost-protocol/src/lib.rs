@@ -56,6 +56,10 @@ pub const MAX_FRAME_BYTES: usize = 8 * 1024;
 /// room for a frame's own fields. Text deltas have no cap: the frame batcher splits them.
 pub const EVENT_BUDGET: usize = MAX_FRAME_BYTES - 1024;
 
+/// How the id of a request of Ghost's own terminal begins (docs/agent-terminal.md). No agent gives
+/// one: what such a request says of its terminal, and what `text` in it means, are Ghost's words.
+pub const TERMINAL_REQUEST: &str = "ghost-terminal-";
+
 /// One normalized event in a chat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]

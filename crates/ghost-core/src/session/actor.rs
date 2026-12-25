@@ -8270,7 +8270,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         reply: oneshot::Sender<Result<bool, SessionError>>,
     ) {
         let request = PermissionRequest {
-            request_id: format!("ghost-terminal-{}", new_id()),
+            request_id: format!("{}{}", ghost_protocol::TERMINAL_REQUEST, new_id()),
             tool_call_id: None,
             title,
             kind: Some(ghost_protocol::ToolKind::Execute),

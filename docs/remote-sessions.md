@@ -190,16 +190,18 @@ A bot pays for a link in tokens three ways, and the tools are shaped by all thre
    were not shown. The command stands there as it is, its lines set in from Ghost's own, no value
    in it hidden, and a character that draws nothing written as its number (`<U+202E>`). Where it
    is longer than an answer may be, it says how much is left out ("… 1,204 more characters").
-   Without a command (a file's text, another tool's input) all that the request holds stands there
-   in the same way, each value beside its agent's name for it and the long ones sharing the room,
-   unless the title says all of it ("Read a.txt"). An agent may ask by naming a call the chat
+   All else that the request holds (where a command runs and without which guard, a file's text,
+   another tool's input, a place the agent names) stands there in the same way, each value beside
+   its agent's name for it and the long ones sharing the room, unless the title says it ("Read
+   a.txt"): no command hides what stands beside it. An agent may ask by naming a call the chat
    already shows, and no more: the request then carries what that call holds (`acp/map.rs`; for
    one stored before 25 December 2026 the digest looks it up).
    Below a request that is not all there, be it cut here or before (a request over 7 KiB, a long
    title or answer, `truncated` in its event), stands "This is not all of it: the rest is on the
    computer." It can be answered all the same: the person answers from the phone on purpose, and
-   only has to know. The call-back, a notification and the Inbox (`partial`) say so too, and of a
-   request without a command that holds more than its title says they say only that.
+   only has to know. The call-back and the Inbox (`partial`) say so too, and no more than that, of
+   what a request holds beside its title and its command. A notification names as much of it as it
+   has room for, each value whole and on a line of its own, and says so of the rest.
 
 What was missing is there too: `projects` prints the project ids `memory` takes (the first
 `list_projects` did not, so project memory could not be reached), `chats` filters and pages,
@@ -504,9 +506,10 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
   - `asking`: a chat starts waiting on the person, two seconds after, if it still does, with its
     request when the phone can answer it and what it asks as the line: a question, or a
     permission's title and, on the lines under it, the command it would run unless the title holds
-    that word for word. The line is at most 400 characters, and what is cut from it says how much
-    it was ("… 1,204 more characters") and that the rest is on the computer. So does a permission
-    without a command that holds more than its title says.
+    that word for word, and what else it holds, each value on a line of its own. The line is at
+    most 400 characters, and what is cut from it says how much it was ("… 1,204 more characters")
+    and that the rest is on the computer. So does a permission that holds more than there is room
+    for.
   - `resolved`: it works again and that phone did not answer it. It replaces the notification that
     asked, quietly and under the same collapse id, with the line "Answered on the computer."
     ("Answered on another device." when another phone answered). The phone that answered takes
@@ -977,8 +980,8 @@ Additional handlers live in `crates/ghost-remote/src/host/app.rs`.
   `{ id, kind: "question", title, prompt }`, and `null` when the chat waits on something its
   newest history does not show yet (`command` is what a permission would run, left out when its
   title holds that word for word; `partial`, `true` or left out, says that this is not all of it:
-  the request was cut to travel, or has no command and holds more than its title says, which the
-  chat shows); `working`, `{ chat_id, line, since }`, its
+  the request was cut to travel, or holds more than its title and its command say, which the chat
+  shows); `working`, `{ chat_id, line, since }`, its
   latest step and when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line,
   files, added, removed, pull_request }`, each turn that ended in the last day, newest first, with
   the bot's one-line brief. `files` is how many files the turn's edits changed, as the window's

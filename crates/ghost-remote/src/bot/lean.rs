@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
+    command::seen,
     render::{self, Limits, Waiting},
     wire::Overview,
 };
@@ -919,11 +920,7 @@ async fn answer(
 /// A question's answer from a bot's words: the choice they name, or the words themselves where
 /// the question takes any.
 fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
-    let named = |options: &[&str]| {
-        options
-            .iter()
-            .position(|option| option.trim().eq_ignore_ascii_case(text))
-    };
+    let named = |options: &[&str]| options.iter().position(|option| is_named(option, text));
     match prompt {
         UiPrompt::Input { .. } => Ok(UiAnswer::Input {
             text: text.to_owned(),
@@ -942,7 +939,7 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
                 .ok_or_else(|| {
                     Answer::failed(format!(
                         "Answer with one of the choices, word for word: {}",
-                        options.join("; ")
+                        seen(&options.join("; "))
                     ))
                 })
         }
@@ -977,11 +974,18 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
     }
 }
 
+/// Whether a bot's words name a choice, as it is or as the bot read it: a character that nobody
+/// sees is written out there ([`seen`]).
+fn is_named(choice: &str, text: &str) -> bool {
+    let choice = choice.trim();
+    choice.eq_ignore_ascii_case(text) || seen(choice).eq_ignore_ascii_case(text)
+}
+
 fn one_answer(question: &UiQuestion, line: &str) -> Result<UiQuestionAnswer, Answer> {
     let chosen = question
         .options
         .iter()
-        .position(|option| option.label.trim().eq_ignore_ascii_case(line));
+        .position(|option| is_named(&option.label, line));
     match chosen {
         Some(index) => Ok(UiQuestionAnswer {
             question_id: question.id.clone(),
@@ -995,11 +999,11 @@ fn one_answer(question: &UiQuestion, line: &str) -> Result<UiQuestionAnswer, Ans
         }),
         None => Err(Answer::failed(format!(
             "\"{}\" takes one of its choices, word for word: {}",
-            question.question,
+            seen(&question.question),
             question
                 .options
                 .iter()
-                .map(|option| option.label.as_str())
+                .map(|option| seen(&option.label))
                 .collect::<Vec<_>>()
                 .join("; ")
         ))),
@@ -1468,6 +1472,21 @@ mod tests {
             "{}",
             refused.text
         );
+        // A choice is named as the bot reads it, with what nobody sees written out: of two that
+        // look the same, the one it names.
+        let alike = UiPrompt::Select {
+            message: "Delete it?".into(),
+            options: vec!["No".into(), "N\u{200b}o".into()],
+        };
+        for (text, index) in [("no", 0), ("N<U+200B>o", 1), ("N\u{200b}o", 1)] {
+            assert_eq!(
+                in_words(&alike, text).unwrap(),
+                UiAnswer::Select { index },
+                "{text}"
+            );
+        }
+        let refused = in_words(&alike, "Yes").unwrap_err();
+        assert!(refused.text.contains("No; N<U+200B>o"), "{}", refused.text);
 
         let questions = UiPrompt::Questions {
             message: "Two things".into(),

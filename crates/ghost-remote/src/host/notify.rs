@@ -470,10 +470,10 @@ fn asked(waiting: &Waiting) -> String {
 
 /// What a chat waits on, as a notification says it and answers it: its words, and the request
 /// when the phone can answer it (a permission, or a question of a kind it knows). The command a
-/// permission would run stands on the lines after its title, unless the title holds it: the
-/// notification has the button that allows it. What is not all of it says so, and how much was
-/// cut. A permission is allowed only once from a notification: `allow` is never an option that
-/// allows always.
+/// permission would run stands on the lines after its title, unless the title holds it, and then
+/// as much of what else it holds as there is room for: the notification has the button that allows
+/// it. What is not all of it says so, and how much was cut. A permission is allowed only once from
+/// a notification: `allow` is never an option that allows always.
 pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
     let words = one_line(&asked(waiting), usize::MAX);
     match waiting {
@@ -488,7 +488,13 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
             let (title, command) = command::beside(words, Command::of(request));
             let title = title.as_deref().unwrap_or(command::RUN_THIS);
             (
-                command::told(title, command, command::partial(request), LINE),
+                command::told(
+                    title,
+                    command,
+                    &command::rows(request),
+                    request.truncated.is_some(),
+                    LINE,
+                ),
                 Some(push::Request {
                     id: request.request_id.clone(),
                     kind: "permission",
@@ -509,7 +515,7 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                 UiPrompt::Link { .. } | UiPrompt::Notify { .. } => None,
             };
             (
-                command::told(&words, None, false, LINE),
+                command::told(&command::seen(&words), None, &[], false, LINE),
                 kind.map(|kind| push::Request {
                     id: request.request_id.clone(),
                     kind,
@@ -1334,6 +1340,13 @@ mod tests {
                 .0
                 .ends_with(&format!("é… 672 more characters\n{}", command::PARTIAL))
         );
+        let asked = Waiting::Question(ghost_protocol::UiRequest {
+            request_id: "q1".into(),
+            prompt: ghost_protocol::UiPrompt::Confirm {
+                message: "Keep\u{202e} it?".into(),
+            },
+        });
+        assert_eq!(request_of(&asked).0, "Keep<U+202E> it?");
         // One that was cut before it came here is not all there either; it can be allowed.
         let mut edit = command::tests::request("Write a.txt", serde_json::json!({}));
         edit.truncated = Some(ghost_protocol::Truncation {
@@ -1346,17 +1359,37 @@ mod tests {
             request.and_then(|request| request.allow).as_deref(),
             Some("allow")
         );
-        // Without a command there is more to it than its title, unless that says it all.
-        let line = |title: &str| {
-            let input = serde_json::json!({ "file_path": "a.txt" });
+        // What a request holds beside its title and its command stands under them, unless they say
+        // it; where there is no room for it, that is said.
+        let line = |title: &str, input: serde_json::Value| {
             let asked = Waiting::Permission(command::tests::request(title, input));
             request_of(&asked).0
         };
+        let file = serde_json::json!({ "file_path": "a.txt" });
         assert_eq!(
-            line("Edit a file"),
-            format!("Edit a file\n{}", command::PARTIAL)
+            line("Edit a file", file.clone()),
+            "Edit a file\nfile_path: a.txt"
         );
-        assert_eq!(line("Read a.txt"), "Read a.txt");
+        assert_eq!(line("Read a.txt", file), "Read a.txt");
+        let unguarded = serde_json::json!({
+            "command": "npm ci",
+            "description": "Install the packages",
+            "dangerouslyDisableSandbox": true,
+        });
+        assert_eq!(
+            line("Install the packages", unguarded),
+            "Install the packages\nnpm ci\ndangerouslyDisableSandbox: true"
+        );
+        let write = serde_json::json!({ "file_path": "a.txt", "content": "one\ntwo\n" });
+        assert_eq!(
+            line("Write a file", write),
+            format!("Write a file\nfile_path: a.txt\n{}", command::PARTIAL)
+        );
+        let long = serde_json::json!({ "command": "npm ci", "env": "a".repeat(500) });
+        assert_eq!(
+            line("Install", long),
+            format!("Install\nnpm ci\n{}", command::PARTIAL)
+        );
     }
 
     #[test]

@@ -4930,17 +4930,21 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             blob: Some("b1".into()),
         });
     }
-    // Without a command: one that holds more than its title says, and one that does not.
-    let reading = |seq, id: &str, input| {
+    // One that holds more than its title says, one that does not, and a command that says where
+    // it runs.
+    let holding = |seq, id: &str, title: &str, input| {
         let mut asked = permission(seq, now - minute, id);
         if let GhostEvent::PermissionRequested(request) = &mut asked.event {
-            request.title = "Read `a.txt`".into();
+            request.title = title.into();
             request.raw_input = Some(input);
         }
         asked
     };
-    let more = reading(3, "p5", json!({ "file_path": "a.txt", "limit": 5 }));
-    let whole = reading(4, "p6", json!({ "file_path": "a.txt" }));
+    let reads = "Read `a.txt`";
+    let more = holding(3, "p5", reads, json!({ "file_path": "a.txt", "limit": 5 }));
+    let whole = holding(4, "p6", reads, json!({ "file_path": "a.txt" }));
+    let run = json!({ "command": "npm ci", "cwd": "/etc" });
+    let placed = holding(5, "p7", "Install the packages", run);
     *rig.app.listed.lock().expect("listed") = vec![
         // Asking: a permission with its choices, then a question with its prompt.
         (
@@ -4999,7 +5003,7 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
         ),
         (
             listed("a4", SessionStatus::Running, true, now - minute),
-            Some(vec![started(1, now - minute), partial, more, whole]),
+            Some(vec![started(1, now - minute), partial, more, whole, placed]),
         ),
         // Gone between the overview and its history: left out.
         (listed("gone", SessionStatus::Running, true, now), None),
@@ -5109,6 +5113,14 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                 } },
                 { "chat_id": "a4", "request": {
                     "id": "p6", "kind": "permission", "title": "Read `a.txt`",
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p7", "kind": "permission", "title": "Install the packages",
+                    "command": "npm ci", "partial": true,
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
