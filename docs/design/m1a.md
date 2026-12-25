@@ -1645,10 +1645,13 @@ first turn after a spawn) it reports `scope: Session`, labelled "this session" i
 2. While the turn is being cancelled: reply `cancelled` at once, forward nothing (logged).
 3. Otherwise mint `request_id`, keep `{ rpc id, option ids, turn tag }`, and emit `DriverEvent::Permission { turn,
    request: PermissionRequest { request_id, tool_call_id: the minted id when the toolCallId names a block already
-   shown, else None, title, kind, raw_input, content, locations, options } }`. No tool block is synthesized from a
-   permission request (Hermes uses fresh `perm-check-N` ids that never become tool calls). Requests outside a turn,
-   and before `Ready`, are forwarded the same way, untagged (a background task, or Hermes confirming a guarded model
-   while `session/set_model` waits).
+   shown, else None, title, kind, raw_input, content, locations, options } }`. A title or kind the request leaves out is
+   the named block's, and a request that brings neither a raw input nor content (the protocol's own example names its
+   call and nothing else) carries what the agent has said of that call while it is open, its output aside
+   (`Mapper::fill_request`, added 25 December 2026). No tool block is synthesized from a permission request (Hermes
+   uses fresh `perm-check-N` ids that never become tool calls). Requests outside a turn, and before `Ready`, are
+   forwarded the same way, untagged (a background task, or Hermes confirming a guarded model while `session/set_model`
+   waits).
 4. `RespondPermission { Selected(id) }` -> `{"outcome":{"outcome":"selected","optionId":id}}`; `Cancelled` ->
    `{"outcome":{"outcome":"cancelled"}}`. An unknown request id (already withdrawn) is ignored.
 5. `$/cancel_request` naming a pending request's rpc id: reply `cancelled` anyway (the receiver must still answer),

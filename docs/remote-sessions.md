@@ -193,7 +193,8 @@ A bot pays for a link in tokens three ways, and the tools are shaped by all thre
    Without a command (a file's text, another tool's input) all that the request holds stands there
    in the same way, each value beside its agent's name for it and the long ones sharing the room,
    unless the title says all of it ("Read a.txt"). An agent may ask by naming a call the chat
-   already shows, and no more: what that call holds is then what is read.
+   already shows, and no more: the request then carries what that call holds (`acp/map.rs`; for
+   one stored before 25 December 2026 the digest looks it up).
    Below a request that is not all there, be it cut here or before (a request over 7 KiB, a long
    title or answer, `truncated` in its event), stands "This is not all of it: the rest is on the
    computer." It can be answered all the same: the person answers from the phone on purpose, and

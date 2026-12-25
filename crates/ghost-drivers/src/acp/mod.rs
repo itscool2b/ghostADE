@@ -2110,8 +2110,9 @@ impl Session {
         }
         let turn = self.mapper.turn().map(str::to_owned);
         let request_id = self.mapper.mint_permission();
-        let tool = parsed.tool;
+        let mut tool = parsed.tool;
         let shown = self.mapper.permission_tool(&tool.tool_call_id);
+        self.mapper.fill_request(&mut tool);
         let title = tool
             .title
             .filter(|title| !title.is_empty())

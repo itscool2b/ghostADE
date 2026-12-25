@@ -2487,6 +2487,60 @@ async fn permission_requests_are_forwarded_tagged_and_answered() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_request_that_only_names_its_call_says_what_the_call_does() {
+    let mut harness = ready_generic().await;
+    harness.prompt("T", "clean up");
+    harness.request("session/prompt").await;
+    // The protocol's own example of a request names the call and nothing else.
+    let bare = json!({
+        "sessionId": SESSION,
+        "toolCall": {"toolCallId": "call_001"},
+        "options": [
+            {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+            {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"},
+        ],
+    });
+    harness.update(
+        json!({"sessionUpdate": "tool_call", "toolCallId": "call_001", "title": "Run command",
+        "kind": "execute", "status": "pending", "rawInput": {"command": "rm -rf build"},
+        "content": [{"type": "content", "content": {"type": "text", "text": "Removes the build"}}],
+        "locations": [{"path": "/work"}]}),
+    );
+    harness.agent_request(json!(5), "session/request_permission", bare.clone());
+    let (_, request) = next_permission(&mut harness).await;
+    assert_eq!(request.title, "Run command");
+    assert_eq!(request.kind, Some(ToolKind::Execute));
+    assert_eq!(request.tool_call_id.as_deref(), Some("T.call_001"));
+    assert_eq!(request.raw_input, Some(json!({"command": "rm -rf build"})));
+    assert_eq!(
+        request.content,
+        [ToolContent::Text {
+            text: "Removes the build".into(),
+            truncated: None
+        }]
+    );
+    assert_eq!(request.locations[0].path, "/work");
+
+    // One with an input of its own asks for that and nothing else.
+    harness.agent_request(
+        json!(6),
+        "session/request_permission",
+        permission_params("call_001", "execute"),
+    );
+    let (_, own) = next_permission(&mut harness).await;
+    assert_eq!(own.raw_input, Some(json!({"command": "ls"})));
+    assert!(own.content.is_empty() && own.locations.is_empty());
+
+    // A call that has ended says nothing more: only its name is left.
+    harness.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "call_001", "status": "completed"}));
+    harness.agent_request(json!(7), "session/request_permission", bare);
+    let (_, late) = next_permission(&mut harness).await;
+    assert_eq!(late.title, "Run command");
+    assert_eq!(late.raw_input, None);
+    assert!(late.content.is_empty() && late.locations.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn unknown_option_kind() {
     let mut harness = ready_generic().await;
     let mut params = permission_params("perm-check-1", "execute");
