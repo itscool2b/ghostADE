@@ -1113,16 +1113,12 @@ fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
     update
 }
 
-/// Whether a request's raw input holds all of `text` in one of its own strings, where whoever
-/// answers can read it.
-fn input_holds(raw: Option<&serde_json::Value>, text: &str) -> bool {
-    match raw {
-        Some(serde_json::Value::String(held)) => held.contains(text),
-        Some(serde_json::Value::Object(fields)) => fields
-            .values()
-            .any(|value| value.as_str().is_some_and(|held| held.contains(text))),
-        _ => false,
-    }
+/// Whether the command in a request's raw input holds all of `text`: that is shown whole wherever
+/// somebody answers. No other input is sure to be (an id beside a command, new text whose diff
+/// comes along).
+fn command_holds(raw: Option<&serde_json::Value>, text: &str) -> bool {
+    raw.and_then(|raw| raw.get("command")?.as_str())
+        .is_some_and(|command| command.contains(text))
 }
 
 fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> PermissionRequest {
@@ -1132,9 +1128,12 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
         option.label = cap_marked(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
     }
     cap_paths(&mut request.locations);
-    // Nobody may allow a thing whose end is nowhere to be read.
-    let mut cut = request.title != untouched.title
-        && !input_holds(request.raw_input.as_ref(), untouched.title.trim());
+    // Nobody may allow a thing whose end is nowhere to be read, nor by an answer they see only
+    // the beginning of ("Yes, and don't ask again for commands that start with ...").
+    let mut cut = request.options != untouched.options
+        || request.locations != untouched.locations
+        || (request.title != untouched.title
+            && !command_holds(request.raw_input.as_ref(), untouched.title.trim()));
     let content = std::mem::take(&mut request.content);
     let content_len = json_len(&content);
     if !cut && permission_len(&request) - 2 + content_len <= EVENT_BUDGET {
@@ -1689,19 +1688,20 @@ mod tests {
     /// Somebody allows what they read, so what is cut says so, and where its end is nowhere else
     /// to be read the whole request is kept.
     #[test]
-    fn a_request_whose_title_was_cut_says_so_and_keeps_its_end() {
-        let ask = |title: &str, raw_input, options: Vec<PermissionOption>| {
-            let asked = GhostEvent::PermissionRequested(PermissionRequest {
-                request_id: "t.p1".into(),
-                tool_call_id: None,
-                title: title.into(),
-                kind: Some(ToolKind::Execute),
-                raw_input,
-                content: Vec::new(),
-                locations: Vec::new(),
-                options,
-                truncated: None,
-            });
+    fn a_request_that_was_cut_says_so_and_keeps_what_nobody_would_see() {
+        let request = |title: &str| PermissionRequest {
+            request_id: "t.p1".into(),
+            tool_call_id: None,
+            title: title.into(),
+            kind: Some(ToolKind::Execute),
+            raw_input: None,
+            content: Vec::new(),
+            locations: Vec::new(),
+            options: Vec::new(),
+            truncated: None,
+        };
+        let fit = |asked: PermissionRequest| {
+            let asked = GhostEvent::PermissionRequested(asked);
             let (events, ops) = Normalizer::default().apply(asked.clone(), Some("t"), 1);
             assert!(json_len(&events[0]) <= EVENT_BUDGET);
             let GhostEvent::PermissionRequested(fitted) = &events[0] else {
@@ -1724,57 +1724,99 @@ mod tests {
 
         // As long as it may be: whole, and nothing more is kept.
         let whole = "é".repeat(TITLE_CHARS);
-        let fitted = ask(&whole, None, vec![]);
+        let fitted = fit(request(&whole));
         assert_eq!((fitted.title, fitted.truncated), (whole, None));
 
         // One character longer, each of two bytes: the mark is one of the 256.
         let command = format!("{}; rm -rf ~", "é".repeat(TITLE_CHARS - 9));
         assert_eq!(command.chars().count(), TITLE_CHARS + 1);
         let shown = format!("{}; rm -rf{MARK}", "é".repeat(TITLE_CHARS - 9));
-        let fitted = ask(&command, None, vec![]);
+        let fitted = fit(request(&command));
         assert_eq!(fitted.title, shown);
         assert!(fitted.truncated.is_some(), "its end is in the blob alone");
 
-        // An input that holds all of it shows the end by itself.
+        // A command that holds all of it shows the end by itself.
         for held in [
             serde_json::json!({ "cwd": "/work", "command": command }),
             serde_json::json!({ "command": format!("cd /work && {command}\n") }),
-            serde_json::json!(command),
         ] {
-            let fitted = ask(&format!(" {command}\n"), Some(held), vec![]);
+            let fitted = fit(PermissionRequest {
+                raw_input: Some(held),
+                ..request(&format!(" {command}\n"))
+            });
             assert_eq!(fitted.truncated, None);
             assert!(fitted.title.ends_with(MARK));
         }
-        for not_held in [
-            serde_json::json!({ "command": &shown }),
-            serde_json::json!({ "arguments": { "command": command } }),
-            serde_json::json!([command]),
+        // Whatever else holds it may be left out where the request is shown: an id beside a
+        // command, the new text of an edit whose diff is there.
+        let diff = ToolContent::Diff {
+            path: "a.sh".into(),
+            old_text: None,
+            new_text: command.clone(),
+            truncated: None,
+        };
+        for (not_held, content) in [
+            (serde_json::json!({ "command": shown }), vec![]),
+            (
+                serde_json::json!({ "command": "ls", "item_id": command }),
+                vec![],
+            ),
+            (
+                serde_json::json!({ "file_path": "a.sh", "new_string": command }),
+                vec![diff],
+            ),
+            (
+                serde_json::json!({ "arguments": { "command": command } }),
+                vec![],
+            ),
+            (serde_json::json!({ "command": [command] }), vec![]),
+            (serde_json::json!(command), vec![]),
         ] {
-            assert!(ask(&command, Some(not_held), vec![]).truncated.is_some());
+            let fitted = fit(PermissionRequest {
+                raw_input: Some(not_held.clone()),
+                content,
+                ..request(&command)
+            });
+            assert!(fitted.truncated.is_some(), "{not_held}");
         }
 
-        // An answer's name, too: at its cap, and one over it.
-        let fitted = ask(
-            "Pick",
-            None,
-            vec![
-                answer("a".into(), "ü".repeat(OPTION_NAME_CHARS)),
-                answer("b".into(), "ü".repeat(OPTION_NAME_CHARS + 1)),
-            ],
-        );
-        assert_eq!(fitted.options[0].label, "ü".repeat(OPTION_NAME_CHARS));
-        assert_eq!(
-            fitted.options[1].label,
-            format!("{}{MARK}", "ü".repeat(OPTION_NAME_CHARS - 1))
-        );
+        // An answer's name is whole at its cap, and one over it has lost its end, however little
+        // else the request says. So has a path.
+        let label = "ü".repeat(OPTION_NAME_CHARS);
+        for (longer, kept) in [("", false), ("ü", true)] {
+            let fitted = fit(PermissionRequest {
+                options: vec![
+                    answer("a".into(), "Allow once".into()),
+                    answer("b".into(), format!("{label}{longer}")),
+                ],
+                ..request("Pick")
+            });
+            let names: Vec<&str> = fitted.options.iter().map(|o| o.label.as_str()).collect();
+            let cut = format!("{}{MARK}", "ü".repeat(OPTION_NAME_CHARS - 1));
+            assert_eq!(names, ["Allow once", if kept { &cut } else { &label }]);
+            assert_eq!(fitted.truncated.is_some(), kept);
+
+            let path = "a".repeat(LOCATION_PATH_BYTES);
+            let fitted = fit(PermissionRequest {
+                locations: vec![ToolLocation {
+                    path: format!("{path}{longer}"),
+                    line: None,
+                }],
+                ..request("Edit a file")
+            });
+            assert_eq!(fitted.locations[0].path, path);
+            assert_eq!(fitted.truncated.is_some(), kept);
+        }
 
         // And a title that many answers leave less room than its cap.
         let crowded = (1..90)
             .map(|answers| {
-                let answers = (0..answers)
-                    .map(|at| answer(format!("{at}{}", "i".repeat(60)), "label ".repeat(20)))
-                    .collect();
-                ask(&"a \"b\" ".repeat(60), None, answers)
+                fit(PermissionRequest {
+                    options: (0..answers)
+                        .map(|at| answer(format!("{at}{}", "i".repeat(60)), "label ".repeat(20)))
+                        .collect(),
+                    ..request(&"a \"b\" ".repeat(60))
+                })
             })
             .find(|fitted| fitted.title.chars().count() < TITLE_CHARS)
             .expect("answers enough to crowd the title");
