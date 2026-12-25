@@ -20,6 +20,13 @@ by the material's own appearance and on Windows by the color under the page. Tur
 waits for the window, for 150 ms at most (`look_coming`). The rest of the look is in
 [design/visual-language.md](design/visual-language.md).
 
+In Windows' high contrast the window paints nothing of its own, whatever the look: the title bar is the
+system's and what is behind the page is the scheme's ground (`contrast` in `window.rs`). Windows gives
+the title bar the scheme's ground whatever a program asks for, but takes its text color, so a theme's
+grey name could not be read there. The page takes the scheme by itself (`forced-colors`). A scheme that
+comes, goes or changes while Ghost runs is heard by a hook of its own on the window: tao tells a program
+only of light and dark.
+
 On a Mac the window's own three buttons stand in the middle of the page's top band, on macOS 26 by
 another number than before it (`lights_lower` in `window.rs`), and take every press over them, so the
 page keeps that corner clear. The system is asked to leave typed text alone (`leave_typing_alone` in

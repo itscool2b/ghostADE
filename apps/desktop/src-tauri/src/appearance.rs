@@ -261,6 +261,27 @@ pub fn repaint(app: &AppHandle, window: &tauri::WebviewWindow, theme: Theme) {
     }
 }
 
+/// High contrast came, went or took another ground: the window paints what is its own once more
+/// ([`repaint`]). Windows says so in the middle of the window's own messages, so this waits for the
+/// event loop's next turn.
+#[cfg(windows)]
+pub fn contrast_changed(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let window = app.clone();
+        let asked = app.run_on_main_thread(move || {
+            if let Some(main) = window.get_webview_window(crate::window::MAIN_WINDOW)
+                && let Ok(theme) = main.theme()
+            {
+                repaint(&window, &main, theme);
+            }
+        });
+        if let Err(error) = asked {
+            tracing::warn!(%error, "the window could not follow high contrast");
+        }
+    });
+}
+
 /// Whether the window has no material behind it.
 fn opaque(app: &AppHandle) -> bool {
     app.try_state::<AppState>()
