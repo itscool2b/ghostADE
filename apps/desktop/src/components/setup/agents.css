@@ -104,8 +104,11 @@
   background-color: var(--g-glass-control);
 }
 
-/* The focused row takes the list's focus: a lifted fill and a 2px rail (3.7). */
+/* The focused row takes the list's focus: a lifted fill and a 2px rail (3.7). High contrast draws
+   neither: there the clear outline is seen. */
 .agent-row-main:has(.agent-row-toggle:focus-visible) {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
   box-shadow: inset 2px 0 0 var(--g-focus);
 }
@@ -717,7 +720,8 @@
 
 /* It takes the list's focus, as a row above it does: a ring around it would be cut by the card. */
 .agent-list-more button:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
   box-shadow: inset 2px 0 0 var(--g-focus);
 }

@@ -47,7 +47,9 @@
 
 .terminal-panel-resizer:is(:hover, :focus-visible) {
   background-color: var(--g-line-strong);
-  outline: none;
+  /* What high contrast draws in place of the line. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .terminal-panel-header {

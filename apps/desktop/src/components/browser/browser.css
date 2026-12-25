@@ -28,7 +28,9 @@
 
 .browser-resizer:is(:hover, :focus-visible, [data-dragging]) {
   background-color: var(--g-line-strong);
-  outline: none;
+  /* What high contrast draws in place of the line. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .browser-resizer:is(:focus-visible, [data-dragging]) {

@@ -1012,9 +1012,13 @@
   cursor: default;
 }
 
-/* The highlight is the focus indicator inside a menu, as in every native menu. */
+/*
+ * The highlight is the focus indicator inside a menu, as in every native menu. High contrast draws
+ * no fill: there the clear outline is seen.
+ */
 .g-menu-item:where(:hover, :focus-visible, [data-highlighted]) {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control);
 }
 
