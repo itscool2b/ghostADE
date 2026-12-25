@@ -12,6 +12,8 @@
  *    popover, one dialog) that overlap, unless one holds the other.
  * 4. Missing focus: an element reached with Tab that draws no visible ring (an outline or a ring
  *    shadow) and no highlight (a fill or border change), which lists use in place of a ring (3.7).
+ *    A clear outline is none: only high contrast draws it. The frame around an element may draw
+ *    the ring in its stead (the transcript's, which its rows would cover).
  * 5. Low contrast: visible text under 4.5:1 against the opaque surface behind it. Disabled
  *    controls are exempt, as WCAG exempts them. Chromium reads it twice: as most systems show the
  *    app, and with the system's transparency switched off, where the panes are a step lighter.
@@ -997,16 +999,24 @@ function focusedStyle() {
     target.getAttribute("aria-label") ?? target.textContent?.trim().replace(/\s+/g, " ") ?? null;
   const key = target.dataset.layoutKey ?? `${Math.random()}`;
   target.dataset.layoutKey = key;
-  // A field inside a larger control (the composer's message box) may light its frame instead.
+  // A clear one is for high contrast alone: here nobody sees it.
+  const outlined = (drawn) =>
+    drawn.outlineStyle !== "none" &&
+    drawn.outlineColor !== "rgba(0, 0, 0, 0)" &&
+    Number.parseFloat(drawn.outlineWidth) >= 1;
+  // A field inside a larger control (the composer's message box) may light its frame instead, and a
+  // frame may draw the ring itself, over what it holds.
   const frames = [target.parentElement, target.parentElement?.parentElement].filter(Boolean);
   const framed = frames.some((frame) => {
     const base = window.__focusBase.get(frame);
     if (!base) return false;
     const now = getComputedStyle(frame);
+    const over = getComputedStyle(frame, "::after");
     return (
       now.boxShadow !== base.shadow ||
       now.borderColor !== base.border ||
-      now.backgroundColor !== base.background
+      now.backgroundColor !== base.background ||
+      (!base.over && over.content !== "none" && outlined(over))
     );
   });
   return {
@@ -1015,7 +1025,7 @@ function focusedStyle() {
     framed,
     focus: {
       path: `${target.tagName.toLowerCase()}${name ? `.${name.split(/\s+/).slice(0, 2).join(".")}` : ""}${label ? `[aria-label="${label.slice(0, 40)}"]` : ""}`,
-      outline: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) >= 1,
+      outline: outlined(style),
       shadow: style.boxShadow,
       background: style.backgroundColor,
       border: style.borderColor,
@@ -1044,6 +1054,7 @@ async function walkFocus(page) {
           shadow: style.boxShadow,
           background: style.backgroundColor,
           border: style.borderColor,
+          over: getComputedStyle(node, "::after").content !== "none",
         });
       }
   });

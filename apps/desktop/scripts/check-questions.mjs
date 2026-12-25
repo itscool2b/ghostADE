@@ -106,8 +106,14 @@ async function requestsWhole(page, url, out, engine, theme) {
   assert.equal(await less.getAttribute("aria-expanded"), "true");
   assert.equal(await hidden(), 0);
   await answers("script, whole");
-  // What the keyboard goes to is brought over the answers, not under them.
+  // What the keyboard goes to is brought over the answers, not under them. It lies behind them here:
+  // for the browser that is in view already, and only what is far from it is brought there unasked.
   await allow.focus();
+  await less.evaluate((button) => {
+    const dock = button.closest(".chat-permission-dock");
+    dock.scrollTop +=
+      button.getBoundingClientRect().bottom - dock.getBoundingClientRect().bottom + 4;
+  });
   await less.focus();
   await page.waitForFunction(
     () =>
