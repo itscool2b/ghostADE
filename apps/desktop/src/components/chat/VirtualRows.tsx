@@ -27,6 +27,7 @@ import {
   readingAnchorOffset,
 } from "../../lib/chat/readingAnchor";
 import { laidOut } from "../../lib/laidOut";
+import { OwnScroll } from "../../lib/ownScroll";
 import type { LogMoves, StickToBottom } from "../../lib/stick";
 import { useMessageMedia } from "./ChatImages";
 
@@ -48,9 +49,6 @@ export interface TranscriptRow {
 
 /** The space between rows; a row's own padding adds to it where the rhythm needs more. */
 const ROW_GAP = 8;
-
-/** So long after the last turn of the wheel the list has come to rest. */
-const WHEEL_RESTS_MS = 250;
 
 /** The rows drawn beyond each end of what shows. */
 const OVERSCAN = 3;
@@ -118,8 +116,8 @@ export function VirtualRows({
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set by a reader's scroll gesture until its scroll event arrives (see scrollToFn).
   const readerScrolling = useRef(false);
-  /** When the wheel last turned. A trackpad goes on turning it after the fingers are gone. */
-  const wheeled = useRef(Number.NEGATIVE_INFINITY);
+  /** What the browser scrolls for the reader, and the jumps that wait for its end. */
+  const [own] = useState(() => new OwnScroll(scroller));
   const [leadingHeight, setLeadingHeight] = useState(0);
   const leadingRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -239,7 +237,7 @@ export function VirtualRows({
         return;
       elementScroll(offset, options, instance);
       stick.current?.acknowledgeAdjustment();
-      if (element && performance.now() - wheeled.current > WHEEL_RESTS_MS) askAgain(element);
+      if (element && !own.lately) askAgain(element);
     },
     getItemKey: keyAt,
     estimateSize: (index) => rows[index]?.estimate ?? 320,
@@ -410,21 +408,27 @@ export function VirtualRows({
   useLayoutEffect(() => {
     moves.current = {
       goTo: (place) => {
-        readerScrolling.current = false;
         // Let go of the end first, and with it rendered: the next row to grow would go back there.
-        flushSync(() => {
-          setComing(null);
-          if (place === "end") stick.current?.pin();
-          else stick.current?.release();
+        if (place !== "end") flushSync(() => stick.current?.release());
+        own.jump(() => {
+          readerScrolling.current = false;
+          flushSync(() => {
+            setComing(null);
+            if (place === "end") stick.current?.pin();
+            // A page down that was on its way may have come to the end meanwhile.
+            else stick.current?.release();
+          });
+          if (place !== "end") virtual.scrollToOffset(place === "start" ? 0 : place);
+          // A place is among the rows there are. Told at once, the list would take what a row
+          // there has just grown by, a prompt unfolded for its match, for room above the reader.
+          if (typeof place === "string") sayMoved();
         });
-        if (place !== "end") virtual.scrollToOffset(place === "start" ? 0 : place);
-        // A place is among the rows there are. Told at once, the list would take what a row there
-        // has just grown by, a prompt unfolded for its match, for room above the reader.
-        if (typeof place === "string") sayMoved();
       },
       // The browser scrolls smoothly for a key, and stops where a row it passes moves the list: one
       // drawn for the first time has another height than was thought. So they have theirs before.
       ready: (towards) => {
+        // From the place that was asked for just before, should that still wait.
+        if (own.hurry() && towards < 0) stick.current?.release();
         const height = virtual.scrollRect?.height ?? 0;
         if (height === 0) return;
         for (let turn = 0; turn < 3; turn += 1) {
@@ -446,22 +450,26 @@ export function VirtualRows({
         }
         if (comingTimer.current !== null) clearTimeout(comingTimer.current);
         comingTimer.current = setTimeout(() => setComing(null), 1000);
+        own.stir();
       },
     };
     return () => {
       moves.current = null;
     };
-  }, [moves, stick, virtual, sayMoved, settleRows]);
+  }, [moves, stick, virtual, sayMoved, settleRows, own]);
   useEffect(
     () => () => {
+      own.drop();
       if (comingTimer.current !== null) clearTimeout(comingTimer.current);
     },
-    [],
+    [own],
   );
   const revealNonce = revealRow?.nonce;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request; the row index is read as it is then.
   useLayoutEffect(() => {
     if (revealNonce === undefined || revealed < 0) return;
+    // An End from just before gives way to it, and the row and its words are there in one frame.
+    own.settle();
     const element = scroller.current;
     const key = rows[revealed]?.key;
     const row = element
@@ -524,18 +532,27 @@ export function VirtualRows({
     const inLog = (target: EventTarget | null) =>
       target instanceof Node && scroller.current?.contains(target) === true;
     let gestureTimer: ReturnType<typeof setTimeout> | null = null;
-    const settle = (event?: Event) => {
-      if (event && event.target !== scroller.current) return;
+    const settle = () => {
       readerScrolling.current = false;
       if (gestureTimer !== null) clearTimeout(gestureTimer);
       gestureTimer = null;
     };
+    const scrolled = (event: Event) => {
+      if (event.target !== scroller.current) return;
+      own.moved();
+      settle();
+    };
+    const ended = (event: Event) => {
+      if (event.target === scroller.current) own.ended();
+    };
     const gesture = (event: Event) => {
       if (!inLog(event.target)) return;
-      if (event.type === "wheel") wheeled.current = performance.now();
       cancel();
       // A press scrolls only on the scrollbar, which belongs to the container itself.
       if (event.type === "pointerdown" && event.target !== scroller.current) return;
+      // A key is asked for its way first, and says so itself (`ready`).
+      if (event.type !== "keydown") own.hurry();
+      if (event.type === "wheel" || event.type === "touchmove") own.stir();
       readerScrolling.current = true;
       if (gestureTimer !== null) clearTimeout(gestureTimer);
       gestureTimer = setTimeout(settle, 250);
@@ -543,16 +560,18 @@ export function VirtualRows({
     const options = { capture: true, passive: true };
     for (const name of ["wheel", "touchmove", "keydown", "pointerdown"])
       document.addEventListener(name, gesture, options);
-    document.addEventListener("scroll", settle, options);
+    document.addEventListener("scroll", scrolled, options);
+    document.addEventListener("scrollend", ended, options);
     return () => {
       for (const name of ["wheel", "touchmove", "keydown", "pointerdown"])
         document.removeEventListener(name, gesture, options);
-      document.removeEventListener("scroll", settle, options);
+      document.removeEventListener("scroll", scrolled, options);
+      document.removeEventListener("scrollend", ended, options);
       settle();
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
       captureHistory.current = null;
     };
-  }, [captureHistory, scroller, virtual]);
+  }, [captureHistory, scroller, virtual, own]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: measured height changes must follow the bottom only while the reader is pinned.
   useLayoutEffect(() => {
     stick.current?.follow();
@@ -632,11 +651,13 @@ export function VirtualRows({
               title={summary}
               aria-label={`Return to prompt: ${summary}`}
               onClick={() => {
-                returningToPrompt.current = prompt.key;
                 scroller.current?.focus({ preventScroll: true });
                 stick.current?.release();
-                virtual.scrollToIndex(promptIndex, { align: "start" });
-                sayMoved();
+                own.jump(() => {
+                  returningToPrompt.current = prompt.key;
+                  virtual.scrollToIndex(promptIndex, { align: "start" });
+                  sayMoved();
+                });
               }}
             >
               <span aria-hidden="true">↑</span>

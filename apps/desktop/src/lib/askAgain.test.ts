@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askAgain } from "./askAgain";
+import { askAgain, letBe } from "./askAgain";
 
 /** A scroller that notes what it is asked for, and holds a place to what its content allows. */
 class Log extends EventTarget {
@@ -117,9 +117,25 @@ describe("askAgain", () => {
     log.take();
     expect(frame()).toEqual([]);
     expect(frames).toEqual([]);
+  });
 
+  it("asks no more from the moment its reader moves it", () => {
     again();
-    log.dispatchEvent(new Event("wheel"));
+    frame();
+    letBe(log as unknown as HTMLElement); // a key, before it has moved anything
+    expect(frame()).toEqual([]);
+    expect(frames).toEqual([]);
+    answer();
+    letBe(log as unknown as HTMLElement); // nothing is asked for
+
+    // The next place is asked for as any other, whatever was left of the last one.
+    again();
+    letBe(log as unknown as HTMLElement);
+    again();
+    expect(frame()).toEqual([1_599, 1_600]);
+    answer();
+    expect(frame()).toEqual([1_599, 1_600]);
+    answer();
     expect(frame()).toEqual([]);
   });
 

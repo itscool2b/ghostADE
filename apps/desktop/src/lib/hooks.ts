@@ -8,14 +8,16 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { askAgain } from "./askAgain";
+import { askAgain, letBe } from "./askAgain";
 import type { StreamSnapshot, StreamStore } from "./session";
 import {
   edgeKey,
+  isScrollKey,
   isScrollUpKey,
   isScrollUpWheel,
   keyScrollsLog,
   type LogMoves,
+  type LogView,
   pressTakesOver,
   StickToBottom,
   stepKey,
@@ -113,7 +115,7 @@ function answersInside(target: EventTarget | null, log: HTMLElement, edge: "star
 export function useStickToBottom<T extends HTMLElement>(
   content: unknown,
   shared?: RefObject<StickToBottom | null>,
-  onPinnedChange?: (pinned: boolean) => void,
+  onView?: (view: LogView) => void,
   moves?: RefObject<LogMoves | null>,
 ): RefCallback<T> {
   const local = useRef<StickToBottom | null>(null);
@@ -127,7 +129,7 @@ export function useStickToBottom<T extends HTMLElement>(
   return useCallback(
     (element: T | null) => {
       if (!element) return;
-      const controller = new StickToBottom(element, onPinnedChange, () => askAgain(element));
+      const controller = new StickToBottom(element, onView, () => askAgain(element));
       stick.current = controller;
       controller.follow();
 
@@ -139,15 +141,21 @@ export function useStickToBottom<T extends HTMLElement>(
       // the scroll before its event arrives.
       const onScroll = (): void => controller.onScroll();
       const onWheel = (event: WheelEvent): void => {
+        letBe(element);
         if (isScrollUpWheel(event)) controller.release();
       };
-      const onTouchMove = (): void => controller.release();
+      const onTouchMove = (): void => {
+        letBe(element);
+        controller.release();
+      };
       // On the document: a key pressed with nothing focused scrolls what was last clicked, which
       // only a document listener sees.
       const onPointerDown = (event: PointerEvent): void => {
         lastPressInLog = inLog(event.target);
         const press = { onContainer: event.target === element, button: event.button };
-        if (lastPressInLog && pressTakesOver(press)) controller.release();
+        if (!lastPressInLog || !pressTakesOver(press)) return;
+        letBe(element);
+        controller.release();
       };
       const scrolledBy = ({ target }: KeyboardEvent): boolean => {
         const onPage =
@@ -159,12 +167,13 @@ export function useStickToBottom<T extends HTMLElement>(
       };
       // After everything in the log has had the key: the browser would scroll it now.
       const onScrollKey = (event: KeyboardEvent): void => {
-        if (!moves?.current || event.defaultPrevented || element.clientHeight === 0) return;
+        if (!isScrollKey(event) || event.defaultPrevented || element.clientHeight === 0) return;
         if (!scrolledBy(event)) return;
         const edge = edgeKey(event);
         const towards = edge === null ? stepKey(event) : null;
-        if (towards !== null) moves.current.ready(towards);
-        if (edge === null || answersInside(event.target, element, edge)) return;
+        if (towards !== null) moves?.current?.ready(towards);
+        letBe(element);
+        if (!moves?.current || edge === null || answersInside(event.target, element, edge)) return;
         event.preventDefault();
         moves.current.goTo(edge);
       };
@@ -201,7 +210,7 @@ export function useStickToBottom<T extends HTMLElement>(
         if (stick.current === controller) stick.current = null;
       };
     },
-    [stick, onPinnedChange, moves],
+    [stick, onView, moves],
   );
 }
 

@@ -26,7 +26,7 @@ import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
 import { workingContext, workingSince } from "../../lib/chat/working";
 import { formatDuration } from "../../lib/format";
 import { useStickToBottom } from "../../lib/hooks";
-import type { LogMoves, StickToBottom } from "../../lib/stick";
+import type { LogMoves, LogView, StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
 import { Hold, useHeld } from "../whole";
 import { type DisclosureChoices, DisclosureMemory } from "./DisclosureMemory";
@@ -167,8 +167,8 @@ export function Transcript({
   const stick = useRef<StickToBottom | null>(null);
   const captureHistory = useRef<(() => void) | null>(null);
   const moves = useRef<LogMoves | null>(null);
-  const [pinned, setPinned] = useState(true);
-  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setPinned, moves);
+  const [view, setView] = useState<LogView>("end");
+  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setView, moves);
   const scrollRef = useCallback(
     (node: HTMLDivElement | null) => {
       scroller.current = node;
@@ -682,7 +682,7 @@ export function Transcript({
           </DisclosureMemory.Provider>
         </Hold.Provider>
       </div>
-      {!pinned ? (
+      {view === "away" ? (
         <button
           type="button"
           className="chat-latest"

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   edgeKey,
+  isScrollKey,
   isScrollUpKey,
   isScrollUpWheel,
   keyScrollsLog,
+  type LogView,
   pressTakesOver,
   REPIN_DISTANCE,
   type Scroller,
@@ -238,6 +240,52 @@ describe("StickToBottom", () => {
     expect(scroller.distance).toBe(0);
   });
 
+  describe("tells what it shows", () => {
+    let views: LogView[];
+
+    beforeEach(() => {
+      views = [];
+      stick = new StickToBottom(scroller, (view) => views.push(view));
+    });
+
+    it("once its reader lets go, comes back, or is at its end again", () => {
+      stick.follow();
+      stick.release();
+      stick.release();
+      commit(scroller, stick);
+      expect(views).toEqual(["away"]);
+      stick.pin();
+      expect(views).toEqual(["away", "end"]);
+    });
+
+    it("with no way back to offer while all of it is in view", () => {
+      scroller.shrinkTo(300);
+      stick.follow();
+      stick.release(); // a key, the wheel, a press beside the words
+      expect(views).toEqual(["all"]);
+      commit(scroller, stick); // and it follows again, as nobody has gone anywhere
+      expect(views).toEqual(["all", "end"]);
+      for (let frame = 0; frame < 40; frame += 1) commit(scroller, stick);
+      expect(views).toEqual(["all", "end"]);
+      expect(scroller.distance).toBe(0);
+    });
+
+    it("and that there is more, once a part that is opened reaches past the pane", () => {
+      scroller.shrinkTo(300);
+      stick.follow();
+      stick.release(); // Home, just as the part begins to open
+      commit(scroller, stick, 300);
+      expect(views).toEqual(["all", "away"]);
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    it("behind Settings as well, where nothing says how much there is to see", () => {
+      scroller.hidden = true;
+      stick.release();
+      expect(views).toEqual(["away"]);
+    });
+  });
+
   it("tells of each step to the end that moved the view, and of no other", () => {
     let steps = 0;
     stick = new StickToBottom(scroller, undefined, () => {
@@ -284,6 +332,15 @@ describe("scroll intent", () => {
     expect(isScrollUpKey({ key: " ", shiftKey: true })).toBe(true);
     for (const key of [" ", "PageDown", "ArrowDown", "End", "a"]) {
       expect(isScrollUpKey({ key, shiftKey: false })).toBe(false);
+    }
+  });
+
+  it("knows the keys that move a log at all, whatever is held with them", () => {
+    for (const key of ["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "]) {
+      expect(isScrollKey({ key })).toBe(true);
+    }
+    for (const key of ["ArrowLeft", "Enter", "Tab", "a", "Shift"]) {
+      expect(isScrollKey({ key })).toBe(false);
     }
   });
 

@@ -7,8 +7,8 @@ const ASKS = 30;
 /** Asks before an answer counts: one that comes sooner is to a place that was asked for before. */
 const FIRST_ANSWER = 2;
 
-/** The places not known to be heard yet, and how often each has been asked for. */
-const waiting = new WeakMap<HTMLElement, { place: number; asks: number }>();
+/** The places not known to be heard yet, how often each has been asked for, and its end. */
+const waiting = new WeakMap<HTMLElement, { place: number; asks: number; done: () => void }>();
 
 /**
  * Asks again, frame by frame, for the place a scroller was just moved to, until the system says it
@@ -28,14 +28,13 @@ export function askAgain(
     known.place = scroller.scrollTop;
     return;
   }
-  const wait = { place: scroller.scrollTop, asks: 0 };
-  waiting.set(scroller, wait);
   const answers = "onscrollend" in scroller;
   const done = (): void => {
     waiting.delete(scroller);
     scroller.removeEventListener("scrollend", answered);
-    scroller.removeEventListener("wheel", done);
   };
+  const wait = { place: scroller.scrollTop, asks: 0, done };
+  waiting.set(scroller, wait);
   const answered = (): void => {
     if (wait.asks >= FIRST_ANSWER) done();
   };
@@ -69,6 +68,13 @@ export function askAgain(
     requestAnimationFrame(ask);
   };
   scroller.addEventListener("scrollend", answered);
-  scroller.addEventListener("wheel", done, { passive: true });
   requestAnimationFrame(ask);
+}
+
+/**
+ * Asks no more: its reader moves it now, by a key, the wheel or a finger. Until the page hears of
+ * that it still stands at the old place, and one more ask for it would take the reader back.
+ */
+export function letBe(scroller: HTMLElement): void {
+  waiting.get(scroller)?.done();
 }

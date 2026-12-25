@@ -23,6 +23,12 @@ export interface Scroller {
   readonly clientHeight: number;
 }
 
+/**
+ * What a log shows its reader: its end, which it follows, or, once they have let go, a place away
+ * from it. While all of the log is in view there is no way back to the end to offer.
+ */
+export type LogView = "end" | "away" | "all";
+
 /** A downward scroll by the reader that ends this close to the bottom pins the view again. */
 export const REPIN_DISTANCE = 64;
 
@@ -42,9 +48,11 @@ const CLAMP_SLACK = 2;
 
 export class StickToBottom {
   readonly #scroller: Scroller;
-  readonly #onPinnedChange?: (pinned: boolean) => void;
+  readonly #onView?: (view: LogView) => void;
   readonly #onFollowed?: () => void;
   #pinned = true;
+  /** What was last told of it. */
+  #view: LogView = "end";
   /** The position last written or seen: an echo of a write matches it, a reader's scroll does not. */
   #lastTop: number;
 
@@ -52,13 +60,9 @@ export class StickToBottom {
    * `onFollowed` hears of each step to the bottom that moved the view, the browser's own step to a
    * bottom that has come up as well.
    */
-  constructor(
-    scroller: Scroller,
-    onPinnedChange?: (pinned: boolean) => void,
-    onFollowed?: () => void,
-  ) {
+  constructor(scroller: Scroller, onView?: (view: LogView) => void, onFollowed?: () => void) {
     this.#scroller = scroller;
-    this.#onPinnedChange = onPinnedChange;
+    this.#onView = onView;
     this.#onFollowed = onFollowed;
     this.#lastTop = scroller.scrollTop;
   }
@@ -71,7 +75,7 @@ export class StickToBottom {
   follow(): void {
     const scroller = this.#scroller;
     if (this.#hidden) return;
-    if (scroller.scrollHeight <= scroller.clientHeight) {
+    if (this.#fits) {
       // Nothing to scroll (a fresh turn, say): follow again from here.
       this.#setPinned(true);
       this.#lastTop = scroller.scrollTop;
@@ -79,7 +83,11 @@ export class StickToBottom {
     }
     // A large scroll up whose event has not arrived yet (WebKit) and that had no intent event.
     if (this.#pinned && this.#scrolledUpFrom(this.#lastTop)) this.#setPinned(false);
-    if (!this.#pinned) return;
+    if (!this.#pinned) {
+      // It may have been all in view when its reader let go.
+      this.#tell();
+      return;
+    }
     const known = this.#lastTop;
     const from = scroller.scrollTop;
     scroller.scrollTop = scroller.scrollHeight;
@@ -121,7 +129,14 @@ export class StickToBottom {
   #setPinned(pinned: boolean): void {
     if (this.#pinned === pinned) return;
     this.#pinned = pinned;
-    this.#onPinnedChange?.(pinned);
+    this.#tell();
+  }
+
+  #tell(): void {
+    const view = this.#pinned ? "end" : !this.#hidden && this.#fits ? "all" : "away";
+    if (this.#view === view) return;
+    this.#view = view;
+    this.#onView?.(view);
   }
 
   /** A virtual layout compensated for measured rows; this is not a reader's scroll gesture. */
@@ -135,6 +150,11 @@ export class StickToBottom {
    */
   get #hidden(): boolean {
     return this.#scroller.clientHeight === 0;
+  }
+
+  /** All of the log is in view. */
+  get #fits(): boolean {
+    return this.#scroller.scrollHeight <= this.#scroller.clientHeight;
   }
 
   #distance(): number {
@@ -174,9 +194,17 @@ export function isScrollUpKey(event: {
   }
 }
 
+/** Whether a key moves a log at all, whichever way: with Option, a Mac's arrows go by a page. */
+export function isScrollKey({ key }: { readonly key: string }): boolean {
+  return /^(Page(Up|Down)|Arrow(Up|Down)|Home|End| )$/.test(key);
+}
+
 /** What moves a long log for its reader, whose rows beyond the view are not drawn yet. */
 export interface LogMoves {
-  /** To a place among the rows that are drawn, or to an end, with its rows in the same frame. */
+  /**
+   * To a place among the rows that are drawn, or to an end, with its rows in the same frame. While
+   * the browser still scrolls for the reader, as soon as it is done (`lib/ownScroll.ts`).
+   */
   goTo(place: number | "start" | "end"): void;
   /** A key is about to move it by a line or a page: the rows on that way are drawn before it does. */
   ready(towards: -1 | 1): void;

@@ -326,6 +326,48 @@ async function longChatMoves(context, engine) {
     assert.ok(back <= 2, `${engine}: ${key} takes the words back by ${back}px in a frame`);
   }
 
+  // A jump asked for while the browser still scrolls for a key arrives in full too, in one step at
+  // the end of that scroll, and the chat follows its end again. Chromium adds what is left of a
+  // key's way to any place written meanwhile: End stopped most of a page short.
+  const to = (jump) => (jump === "Latest" ? latest.click() : page.keyboard.press(jump));
+  for (const [key, way, jump, side] of [
+    ["PageUp", 1, "End", "below"],
+    ["PageUp", 1, "Latest", "below"],
+    ["PageDown", -1, "Home", "above"],
+  ])
+    for (const wait of [0, 40, 90]) {
+      const what = `${jump}, ${wait} ms after ${key}`;
+      await arrives(
+        `the way back before ${what}`,
+        () => to(jump === "Home" ? "Home" : "End"),
+        side,
+      );
+      const frames = await film(what, async () => {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(wait);
+        await to(jump);
+      });
+      const left = Math.round(frames.at(-1)[side]);
+      assert.ok(left <= 1, `${engine}: ${what}, stops ${left}px on its way`);
+      const there = frames.findLastIndex((frame) => frame[side] > 1) + 1;
+      const back = -Math.min(0, ...frames.slice(0, there).map(({ words }) => words * way));
+      assert.ok(
+        back <= 2,
+        `${engine}: ${what}, takes the words back by ${back}px before it is there`,
+      );
+      if (side === "below")
+        assert.equal(await latest.count(), 0, `${engine}: ${what}, does not follow the chat again`);
+    }
+  // What the reader does next has the last word: the jump that waits is made before it, never after.
+  const hurried = await film("PageUp, End and PageUp in a hurry", async () => {
+    for (const key of ["PageUp", "End", "PageUp"]) await page.keyboard.press(key);
+  });
+  assert.ok(
+    hurried.at(-1).below > height * 0.7,
+    `${engine}: End takes a reader back who has pressed PageUp since, to ${hurried.at(-1).below}px`,
+  );
+  await latest.waitFor();
+
   // The words a prompt's own line leads back to, from the end of a turn of a thousand calls.
   await page.goto(`${url}/?preview=large-turn`);
   await page.locator('[data-test-phase="live"]').waitFor();
@@ -336,6 +378,41 @@ async function longChatMoves(context, engine) {
   const line = page.getByTestId("sticky-prompt");
   const { above } = (await film("a prompt's line", () => line.click())).at(-1);
   assert.ok(above <= 24, `${engine}: a prompt's line leads to ${above}px after its prompt`);
+  await film("into a long turn", () => page.keyboard.press("PageDown"));
+  const again = await film("a prompt's line right after PageDown", async () => {
+    await page.keyboard.press("PageDown");
+    await line.click();
+  });
+  assert.ok(
+    again.at(-1).above <= 24,
+    `${engine}: a prompt's line leads to ${again.at(-1).above}px after its prompt, right after a key`,
+  );
+
+  // Find's next match is one step, a long answer's row and its words in the same frame. What the
+  // wheel has moved a moment before is over, and nothing to wait for.
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    const lines = Array.from({ length: 160 }, (_, at) => (at === 140 ? "The needle." : "A line."));
+    const detail = ["one", "two"].flatMap((turn) => [
+      ev.turnStarted(turn),
+      ev.user(`${turn}-user`, "Go on."),
+      ev.message(`${turn}-answer`, lines.join("\n\n")),
+      ev.turnEnded(turn),
+    ]);
+    window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+  });
+  await page.keyboard.press("Control+f");
+  const field = page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" });
+  await film("the first match", () => field.fill("needle"));
+  await log.hover();
+  for (const which of ["the next match", "and the one after it"]) {
+    await film("a turn of the wheel", () => page.mouse.wheel(0, -60));
+    const frames = await film(which, () => page.keyboard.press("Enter"));
+    const steps = frames.filter(({ words }) => words !== 0).length;
+    assert.equal(steps, 0, `${engine}: ${which} comes in ${steps + 1} steps`);
+  }
 
   // What is inside keeps its keys: a field, and a part that has a scroll of its own.
   await page.goto(`${url}/?preview=history-question`);
@@ -366,6 +443,172 @@ async function longChatMoves(context, engine) {
     `${engine}: End in a change is not the change's own`,
   );
   await arrives("End at a change's end", () => page.keyboard.press("End"), "below");
+  await page.close();
+}
+
+/**
+ * A chat that is all in view has nowhere to go and nothing to come back to, so no key brings up
+ * "Latest", nor does the wheel or a press beside its words.
+ */
+async function chatInView(context, engine) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`${url}/?preview=settled`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(paints);
+  const log = page.getByTestId("transcript");
+  assert.equal(await log.evaluate((node) => node.scrollHeight - node.clientHeight), 0);
+  await log.focus();
+  const keys = ["PageUp", "PageDown", "ArrowUp", "Space", "Shift+Space", "Home", "End", "Tab"];
+  for (const [what, act] of [
+    ...keys.map((key) => [key, () => page.keyboard.press(key)]),
+    ["the wheel", () => log.dispatchEvent("wheel", { deltaY: -100 })],
+    ["a press beside its words", () => log.dispatchEvent("pointerdown", { button: 0 })],
+  ]) {
+    await act();
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 3; frame++) await window.painted();
+    });
+    assert.equal(
+      await page.getByTestId("jump-latest").count(),
+      0,
+      `${engine}: ${what} offers the way to the end of a chat that is all in view`,
+    );
+  }
+  await page.close();
+}
+
+/**
+ * On a Mac the chat asks for its place again until the system answers (`lib/askAgain.ts`), and there
+ * a place asked for ends the scroll a key has just begun. So nothing is asked for from the moment its
+ * reader moves it. The answer never comes here, as on a Mac that is busy, and the chat grows by a
+ * line at a time: there is always one more ask.
+ */
+async function readerGoesFirst(context, engine) {
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.addEventListener("scrollend", (event) => event.stopImmediatePropagation(), true);
+  });
+  const log = page.getByTestId("transcript");
+  /** Counts how often the page writes the log's place, which is how it asks for one again. */
+  const count = () =>
+    log.evaluate((node) => {
+      const place = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      window.__asked = 0;
+      Object.defineProperty(node, "scrollTop", {
+        get: () => place.get.call(node),
+        set: (value) => {
+          window.__asked += 1;
+          place.set.call(node, value);
+        },
+      });
+    });
+  await page.goto(`${url}/?preview=thinking&os=macos`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    const say = (events) =>
+      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail: events }));
+    say([
+      ev.turnEnded("next"),
+      ev.turnStarted("written"),
+      ev.user("written-user", "Write on."),
+      ev.message("written-answer", "A line of it.\n\n".repeat(80)),
+    ]);
+    window.setInterval(() => say([ev.message("written-answer", "And one more.\n\n")]), 50);
+  });
+  await count();
+  await page.evaluate(() => {
+    // Last of all that hear of it: what is written from here on is written after the reader.
+    for (const name of ["keydown", "wheel", "touchmove", "pointerdown"])
+      window.addEventListener(name, () => {
+        window.__asked = 0;
+      });
+  });
+  const latest = page.getByTestId("jump-latest");
+  for (const [what, act] of [
+    ["an arrow key", () => page.keyboard.press("ArrowUp")],
+    ["a page key", () => page.keyboard.press("PageUp")],
+    ["the wheel", () => log.dispatchEvent("wheel", { deltaY: -1 })],
+    ["a finger", () => log.dispatchEvent("touchmove")],
+    ["the scroll bar", () => log.dispatchEvent("pointerdown", { button: 0 })],
+    // The jump of an End pressed just before is made first, and holds nobody either.
+    [
+      "PageUp, End and an arrow key in a hurry",
+      async () => {
+        for (const key of ["PageUp", "End", "ArrowUp"]) await page.keyboard.press(key);
+      },
+    ],
+  ]) {
+    await log.press("End");
+    await latest.waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.__asked > 4);
+    await act();
+    await page.waitForTimeout(250);
+    assert.equal(
+      await page.evaluate(() => window.__asked),
+      0,
+      `${engine}: the chat asks for its old place after ${what}`,
+    );
+    assert.equal(await latest.count(), 1, `${engine}: the chat holds its end after ${what}`);
+  }
+
+  // The list puts itself right as rows come up that are higher or lower than was thought. While its
+  // reader moves it, it asks for none of that again: each ask would hold them back.
+  for (const [what, name, move] of [
+    ["the wheel", "wheel", () => page.mouse.wheel(0, -200)],
+    [
+      "a finger",
+      "touchmove",
+      () =>
+        log.evaluate((node) => {
+          node.dispatchEvent(new Event("touchmove", { bubbles: true }));
+          node.scrollBy(0, -200);
+        }),
+    ],
+  ]) {
+    await page.goto(`${url}/?preview=history&os=macos`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await page.waitForTimeout(700);
+    await count();
+    await log.evaluate((node, name) => {
+      const scrollTo = node.scrollTo.bind(node);
+      window.__righted = 0;
+      window.__held = 0;
+      node.scrollTo = (...place) => {
+        window.__righted += 1;
+        scrollTo(...place);
+      };
+      let moved = Number.NEGATIVE_INFINITY;
+      let before = 0;
+      const note = () => {
+        // A quarter of a second after the last of it the chat may ask again.
+        if (performance.now() - moved < 200) window.__held += window.__asked - before;
+        before = window.__asked;
+      };
+      window.addEventListener(name, () => {
+        note();
+        moved = performance.now();
+      });
+      const look = () => {
+        note();
+        requestAnimationFrame(look);
+      };
+      look();
+    }, name);
+    await log.hover();
+    for (let turn = 0; turn < 12; turn++) {
+      await move();
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(300);
+    const { righted, held } = await page.evaluate(() => ({
+      righted: window.__righted,
+      held: window.__held,
+    }));
+    assert.ok(righted > 5, `${engine}: ${what} meets no row of another height (${righted})`);
+    assert.equal(held, 0, `${engine}: the chat holds ${what} back`);
+  }
   await page.close();
 }
 
@@ -1900,6 +2143,8 @@ async function inspect(engine, launcher) {
     if (runs("1")) {
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
+      await chatInView(context, engine);
+      await readerGoesFirst(context, engine);
       await findWithoutHighlights(context, engine);
       await findInALiveChat(context, engine);
       await rowsMakeRoom(page);
