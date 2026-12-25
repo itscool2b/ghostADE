@@ -270,6 +270,7 @@
   }
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) :is(.overlay-panel, .overlay::backdrop) {
+:root:is([data-motion="reduced"], [data-motion="off"]) .overlay-panel,
+:root:is([data-motion="reduced"], [data-motion="off"]) .overlay::backdrop {
   animation: none;
 }

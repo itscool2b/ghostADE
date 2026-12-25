@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintSent, lintStylesheet, lintWide } from "./check-styles.mjs";
+import { lintSent, lintStylesheet, lintUnreached, lintWide } from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -57,6 +57,32 @@ test("what follows a :has() names a class, for every :has() on the page restyles
     .row:has(.menu) :is(.time, .mark) { opacity: 0; }
     .row:has(.menu)::before { opacity: 0; }
     @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("a pseudo-element stands outside the brackets the browser would drop it from", () => {
+  const unreached = (css) =>
+    lintUnreached(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    unreached(`
+    :root[data-turning] :is(*, ::before, ::after) { transition: none; }
+    .row, .panel :where(.head, .overlay::backdrop) { animation: none; }
+    @media (hover: hover) { .row:not(:is(.a, .b)::after):hover { opacity: 1; } }`),
+    [
+      [2, ":root[data-turning] :is(*, ::before, ::after)"],
+      [3, ".panel :where(.head, .overlay::backdrop)"],
+      [4, ".row:not(:is(.a, .b)::after):hover"],
+    ],
+  );
+  assert.deepEqual(
+    unreached(`
+    /* :is(*, ::before) is only written about here. */
+    :root[data-turning] *, :root[data-turning] ::before { transition: none; }
+    :is(.row, .tile):not(.open)::after { opacity: 0; }
+    .row:has(> .menu)::before { opacity: 0; }
+    :root[data-turn]::view-transition-old(root) { animation: none; }
+    @supports selector(:is(::before)) { .row { opacity: 0; } }`),
     [],
   );
 });

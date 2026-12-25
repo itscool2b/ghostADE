@@ -6,6 +6,9 @@
  * press leaves it, and a press during the flight opens what it was made on. Nothing of the first turn
  * is left.
  *
+ * A look nobody has just asked for, the system's own, is there at once: no word and no row of the page
+ * eases to it a beat after the rest.
+ *
  * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
  * on a slow machine too. An engine without view transitions changes at once and passes the same way.
  * Usage: node scripts/check-turn.mjs [--server URL] [--engines chromium,webkit]
@@ -113,6 +116,37 @@ async function inspect(engine, launcher) {
     });
     await page.close();
 
+    // The system turns in the evening and back in the morning, with nobody's hand on it.
+    const system = await open("preview=settled&theme=system");
+    await system.locator(".chat-composer").waitFor();
+    await system.evaluate(() => {
+      window.eased = [];
+      const note = () => {
+        for (const change of document.getAnimations())
+          if (change instanceof CSSTransition)
+            window.eased.push(`${change.transitionProperty}: ${change.effect.target.className}`);
+      };
+      new MutationObserver(() => {
+        note();
+        requestAnimationFrame(() => {
+          note();
+          requestAnimationFrame(note);
+        });
+      }).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    });
+    for (const colorScheme of ["dark", "light"]) {
+      await system.emulateMedia({ colorScheme });
+      await system.waitForFunction(
+        (look) =>
+          document.documentElement.dataset.theme === look &&
+          document.documentElement.dataset.turning === undefined,
+        colorScheme,
+      );
+      const eased = await system.evaluate(() => window.eased.splice(0));
+      assert.deepEqual(eased, [], `${engine}: the system turns ${colorScheme}, all at once`);
+    }
+    await system.close();
+
     // The ghost on its way from the start screen: the rest of the window is not waiting for it.
     const start = await open("preview=launch");
     const ghost = start.locator(".launch-art");
@@ -132,6 +166,7 @@ async function inspect(engine, launcher) {
 
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
+    console.log(`${engine}: the system's own change of look is there at once`);
   } finally {
     await browser.close();
   }

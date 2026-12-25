@@ -1,10 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppearanceController, isAppearance, isTheme } from "./appearance";
+
+// A page that draws at once: what holds it still for a change of look (turn.ts) reads and waits on it.
+beforeEach(() => {
+  vi.stubGlobal("getComputedStyle", () => ({}));
+  vi.stubGlobal("requestAnimationFrame", (draw: () => void) => draw());
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
+
+/** What the root wears, whether or not the page is still held for it. */
+function worn({ dataset }: { dataset: Record<string, string> }) {
+  const { turning: _held, ...look } = dataset;
+  return look;
+}
 
 function system(dark: boolean) {
   const target = Object.assign(new EventTarget(), { matches: dark });
@@ -54,9 +66,9 @@ describe("appearance preferences", () => {
     expect(appearance.getAppearancePreference()).toBe("system");
     // The first frame wears the default theme, Ghost, before the profile answers: Ghost is the
     // base palette, so it names none.
-    expect(root.dataset).toEqual({ theme: "light", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "light", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 0, appearance: "dark" });
-    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
     expect(localStorage.getItem).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
@@ -72,25 +84,25 @@ describe("appearance preferences", () => {
     appearance.subscribeTheme(() => seen.push(appearance.getThemePreference()));
     // Production starts on the default, Ghost, and never reads a theme from storage.
     expect(appearance.getThemePreference()).toBe("aura");
-    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 2, appearance: "light", theme: "grok" });
-    expect(root.dataset).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 1, appearance: "dark", theme: "codex" });
-    expect(root.dataset).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
     // A theme this build lacks, or none at all, reads as the default.
     appearance.applySetupAppearance({
       revision: 3,
       appearance: "light",
       theme: "future_agent" as never,
     });
-    expect(root.dataset).toEqual({ theme: "light", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "light", textSize: "comfortable" });
     appearance.setThemePreference("oh_my_pi");
     expect(root.dataset.palette).toBe("oh_my_pi");
     appearance.applySetupAppearance({ revision: 4, appearance: "system" });
-    expect(root.dataset).toEqual({ theme: "dark", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
     // A saved agent theme is kept, and names its palette.
     appearance.applySetupAppearance({ revision: 5, appearance: "system", theme: "claude" });
-    expect(root.dataset).toEqual({ theme: "dark", palette: "claude", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "dark", palette: "claude", textSize: "comfortable" });
     expect(seen).toEqual(["grok", "aura", "oh_my_pi", "aura", "claude"]);
     expect(appearance.getResolvedAppearance()).toBe("dark");
     expect(localStorage.getItem).not.toHaveBeenCalled();
@@ -142,7 +154,7 @@ describe("appearance preferences", () => {
       return appearance;
     };
     expect((await start("?preview=settings")).getThemePreference()).toBe("hermes");
-    expect(root.dataset).toEqual({ theme: "light", palette: "hermes", textSize: "comfortable" });
+    expect(worn(root)).toEqual({ theme: "light", palette: "hermes", textSize: "comfortable" });
     const queried = await start("?preview=plan&palette=pi");
     expect(queried.getThemePreference()).toBe("pi");
     expect(root.dataset.palette).toBe("pi");

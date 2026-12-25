@@ -6,8 +6,10 @@
  * lies on top, so a dark window on glass never shows the light one through itself. Only a change
  * the person has just asked for turns. The system's own change, the profile's look as the window
  * opens, reduced motion, a window the processor paints and a webview without view transitions
- * simply change.
+ * simply change, everything at once.
  */
+
+import { afterPaint } from "./ready";
 
 export interface Look {
   readonly appearance: string;
@@ -119,6 +121,21 @@ const milliseconds = (value: string) =>
   Number.parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000) || 0;
 
 /**
+ * Changes the look at once. What eases under a hand stands still for it, as it does while the window
+ * turns (motion.css), or a list's words would come a beat after the page they are read on.
+ */
+function simply(root: HTMLElement, change: () => void): void {
+  root.dataset.turning = "";
+  change();
+  // The page takes the new look now, while nothing eases.
+  void getComputedStyle(document.body).backgroundColor;
+  void afterPaint().then(() => {
+    // A turn that has begun meanwhile lets go by itself.
+    if (!running) delete root.dataset.turning;
+  });
+}
+
+/**
  * Paints a look by calling `change`, turning the window to it where that is welcome. Settles once
  * the window behind the page may follow, for the look covers it; painting the same look again settles
  * with the turn that is on its way. `ahead` says that the window has followed the choice already.
@@ -129,21 +146,26 @@ export function turn(to: Look, change: () => void, ahead = false): Promise<void>
     waiting = change;
     return shown;
   }
-  const root = typeof document === "undefined" ? null : document.documentElement;
-  const start = typeof document === "undefined" ? undefined : document.startViewTransition;
-  if (!root || typeof start !== "function" || document.visibilityState !== "visible") {
+  if (typeof document === "undefined") {
     change();
     return shown;
   }
+  const root = document.documentElement;
   const { theme: appearance = "", palette: theme = "aura", glass = "none", paint } = root.dataset;
   const kind = turnKind({ appearance, theme }, to, glass !== "none");
-  const from = kind && paint !== "cpu" ? hand() : null;
+  if (!kind) {
+    change();
+    return shown;
+  }
+  const start = document.startViewTransition;
+  const able = typeof start === "function" && document.visibilityState === "visible";
+  const from = able && paint !== "cpu" ? hand() : null;
   const style = from && getComputedStyle(root);
   const duration = style ? milliseconds(style.getPropertyValue("--g-dur-ink")) : 0;
   // Choosing again while the window still turns shows the new choice at once.
-  if (!kind || !from || !style || duration === 0 || running) {
-    if (kind) running?.skipTransition();
-    change();
+  if (!from || !style || duration === 0 || running) {
+    running?.skipTransition();
+    simply(root, change);
     return shown;
   }
   const easing = style.getPropertyValue("--g-ease").trim();

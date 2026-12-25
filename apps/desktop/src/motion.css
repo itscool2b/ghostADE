@@ -165,7 +165,9 @@
 }
 
 /* The new look is there at once: no control fades to it a beat behind the rest. */
-:root[data-turning] :is(*, ::before, ::after) {
+:root[data-turning] *,
+:root[data-turning] ::before,
+:root[data-turning] ::after {
   transition: none !important;
 }
 
@@ -190,10 +192,8 @@
 /* ---------------------------------------------------------------------- detection */
 
 /*
- * Looking for an agent is one soft circular pulse wherever it shows (setup's roster, Agents, New
- * chat): a 6px fg-3 dot that breathes while a ring swells out of it and fades, once every 1.6s. It
- * is never a spinner and never fast, so looking reads as patience, not alarm. Reduced motion holds
- * the dot still and drops the ring.
+ * Looking for an agent is one quiet dot wherever it shows (setup's roster, Agents, New chat): 6px,
+ * in fg-3. It stands still and is never a spinner, so looking reads as patience, not alarm.
  */
 .ui-pulse {
   position: relative;
@@ -214,29 +214,6 @@
   box-shadow: 0 0 0 1px var(--g-fg-3);
   opacity: 0;
   animation: none;
-}
-
-@keyframes ui-breathe {
-  0%,
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.8);
-  }
-}
-
-@keyframes ui-ripple {
-  from {
-    opacity: 0.7;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: scale(2.6);
-  }
 }
 
 /* New chat's agent pill while its agent is still looked for: the mark waits dimmed in a ring. */
@@ -261,17 +238,6 @@
   opacity: 0.5;
   pointer-events: none;
   animation: none;
-}
-
-@keyframes ui-ring {
-  from {
-    opacity: 0.8;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.5);
-  }
 }
 
 /* The search's pulse sits where a mark would, in a 24px place. */
@@ -349,9 +315,6 @@
   .g-dialog[open]::backdrop,
   :is(.chat-banner, .chat-notice, .conversation-notice),
   .chat-send:not(:disabled, [data-quiet]) > svg,
-  .ui-pulse,
-  .ui-pulse::after,
-  .new-chat-agent[data-state="detecting"] .new-chat-agent-mark::after,
   .chat-popover[data-closing] > .chat-popover-panel,
   .picker-choices:not([data-layout]) > button > svg {
     animation: none;
@@ -360,15 +323,6 @@
   .new-chat-agent-mark {
     transition: none;
   }
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"])
-  :is(
-    .ui-pulse,
-    .ui-pulse::after,
-    .new-chat-agent[data-state="detecting"] .new-chat-agent-mark::after
-  ) {
-  animation: none;
 }
 
 /* A popover closes at once and a check simply appears. */

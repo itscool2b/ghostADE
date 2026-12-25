@@ -1860,7 +1860,9 @@
   }
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"]) .scene :is(*, *::before, *::after) {
+:root:is([data-motion="reduced"], [data-motion="off"]) .scene *,
+:root:is([data-motion="reduced"], [data-motion="off"]) .scene *::before,
+:root:is([data-motion="reduced"], [data-motion="off"]) .scene *::after {
   animation: none;
   transition: none;
 }

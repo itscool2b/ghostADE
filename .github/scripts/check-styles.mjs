@@ -38,6 +38,9 @@
  *
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
+ * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
+ * browser leaves out silently.
+ *
  * The website's own sheets (apps/web/app/styles) keep to the site's system, which its base.css
  * defines (docs/design/visual-language.md, "Website"). The sheets that lay its pages out fail on:
  *
@@ -382,6 +385,24 @@ export function highlightsRoot(selector) {
       /^(?:\*|html|:root)?::(?:selection|highlight\(|target-text|spelling-error|grammar-error)/.test(
         one,
       ),
+  );
+}
+
+/**
+ * The selectors in a list that name a pseudo-element inside `:is()`, `:where()`, `:not()` or `:has()`,
+ * where none is allowed. The browser leaves that choice out without a word and keeps the others:
+ * `:is(*, ::before)` never reached a ::before, so a sidebar's rows went on fading while the rest of the
+ * page was held still for another look (December 2026).
+ */
+export function pseudoInside(selector) {
+  return splitTop(selector).filter((one) =>
+    [...one.matchAll(/(?<!:):(?:is|where|not|has)\(/g)].some(({ 0: group, index }) => {
+      const from = index + group.length;
+      let end = from;
+      for (let depth = 1; depth > 0 && end < one.length; end++)
+        depth += one[end] === "(" ? 1 : one[end] === ")" ? -1 : 0;
+      return one.slice(from, end - 1).includes("::");
+    }),
   );
 }
 
@@ -809,37 +830,60 @@ function stylesheets(dir) {
   return out.sort();
 }
 
-/** The rules of one stylesheet that have Chromium style the whole page for something small. */
-export function lintWide(css, file) {
+/** Every rule of a stylesheet, judged by its selector: `judge` gives the selectors at fault and why. */
+function lintSelectors(css, file, judge) {
   const text = stripComments(css);
-  const problem = (open, selector, says) => ({
-    file,
-    line: text.slice(0, open).split("\n").length,
-    declaration: selector.replace(/\s+/g, " "),
-    problem: says,
-  });
   return blocksOf(text)
     .filter(({ prelude }) => !prelude.startsWith("@"))
-    .flatMap(({ open, prelude }) => [
-      ...wideAfterHas(prelude).map((selector) =>
-        problem(open, selector, "a :has() before a last part that names no class"),
-      ),
-      ...highlightsRoot(prelude).map((selector) =>
-        problem(open, selector, "a selection or a highlight that is the root's too"),
-      ),
-    ]);
+    .flatMap(({ open, prelude }) =>
+      judge(prelude).map(([selector, problem]) => ({
+        file,
+        line: text.slice(0, open).split("\n").length,
+        declaration: selector.replace(/\s+/g, " "),
+        problem,
+      })),
+    );
 }
 
-/** The same in the desktop app and the shared primitives. */
-export function lintWideIn(root) {
-  return ["apps/desktop/src", "packages/ui/src"]
+/** The rules of one stylesheet that have Chromium style the whole page for something small. */
+export function lintWide(css, file) {
+  return lintSelectors(css, file, (list) => [
+    ...wideAfterHas(list).map((selector) => [
+      selector,
+      "a :has() before a last part that names no class",
+    ]),
+    ...highlightsRoot(list).map((selector) => [
+      selector,
+      "a selection or a highlight that is the root's too",
+    ]),
+  ]);
+}
+
+/** The rules of one stylesheet that name something the browser leaves out without a word. */
+export function lintUnreached(css, file) {
+  return lintSelectors(css, file, (list) =>
+    pseudoInside(list).map((selector) => [
+      selector,
+      "a pseudo-element inside :is(), :where(), :not() or :has()",
+    ]),
+  );
+}
+
+/** One of these over every stylesheet under some folders of the repository. */
+const lintRulesIn = (root, folders, lint) =>
+  folders
     .map((folder) => resolve(root, folder))
     .filter((folder) => existsSync(folder))
     .flatMap((folder) => stylesheets(folder))
-    .flatMap((path) =>
-      lintWide(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")),
-    );
-}
+    .flatMap((path) => lint(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")));
+
+/** What styles the whole page for a part, in the desktop app and the shared primitives. */
+export const lintWideIn = (root) =>
+  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src"], lintWide);
+
+/** What reaches nothing, in the app, the shared primitives and the website. */
+export const lintUnreachedIn = (root) =>
+  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintUnreached);
 
 /** Lints every stylesheet under <root>/apps/desktop/src and returns the problems. */
 export function lintDesktop(root) {
@@ -1079,6 +1123,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${wide.length} rule(s) have Chromium style the whole page for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
+      );
+      process.exitCode = 1;
+    }
+    const unreached = lintUnreachedIn(root);
+    if (unreached.length === 0) {
+      console.log("Every rule reaches the pseudo-elements it names.");
+    } else {
+      for (const { file, line, declaration, problem } of unreached) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${unreached.length} selector(s) name a pseudo-element where the browser leaves it out. Write it behind the brackets (:is(.row, .tile)::after) or as a selector of its own.`,
       );
       process.exitCode = 1;
     }

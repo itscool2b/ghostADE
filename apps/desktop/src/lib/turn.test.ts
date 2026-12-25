@@ -54,6 +54,7 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     drawn.push({ ...root.dataset });
     return style;
   });
+  vi.stubGlobal("requestAnimationFrame", (draw: () => void) => draw());
   vi.stubGlobal("window", {
     innerWidth: 300,
     innerHeight: 400,
@@ -114,6 +115,39 @@ describe("the window turning", () => {
     turn(look("light"), change);
     expect(change).toHaveBeenCalledTimes(1);
     expect(root.dataset.turn).toBeUndefined();
+  });
+
+  it("lets nothing ease to a look that simply changes, and everything again after it", async () => {
+    const { turn, root, drawn } = await page();
+    const change = () => {
+      root.dataset.theme = "light";
+    };
+    const shown = turn(look("light"), change);
+    // The page has taken the look while everything stood still.
+    expect(drawn).toEqual([{ theme: "light", glass: "none", turning: "" }]);
+    expect(await settled(shown)).toBe(true);
+    expect(root.dataset).toEqual({ theme: "light", glass: "none" });
+    // The same look once more, as a save's answer brings it, is no change.
+    void turn(look("light"), change);
+    expect(root.dataset).toEqual({ theme: "light", glass: "none" });
+    expect(drawn).toHaveLength(1);
+  });
+
+  it("leaves the stillness to a turn that begins right after such a change", async () => {
+    const { turn, press, shoot, finish, root } = await page();
+    void turn(look("light"), () => {
+      root.dataset.theme = "light";
+    });
+    press();
+    const turned = turn(look("dark"), () => {
+      root.dataset.theme = "dark";
+    });
+    shoot();
+    expect(await settled(turned)).toBe(false);
+    expect(root.dataset.turning).toBe("");
+    finish();
+    expect(await settled(turned)).toBe(true);
+    expect(root.dataset).toEqual({ theme: "dark", glass: "none" });
   });
 
   it("changes at once under reduced motion, which takes the time out of every token", async () => {
