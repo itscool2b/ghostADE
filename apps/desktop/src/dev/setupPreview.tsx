@@ -162,7 +162,8 @@ const setConnection = (agentId: string, connection: string | null) => {
   agent.launch = option?.launch ?? agent.launch;
 };
 // `?detect` resolves one agent per detection poll, so rows can be seen settling one by one.
-// `?detect=up` begins with the last one, so each that is found takes its place before the others.
+// `?detect=up` begins with the last one, so each that is found takes its place before the others. It
+// waits for the picture they fly into: on a slow computer most would be found before that is open.
 let resolved = params.has("detect") ? 0 : agents.length;
 const upward = params.get("detect") === "up";
 const detected = (): AgentEntry[] =>
@@ -199,7 +200,8 @@ const transport = new FakeTransport({
   accounts: createAccountsFixture(["Work"]),
   agentsList: async () => {
     const value = detected();
-    resolved = Math.min(agents.length, resolved + 1);
+    if (!upward || document.querySelector(".setup-map"))
+      resolved = Math.min(agents.length, resolved + 1);
     return value;
   },
   agentsRefresh: async () => {

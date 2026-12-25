@@ -32,6 +32,8 @@ export class OwnScroll {
   /** When its reader last set it going, and where it stood then. */
   #stirred = Number.NEGATIVE_INFINITY;
   #from = 0;
+  /** Whether its reader has hold of the scroll bar. */
+  #held = false;
   /** When it was last heard of, and where the browser said that it is done, if that came last. */
   #heard = Number.NEGATIVE_INFINITY;
   #done: number | null = null;
@@ -51,6 +53,17 @@ export class OwnScroll {
     this.#done = null;
   }
 
+  /** A press on its scroll bar: the reader moves it until they let go, and stands still between. */
+  hold(): void {
+    this.stir();
+    this.#held = true;
+  }
+
+  /** The press is over, or was: what a reader does next says so too if the browser did not. */
+  letGo(): void {
+    this.#held = false;
+  }
+
   /** A `scroll` event. Chromium sends the one of the last step after it has said that it is done. */
   moved(): void {
     if (this.#top === this.#done) return;
@@ -64,9 +77,9 @@ export class OwnScroll {
     this.#done = this.#top === this.#from ? null : this.#top;
   }
 
-  /** Whether it was set going a moment ago. A trackpad goes on after the fingers are gone. */
+  /** Whether its reader moves it. A trackpad goes on for a moment after the fingers are gone. */
   get lately(): boolean {
-    return performance.now() - this.#stirred <= LATELY_MS;
+    return this.#held || performance.now() - this.#stirred <= LATELY_MS;
   }
 
   /**

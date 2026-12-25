@@ -889,13 +889,36 @@ async function readerGoesFirst(context, engine) {
         window.__asked = 0;
       });
   });
+  /**
+   * The reader lets go, and moves nothing yet, in the frame in which a picture in the last row has
+   * loaded: the list hears of its height before anything is rendered for the reader's press. Until
+   * 25 December 2026 it then went along by that height, and on a Mac asked for the place again.
+   */
+  const letsGo = async (what, type, init) => {
+    const went = await log.evaluate(
+      (node, [type, init]) =>
+        new Promise((done) => {
+          requestAnimationFrame(() => {
+            const Kind = { wheel: WheelEvent, pointerdown: PointerEvent }[type] ?? Event;
+            const stood = node.scrollTop;
+            node.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, ...init }));
+            const last = [...node.querySelectorAll("[data-row-key]")].at(-1).firstElementChild;
+            last.style.paddingBottom = `${last.clientHeight + 60}px`;
+            setTimeout(() => done(node.scrollTop - stood), 200);
+          });
+        }),
+      [type, init],
+    );
+    // By one it may: WebKit can answer an ask with its first step, a pixel beside the place.
+    assert.ok(Math.abs(went) <= 1, `${engine}: the chat goes on by ${went}px after ${what}`);
+  };
   const latest = page.getByTestId("jump-latest");
   for (const [what, act] of [
     ["an arrow key", () => page.keyboard.press("ArrowUp")],
     ["a page key", () => page.keyboard.press("PageUp")],
-    ["the wheel", () => log.dispatchEvent("wheel", { deltaY: -1 })],
-    ["a finger", () => log.dispatchEvent("touchmove")],
-    ["the scroll bar", () => log.dispatchEvent("pointerdown", { button: 0 })],
+    ["the wheel", () => letsGo("the wheel", "wheel", { deltaY: -1 })],
+    ["a finger", () => letsGo("a finger", "touchmove", {})],
+    ["the scroll bar", () => letsGo("the scroll bar", "pointerdown", { button: 0 })],
     // The jump of an End pressed just before is made first, and holds nobody either.
     [
       "PageUp, End and an arrow key in a hurry",
@@ -930,6 +953,17 @@ async function readerGoesFirst(context, engine) {
           node.scrollBy(0, -200);
         }),
     ],
+    // One press, and the bar goes along with the hand: nothing but the press tells of the reader.
+    [
+      "the scroll bar",
+      "scroll",
+      (turn) =>
+        log.evaluate((node, turn) => {
+          if (turn === 0)
+            node.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+          node.scrollBy(0, -200);
+        }, turn),
+    ],
   ]) {
     await page.goto(`${url}/?preview=history&os=macos`);
     await page.locator('[data-test-phase="live"]').waitFor();
@@ -950,10 +984,11 @@ async function readerGoesFirst(context, engine) {
         if (performance.now() - moved < 200) window.__held += window.__asked - before;
         before = window.__asked;
       };
-      window.addEventListener(name, () => {
+      const reader = () => {
         note();
         moved = performance.now();
-      });
+      };
+      window.addEventListener(name, reader, true);
       const look = () => {
         note();
         requestAnimationFrame(look);
@@ -962,7 +997,7 @@ async function readerGoesFirst(context, engine) {
     }, name);
     await log.hover();
     for (let turn = 0; turn < 12; turn++) {
-      await move();
+      await move(turn);
       await page.waitForTimeout(30);
     }
     await page.waitForTimeout(300);

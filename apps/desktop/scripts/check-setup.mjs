@@ -736,9 +736,11 @@ class Setup {
   async flights() {
     const { engine } = this;
     const context = await this.profile({ reducedMotion: "no-preference" });
+    // All at once as the picture opens, and one more while ten others stand: four agents, the
+    // assistants, the project and the phone.
     for (const [agents, before] of [
       ["found=9", 0],
-      ["found=9&detect=up", 4],
+      ["found=9&detect=up", 10],
     ]) {
       const page = await this.page(context);
       await page.goto(`${url}/?preview=setup&${agents}`);
@@ -749,9 +751,15 @@ class Setup {
         const tiles = () => [...document.querySelectorAll(".setup-map [data-tile]")];
         const flights = () =>
           document.getAnimations().filter((way) => way.effect.target?.matches("[data-tile]"));
-        while (flights().length === 0 || tiles().length - 6 <= before)
+        let stood = [];
+        while (flights().length === 0 || stood.length < before || tiles().length === stood.length) {
+          stood = tiles();
           await new Promise((done) => requestAnimationFrame(done));
-        const ways = flights();
+        }
+        // Those that were there make room, or are still on their own way in on a slow computer: only
+        // who has landed can be passed.
+        for (const way of flights()) if (stood.includes(way.effect.target)) way.finish();
+        const ways = flights().filter((way) => !stood.includes(way.effect.target));
         for (const way of ways) way.pause();
         const [met, under] = [new Set(), new Set()];
         const ends = ways.map((way) => way.effect.getComputedTiming().endTime);

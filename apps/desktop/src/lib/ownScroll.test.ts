@@ -212,4 +212,20 @@ describe("OwnScroll", () => {
     own.hurry();
     expect(own.lately).toBe(false);
   });
+
+  it("is moved by its scroll bar until the reader lets go, however long they stand still", () => {
+    own.hold();
+    time += 5_000;
+    expect(own.lately).toBe(true);
+    own.letGo();
+    expect(own.lately).toBe(false);
+
+    // A click beside the words is a press as well: a jump asked for right after it is made.
+    own.hold();
+    own.letGo();
+    expect(own.lately).toBe(true);
+    jump();
+    for (let turn = 0; turn < 12; turn += 1) frame();
+    expect(made).toHaveLength(1);
+  });
 });

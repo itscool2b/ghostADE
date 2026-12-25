@@ -177,6 +177,13 @@ export function VirtualRows({
   const drawn = useRef<readonly VirtualItem[]>([]);
   /** The list is not laid out. What has grown meanwhile has its place before it is seen again. */
   const away = useRef(false);
+  /**
+   * How far from its end the list still grows upward: at the end, for whoever follows it. For a
+   * reader who has let go that is a place like any other: a prompt they open there stays where it
+   * is. Asked again with every row that is measured, for a picture can load between the reader's
+   * press and the render that comes of it.
+   */
+  const endHolds = () => (stick.current?.pinned === false ? -1 : 1);
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -212,6 +219,7 @@ export function VirtualRows({
       });
     },
     measureElement: (node, entry, instance) => {
+      instance.options.scrollEndThreshold = endHolds();
       const shown = laidOut(node);
       const height = (shown ? glidingHeight(node) : null) ?? measureElement(node, entry, instance);
       if (shown || height > 0) return height;
@@ -246,9 +254,7 @@ export function VirtualRows({
     paddingStart: 24 + (leading ? leadingHeight + 16 : 0),
     paddingEnd: 32,
     anchorTo: "end",
-    // A list at its end grows upward, for whoever follows it. For a reader who has let go it is a
-    // place like any other: a prompt they open there stays where it is.
-    scrollEndThreshold: stick.current?.pinned === false ? -1 : 1,
+    scrollEndThreshold: endHolds(),
     useFlushSync: false,
     rangeExtractor: useCallback(
       (range) => {
@@ -550,23 +556,30 @@ export function VirtualRows({
       cancel();
       // A press scrolls only on the scrollbar, which belongs to the container itself.
       if (event.type === "pointerdown" && event.target !== scroller.current) return;
+      own.letGo();
       // A key is asked for its way first, and says so itself (`ready`).
       if (event.type !== "keydown") own.hurry();
-      if (event.type === "wheel" || event.type === "touchmove") own.stir();
+      if (event.type === "pointerdown") own.hold();
+      else if (event.type !== "keydown") own.stir();
       readerScrolling.current = true;
       if (gestureTimer !== null) clearTimeout(gestureTimer);
       gestureTimer = setTimeout(settle, 250);
     };
+    const letGo = () => own.letGo();
     const options = { capture: true, passive: true };
-    for (const name of ["wheel", "touchmove", "keydown", "pointerdown"])
-      document.addEventListener(name, gesture, options);
-    document.addEventListener("scroll", scrolled, options);
-    document.addEventListener("scrollend", ended, options);
+    const heard: readonly (readonly [string, (event: Event) => void])[] = [
+      ["wheel", gesture],
+      ["touchmove", gesture],
+      ["keydown", gesture],
+      ["pointerdown", gesture],
+      ["pointerup", letGo],
+      ["pointercancel", letGo],
+      ["scroll", scrolled],
+      ["scrollend", ended],
+    ];
+    for (const [name, hear] of heard) document.addEventListener(name, hear, options);
     return () => {
-      for (const name of ["wheel", "touchmove", "keydown", "pointerdown"])
-        document.removeEventListener(name, gesture, options);
-      document.removeEventListener("scroll", scrolled, options);
-      document.removeEventListener("scrollend", ended, options);
+      for (const [name, hear] of heard) document.removeEventListener(name, hear, options);
       settle();
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
       captureHistory.current = null;
