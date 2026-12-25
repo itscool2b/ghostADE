@@ -85,8 +85,10 @@ impl Command {
 
 /// What is said of a permission: `title`, as it would be shown, and the command beside it unless
 /// that title holds it word for word. No title where it is only the command's beginning, or its
-/// lines run together (Codex titles a request with its command): the command says it better.
+/// lines run together (Codex titles a request with its command): the command says it better. In
+/// both, a character nobody would see is written out ([`seen`]).
 pub fn beside(title: String, command: Option<Command>) -> (Option<String>, Option<Command>) {
+    let title = seen(&title);
     let Some(command) = command else {
         return (Some(title), None);
     };
@@ -497,11 +499,12 @@ pub(crate) mod tests {
             "a\u{1f3fd}<U+200D>\u{1f4bb} \u{1f469}<U+200B><U+200D>\u{1f4bb}"
         );
         assert_eq!(of("a\r\nb"), "a\nb");
-        // A title with one in it does not hold the command as it is read.
-        let title = "cat \u{202e}txt.sh";
-        assert_eq!(
-            shown(title, json!({ "command": title })).1.as_deref(),
-            Some("cat <U+202E>txt.sh")
-        );
+        // A title is read the same, with a command or without one.
+        for input in [json!({ "command": "cat \u{202e}txt.sh" }), json!({})] {
+            assert_eq!(
+                shown("Run `cat \u{202e}txt.sh`", input),
+                (Some("Run `cat <U+202E>txt.sh`".into()), None)
+            );
+        }
     }
 }
