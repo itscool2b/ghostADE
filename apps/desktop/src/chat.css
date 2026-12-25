@@ -21,8 +21,16 @@
   min-height: 0;
 }
 
+.chat-transcript-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* The words wait for what a message holds, which stands over them (components/whole.tsx). */
-.chat-transcript-shell[data-waits] > .chat-transcript {
+.chat-transcript-shell[data-waits] .chat-transcript {
   opacity: 0;
 }
 
@@ -52,9 +60,23 @@
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
-/* It fills its pane, which would cut a ring around it. */
+/*
+ * The ring of a transcript the keyboard is on. It fills its pane, which would cut a ring around it,
+ * and in its own its rows lay over the ring, as on some Macs its scroll bar did: the frame draws it,
+ * over all of them.
+ */
 .chat-transcript:focus-visible {
+  outline-color: transparent;
+}
+
+.chat-transcript-frame:has(> .chat-transcript:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  outline: 2px solid var(--g-focus);
   outline-offset: -2px;
+  pointer-events: none;
 }
 
 /*
@@ -76,11 +98,6 @@
     color-mix(in srgb, var(--ui-pane-fill) 1%, transparent)
   );
   pointer-events: none;
-}
-
-/* The band lies over what it fades, the ring as well: it leaves the ring its two pixels. */
-.chat-transcript:focus-visible::before {
-  clip-path: inset(2px 2px 0);
 }
 
 .chat-transcript-inner {
@@ -3717,6 +3734,12 @@ ul.chat-user-memory-changed {
 .chat-plan-progress.g-card {
   margin: var(--g-space-8) 0 var(--g-space-8) var(--ui-gutter);
   padding: var(--g-space-12) var(--g-space-16);
+}
+
+/* This card keeps its own padding, so its line runs the whole width of what is in it. */
+.chat-plan-progress.g-card > * + *::before {
+  right: 0;
+  left: 0;
 }
 .chat-plan-progress-head {
   display: flex;

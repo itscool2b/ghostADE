@@ -653,34 +653,36 @@ export function Transcript({
           focusRequest={findRequest}
         />
       ) : null}
-      <div
-        ref={scrollRef}
-        className="chat-transcript"
-        data-empty={empty ? "" : undefined}
-        role="log"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: Scroll regions need keyboard navigation and a focus target after jumping to latest.
-        tabIndex={0}
-        aria-label="Transcript"
-        data-testid="transcript"
-      >
-        <Hold.Provider value={hold}>
-          <DisclosureMemory.Provider value={disclosures}>
-            <VirtualRows
-              promptHost={promptHost}
-              rows={rows}
-              leading={leading}
-              scroller={scroller}
-              stick={stick}
-              historyRevision={state.historyRevision}
-              historyError={state.earlierError}
-              captureHistory={captureHistory}
-              moves={moves}
-              focusedKey={focusedKey}
-              onFocusKey={setFocusedKey}
-              revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
-            />
-          </DisclosureMemory.Provider>
-        </Hold.Provider>
+      <div className="chat-transcript-frame">
+        <div
+          ref={scrollRef}
+          className="chat-transcript"
+          data-empty={empty ? "" : undefined}
+          role="log"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Scroll regions need keyboard navigation and a focus target after jumping to latest.
+          tabIndex={0}
+          aria-label="Transcript"
+          data-testid="transcript"
+        >
+          <Hold.Provider value={hold}>
+            <DisclosureMemory.Provider value={disclosures}>
+              <VirtualRows
+                promptHost={promptHost}
+                rows={rows}
+                leading={leading}
+                scroller={scroller}
+                stick={stick}
+                historyRevision={state.historyRevision}
+                historyError={state.earlierError}
+                captureHistory={captureHistory}
+                moves={moves}
+                focusedKey={focusedKey}
+                onFocusKey={setFocusedKey}
+                revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
+              />
+            </DisclosureMemory.Provider>
+          </Hold.Provider>
+        </div>
       </div>
       {view === "away" ? (
         <button

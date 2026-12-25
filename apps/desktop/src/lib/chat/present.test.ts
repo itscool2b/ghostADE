@@ -18,6 +18,7 @@ import {
   questionResolutionLabel,
   shortAgo,
   slashQuery,
+  statusMore,
   statusWord,
   tokensLabel,
 } from "./present";
@@ -140,6 +141,14 @@ describe("words for protocol values", () => {
     expect(statusWord("running")).toBe("Working");
     expect(statusWord("auth_required")).toBe("Sign-in needed");
     expect(statusWord("cancelling")).toBe("Stopping the turn");
+    // What a session says of itself goes on from the word, and never says it twice.
+    const said = (status: "starting" | "stopping", detail: string) =>
+      statusWord(status) + statusMore(statusWord(status), detail);
+    expect(said("starting", "Starting Claude Code")).toBe("Starting Claude Code");
+    expect(said("stopping", "Stopping")).toBe("Stopping");
+    expect(said("starting", "Resuming the earlier session")).toBe(
+      "Starting · Resuming the earlier session",
+    );
     expect(folderStateLabel("ok")).toBeNull();
     expect(folderStateLabel("missing")).toBe("folder missing");
     expect(folderStateLabel("not_allowed")).toBe("folder not allowed");

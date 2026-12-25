@@ -637,7 +637,20 @@ describe("tool blocks and full outputs", () => {
       { label: "Copy output", disabled: false },
       { label: "Load more (20 of 30 bytes)", disabled: false },
     ]);
-    // A permission card shows its content the same way.
+    // A permission card shows its content the same way. What it asks in words is no output.
+    const words = renderToStaticMarkup(
+      <PermissionCard
+        item={permission({
+          content: [{ type: "text", text: "Delete the old backups?", truncated: null }],
+        })}
+        request={undefined}
+        onRespond={noop}
+        blobs={new Map()}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(words).toContain("Copy text");
+    expect(words).not.toContain("Copy output");
     expect(pres(render(page(20), true))).toEqual(["0123456789abcdefghij", "the end"]);
     // Pages that reach into the end show it once, joined.
     expect(pres(render(page(25)))).toEqual([full]);

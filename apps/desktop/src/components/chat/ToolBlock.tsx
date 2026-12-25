@@ -764,6 +764,7 @@ export function ToolContentView({
   disclosureKey = "output",
   running = false,
   failed = false,
+  asked = false,
   line = null,
   blobs,
   onLoadBlob,
@@ -772,6 +773,8 @@ export function ToolContentView({
   readonly disclosureKey?: string;
   readonly running?: boolean;
   readonly failed?: boolean;
+  /** Belongs to a request: its words are what is asked, and no output. */
+  readonly asked?: boolean;
   /** Where in its file a diff's change is, as the agent said. */
   readonly line?: number | null;
 } & BlobProps) {
@@ -799,7 +802,11 @@ export function ToolContentView({
           )}
           <OutputImages text={raw} />
           <div className="chat-output-actions">
-            <CopyButton text={shown} label="Copy output" caption="Copy output" />
+            <CopyButton
+              text={shown}
+              label={asked ? "Copy text" : "Copy output"}
+              caption={asked ? "Copy text" : "Copy output"}
+            />
           </div>
           {unkept > 0 ? (
             <p className="chat-marker">

@@ -14,7 +14,13 @@ import {
 import type { AgentEntry, ChatSummary } from "../../bindings";
 import { chatActivity } from "../../lib/chat/activity";
 import type { ChatState } from "../../lib/chat/chatStore";
-import { contextLabel, costLabel, folderStateLabel, statusWord } from "../../lib/chat/present";
+import {
+  contextLabel,
+  costLabel,
+  folderStateLabel,
+  statusMore,
+  statusWord,
+} from "../../lib/chat/present";
 import { hasProcess } from "../../lib/chat/transcript";
 import type { ChatInterface } from "../../lib/chatInterface";
 import { agentVersion, builtInPath } from "../../lib/format";
@@ -229,7 +235,7 @@ export function Header({
           ) : null}
           {statusLabel}
           {session?.detail && !inTerminal ? (
-            <span className="chat-status-detail"> · {session.detail}</span>
+            <span className="chat-status-detail">{statusMore(statusLabel, session.detail)}</span>
           ) : null}
         </span>
         {state.actionError !== null ? (

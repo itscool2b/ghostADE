@@ -625,6 +625,61 @@ async function chatInView(context, engine) {
  * reader moves it. The answer never comes here, as on a Mac that is busy, and the chat grows by a
  * line at a time: there is always one more ask.
  */
+/**
+ * The ring of a chat the keyboard is on goes all the way round, over what scrolls through its edge:
+ * drawn by the scroller itself it lay under a sent message and under a card.
+ */
+async function ringIsWhole(context, engine) {
+  const page = await context.newPage();
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  const log = page.getByTestId("transcript");
+  await page.keyboard.press("Shift");
+  await log.focus();
+  await log.evaluate((node) => {
+    const { top } = node.getBoundingClientRect();
+    const sent = [...node.querySelectorAll(".chat-user")]
+      .map((message) => message.getBoundingClientRect())
+      .filter((box) => box.top < top && box.height > 0)
+      .at(-1);
+    if (!sent) throw new Error("no sent message above the chat's edge");
+    node.scrollTop += sent.top + sent.height / 2 - top;
+  });
+  await page.waitForTimeout(400);
+  const clip = await log.boundingBox();
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  const sides = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const { width, height } = image;
+    const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+    pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--g-focus");
+    pen.fillRect(0, 0, 1, 1);
+    const ring = pen.getImageData(0, 0, 1, 1).data;
+    pen.drawImage(image, 0, 0);
+    /** How much of a line of dots is in the ring's colour, or in the soft shadow of Latest on it. */
+    const share = (...box) => {
+      const { data } = pen.getImageData(...box);
+      let same = 0;
+      for (let at = 0; at < data.length; at += 4)
+        if ([0, 1, 2].every((part) => Math.abs(data[at + part] - ring[part]) <= 30)) same += 4;
+      return Math.round((same / data.length) * 100);
+    };
+    return {
+      top: share(0, 1, width, 1),
+      right: share(width - 2, 0, 1, height),
+      bottom: share(0, height - 2, width, 1),
+      left: share(1, 0, 1, height),
+    };
+  }, shot);
+  assert.ok(
+    Object.values(sides).every((share) => share >= 99),
+    `${engine}: the ring round a chat, in hundredths of each side: ${JSON.stringify(sides)}`,
+  );
+  await page.close();
+}
+
 async function readerGoesFirst(context, engine) {
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -2305,6 +2360,7 @@ async function inspect(engine, launcher) {
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
       await chatInView(context, engine);
+      await ringIsWhole(context, engine);
       await readerGoesFirst(context, engine);
       await findWithoutHighlights(context, engine);
       await findInALiveChat(context, engine);

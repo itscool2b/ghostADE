@@ -192,6 +192,7 @@ export function PermissionCard({
         <ToolContentView
           // biome-ignore lint/suspicious/noArrayIndexKey: a request's content is positional.
           key={index}
+          asked
           content={content}
           disclosureKey={`permission:${ask.request_id}:${index}`}
           blobs={blobs}

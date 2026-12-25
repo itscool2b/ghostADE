@@ -19,6 +19,14 @@ import type { PermissionResolution, QuestionResolution } from "./transcript";
 
 /** The words the chat screens use for protocol values: pure, so tests check them directly. */
 
+/**
+ * What a session says of itself, to stand behind the word for its status. Where it begins with that
+ * word it is the rest of it: "Starting Claude Code", and never "Starting · Starting Claude Code".
+ */
+export function statusMore(word: string, detail: string): string {
+  return detail.startsWith(word) ? detail.slice(word.length) : ` · ${detail}`;
+}
+
 export function statusWord(status: SessionStatus): string {
   switch (status) {
     case "stopped":
