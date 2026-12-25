@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { fewAtOnce } from "./lanes.mjs";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -216,58 +217,55 @@ async function dialogsHoldTheirPlace(browser, what) {
     ...Object.entries(cases),
     ...["Git workspace", "Delete all Ghost data", "a project's page"].map(onSlow),
   ];
-  await Promise.all(
-    every.map(async ([name, one]) => {
-      const { context, drawn, ways } = await opened(one, "", 700);
-      for (const { after, ...frame } of drawn) {
-        const { after: _, ...first } = drawn[0];
-        assert.deepEqual(
-          frame,
-          first,
-          what(`${name} stands still, ${after} ms after it was asked for`),
-        );
-      }
-      assert.equal(drawn[0].says, "", what(`${name} says nothing of answers that come at once`));
-      assert.equal(drawn[0].gap, 0, what(`${name} has its answers on its edge`));
-      assert.deepEqual(ways, [], what(`${name} opens at its height`));
-      await context.close();
-    }),
-  );
-  await Promise.all(
-    ["Git workspace", "Delete all Ghost data", "Fork", "a project's page"].map(async (name) => {
-      const { context, drawn, ways, page } = await opened(cases[name], "=900", 1700);
-      const [first, last] = [drawn[0], drawn.at(-1)];
-      assert.ok(first.height < last.height, what(`${name} is drawn before a slow answer`));
+  await fewAtOnce(every, async ([name, one]) => {
+    const { context, drawn, ways } = await opened(one, "", 700);
+    for (const { after, ...frame } of drawn) {
+      const { after: _, ...first } = drawn[0];
       assert.deepEqual(
-        [...new Set(drawn.map(({ top }) => top))],
-        [first.top],
-        what(`${name} holds its top`),
+        frame,
+        first,
+        what(`${name} stands still, ${after} ms after it was asked for`),
       );
-      const said = drawn.find(({ says }) => says)?.after;
-      assert.ok(said >= 250, what(`${name} says that it waits once it is slow, not at ${said} ms`));
-      assert.equal(last.says, "", what(`${name} no longer says so`));
-      assert.deepEqual(
-        ways,
-        [[`${first.height}px`, `${last.height}px`]],
-        what(`${name} glides to its height, once`),
-      );
-      const heights = drawn.map(({ height }) => height);
-      assert.deepEqual(
-        heights,
-        heights.toSorted((a, b) => a - b),
-        what(`${name} only grows`),
-      );
-      assert.equal(last.gap, 0, what(`${name} has its answers on its edge in the end`));
-      assert.deepEqual(
-        await page
-          .locator(".g-dialog[open], .overlay-panel")
-          .evaluate((node) => [node.style.height, node.style.willChange, node.dataset.gliding]),
-        ["", "", undefined],
-        what(`${name} leaves nothing of the way behind`),
-      );
-      await context.close();
-    }),
-  );
+    }
+    assert.equal(drawn[0].says, "", what(`${name} says nothing of answers that come at once`));
+    assert.equal(drawn[0].gap, 0, what(`${name} has its answers on its edge`));
+    assert.deepEqual(ways, [], what(`${name} opens at its height`));
+    await context.close();
+  });
+  const waiting = ["Git workspace", "Delete all Ghost data", "Fork", "a project's page"];
+  await fewAtOnce(waiting, async (name) => {
+    const { context, drawn, ways, page } = await opened(cases[name], "=900", 1700);
+    const [first, last] = [drawn[0], drawn.at(-1)];
+    assert.ok(first.height < last.height, what(`${name} is drawn before a slow answer`));
+    assert.deepEqual(
+      [...new Set(drawn.map(({ top }) => top))],
+      [first.top],
+      what(`${name} holds its top`),
+    );
+    const said = drawn.find(({ says }) => says)?.after;
+    assert.ok(said >= 250, what(`${name} says that it waits once it is slow, not at ${said} ms`));
+    assert.equal(last.says, "", what(`${name} no longer says so`));
+    assert.deepEqual(
+      ways,
+      [[`${first.height}px`, `${last.height}px`]],
+      what(`${name} glides to its height, once`),
+    );
+    const heights = drawn.map(({ height }) => height);
+    assert.deepEqual(
+      heights,
+      heights.toSorted((a, b) => a - b),
+      what(`${name} only grows`),
+    );
+    assert.equal(last.gap, 0, what(`${name} has its answers on its edge in the end`));
+    assert.deepEqual(
+      await page
+        .locator(".g-dialog[open], .overlay-panel")
+        .evaluate((node) => [node.style.height, node.style.willChange, node.dataset.gliding]),
+      ["", "", undefined],
+      what(`${name} leaves nothing of the way behind`),
+    );
+    await context.close();
+  });
   // One in the middle of the window: what comes under its rows moves nothing above it, until there
   // is no more room under it, and a step that is short for a moment does not make it dip.
   const { context, page, drawn } = await opened(
