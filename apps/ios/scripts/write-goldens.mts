@@ -2780,6 +2780,14 @@ function askedCalls(): void {
     "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0645\u200d \u200d\u0645",
     "\u0915\u094d\u200d\u0937 \u0915\u200c\u200d\u0937",
     "na\u00efve Stra\u00dfe e\u0301 \u65e5\u672c\u8a9e \u05e2\u05d1\u05e8\u05d9\u05ea \u{1f1f8}\u{1f1ee}",
+    // One selector to a sign, however many follow it; U+061C is no letter a joiner shapes.
+    "\u{1f600}\ufe0f\ufe0e\ufe0f",
+    "\u{1f44d}\ufe0f\u{1f3fd}\ufe0e\u{1f3fd}\ufe0e\ufe0e \u{1f3fd}\ufe0f \u{1f1f8}\ufe0f",
+    "\u{1f469}\u200d\u2764\ufe0f\u200d\u{1f468}\u{1f3fd} \u{1f469}\u200d\u2764\ufe0f\ufe0f",
+    "\u061c\u200c\u0645",
+    "\u0645\u200c\u061c",
+    // An emoji newer than every table, in the block that is kept for them.
+    "\u{1fc00}\ufe0f\u200d\u{1f4bb}",
   ])
     seen(text);
 
@@ -2800,7 +2808,7 @@ function askedCalls(): void {
   const shapes = [
     ...["a", "1", "#", " ", "\n", "\r", "\ufe0f", "\ufe0e", "\u20e3", "\u200d", "\u200d", "\u200c"],
     ...["\u{1f469}", "\u{1f4bb}", "\u2764", "\u00a9", "\u{1f3fd}", "\u0645", "\u0915", "\u094d"],
-    ...["\u202e", "\u2066", "\u{1f1f8}", "\u00ad", "\u{e0020}", "\u034f"],
+    ...["\u202e", "\u2066", "\u{1f1f8}", "\u00ad", "\u{e0020}", "\u034f", "\u061c"],
   ];
   for (let i = 0; i < 400; i += 1) seen(made(shapes, 10));
   callsCase(

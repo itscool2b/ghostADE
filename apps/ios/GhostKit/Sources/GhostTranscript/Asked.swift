@@ -46,7 +46,8 @@ private let maxRows = 12
 
 /// A text with every character that would go unseen written as its number: `<U+202E>` turns what
 /// follows it around, so `cat \u{202E}txt.sh` would read as another file. Line breaks and tabs stay,
-/// and so does what an emoji, or a word in Arabic or one of India's scripts, is built with.
+/// and so does what an emoji, or a word in Arabic or one of India's scripts, is built with: one of
+/// them to a sign that is seen, or a whole text could hide behind one.
 public func seen(_ text: String) -> String {
     let scalars = Array(text.unicodeScalars)
     func at(_ index: Int) -> UInt32 { index < scalars.count ? scalars[index].value : 0 }
@@ -59,7 +60,11 @@ public func seen(_ text: String) -> String {
         if isPicture(scalar) {
             kept = 1
             while true {
-                while isDress(at(index + kept)) { kept += 1 }
+                if isSelector(at(index + kept)) { kept += 1 }
+                if isTone(at(index + kept)) {
+                    kept += 1
+                    continue
+                }
                 guard at(index + kept) == 0x200D, index + kept + 1 < scalars.count,
                     isPicture(scalars[index + kept + 1])
                 else { break }
@@ -88,21 +93,23 @@ public func seen(_ text: String) -> String {
     return String(out)
 }
 
-/// `\p{Extended_Pictographic}`, as far as Swift's own tables know it: what an emoji is built on.
+/// `\p{Extended_Pictographic}`, what an emoji is built on. Swift has no name for it, but it makes one
+/// sign of an emoji, a joiner and such a character, and two of a letter and the same one.
 private func isPicture(_ scalar: Unicode.Scalar) -> Bool {
-    scalar.value > 0x7F && scalar.properties.isEmoji && !scalar.properties.isEmojiModifier
-        && !(0x1F1E6...0x1F1FF).contains(scalar.value)
+    scalar.value > 0x7F && "\u{1F469}\u{200D}\(scalar)".count == 1 && "a\(scalar)".count == 2
 }
 
-/// What an emoji wears: a selector or a skin tone.
-private func isDress(_ value: UInt32) -> Bool { [0xFE0E, 0xFE0F].contains(value) || (0x1F3FB...0x1F3FF).contains(value) }
+/// What an emoji wears.
+private func isSelector(_ value: UInt32) -> Bool { [0xFE0E, 0xFE0F].contains(value) }
+private func isTone(_ value: UInt32) -> Bool { (0x1F3FB...0x1F3FF).contains(value) }
 
 /// What a keycap is built on: `[0-9#*]`.
 private func isKey(_ value: UInt32) -> Bool { (0x30...0x39).contains(value) || [0x23, 0x2A].contains(value) }
 
-/// The scripts whose letters a joiner shapes.
+/// The scripts whose letters a joiner shapes; U+061C among them is a mark that nobody sees.
 private func joins(_ value: UInt32) -> Bool {
-    (0x0600...0x06FF).contains(value) || (0x0750...0x077F).contains(value) || (0x0870...0x0DFF).contains(value)
+    value != 0x061C
+        && ((0x0600...0x06FF).contains(value) || (0x0750...0x077F).contains(value) || (0x0870...0x0DFF).contains(value))
 }
 
 /// What draws nothing, or turns the letters after it around.
