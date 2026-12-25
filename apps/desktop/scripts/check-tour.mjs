@@ -1,6 +1,7 @@
 /**
  * Browser fixture evidence for the tour (`?preview=tour`). No native window: the chats, the browser,
- * the device and the shells are stand-ins, and the profile's saved setup lives in the page.
+ * the device and the shells are stand-ins, and the profile's saved setup lives in the page. One part
+ * opens the app itself (`/`), over a shell that is made up (native-shell.mjs).
  *
  * What it holds the tour to, a part at a time, both engines:
  * - `light`, `dark`: it is offered and never starts by itself; every stop (lib/tour/stops.ts) is
@@ -23,22 +24,28 @@
  *   its eyes, which are holes.
  * - `caps`: the keys a card names stand in line with its words, as a Mac has them and as Windows does.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
+ * - `again`: in the app itself, where Diagnostics and setup take the place of the chats and new ones
+ *   come back: the tour is asked for and offers itself once, and so is all else that the app asks of
+ *   its chats, a notification's chat and setup's demo.
  *
  * Usage: node scripts/check-tour.mjs [--server URL] [--engines chromium,webkit] [--only tries,keys]
  *        [--at-once 4]
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { shell } from "./native-shell.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
+import { whatsNewData } from "./whats-new.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -1513,6 +1520,128 @@ async function still(browser, label) {
   await t.close();
 }
 
+/**
+ * What the app asks of its chats is done once. They go for Diagnostics and for setup, and those that
+ * come back are new ones, which find in the app's hands whatever the ones before were asked.
+ */
+async function again(browser, label) {
+  const changelog = await readFile(resolve(app, "../../CHANGELOG.md"), "utf8");
+  const nothingNew = { version: "0.30.0", changes: whatsNewData(changelog).known };
+  const chats = { total: "Fix the checkout total", catalog: "Add search to the catalog" };
+  const NOTHING = { tour: null, chat: null, newChat: false };
+
+  const somebody = async (who, profile, does) => {
+    const what = (text) => `${label}, somebody ${who}: ${text}`;
+    const context = await browser.newContext({ viewport: USUAL, reducedMotion: "reduce" });
+    await context.addInitScript(shell, { record: nothingNew, ...profile });
+    const page = await context.newPage();
+    patience(page, 15000);
+    const errors = [];
+    uncaught(page, errors);
+    const press = (name) => page.getByRole("button", { name }).click();
+    const there = () =>
+      page.evaluate(() => {
+        const part = (id) => document.querySelector(`[data-testid="${id}"]`);
+        return {
+          tour: part("tour")?.dataset.phase ?? null,
+          chat: part("chat-view")?.dataset.testChatId ?? null,
+          newChat: part("new-chat") !== null,
+        };
+      });
+    await page.goto(`${url}/`);
+    await does({
+      page,
+      what,
+      press,
+      settings: () => page.getByTestId("sidebar-settings").click(),
+      /** This comes, and nothing beside it. */
+      comes: async (some, text) => {
+        const wanted = { ...NOTHING, ...some };
+        for (let look = 0; look < 150; look += 1) {
+          if (isDeepStrictEqual(await there(), wanted)) return;
+          await page.waitForTimeout(100);
+        }
+        assert.deepEqual(await there(), wanted, what(text));
+      },
+      diagnostics: async () => {
+        await page.keyboard.press("ControlOrMeta+k");
+        const search = page.getByRole("combobox", { name: "Search and commands" });
+        await search.fill("Open diagnostics");
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Diagnostics" }).waitFor();
+      },
+      /** Back to the chats, where nothing comes by itself: for longer than the tour waits to ask. */
+      back: async (text) => {
+        await press("Back to chats");
+        await page.getByTestId("chat-list").waitFor();
+        await page.waitForTimeout(1200);
+        assert.deepEqual(await there(), NOTHING, what(text));
+      },
+    });
+    assert.deepEqual(errors, [], what("no uncaught errors"));
+    await context.close();
+  };
+
+  await somebody("who took the new tour", { record: undefined, chats }, async (t) => {
+    await t.page.getByTestId("whats-new-tour").click();
+    await t.comes({ tour: "flight" }, "it flies");
+    await t.page.keyboard.press("Escape");
+    await t.comes({}, "it is left");
+    await t.diagnostics();
+    await t.back("it does not come back by itself");
+  });
+  await somebody("who looked at its chapters", { chats }, async (t) => {
+    const ask = async () => {
+      await t.settings();
+      await t.page.getByTestId("settings-tour").click();
+      await t.comes({ tour: "topics" }, "Settings has them");
+    };
+    await ask();
+    await t.page.keyboard.press("Escape");
+    await t.comes({}, "they are closed");
+    await t.diagnostics();
+    await t.back("they do not come back by themselves");
+    await ask();
+  });
+  await somebody("who looked past its offer", { seen: [], chats }, async (t) => {
+    await t.comes({ tour: "offer" }, "it is offered");
+    await t.settings();
+    await t.back("Settings is no reason to ask again");
+    await t.diagnostics();
+    await t.back("Diagnostics is none either");
+  });
+  await somebody("who pressed a notification", { chats }, async (t) => {
+    const row = (chat) => t.page.getByTestId("chat-row").filter({ hasText: chats[chat] });
+    const notified = (chat) => t.page.evaluate((id) => window.notified(id), chat);
+    await row("total").waitFor();
+    await notified("total");
+    await t.comes({ chat: "total" }, "its chat opens");
+    await row("catalog").click();
+    await t.comes({ chat: "catalog" }, "and another one after it");
+    await t.diagnostics();
+    await t.back("the notification's chat does not open again");
+    // Another one for the same chat, while there are no chats to ask: it waits for them.
+    await t.diagnostics();
+    await notified("total");
+    await t.comes({ chat: "total" }, "the next notification opens it");
+  });
+  await somebody("who is new", { seen: [], completed: false }, async (t) => {
+    await t.press("Get started");
+    await t.press("Explore the local demo");
+    await t.comes({ tour: "offer", newChat: true }, "setup ends in New chat, and the tour asks");
+    // While it is developed the app is in StrictMode, which mounts the chats twice as they come.
+    const chosen = await t.page.evaluate(() => window.asked.agent_maintenance);
+    assert.equal(chosen, 1, t.what("the Demo agent is chosen once"));
+    await t.diagnostics();
+    await t.back("New chat is not opened again, and the tour does not ask again");
+    // Setup's end is an occasion of its own to offer the tour, and no other demo.
+    await t.settings();
+    await t.press("Run setup");
+    await t.press("Skip setup");
+    await t.comes({ tour: "offer" }, "setup that is run again ends with an offer");
+  });
+}
+
 const PARTS = {
   light: (browser, label) =>
     flight(browser, label, { viewport: LARGE, colorScheme: "light" }, false),
@@ -1527,6 +1656,7 @@ const PARTS = {
   small,
   chapters,
   still,
+  again,
 };
 
 /** Runs the parts side by side, a few at once, and answers what went wrong in any of them. */

@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { shell } from "./native-shell.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whatsNewData } from "./whats-new.mjs";
@@ -98,83 +99,6 @@ const axe = async (page, what) =>
     [],
     what,
   );
-
-/**
- * Runs in the page before it loads: a shell for the app itself. It answers what a launch reads, for
- * a profile that came to the new look with an update, and refuses everything else.
- */
-function shell({ seen, walked }) {
-  localStorage.setItem("ghost.tour-walked.local", JSON.stringify(walked));
-  let saved;
-  const setup = async () => {
-    // WebKit has no page to read a bare path against here, so the address is whole.
-    const { DEFAULT_GENERAL } = await import(new URL("/src/lib/setup.ts", location.href).href);
-    saved ??= {
-      revision: 1,
-      step: "project",
-      motion: "full",
-      appearance: "light",
-      theme: "aura",
-      text_size: "default",
-      completed: true,
-      first_project_id: null,
-      tour_seen: seen,
-      general: DEFAULT_GENERAL,
-    };
-    return { preferences: saved, cold_start: false, notice: null };
-  };
-  window.tourSeen = () => saved.tour_seen;
-  const answers = {
-    app_info: () => ({
-      app_version: "0.30.0",
-      os: "windows",
-      os_version: "",
-      arch: "x86_64",
-      profile: { id: "local", kind: "local", display_name: "Local", created_at: 1 },
-      glass: "none",
-      launch: { type: "normal" },
-      notices: [],
-      recovery_notice: null,
-      fatal: null,
-      media: false,
-    }),
-    setup_snapshot: setup,
-    setup_apply: async ({ action }) => {
-      await setup();
-      const tour_seen = [...new Set([...saved.tour_seen, ...(action.stops ?? [])])];
-      saved = { ...saved, tour_seen, revision: saved.revision + 1 };
-      return setup();
-    },
-    whats_new_status: () => ({
-      current: "0.30.0",
-      seen: { version: "0.29.2", changes: [] },
-      moved_from: null,
-    }),
-    whats_new_seen: () => null,
-    launch_cache: () => ({ chats: null, workspace: null }),
-    chats_list: () => [],
-    workspace_snapshot: () => ({ projects: [], chats: [] }),
-    window_ready: () => null,
-    look_settled: () => null,
-  };
-  let last = 0;
-  const next = () => {
-    last += 1;
-    return last;
-  };
-  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
-  window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-    transformCallback: next,
-    unregisterCallback: () => {},
-    convertFileSrc: (path) => path,
-    invoke: async (command, args) => {
-      if (answers[command]) return answers[command](args);
-      if (command.startsWith("plugin:event|")) return next();
-      throw { code: "internal", message: `This shell has no ${command}.` };
-    },
-  };
-}
 
 /**
  * Runs in the page once the card is at rest: has it come in again, a step at a time, and answers what

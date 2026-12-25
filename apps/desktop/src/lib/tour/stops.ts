@@ -369,6 +369,14 @@ export interface TourRequest {
   readonly topic?: TourTopic;
 }
 
+/** What the tour offers itself for, once (lib/once.ts): the window opened, or setup ended. */
+export interface TourOccasion {
+  /** The ghost flies in from there before it asks. */
+  readonly fromSetup: boolean;
+}
+
+export const WINDOW_OPENED: TourOccasion = { fromSetup: false };
+
 /**
  * The stops a flight can visit: those in an open chat only when there is a chat, and an
  * experiment's only while it is on.

@@ -37,6 +37,7 @@ import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { navigationTarget } from "../../lib/nativeNavigation";
+import { useRequest } from "../../lib/once";
 import {
   agentEditText,
   agentEditToast,
@@ -50,6 +51,7 @@ import { remoteApi } from "../../lib/remote";
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
+import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "../../lib/tour/stops";
 import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
@@ -252,7 +254,7 @@ export function ChatsScreen({
   coordinator = coordinatorApi,
   offersTour = false,
   tourRequest,
-  tourArrive = false,
+  tourOccasion = WINDOW_OPENED,
 }: {
   readonly app: AppStore;
   readonly transport: Transport;
@@ -303,10 +305,10 @@ export function ChatsScreen({
    * one that has. Off in previews and checks, which ask for the tour when they want it.
    */
   readonly offersTour?: boolean;
-  /** Open the tour topic chooser (Settings > General). */
-  readonly tourRequest?: { id: string };
-  /** Setup just ended: the ghost flies in to the sidebar's foot before it offers the tour. */
-  readonly tourArrive?: boolean;
+  /** The tour was asked for, in Settings > General or on What's new. */
+  readonly tourRequest?: TourRequest;
+  /** What it offers itself for: after setup the ghost flies in to the sidebar's foot first. */
+  readonly tourOccasion?: TourOccasion;
 }) {
   const snapshot = useSyncExternalStore(app.subscribe, app.getSnapshot, app.getSnapshot);
   const dismissedUpdates = useSyncExternalStore(
@@ -560,21 +562,17 @@ export function ChatsScreen({
     if (agent !== null) draft.chooseAgent(agent);
   }, [selected, draft, defaultAgent, snapshot.agents]);
   // Setup's demo: New chat opens with the Demo agent chosen, which the default never replaces.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a new request opens New chat.
-  useEffect(() => {
-    if (!newChatRequest) return;
+  useRequest(newChatRequest, ({ agent }) => {
     const next = new NewChatDraft(transport);
     preselected.current.add(next);
-    next.chooseAgent(newChatRequest.agent);
+    next.chooseAgent(agent);
     showChat(null);
     setComposing(true);
     setDraft(next);
-  }, [newChatRequest]);
+  });
   // A notification's chat opens only once the lists confirm this profile has it (docs/native-shell.md).
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
-  useEffect(() => {
-    if (openChatRequest) setPendingOpen(openChatRequest.id);
-  }, [openChatRequest]);
+  useRequest(openChatRequest, ({ id }) => setPendingOpen(id));
   useEffect(() => {
     if (pendingOpen === null) return;
     // Only the database's own lists confirm it: the lists kept from the last launch are there to
@@ -626,7 +624,7 @@ export function ChatsScreen({
     },
     terminals,
     offers: offersTour,
-    arrives: tourArrive,
+    occasion: tourOccasion,
     request: tourRequest,
   });
   const openNewChat = () => {

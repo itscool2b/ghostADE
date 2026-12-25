@@ -8,6 +8,7 @@
  */
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { restoreFocusSoon } from "../../lib/focusReturn";
+import { isDone, markDone, useRequest } from "../../lib/once";
 import type { SetupApi } from "../../lib/setup";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { chapter, keepWalked, readWalked } from "../../lib/tour/progress";
@@ -17,6 +18,7 @@ import {
   reachable,
   seenAfter,
   TOUR_STOPS,
+  type TourOccasion,
   type TourRequest,
   type TourStop,
   type TourTopic,
@@ -71,8 +73,7 @@ export interface TourScreen {
   readonly terminals: TerminalPanels | null;
   /** Offers itself: to a profile that never met it, and the stops added since to one that has. */
   readonly offers: boolean;
-  /** Setup has just ended: the ghost flies in from there before it asks. */
-  readonly arrives: boolean;
+  readonly occasion: TourOccasion;
   /** Settings asks for the chapters, and What's new for the introduction itself. */
   readonly request: TourRequest | undefined;
 }
@@ -109,7 +110,8 @@ export interface Touring {
 export function useTour(screen: TourScreen): Touring {
   const latest = useRef(screen);
   latest.current = screen;
-  const { setup, profile, active, opening, factory, seen, view, offers, arrives, request } = screen;
+  const { setup, profile, active, opening, factory, seen, view, offers, occasion, request } =
+    screen;
   const hasChat = screen.firstChat !== null;
   const [state, setState] = useState<TourState | null>(null);
   const [walked, setWalked] = useState<ReadonlySet<string>>(() => readWalked(profile));
@@ -118,7 +120,6 @@ export function useTour(screen: TourScreen): Touring {
   const [visiting, setVisiting] = useState(false);
   const [rehearsal, setRehearsal] = useState<Rehearsal | null>(null);
   const sent = useRef(false);
-  const arrived = useRef(false);
 
   // What the window showed before the flight, with what you have changed since, and what the tour
   // itself showed last: whatever differs from that was your doing.
@@ -199,7 +200,7 @@ export function useTour(screen: TourScreen): Touring {
   };
   const showTopics = (finished?: TourTopic) => {
     restore();
-    arrived.current = true;
+    markDone(occasion);
     setState({ phase: "topics", finished });
   };
   /** Saves what a flight or a "Not now" means this profile has seen. */
@@ -211,39 +212,37 @@ export function useTour(screen: TourScreen): Touring {
     void markTourSeen(setup, stops).then(onSeen, () => undefined);
   };
 
-  // It is offered, never started by itself, once the window shows its own lists.
+  // It is offered, never started by itself, once the window shows its own lists. Where the tour was
+  // out already, nothing is left to offer it for.
   useEffect(() => {
-    if (!offers || !active || state !== null || seen === null || opening || arrived.current) return;
+    if (!offers || !active || state !== null || seen === null || opening || isDone(occasion))
+      return;
     const offer = tourOffer(seen, hasChat, factory);
     if (!offer) return;
     const timer = setTimeout(
       () => {
-        arrived.current = true;
-        setState({ phase: "offer", offer, arrive: arrives });
+        markDone(occasion);
+        setState({ phase: "offer", offer, arrive: occasion.fromSetup });
       },
-      arrives ? 0 : OFFER_AFTER_MS,
+      occasion.fromSetup ? 0 : OFFER_AFTER_MS,
     );
     return () => clearTimeout(timer);
-  }, [offers, active, state, seen, opening, hasChat, factory, arrives]);
+  }, [offers, active, state, seen, opening, hasChat, factory, occasion]);
   // Leaving the chats does not ask twice, and puts back what an interrupted flight had moved.
   useEffect(() => {
     if (active) return;
     restore();
     setState(null);
   }, [active, restore]);
-  const answer = useRef<(request: TourRequest) => void>(() => undefined);
-  answer.current = ({ topic }) => {
+  useRequest(request, ({ topic }) => {
     if (!topic) {
       showTopics();
       return;
     }
     restore();
-    arrived.current = true;
+    markDone(occasion);
     start(chapter(topic, available, walked).stops, 0, topic);
-  };
-  useEffect(() => {
-    if (request) answer.current(request);
-  }, [request]);
+  });
 
   const flight = state?.phase === "flight" ? state : null;
   return {

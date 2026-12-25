@@ -486,6 +486,7 @@ export function TourWindow() {
   });
   // In the tour check, Settings replays the tour. In sidebar previews it opens Settings.
   const [request, setRequest] = useState(params.has("go") ? { id: "go" } : undefined);
+  const [occasion] = useState({ fromSetup: params.has("arrive") });
   return (
     <ChatsScreen
       app={fixture.app}
@@ -495,7 +496,7 @@ export function TourWindow() {
       info={info}
       setup={setup}
       offersTour={params.has("offer")}
-      tourArrive={params.has("arrive")}
+      tourOccasion={occasion}
       tourRequest={request}
       openChatRequest={params.has("open") ? { id: "tour-checkout" } : undefined}
       onDiagnostics={() => {}}

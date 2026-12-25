@@ -29,7 +29,7 @@ import { runChatSmoke } from "./lib/smokeChat";
 import { setNoticeSoundsAvailable, subscribeNoticeSounds } from "./lib/sounds";
 import { activityOf } from "./lib/stream";
 import { DEFAULT_STRESS } from "./lib/stress";
-import type { TourRequest } from "./lib/tour/stops";
+import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "./lib/tour/stops";
 import { updatesApi } from "./lib/updates";
 import { loadWhatsNew, markSeen, type WhatsNew } from "./lib/whatsNew";
 import type { WorkspaceStore } from "./lib/workspace";
@@ -129,12 +129,13 @@ export function App({
     document.addEventListener("keydown", openSettings);
     return () => document.removeEventListener("keydown", openSettings);
   }, [view, settingsReturn]);
+  // What the chats are asked to do. They do each once, however often they come back (lib/once.ts).
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
   // The tour: asked for from Settings and What's new, and offered by the ghost, which flies in as
   // setup ends.
   const [tourRequest, setTourRequest] = useState<TourRequest>();
-  const [fromSetup, setFromSetup] = useState(false);
+  const [tourOccasion, setTourOccasion] = useState<TourOccasion>(WINDOW_OPENED);
   useEffect(
     () =>
       subscribeNativeNavigation((id) => {
@@ -371,7 +372,7 @@ export function App({
         restart={restartSetup}
         onDone={() => {
           setRestartSetup(false);
-          setFromSetup(true);
+          setTourOccasion({ fromSetup: true });
           setView("chats");
         }}
         onDemo={() => setNewChatRequest({ id: String(Date.now()), agent: "mock" })}
@@ -391,7 +392,7 @@ export function App({
             newChatRequest={newChatRequest}
             offersTour={info.launch.type === "normal" && whatsNew === null}
             tourRequest={tourRequest}
-            tourArrive={fromSetup}
+            tourOccasion={tourOccasion}
             app={chats}
             transport={transport}
             info={info}
