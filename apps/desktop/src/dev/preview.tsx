@@ -39,10 +39,12 @@ import {
 import { chatInterfaces } from "../lib/chatInterface";
 import type { RoleCatalog } from "../lib/roles";
 import { NO_ROLES } from "../lib/roles";
+import { InstallApiContext } from "../lib/setup-actions/api";
 import { speechPlayer } from "../lib/speech";
 import { TerminalPanels } from "../lib/terminalPanel";
 import { createAccountsFixture } from "./accountsFixture";
 import { busySidebar } from "./busySidebarFixture";
+import { installFixture } from "./installFixture";
 import { late } from "./late";
 import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
@@ -353,6 +355,10 @@ const CHAT_AGENTS: readonly AgentEntry[] = (
       }
     : {}),
 }));
+
+/** `agent=missing&ends=ready`: the installer opened from the pill ends, and Refresh finds what it left. */
+const INSTALLED = new Map<string, AgentEntry["availability"]>();
+const INSTALLER = installFixture((id, availability) => INSTALLED.set(id, availability));
 
 /** What the Plan and build part lists for another agent: Claude's preview models, a few of Codex's. */
 const ROLE_CATALOG: RoleCatalog = {
@@ -1317,6 +1323,7 @@ function Preview() {
   }, [mode, terminals]);
   const scenario = NEW_CHAT_SCENARIOS[mode] ?? null;
   const [roles, setRoles] = useState<ChatRoles>(previewRoles);
+  const [agents, setAgents] = useState(CHAT_AGENTS);
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // `&collapsed`: the sidebar starts as the rail.
@@ -2008,14 +2015,22 @@ function Preview() {
             transport={transport}
             listed={chat}
             storage={null}
-            agents={CHAT_AGENTS}
+            agents={agents}
             roles={roles}
             roleCatalog={ROLE_CATALOG}
             onSetRole={async (role, choice) => setRoles((value) => ({ ...value, [role]: choice }))}
             onOpenAgents={() => {
               document.body.dataset.openedAgents = "";
             }}
-            onRefreshAgents={async () => true}
+            onRefreshAgents={async () => {
+              setAgents((list) =>
+                list.map((entry) => {
+                  const availability = INSTALLED.get(entry.id);
+                  return availability ? { ...entry, availability } : entry;
+                }),
+              );
+              return true;
+            }}
           />
         )}
       </main>
@@ -2049,7 +2064,11 @@ export function mountPreview(container: HTMLElement): void {
   // Read aloud's stand-in: a voice that is built in and makes no sound.
   window.speechFixture = speechFixture();
   speechPlayer.use(window.speechFixture.api);
-  const preview = <Preview />;
+  const preview = (
+    <InstallApiContext.Provider value={INSTALLER}>
+      <Preview />
+    </InstallApiContext.Provider>
+  );
   createRoot(container).render(
     new URLSearchParams(location.search).has("strict") ? (
       <StrictMode>{preview}</StrictMode>

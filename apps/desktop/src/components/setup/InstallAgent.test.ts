@@ -9,6 +9,11 @@ it("says the agent is ready only when detection finds it", () => {
       path: "C:/Users/me/AppData/Roaming/npm/claude.cmd",
     }),
   ).toEqual({ ok: true, message: "Claude Code 2.1.310 is ready. Sign in is next." });
+  // Most agents print a bare number: the name stands before it.
+  expect(
+    installVerdict("Grok Build", 0, true, { state: "ready", version: "1.0.70", path: "grok" })
+      .message,
+  ).toBe("Grok Build 1.0.70 is ready. Sign in is next.");
   // A version Ghost could not read still names the agent.
   expect(installVerdict("Pi", 0, true, { state: "ready", version: null, path: "pi" }).message).toBe(
     "Pi is ready. Sign in is next.",

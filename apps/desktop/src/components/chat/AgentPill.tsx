@@ -117,6 +117,8 @@ export function AgentPill({
   const [maintenance, setMaintenance] = useState<AgentMaintenance | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [installError, setInstallError] = useState<string | null>(null);
+  // The installation's sheet stays until it is closed, whatever detection finds behind it.
+  const [installing, setInstalling] = useState(false);
   // Whether Ghost can open the agent's own sign-in is asked only once it is needed.
   useEffect(() => {
     setMaintenance(null);
@@ -216,7 +218,7 @@ export function AgentPill({
               </button>
             </div>
           ) : null}
-          {state === "missing" && installable && onRefreshAgents ? (
+          {(installing || (state === "missing" && installable)) && onRefreshAgents ? (
             <div className="chat-agent-way">
               <InstallAgent
                 agentId={agentId}
@@ -226,7 +228,16 @@ export function AgentPill({
                 label="Install"
                 ariaLabel={`Install ${agentName}`}
                 className="g-button g-button-outline g-button-28"
-                onError={setInstallError}
+                onError={(message) => {
+                  setInstallError(message);
+                  // A press in the sheet closed the menu, and this is where the reason shows.
+                  panel.current?.closest("details")?.setAttribute("open", "");
+                }}
+                onSheet={(open) => {
+                  setInstalling(open);
+                  // As after Sign in: the menu is done, and the keyboard is on its pill.
+                  if (!open && installError === null) closePopover(panel.current, true);
+                }}
               />
             </div>
           ) : (state === "missing" || state === "broken" || (state === "signin" && !canSignIn)) &&

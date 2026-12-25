@@ -24,7 +24,12 @@ import { installFixture } from "./installFixture";
 import { FakeMobile, mobileStatus } from "./mobileFixture";
 import { remoteFixture } from "./remoteFixture";
 
-const install = installFixture();
+// `?ends=ready` and `?ends=broken`: an installer started here ends, and Refresh finds what it left.
+const install = installFixture((id, availability) => {
+  const at = agents.findIndex((entry) => entry.id === id);
+  const agent = agents[at];
+  if (agent) agents[at] = { ...agent, availability };
+});
 
 const params = new URLSearchParams(location.search);
 const missing = params.has("missing");
@@ -195,7 +200,7 @@ const transport = new FakeTransport({
   },
   agentsRefresh: async () => {
     resolved = agents.length;
-    return agents;
+    return [...agents];
   },
   agentSetConnection: async (agentId, connection) => {
     setConnection(agentId, connection);

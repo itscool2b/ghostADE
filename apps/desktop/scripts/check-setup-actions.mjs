@@ -341,6 +341,61 @@ try {
         assert.equal(await page.locator(".terminal-sheet").count(), 0);
       }
       await page.setViewportSize({ width: 1440, height: 1100 });
+      // In the app the installation itself takes the button away that holds its sheet: once the agent
+      // is found, Sign in stands there, in its row and in a chat's agent menu. The sheet stays until
+      // it is closed and says how it went, and the keyboard is back where the installation began.
+      const begin = page.getByRole("button", { name: "Start installation" });
+      const said = async () => {
+        await page.locator(".terminal-sheet[data-outcome]").waitFor();
+        await page.waitForTimeout(300);
+        return page.locator(".terminal-sheet__status").textContent();
+      };
+      const focus = (selector) =>
+        page.waitForFunction(
+          (at) => document.activeElement?.matches(at) && !document.querySelector(".terminal-sheet"),
+          selector,
+          { timeout: 5000 },
+        );
+      for (const [ends, verdict, leave] of [
+        ["ready", "Grok Build 1.0.70 is ready. Sign in is next.", "Done"],
+        [
+          "broken",
+          "The installer finished, but Ghost cannot start Grok Build: The shell shim has no supported package bin.",
+          "Close",
+        ],
+      ]) {
+        await page.goto(`${new URL("/", url)}?preview=agents&ends=${ends}&late`);
+        await page.locator('.agent-row-toggle[aria-label^="Grok Build"]').click();
+        await page.getByRole("button", { name: "Install Grok Build" }).click();
+        await begin.click();
+        assert.equal(await said(), verdict, `${engine}: on the Agents page, ${ends}`);
+        await page.getByRole("button", { name: leave, exact: true }).click();
+        await focus('.agent-row-toggle[aria-label^="Grok Build"]');
+      }
+      const pill = page.locator(".chat-composer .chat-agent-pill");
+      for (const way of ["Done", "Escape"]) {
+        await page.goto(
+          `${new URL("/", url)}?preview=settled&agents=lineup&agent=missing&ends=ready`,
+        );
+        await pill.locator("summary").click();
+        await pill.getByRole("button", { name: "Install Claude Code" }).click();
+        await begin.waitFor();
+        if (way === "Done") {
+          await begin.click();
+          assert.equal(
+            await said(),
+            "Claude Code 2.1.310 is ready. Sign in is next.",
+            `${engine}: from a chat's agent menu`,
+          );
+          await page.getByRole("button", { name: way, exact: true }).click();
+        } else await page.keyboard.press(way);
+        await focus(".chat-composer .chat-agent-pill > summary");
+        assert.equal(
+          await pill.evaluate((menu) => menu.open),
+          false,
+          `${engine}: the menu is done`,
+        );
+      }
       // Recovery is record-only: no clone starts, reuse revalidates, retry needs a new folder.
       await page.goto(`${url}?recovery`);
       await page.getByRole("button", { name: "Clone a repository", exact: true }).click();
@@ -383,7 +438,7 @@ try {
       assert.equal(await started(), 0);
       assert.deepEqual(errors, []);
       console.log(
-        `${engine}: install review/cancel, clone command before start, refused address, cancel, finish, failure, retry, taken name, interrupted clone actions and accessibility passed`,
+        `${engine}: install review/cancel, its verdict where the agent is listed and in a chat, clone command before start, refused address, cancel, finish, failure, retry, taken name, interrupted clone actions and accessibility passed`,
       );
     } finally {
       await browser.close();
