@@ -533,3 +533,27 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
   // The page only calls the methods above; the client's sealed channel is never built.
   return stub as unknown as RemoteClient;
 }
+
+if (new URLSearchParams(location.search).has("probe") && window.visualViewport) {
+  const area = window.visualViewport;
+  const board = document.createElement("pre");
+  board.style.cssText = "position:fixed;z-index:99;left:0;top:96px;margin:0;padding:4px;font:10px/12px monospace;background:#ff0;color:#000;pointer-events:none;max-width:100%;white-space:pre-wrap";
+  document.documentElement.append(board);
+  const began = performance.now();
+  const lines: string[] = [];
+  let last = "";
+  const tell = (why: string) => {
+    const box = document.querySelector("textarea")?.getBoundingClientRect();
+    const now = `${area.height.toFixed(0)}+${area.offsetTop.toFixed(0)}/${area.pageTop.toFixed(0)} of ${innerHeight}, y ${scrollY.toFixed(0)}, set ${document.documentElement.style.getPropertyValue("--remote-height")}, box ${box ? `${box.top.toFixed(0)}..${box.bottom.toFixed(0)}` : ""}`;
+    if (why === "poll" && now === last) return;
+    last = now;
+    lines.push(`${((performance.now() - began) / 1000).toFixed(2)} ${why} ${now}`);
+    board.textContent = lines.slice(-18).join("\n");
+  };
+  for (const kind of ["resize", "scroll"]) area.addEventListener(kind, () => tell(kind));
+  window.addEventListener("resize", () => tell("window"));
+  window.addEventListener("scroll", () => tell("page"));
+  document.addEventListener("focusin", () => tell("focus"));
+  document.addEventListener("focusout", () => tell("blur"));
+  setInterval(() => tell("poll"), 100);
+}
