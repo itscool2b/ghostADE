@@ -8,13 +8,17 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { askAgain } from "./askAgain";
 import type { StreamSnapshot, StreamStore } from "./session";
 import {
+  edgeKey,
   isScrollUpKey,
   isScrollUpWheel,
   keyScrollsLog,
+  type LogMoves,
   pressTakesOver,
   StickToBottom,
+  stepKey,
 } from "./stick";
 
 const followVisibility = (changed: () => void): (() => void) => {
@@ -84,15 +88,33 @@ export function useModeEscape(
 }
 
 /**
+ * Whether Home or End is for something inside the log: a field, or a part with its own scroll and
+ * room left on that way.
+ */
+function answersInside(target: EventTarget | null, log: HTMLElement, edge: "start" | "end") {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.matches("input, textarea, select")) return true;
+  for (let part: HTMLElement | null = target; part && part !== log; part = part.parentElement) {
+    const above = part.scrollTop;
+    const room = edge === "start" ? above : part.scrollHeight - part.clientHeight - above;
+    if (room > 1 && /auto|scroll/.test(getComputedStyle(part).overflowY)) return true;
+  }
+  return false;
+}
+
+/**
  * Keeps a scroll container pinned to its bottom while content grows, unless the reader has
  * scrolled up; scrolling back down to the bottom re-pins it (see stick.ts for how a reader's
  * scroll is told apart from the follow). `content` is anything that changes when the content
- * does. Returns the ref for the scroll container.
+ * does. A log that draws only the rows in view gives its `moves`: a browser stops on its way to an
+ * end as soon as a row it passes turns out higher or lower than was thought. Returns the ref for
+ * the scroll container.
  */
 export function useStickToBottom<T extends HTMLElement>(
   content: unknown,
   shared?: RefObject<StickToBottom | null>,
   onPinnedChange?: (pinned: boolean) => void,
+  moves?: RefObject<LogMoves | null>,
 ): RefCallback<T> {
   const local = useRef<StickToBottom | null>(null);
   const stick = shared ?? local;
@@ -105,7 +127,7 @@ export function useStickToBottom<T extends HTMLElement>(
   return useCallback(
     (element: T | null) => {
       if (!element) return;
-      const controller = new StickToBottom(element, onPinnedChange);
+      const controller = new StickToBottom(element, onPinnedChange, () => askAgain(element));
       stick.current = controller;
       controller.follow();
 
@@ -127,16 +149,24 @@ export function useStickToBottom<T extends HTMLElement>(
         const press = { onContainer: event.target === element, button: event.button };
         if (lastPressInLog && pressTakesOver(press)) controller.release();
       };
-      const onKeyDown = (event: KeyboardEvent): void => {
-        const target = event.target;
+      const scrolledBy = ({ target }: KeyboardEvent): boolean => {
         const onPage =
           target === document || target === document.body || target === document.documentElement;
-        if (
-          isScrollUpKey(event) &&
-          keyScrollsLog({ inLog: inLog(target), onPage, lastPressInLog })
-        ) {
-          controller.release();
-        }
+        return keyScrollsLog({ inLog: inLog(target), onPage, lastPressInLog });
+      };
+      const onKeyDown = (event: KeyboardEvent): void => {
+        if (isScrollUpKey(event) && scrolledBy(event)) controller.release();
+      };
+      // After everything in the log has had the key: the browser would scroll it now.
+      const onScrollKey = (event: KeyboardEvent): void => {
+        if (!moves?.current || event.defaultPrevented || element.clientHeight === 0) return;
+        if (!scrolledBy(event)) return;
+        const edge = edgeKey(event);
+        const towards = edge === null ? stepKey(event) : null;
+        if (towards !== null) moves.current.ready(towards);
+        if (edge === null || answersInside(event.target, element, edge)) return;
+        event.preventDefault();
+        moves.current.goTo(edge);
       };
       // Tabbing into the log scrolls the focused control into view: keep it there.
       const onFocusIn = (event: FocusEvent): void => {
@@ -151,6 +181,7 @@ export function useStickToBottom<T extends HTMLElement>(
       element.addEventListener("focusin", onFocusIn);
       document.addEventListener("pointerdown", onPointerDown, true);
       document.addEventListener("keydown", onKeyDown, true);
+      document.addEventListener("keydown", onScrollKey);
       // A resized window reflows the text: a pinned view stays on the last line.
       const resize =
         typeof ResizeObserver === "undefined"
@@ -165,11 +196,12 @@ export function useStickToBottom<T extends HTMLElement>(
         element.removeEventListener("focusin", onFocusIn);
         document.removeEventListener("pointerdown", onPointerDown, true);
         document.removeEventListener("keydown", onKeyDown, true);
+        document.removeEventListener("keydown", onScrollKey);
         resize?.disconnect();
         if (stick.current === controller) stick.current = null;
       };
     },
-    [stick, onPinnedChange],
+    [stick, onPinnedChange, moves],
   );
 }
 
