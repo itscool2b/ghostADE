@@ -203,17 +203,25 @@ ${value}`
       window.clearTimeout(timer);
     };
   }, [contextApi, chatId, mentionQuery]);
-  // The box grows with the draft, and with dictated words still in its ghost, up to 240px; with
-  // the canvas open, up to 120px, so a long draft scrolls instead of shrinking the drawing.
+  const steerable = onSteer !== undefined && status === "running";
+  const liveFirst = preferSteer && steerable;
+  const hint = context.annotations.length
+    ? "Add a message (optional)"
+    : liveFirst
+      ? "Steer the coordinator…"
+      : composerPlaceholder(status, agentName);
+  // The box grows with the draft, with dictated words still in its ghost, and, while it is empty,
+  // with its hint, up to 240px; with the canvas open, up to 120px, so a long draft scrolls instead
+  // of shrinking the drawing.
   const fitMax = canvas?.open ? 120 : 240;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The value and the ghost change scrollHeight after React commits them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The value, the hint and the ghost change scrollHeight after React commits them.
   useLayoutEffect(() => {
     const field = input.current;
     if (!field) return;
     const ghost = ghostNode.current;
     fitTextarea(field, 48, fitMax, () => ghost?.scrollHeight ?? 0);
     if (ghost) revealDictation(ghost, field);
-  }, [text, dictation?.layout, fitMax]);
+  }, [text, hint, dictation?.layout, fitMax]);
   const fieldId = useId();
   const menuId = useId();
   const mentionId = useId();
@@ -227,9 +235,7 @@ ${value}`
     !context.mentions.length &&
     !context.annotations.length;
   const working = status === "running" || status === "starting";
-  const steerable = onSteer !== undefined && status === "running";
 
-  const liveFirst = preferSteer && steerable;
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
     if (sending || dictating || context.busy || blocked || empty) return;
     if (steer && (!onSteer || status !== "running")) return;
@@ -336,13 +342,7 @@ ${value}`
           disabled={!context.ready}
           readOnly={dictating}
           onBlur={() => void context.flush()}
-          placeholder={
-            context.annotations.length
-              ? "Add a message (optional)"
-              : liveFirst
-                ? "Steer the coordinator…"
-                : composerPlaceholder(status, agentName)
-          }
+          placeholder={hint}
           title="Enter sends, Shift+Enter adds a line, / lists commands, @ mentions a file"
           aria-controls={mentionOpen ? mentionId : menuOpen ? menuId : undefined}
           onPaste={(event) => {

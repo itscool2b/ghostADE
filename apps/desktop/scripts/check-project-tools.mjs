@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { aside } from "./aside.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -22,7 +23,16 @@ export async function checkProjectTools(page, url, out, engine) {
   await page.getByRole("button", { name: "Open a PowerShell terminal", exact: true }).click();
   const start = page.getByRole("button", { name: "Start project terminal", exact: true });
   await start.waitFor();
-  await page.getByText("C:/projects/orbit", { exact: true }).waitFor();
+  const folder = page.getByText("C:/projects/orbit", { exact: true });
+  await folder.waitFor();
+  await settled(page);
+  const sheet = page.getByRole("dialog");
+  assert.deepEqual(await aside(sheet), []);
+  assert.equal(
+    (await folder.boundingBox()).x,
+    (await sheet.locator("h2").boundingBox()).x,
+    "the folder does not stand under the title",
+  );
   await page.screenshot({ path: resolve(out, `${engine}-project-terminal-review.png`) });
   assert.deepEqual(await page.evaluate(() => window.projectToolsFixture.calls()), []);
   await page.getByRole("button", { name: "Close project terminal", exact: true }).click();

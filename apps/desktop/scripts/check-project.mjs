@@ -616,6 +616,22 @@ try {
         const box = page.getByTestId("composer-input");
         await box.waitFor();
         const fixture = () => page.evaluate(() => window.composerFixture.variables());
+        // The hint of an agent that starts is a sentence. In a narrow chat it takes two lines, the
+        // box makes room for them, and it is back at its height once the agent is ready.
+        await page.setViewportSize({ width: 480, height: 640 });
+        const hinted = (status) =>
+          box.evaluate(async (field, next) => {
+            const old = field.placeholder;
+            window.composerFixture.agent(next);
+            while (field.placeholder === old) await new Promise(requestAnimationFrame);
+            return { tall: field.clientHeight, hidden: field.scrollHeight - field.clientHeight };
+          }, status);
+        const idle = await box.evaluate((field) => field.clientHeight);
+        const starting = await hinted("starting");
+        assert.equal(starting.hidden, 0, "a starting agent's hint is cut off");
+        assert.ok(starting.tall > idle, `the box stays ${idle}px tall round two lines`);
+        assert.equal((await hinted("ready")).tall, idle, "the box keeps the room of a hint gone");
+        await page.setViewportSize({ width: 1280, height: 800 });
         // "+" adds a variable to the chat's project.
         await page.locator('summary[aria-label="Add to message"]').click();
         await page.getByTestId("composer-variable").waitFor();

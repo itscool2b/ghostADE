@@ -131,16 +131,20 @@ reproduce. Give the owner a way to try the finished change before any remote run
   browser groups of `.github/workflows/ci.yml`, or CI never runs it.
 - **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
-  `patience` (`apps/desktop/scripts/patience.mjs`). Let a page finish loading before it is loaded
+  `patience` (`apps/desktop/scripts/patience.mjs`): on CI it waits half a minute for anything,
+  however short a time the check names. Let a page finish loading before it is loaded
   again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
   its list is whole: a press and a release on two different rows click neither. Read what a script
   does about a changed preference after the page's next frame, and ask for the end of a transition
   itself: WebKit calls it finished before it has drawn it. The ghost never stops floating,
   so Playwright never calls it stable: dispatch the press on it instead of `.click()`. And one Chromium tab strands a load at about its 45th quick page unless
   its cache is off (`withoutCache` in `check-chat.mjs`).
-- **A check collects what a page throws** with `uncaught` (`apps/desktop/scripts/uncaught.mjs`). One
-  line is left out, WebKit's notice that a ResizeObserver was told of a part a frame later: a chat's
-  rows are placed in the step that measured them. Every other error counts.
+- **A check collects what a page throws** with `uncaught` (`apps/desktop/scripts/uncaught.mjs`). Two
+  lines are left out: WebKit's notice that a ResizeObserver was told of a part a frame later, as a
+  chat's rows are placed in the step that measured them, and its word for a module the development
+  server refused under load. Every other error counts.
+- **A dialog's rows keep one line.** They stand 24px in on both sides, as its title does, and nothing
+  in it goes sideways. `aside` (`apps/desktop/scripts/aside.mjs`) names what does not.
 - **A press that hangs in WebKit on Windows**, at "visible, enabled and stable" for 15 to 30 seconds,
   can be the engine: the frames of a page stop there now and then for 8 to 24 seconds while its script
   and timers go on. A plain page with one button did it 9 times in 39,589 presses (24 December 2026).
@@ -858,7 +862,13 @@ page, New chat was blank, and a chat stood at the window's left edge.
 - **A box that hides what is over its edge** has room, up to 18, for its own padding beside a part that
   reaches over it, and whatever takes the focus in there slides the whole box: a new step of Link a bot
   stood 24px to the left of its dialog. With `overflow: clip` there is nothing to slide.
-  `check-layout.mjs` asks for this too.
+  `check-layout.mjs` asks for this too. A flex box that scrolls has a bar to the side for it, as the
+  install sheet had: there the rows keep the room at that edge themselves (`.terminal-sheet` in
+  `shell.css`), so nothing reaches over any (`check-setup-actions.mjs` asks).
+- **A timer does not wait for a drawing.** Before 26 a `setTimeout` of 0 may go before React has drawn
+  what was just set. The install sheet read what detection had found that way, and four of ten
+  installs that had worked were called failed. What reads what is drawn waits for the drawing itself:
+  an effect that answers (`drawn` in `InstallAgent.tsx`).
 - **The corners of a box in a drawing** (`rx`, `ry`) come from its own attributes alone in 16, never
   from a stylesheet. Diagrams get them there (`RichBlocks.tsx`).
 - **`URL.canParse`** came with 17 and **`CSS.highlights`** with 17.2. Mermaid asks the first of every

@@ -6,11 +6,12 @@ function field(text: string, columns = 10) {
   let height = "";
   let collapsed = 0;
   const lines = () =>
-    fake.value
+    (fake.value || fake.placeholder)
       .split("\n")
       .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / fake.columns)), 0);
   const fake = {
     value: text,
+    placeholder: "",
     columns,
     parentElement: null,
     get clientWidth() {
@@ -89,6 +90,27 @@ describe("a message box that fits its text", () => {
     box.value = "a longer lines";
     fit(box);
     expect(box.style.height).toBe("20px");
+  });
+
+  it("fits its hint while it is empty, and measures another hint again", () => {
+    const box = field("");
+    box.placeholder = "Message it";
+    fit(box);
+    expect(box.style.height).toBe("20px");
+    box.placeholder = "Message it once it has started";
+    fit(box);
+    expect(box.style.height).toBe("60px");
+    box.placeholder = "Message it";
+    fit(box);
+    expect(box.style.height).toBe("20px");
+    // Behind words the hint does not count.
+    box.value = "one";
+    fit(box);
+    const measured = box.collapsed;
+    box.placeholder = "Queue a message for it";
+    box.value = "one two";
+    fit(box);
+    expect([box.style.height, box.collapsed]).toEqual(["20px", measured]);
   });
 
   it("makes room for words still being dictated, and gives it back", () => {

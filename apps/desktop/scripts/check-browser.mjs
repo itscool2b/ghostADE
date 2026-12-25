@@ -12,6 +12,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { aside } from "./aside.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label, scope = "aside[aria-label=Browser]") {
@@ -681,6 +682,7 @@ export async function checkBrowser(browser, url, out, engine) {
         .getByRole("dialog")
         .filter({ has: page.locator(".annotation-description") });
       await selectionDialog.locator("img").waitFor();
+      assert.deepEqual(await aside(selectionDialog), [], `${label}: the selection's rows`);
       await selectionDialog.getByText("Details", { exact: true }).click();
       await selectionDialog.getByText("Selector", { exact: true }).waitFor();
       assert.match(await selectionDialog.locator("pre").textContent(), /<h2/);
@@ -689,6 +691,7 @@ export async function checkBrowser(browser, url, out, engine) {
       await first.getByRole("button", { name: /Edit note/ }).click();
       const edit = selectionDialog.getByRole("textbox");
       await edit.fill("Discard this");
+      assert.deepEqual(await aside(selectionDialog), [], `${label}: the note's rows`);
       await page.keyboard.press("Escape");
       assert.equal(await first.locator(".annotation-note").textContent(), "Larger headings");
       await first.getByRole("button", { name: /Edit note/ }).click();

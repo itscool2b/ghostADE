@@ -2631,21 +2631,20 @@ details.setup-install-review[open] > summary::before {
 }
 
 /*
- * A body laid out as a flex box: up to WebKit 18 (macOS 15) its padding is counted once more after
+ * The one body that is a flex box: up to WebKit 18 (macOS 15) its padding is counted once more after
  * a foot that reaches over it, and the sheet could be pushed 24px aside, with a bar for that. Its
- * rows keep the room on that side themselves, so the foot reaches over nothing.
+ * rows keep the room on that side themselves, so the foot reaches over nothing. A row of its own
+ * width (100%) would not.
  */
-:is(.terminal-sheet, .annotation-dialog) > .g-dialog-body {
+.terminal-sheet > .g-dialog-body {
   padding-right: 0;
 }
 
-:is(.terminal-sheet, .annotation-dialog) > .g-dialog-body > * {
+.terminal-sheet > .g-dialog-body > * {
   margin-right: calc(var(--g-space-24) - var(--ui-bar));
 }
 
-:is(.terminal-sheet, .annotation-dialog)
-  > .g-dialog-body
-  > :is(.g-dialog-actions, footer):last-child {
+.terminal-sheet > .g-dialog-body > :is(.g-dialog-actions, footer):last-child {
   margin-right: 0;
 }
 

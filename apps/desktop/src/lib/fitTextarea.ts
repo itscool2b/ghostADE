@@ -1,6 +1,7 @@
-/** What a field was last sized to, and for which text and width. */
+/** What a field was last sized to, and for which text, hint and width. */
 interface Fit {
   readonly value: string;
+  readonly hint: string;
   readonly width: number;
   readonly min: number;
   readonly max: number;
@@ -24,6 +25,7 @@ export const fitsItself = (): boolean =>
  * Text added to the end can only need more room. When it still fits the box measured for what came
  * before it, or the box is at its tallest already, the height stands and nothing is collapsed: that
  * is nearly every key typed, and it costs one reading instead of laying the chat out three times.
+ * An empty field is as tall as its hint, so another hint is measured like another text.
  */
 export function fitTextarea(
   field: HTMLTextAreaElement,
@@ -32,11 +34,12 @@ export function fitTextarea(
   natural: () => number = () => 0,
 ): void {
   const beside = natural();
-  const { value, clientWidth: width } = field;
+  const { value, placeholder: hint, clientWidth: width } = field;
   const last = beside > 0 ? undefined : fits.get(field);
   if (
     last &&
     last.width === width &&
+    (last.hint === hint || value !== "") &&
     last.min === min &&
     last.max === max &&
     field.style.height === `${last.height}px` &&
@@ -55,5 +58,5 @@ export function fitTextarea(
   field.style.height = `${height}px`;
   if (box) box.style.height = held;
   if (beside > 0) fits.delete(field);
-  else fits.set(field, { value, width, min, max, height });
+  else fits.set(field, { value, hint, width, min, max, height });
 }

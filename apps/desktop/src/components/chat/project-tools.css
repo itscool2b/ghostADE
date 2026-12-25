@@ -87,7 +87,7 @@
 }
 
 .project-terminal-review {
-  padding: 0 var(--g-space-24) var(--g-space-12);
+  padding: 0 0 var(--g-space-12);
   color: var(--g-fg-2);
 }
 
