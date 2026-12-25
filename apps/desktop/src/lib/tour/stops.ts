@@ -360,6 +360,15 @@ export interface TourOffer {
 }
 
 /**
+ * The tour asked for from outside the chats. Settings asks for the list of its chapters. What's new
+ * names one, and that begins at its first stop, whatever the profile has seen or walked of it.
+ */
+export interface TourRequest {
+  readonly id: string;
+  readonly topic?: TourTopic;
+}
+
+/**
  * The stops a flight can visit: those in an open chat only when there is a chat, and an
  * experiment's only while it is on.
  */

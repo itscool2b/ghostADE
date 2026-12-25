@@ -17,6 +17,7 @@ import {
   reachable,
   seenAfter,
   TOUR_STOPS,
+  type TourRequest,
   type TourStop,
   type TourTopic,
   tourOffer,
@@ -75,8 +76,8 @@ export interface TourScreen {
   readonly offers: boolean;
   /** Setup has just ended: the ghost flies in from there before it asks. */
   readonly arrives: boolean;
-  /** Settings asks for the chapters. */
-  readonly request: { readonly id: string } | undefined;
+  /** Settings asks for the chapters, and What's new for the introduction itself. */
+  readonly request: TourRequest | undefined;
 }
 
 /** The two steps that are only rehearsed: what the real press does is more than showing (tries.ts). */
@@ -188,6 +189,7 @@ export function useTour(screen: TourScreen): Touring {
     setHeld(was.selected !== null && drafted.current);
   }, [panes]);
 
+  const available = reachable(TOUR_STOPS, hasChat, factory);
   const start = (stops: readonly TourStop[], first: number, topic?: TourTopic) => {
     if (stops.length === 0) return;
     const { view } = latest.current;
@@ -232,13 +234,20 @@ export function useTour(screen: TourScreen): Touring {
     restore();
     setState(null);
   }, [active, restore]);
-  const topics = useRef(showTopics);
-  topics.current = showTopics;
+  const answer = useRef<(request: TourRequest) => void>(() => undefined);
+  answer.current = ({ topic }) => {
+    if (!topic) {
+      showTopics();
+      return;
+    }
+    restore();
+    arrived.current = true;
+    start(chapter(topic, available, walked).stops, 0, topic);
+  };
   useEffect(() => {
-    if (request) topics.current();
+    if (request) answer.current(request);
   }, [request]);
 
-  const available = reachable(TOUR_STOPS, hasChat, factory);
   const flight = state?.phase === "flight" ? state : null;
   return {
     out: state !== null && active,

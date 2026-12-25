@@ -10,7 +10,12 @@
  * to a profile on another theme and gives that theme back, says so to a profile it moved, says when
  * a save fails, asks nobody who wears it already, and starts the tour.
  *
- * Usage: node scripts/check-whats-new.mjs [--engines chromium,webkit]
+ * In the app itself, over a shell that is made up: "Take the new tour" is the introduction from its
+ * first stop, also for a profile that has seen the tour and left it half way, and Settings has the
+ * list of its chapters, with all of that still counted.
+ *
+ * Usage: node scripts/check-whats-new.mjs [--server URL] [--engines chromium,webkit]
+ *        [--only card,still,app]
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -21,12 +26,18 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whatsNewData } from "./whats-new.mjs";
 
 const { values } = parseArgs({
-  options: { engines: { type: "string", default: "chromium,webkit" } },
+  options: {
+    server: { type: "string" },
+    engines: { type: "string", default: "chromium,webkit" },
+    only: { type: "string", default: "card,still,app" },
+  },
 });
+const parts = values.only.split(",");
 
 // The card rises in and its words flip up; audit only once every finite animation ends.
 const settled = (page) =>
@@ -38,7 +49,8 @@ const settled = (page) =>
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
-const origin = "http://127.0.0.1:1482";
+const given = values.server ?? process.env.CHECK_URL;
+const origin = given ?? "http://127.0.0.1:1482";
 const out = resolve(app, "../../target/whats-new-browser");
 const changelog = whatsNewData(await readFile(resolve(app, "../../CHANGELOG.md"), "utf8"));
 const known = changelog.known.length;
@@ -50,21 +62,23 @@ const before = new Set(
     .map(Number),
 );
 const sinceBefore = changelog.known.filter((pull) => !before.has(pull)).length;
-const server = spawn(
-  process.execPath,
-  [
-    resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "1482",
-    "--strictPort",
-  ],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
+const server = given
+  ? null
+  : spawn(
+      process.execPath,
+      [
+        resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "1482",
+        "--strictPort",
+      ],
+      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+    );
 let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (part) => {
+for (const stream of [server?.stdout, server?.stderr])
+  stream?.on("data", (part) => {
     output = (output + part).slice(-8192);
   });
 const calls = (page) => page.evaluate(() => document.body.dataset.whatsNewCalls ?? "");
@@ -81,11 +95,185 @@ const axe = async (page, what) =>
     [],
     what,
   );
+
+/**
+ * Runs in the page before it loads: a shell for the app itself. It answers what a launch reads, for
+ * a profile that came to the new look with an update, and refuses everything else.
+ */
+function shell({ seen, walked }) {
+  localStorage.setItem("ghost.tour-walked.local", JSON.stringify(walked));
+  let saved;
+  const setup = async () => {
+    // WebKit has no page to read a bare path against here, so the address is whole.
+    const { DEFAULT_GENERAL } = await import(new URL("/src/lib/setup.ts", location.href).href);
+    saved ??= {
+      revision: 1,
+      step: "project",
+      motion: "full",
+      appearance: "light",
+      theme: "aura",
+      text_size: "default",
+      completed: true,
+      first_project_id: null,
+      tour_seen: seen,
+      general: DEFAULT_GENERAL,
+    };
+    return { preferences: saved, cold_start: false, notice: null };
+  };
+  window.tourSeen = () => saved.tour_seen;
+  const answers = {
+    app_info: () => ({
+      app_version: "0.30.0",
+      os: "windows",
+      os_version: "",
+      arch: "x86_64",
+      profile: { id: "local", kind: "local", display_name: "Local", created_at: 1 },
+      glass: "none",
+      launch: { type: "normal" },
+      notices: [],
+      recovery_notice: null,
+      fatal: null,
+      media: false,
+    }),
+    setup_snapshot: setup,
+    setup_apply: async ({ action }) => {
+      await setup();
+      const tour_seen = [...new Set([...saved.tour_seen, ...(action.stops ?? [])])];
+      saved = { ...saved, tour_seen, revision: saved.revision + 1 };
+      return setup();
+    },
+    whats_new_status: () => ({
+      current: "0.30.0",
+      seen: { version: "0.29.2", changes: [] },
+      moved_from: null,
+    }),
+    whats_new_seen: () => null,
+    launch_cache: () => ({ chats: null, workspace: null }),
+    chats_list: () => [],
+    workspace_snapshot: () => ({ projects: [], chats: [] }),
+    window_ready: () => null,
+    look_settled: () => null,
+  };
+  let last = 0;
+  const next = () => {
+    last += 1;
+    return last;
+  };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+    transformCallback: next,
+    unregisterCallback: () => {},
+    convertFileSrc: (path) => path,
+    invoke: async (command, args) => {
+      if (answers[command]) return answers[command](args);
+      if (command.startsWith("plugin:event|")) return next();
+      throw { code: "internal", message: `This shell has no ${command}.` };
+    },
+  };
+}
+
+/** Reduced motion: the card is simply there, whole, and simply gone. */
+async function reduced(browser, engine) {
+  const still = await browser.newContext({
+    viewport: { width: 1200, height: 760 },
+    reducedMotion: "reduce",
+  });
+  const page = await still.newPage();
+  await page.goto(`${origin}/?preview=settled&theme=dark&palette=aura&whats-new=look`);
+  const card = page.getByRole("dialog", { name: "What's new in Ghost 0.30.0" });
+  await card.waitFor();
+  const moving = await page.evaluate(
+    (parts) => parts.map((part) => getComputedStyle(document.querySelector(part)).animationName),
+    [
+      ...["panel", "ghost", "word", "change"].map((part) => `.whats-new-${part}`),
+      ".new-look-windows",
+    ],
+  );
+  assert.deepEqual(
+    moving,
+    moving.map(() => "none"),
+    "nothing moves under reduced motion",
+  );
+  // The picture is its last one from the start: both looks at once.
+  assert.match(
+    await page.evaluate(
+      () =>
+        getComputedStyle(document.querySelector(".new-look-window[data-appearance=dark]")).clipPath,
+    ),
+    /^circle\(194px/,
+  );
+  await page.screenshot({ path: resolve(out, `${engine}-still.png`) });
+  await page.getByTestId("whats-new-done").click();
+  await card.waitFor({ state: "detached", timeout: 1000 });
+  await still.close();
+}
+
+/** "Take the new tour" in the app itself: what its button leads to is App.tsx's to say. */
+async function newTour(browser, engine) {
+  const intro = ["projects", "new-chat", "agents", "first-message", "search"];
+  const stops = [
+    ...(await readFile(resolve(app, "src/lib/tour/stops.ts"), "utf8")).matchAll(
+      /^ {4}id: "([a-z-]+)",$/gm,
+    ),
+  ].map((found) => found[1]);
+  assert.ok(stops.length >= 10 && intro.every((stop) => stops.includes(stop)), "the tour's stops");
+  for (const { who, seen, walked, look } of [
+    // One of the stops it saw is no longer in the tour.
+    { who: "who saw the old one", seen: [...stops, "gone"], walked: intro.slice(0, 2), look: {} },
+    { who: "who never took one", seen: [], walked: [], look: { reducedMotion: "reduce" } },
+  ]) {
+    const what = (words) => `${engine}, somebody ${who}: ${words}`;
+    const context = await browser.newContext({ viewport: { width: 1200, height: 760 }, ...look });
+    await context.addInitScript(shell, { seen, walked });
+    const page = await context.newPage();
+    patience(page, 15000);
+    const errors = [];
+    uncaught(page, errors);
+    await page.goto(`${origin}/`);
+    const card = page.getByTestId("tour-card");
+    const list = page.getByTestId("tour-topics");
+    const stands = async (stop, count) => {
+      await page.waitForSelector(`[data-testid=tour-card][data-stop=${stop}][data-placed]`);
+      assert.equal(await card.locator(".tour-count").innerText(), count, what(stop));
+    };
+    await page.getByTestId("whats-new-tour").click();
+    // The first thing that comes is the introduction's first stop, and not the list of chapters.
+    await card.or(list).first().waitFor();
+    assert.equal(await list.count(), 0, what("the tour itself, and not its list"));
+    await stands("projects", "1 of 5");
+    await page.waitForFunction(() => document.activeElement?.textContent === "Projects and chats");
+    await page.keyboard.press("Enter");
+    await stands("new-chat", "2 of 5");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("tour").waitFor({ state: "detached" });
+    // What was seen before still counts, and nothing is offered after it.
+    await page.waitForFunction(
+      (all) => all.every((stop) => window.tourSeen().includes(stop)),
+      [...stops, ...seen],
+    );
+    await page.waitForTimeout(1000);
+    assert.equal(await page.getByTestId("tour").count(), 0, what("nothing is offered after it"));
+    // Settings goes on opening the list, which knows how far each chapter was walked.
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tour").click();
+    await list.waitFor();
+    assert.equal(await card.count(), 0, what("Settings opens the list"));
+    assert.equal(
+      await page.getByTestId("tour-topic-intro").locator(".tour-count").innerText(),
+      `${Math.max(1, walked.length)} of 5`,
+      what("what was walked still counts"),
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+}
+
 try {
   await mkdir(out, { recursive: true });
   let ready = false;
   for (let i = 0; i < 150; i++) {
-    if (server.exitCode !== null) throw new Error(output);
+    if (server && server.exitCode !== null) throw new Error(output);
     try {
       ready = (await fetch(origin)).ok;
     } catch {}
@@ -308,48 +496,17 @@ try {
         assert.deepEqual(errors, []);
         await context.close();
       };
-      await Promise.all([appearance("dark"), appearance("light")]);
+      if (parts.includes("card")) await Promise.all([appearance("dark"), appearance("light")]);
 
-      // Reduced motion: the card is simply there, whole, and simply gone.
-      const still = await browser.newContext({
-        viewport: { width: 1200, height: 760 },
-        reducedMotion: "reduce",
-      });
-      const page = await still.newPage();
-      await page.goto(`${origin}/?preview=settled&theme=dark&palette=aura&whats-new=look`);
-      const card = page.getByRole("dialog", { name: "What's new in Ghost 0.30.0" });
-      await card.waitFor();
-      const parts = ["panel", "ghost", "word", "change"].map((part) => `.whats-new-${part}`);
-      const moving = await page.evaluate(
-        (parts) =>
-          parts.map((part) => getComputedStyle(document.querySelector(part)).animationName),
-        [...parts, ".new-look-windows"],
-      );
-      assert.deepEqual(
-        moving,
-        moving.map(() => "none"),
-        "nothing moves under reduced motion",
-      );
-      // The picture is its last one from the start: both looks at once.
-      assert.match(
-        await page.evaluate(
-          () =>
-            getComputedStyle(document.querySelector(".new-look-window[data-appearance=dark]"))
-              .clipPath,
-        ),
-        /^circle\(194px/,
-      );
-      await page.screenshot({ path: resolve(out, `${engine}-still.png`) });
-      await page.getByTestId("whats-new-done").click();
-      await card.waitFor({ state: "detached", timeout: 1000 });
-      await still.close();
+      if (parts.includes("still")) await reduced(browser, engine);
+      if (parts.includes("app")) await newTour(browser, engine);
       console.log(
-        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the look offered, worn, given back, moved and not saved, its tour, a low window, the keyboard, reduced motion and accessibility in both appearances passed`,
+        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the look offered, worn, given back, moved and not saved, its tour in the app itself, a low window, the keyboard, reduced motion and accessibility in both appearances passed`,
       );
     } finally {
       await browser.close();
     }
   }
 } finally {
-  server.kill();
+  server?.kill();
 }

@@ -29,6 +29,7 @@ import { runChatSmoke } from "./lib/smokeChat";
 import { setNoticeSoundsAvailable, subscribeNoticeSounds } from "./lib/sounds";
 import { activityOf } from "./lib/stream";
 import { DEFAULT_STRESS } from "./lib/stress";
+import type { TourRequest } from "./lib/tour/stops";
 import { updatesApi } from "./lib/updates";
 import { loadWhatsNew, markSeen, type WhatsNew } from "./lib/whatsNew";
 import type { WorkspaceStore } from "./lib/workspace";
@@ -130,8 +131,9 @@ export function App({
   }, [view, settingsReturn]);
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
-  // The tour: asked for from Settings, and offered by the ghost, which flies in as setup ends.
-  const [tourRequest, setTourRequest] = useState<{ id: string }>();
+  // The tour: asked for from Settings and What's new, and offered by the ghost, which flies in as
+  // setup ends.
+  const [tourRequest, setTourRequest] = useState<TourRequest>();
   const [fromSetup, setFromSetup] = useState(false);
   useEffect(
     () =>
@@ -455,9 +457,10 @@ export function App({
               closeWhatsNew();
               restoreFocusSoon();
             }}
+            // "Take the new tour" is the tour, and not the list of its chapters.
             onTour={() => {
               closeWhatsNew();
-              setTourRequest({ id: String(Date.now()) });
+              setTourRequest({ id: String(Date.now()), topic: "intro" });
             }}
           />
         ) : null}
