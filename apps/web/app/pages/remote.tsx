@@ -99,8 +99,8 @@ const DEFAULT_LOOK: Look = { theme: "aura", appearance: "system" };
  * opened in (remote/lastLook.ts), and with a computer that has not said, or none, Ghost's own.
  */
 function wornLook(state: State): Look {
-  const known = state.host !== null || state.phase.name === "empty";
-  return state.look ?? (known ? null : lookOf(keptLook())) ?? DEFAULT_LOOK;
+  const kept = state.host ? null : lookOf(keptLook());
+  return state.look ?? kept ?? DEFAULT_LOOK;
 }
 
 /** The browser's own bars, where it asks the page for their colour, in the ground of the screen in front. */

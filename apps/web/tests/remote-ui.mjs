@@ -56,11 +56,11 @@ async function dot(page, x, y) {
  * What an iPhone's Safari shows behind its bars. It looks for a fixed box at the middle of the
  * window's upper and lower edge, and one that fills the window keeps the colour it first had, which
  * left a dark computer's page between two white bars; with none it shows the page's own ground. So
- * there is none, the ground is what the screen in front stands on, up to both edges, and a browser
- * that asks the page for its bars' colour gets the same.
+ * there is none, the ground is what the screen in front stands on (the window, and for a chat the
+ * pane's layer), up to both edges, and a browser that asks the page for its bars' colour gets the same.
  */
-async function barsBlend(page, what) {
-  const { fixed, body, root, asked, width, height } = await page.evaluate(() => {
+async function barsBlend(page, what, layer = "--g-window") {
+  const { fixed, body, root, ground, asked, width, height } = await page.evaluate((layer) => {
     const held = (y) => {
       for (let box = document.elementFromPoint(innerWidth / 2, y); box; box = box.parentElement) {
         const { position, zIndex } = getComputedStyle(box);
@@ -75,17 +75,21 @@ async function barsBlend(page, what) {
       probe.style.color = tag.content;
       return getComputedStyle(probe).color;
     });
+    probe.style.color = `var(${layer})`;
+    const ground = getComputedStyle(probe).color;
     probe.remove();
     return {
       fixed: [...held(4), ...held(innerHeight - 4)],
+      ground,
       root: getComputedStyle(document.documentElement).backgroundColor,
       body: getComputedStyle(document.body).backgroundColor,
       asked,
       width: innerWidth,
       height: innerHeight,
     };
-  });
+  }, layer);
   assert.deepEqual(fixed, [], `${what}: Safari colours its bars by a fixed box`);
+  assert.equal(root, ground, `${what}: its ground`);
   assert.deepEqual([body, ...asked], Array(asked.length + 1).fill(root), `${what}: the bars`);
   // Under the message box the last of its shadow is left at the edge, a few parts in 255.
   const parts = (colour) => colour.match(/\d+/g).map(Number);
@@ -190,7 +194,7 @@ async function inspect(browser, name, theme, appearance) {
       "Send wears the theme's mark",
     );
     await shot("typed");
-    await barsBlend(page, "a chat");
+    await barsBlend(page, "a chat", "--g-glass-layer");
     await page.getByRole("button", { name: "All chats" }).click();
     await start.waitFor();
     await settled(".remote-list-screen");
