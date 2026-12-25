@@ -217,9 +217,11 @@
   box-shadow: inset 0 2px 0 0 var(--g-focus);
 }
 
+/* What rises from under its foot is not more to scroll to: no bar comes and goes for it. */
 .whats-new-list {
   margin: 0;
   padding: 0;
+  overflow-y: clip;
   list-style: none;
 }
 

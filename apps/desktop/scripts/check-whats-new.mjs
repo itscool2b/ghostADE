@@ -10,12 +10,15 @@
  * to a profile on another theme and gives that theme back, says so to a profile it moved, says when
  * a save fails, asks nobody who wears it already, and starts the tour.
  *
+ * At every moment of the card coming in, its text is as wide as it stays and a scroll bar is there
+ * only if it is there at rest. Chromium hides its bars from a check unless it is told not to.
+ *
  * In the app itself, over a shell that is made up: "Take the new tour" is the introduction from its
  * first stop, also for a profile that has seen the tour and left it half way, and Settings has the
  * list of its chapters, with all of that still counted.
  *
  * Usage: node scripts/check-whats-new.mjs [--server URL] [--engines chromium,webkit]
- *        [--only card,still,app]
+ *        [--only card,bar,still,app]
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -34,7 +37,7 @@ const { values } = parseArgs({
   options: {
     server: { type: "string" },
     engines: { type: "string", default: "chromium,webkit" },
-    only: { type: "string", default: "card,still,app" },
+    only: { type: "string", default: "card,bar,still,app" },
   },
 });
 const parts = values.only.split(",");
@@ -171,6 +174,76 @@ function shell({ seen, walked }) {
       throw { code: "internal", message: `This shell has no ${command}.` };
     },
   };
+}
+
+/**
+ * Runs in the page once the card is at rest: has it come in again, a step at a time, and answers what
+ * its changes take up at rest and at each of those steps. By then its font is there as well.
+ */
+function comingIn() {
+  const region = document.querySelector(".whats-new-scroll");
+  const list = region.querySelector(".whats-new-list");
+  const takes = () => ({
+    bar: region.offsetWidth - region.clientWidth,
+    more: region.scrollHeight - region.clientHeight,
+    text: list.offsetWidth,
+  });
+  const rest = takes();
+  const none = document.createElement("style");
+  none.textContent = ".whats-new-change { animation: none !important }";
+  document.head.append(none);
+  // To ask for the animations is what makes the page take the rule in.
+  list.getAnimations({ subtree: true });
+  none.remove();
+  const rows = list.getAnimations({ subtree: true });
+  const steps = [];
+  for (let at = 0; at <= 1500; at += 50) {
+    for (const row of rows) {
+      row.pause();
+      row.currentTime = at;
+    }
+    steps.push({ at, ...takes() });
+  }
+  const low = getComputedStyle(list.lastElementChild).transform;
+  for (const row of rows) row.currentTime = 0;
+  const first = getComputedStyle(list.lastElementChild).transform;
+  return { rest, steps, rows: rows.length, rises: first !== low };
+}
+
+/** No bar comes and goes as the changes rise in, and their words are as wide as they stay. */
+async function bar(launcher, engine) {
+  const browser = await launcher.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    for (const viewport of [
+      { width: 1200, height: 760 },
+      { width: 1024, height: 678 },
+      { width: 960, height: 640 },
+    ])
+      for (const kind of ["one", "update", "moved", "skipped"]) {
+        const page = await browser.newPage({ viewport });
+        patience(page, 15000);
+        await page.goto(`${origin}/?preview=settled&theme=light&palette=aura&whats-new=${kind}`);
+        await page.locator(".whats-new-panel").waitFor();
+        await settled(page);
+        const { rest, steps, rows, rises } = await page.evaluate(comingIn);
+        const what = `${engine} ${viewport.width}x${viewport.height} ${kind}`;
+        assert.ok(rows > 0 && rises, `${what}: its changes rise in`);
+        assert.deepEqual(
+          steps.filter(
+            ({ bar, more, text }) => bar !== rest.bar || more !== rest.more || text !== rest.text,
+          ),
+          [],
+          `${what}: from the first moment what is there at rest, ${JSON.stringify(rest)}`,
+        );
+        if (kind === "one") assert.equal(rest.more, 0, `${what}: one change needs no bar`);
+        // Where a bar takes room at all: a Mac may draw it over the text, and WebKit does here.
+        if (kind === "skipped" && engine === "chromium" && process.platform !== "darwin")
+          assert.ok(rest.bar > 0, `${what}: a long run has its bar`);
+        await page.close();
+      }
+  } finally {
+    await browser.close();
+  }
 }
 
 /** Reduced motion: the card is simply there, whole, and simply gone. */
@@ -498,10 +571,11 @@ try {
       };
       if (parts.includes("card")) await Promise.all([appearance("dark"), appearance("light")]);
 
+      if (parts.includes("bar")) await bar(launcher, engine);
       if (parts.includes("still")) await reduced(browser, engine);
       if (parts.includes("app")) await newTour(browser, engine);
       console.log(
-        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the look offered, worn, given back, moved and not saved, its tour in the app itself, a low window, the keyboard, reduced motion and accessibility in both appearances passed`,
+        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the look offered, worn, given back, moved and not saved, its tour in the app itself, a low window, no bar that comes and goes, the keyboard, reduced motion and accessibility in both appearances passed`,
       );
     } finally {
       await browser.close();
