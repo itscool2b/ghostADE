@@ -33,6 +33,8 @@ export interface SetupGhostHandle {
 
 /** The furthest the way to the heading and the way to the picture bow. */
 const BOW = 110;
+/** How long after it pops out of the air it has come round and is set down, in ms (ghostLife.ts). */
+const SET_DOWN = 850;
 
 const perchOf = (layer: HTMLElement): FlightPose | null => {
   const node = layer.querySelector<HTMLElement>("[data-perch]");
@@ -78,7 +80,7 @@ export function SetupGhost({
   readonly mood?: GhostMood;
   readonly ghost: RefObject<GhostHandle | null>;
   readonly onDrawn: () => void;
-  /** It has come to its first place. */
+  /** It is at its first place: flown there, or popped out of the air and set down. */
   readonly onThere: () => void;
   readonly ref?: Ref<SetupGhostHandle>;
 }) {
@@ -112,7 +114,7 @@ export function SetupGhost({
     if (from === perch) return;
     if (reduced || (from === null && (hurried || !drew.current))) {
       it.stand(place());
-      onThere();
+      if (reduced || drew.current) onThere();
       return;
     }
     void it.fly(place, { bow: BOW }).then((there) => {
@@ -153,6 +155,11 @@ export function SetupGhost({
     });
     return () => cancelAnimationFrame(frame);
   }, [stage, shown, reduced, ghost]);
+  useEffect(() => {
+    if (!shown || drew.current) return;
+    const timer = setTimeout(onThere, reduced ? 0 : SET_DOWN);
+    return () => clearTimeout(timer);
+  }, [shown, reduced, onThere]);
 
   useImperativeHandle(ref, () => ({
     leave: () => {

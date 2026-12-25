@@ -24,8 +24,9 @@ Project. Extras belongs to Project, so leaving there resumes at Project. Motion 
 
 On the first launch the ghost draws itself in the middle of the window (about 1.2 seconds, never
 more than 2.6), then flies to its place in the heading. Escape, Enter or Skip intro ends the
-drawing. On a later launch it pops up where it stands. Under reduced motion it is simply there.
-Nothing waits for it: every page works from its first frame.
+drawing. On a later launch it pops up where it stands. Once it is there, its name comes out from
+behind it. Under reduced motion both are simply there. Nothing else waits for it: every page works
+from its first frame.
 
 There is one ghost in all of setup (`SetupGhost.tsx`). A page only keeps an empty place for it, and
 it flies from one to the next. When setup ends, the picture folds into the ghost, and the window
@@ -130,9 +131,9 @@ and audits each in light and in dark: the look chosen, saved behind the hand and
 cannot be; a step that is slow to save; passive detection and the roster; a project whose save fails
 and one cloned by keyboard; an assistant linked and a phone offered; resuming, also at the retired
 motion step; Skip, completion and setup run again. With motion it holds the agents flying in over
-what they pass, the drawing of the first launch over a page that already works, one ghost on every
-page's place for it, and one in every frame after setup closes, until the tour has taken it over or
-it is home.
+what they pass, the drawing of the first launch over a page that already works, the name coming out
+from behind the ghost and never from the air, one ghost on every page's place for it, and one in
+every frame after setup closes, until the tour has taken it over or it is home.
 `check-setup-actions.mjs` covers installs and the clone dialog (the command before start, a refused
 address, cancel, finish, failure and retry, a taken name). Core unit tests verify the actual storage
 and real clones against a local bare repository. Screenshots are written to `target/setup-browser/`

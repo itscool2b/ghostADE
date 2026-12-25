@@ -466,12 +466,24 @@
   animation-delay: calc(var(--setup-beat) * 7);
 }
 
+/* What is not out yet ends behind the ghost, never in the air: left of its side, and right of its eyes,
+   which are holes and lean as this does. */
 .setup-hello .setup-letters {
-  clip-path: inset(-20% -6% -20% -2%);
+  clip-path: polygon(
+    calc(-0.1em - var(--setup-lockup-gap)) 0,
+    100% 0,
+    100% 100%,
+    calc(-0.22em - var(--setup-lockup-gap)) 100%
+  );
 }
 
 .onboarding:not([data-cinematic]) .setup-content[data-travel="forward"] .setup-hello .g-wordmark {
-  animation: setup-letters-out var(--g-dur-flight) var(--g-ease-expo) var(--g-dur-land) backwards;
+  animation: setup-letters-out var(--g-dur-flight) var(--g-ease-expo) backwards;
+}
+
+/* So the ghost has to be there first. */
+.onboarding[data-handoff] .setup-content[data-travel="forward"] .setup-hello .g-wordmark {
+  animation-play-state: paused;
 }
 
 /* Back on the first page the lettering comes down from the corner: the greeting lets it pass. */
@@ -481,7 +493,7 @@
 
 @keyframes setup-letters-out {
   from {
-    transform: translateX(-104%);
+    transform: translateX(-112%);
   }
 }
 

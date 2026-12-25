@@ -138,8 +138,8 @@ export function Onboarding({
   const late = busy && slow;
   const [cinematic, setCinematic] = useState(!restart);
   const [skipped, setSkipped] = useState(false);
-  // The ghost has left the opening for its place on the page.
-  const [arrived, setArrived] = useState(restart);
+  // The ghost is at its place on the page: flown there from the opening, or popped out of the air.
+  const [arrived, setArrived] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [look, setChosenLook] = useState<AppearancePreference | null>(null);
   const [project, setProject] = useState<ProjectSummary | null>(null);
@@ -558,7 +558,7 @@ export function Onboarding({
   const focus: MapFocus =
     step === "extras" ? (expanded ?? "extras") : step === "welcome" ? "agents" : step;
   const previous = STEPS[index - 1];
-  const handoff = !cinematic && !arrived && !skipped && saved?.cold_start && !reduced;
+  const handoff = !cinematic && !arrived;
 
   const notices = (
     <>

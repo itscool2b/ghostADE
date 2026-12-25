@@ -9,9 +9,9 @@
  * different for 300 ms, and no other press is taken. In the picture no words lie on a tile, however
  * many agents there are. With motion, an agent that flies in lies over what it passes, the first
  * launch draws the ghost while the page already works, the ghost lands where the page keeps its place,
- * and it is handed on where it last stood when setup closes. The window setup opens
- * (`?preview=first-run`) is filmed frame by frame: there is one ghost in every one, all the way home
- * to the sidebar's foot.
+ * its name comes out from behind it, and it is handed on where it last stood when setup closes. The
+ * window setup opens (`?preview=first-run`) is filmed frame by frame: there is one ghost in every
+ * one, all the way home to the sidebar's foot.
  * Usage: node scripts/check-setup.mjs [--server URL] [--engines chromium,webkit] [--only motion,window]
  */
 import assert from "node:assert/strict";
@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { LOCKUP } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -35,6 +36,7 @@ const PARTS = [
   "flights",
   "clone",
   "motion",
+  "name",
   "window",
   "projects",
 ];
@@ -932,6 +934,110 @@ class Setup {
         `${engine}: the ghost is handed on where it stood: ${JSON.stringify({ place, stood })}`,
       );
     await page.getByRole("heading", { name: "Workspace ready" }).waitFor();
+    await context.close();
+  }
+
+  /**
+   * "Ghost ADE" comes out from behind the ghost, once that is at its place. What is not out yet ends
+   * under its body, at the height of every letter, and none of it is seen through its eyes. The
+   * clocks of both are held, and in each frame the page is asked what lies along the letters.
+   */
+  async name() {
+    const { engine } = this;
+    const context = await this.profile({ reducedMotion: "no-preference" });
+    // The lettering's clock is the browser's own and cannot be held before it is seen to run, so it
+    // is a hundred times as slow until then.
+    await context.addInitScript(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`.setup-ghost, .setup-ghost * { pointer-events: auto !important; }
+        .setup-ghost svg > :not(.g-ghost-body) { display: none; }
+        .setup-hello .g-wordmark {
+          animation-duration: calc(100 * var(--g-dur-flight)) !important;
+        }`);
+      document.adoptedStyleSheets = [sheet];
+    });
+    const look = (page, time) =>
+      page.evaluate((time) => {
+        const name = document.querySelector(".setup-hello .g-wordmark");
+        const way = name.getAnimations()[0];
+        if (way?.playState === "running") {
+          way.pause();
+          window.setOut = time;
+        }
+        if (way && window.setOut !== undefined) {
+          const { delay } = way.effect.getTiming();
+          const gone = time - window.setOut - delay;
+          way.currentTime = delay + (gone > 0 ? 100 * gone : gone);
+        }
+        const body = document.querySelector(".setup-ghost .g-ghost-body");
+        const perch = document.querySelector(".setup-hello [data-perch]").getBoundingClientRect();
+        const ink = name.querySelector("path").getBoundingClientRect();
+        const starts = name.getBoundingClientRect().left;
+        const em = Number.parseFloat(getComputedStyle(name).fontSize);
+        const wrong = [];
+        let cut = false;
+        for (let row = 1; row < 10; row += 1) {
+          const spots = [];
+          for (let x = perch.left; x < perch.right + em / 2; x += 1) {
+            const here = document.elementsFromPoint(x, ink.top + (ink.height * row) / 10);
+            spots.push({ x, ghost: here.includes(body), name: here.includes(name) });
+          }
+          const first = spots.find((spot) => spot.name);
+          const side = spots.findLast((spot) => spot.ghost)?.x;
+          if (first && first.x > starts + 1) {
+            cut = true;
+            if (!first.ghost)
+              wrong.push(`row ${row}: cut at ${first.x}, the ghost ends at ${side}`);
+          }
+          if (spots.some((spot) => spot.name && !spot.ghost && spot.x < side))
+            wrong.push(`row ${row}: seen through the ghost`);
+        }
+        return {
+          wrong,
+          cut,
+          over: window.setOut !== undefined && name.getAnimations().length === 0,
+          lockup: { ghost: perch.width / em, gap: (starts - perch.right) / em },
+        };
+      }, time);
+    const follow = async (page, launch) => {
+      await page.locator(".setup-shell:not([data-cinematic])").waitFor();
+      // The ghost does no magic before it knows that it is on the screen.
+      await page.evaluate(async () => {
+        await new Promise((seen) => {
+          new IntersectionObserver(seen).observe(document.querySelector(".setup-ghost .g-ghost"));
+        });
+      });
+      let behind = 0;
+      for (let time = 0; time < 4000; time += 40) {
+        if (time > 0) await page.clock.runFor(40);
+        const { wrong, cut, over, lockup } = await look(page, time);
+        assert.deepEqual(wrong, [], `${engine}: ${launch}: the name at ${time} ms`);
+        if (cut) behind += 1;
+        if (!over) continue;
+        assert.ok(behind > 3, `${engine}: ${launch}: the name came from nowhere`);
+        for (const [what, share] of Object.entries(LOCKUP.before))
+          assert.ok(Math.abs(lockup[what] - share) < 0.01, `${engine}: ${launch}: ${what}`);
+        return;
+      }
+      assert.fail(`${engine}: ${launch}: the name never came`);
+    };
+
+    const page = await this.page(context);
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    await page.goto(`${url}/?preview=setup`);
+    await follow(page, "flown in");
+    // The same tab once more is a later launch: the ghost pops out of the air, still turning.
+    await page.reload();
+    await follow(page, "popped up");
+    const skipped = await this.page(context);
+    await skipped.goto(`${url}/?preview=setup`);
+    await skipped
+      .locator(".setup-skip-intro, .setup-shell:not([data-cinematic])")
+      .first()
+      .waitFor();
+    await skipped.keyboard.press("Escape");
+    await follow(skipped, "skipped");
     await context.close();
   }
 
