@@ -95,7 +95,7 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 - It is a little wider than tall (1092 by 1000). `size` is its width.
 - The name is an outline too, never typed: the ghost before the words, 1.93 times as wide as the type is high, or over them at 2.97 times (`stacked`), as the sheet sets them (`LOCKUP`). These two lockups are the only ones. Which file is for what outside the code is in [brand/](brand).
 - The app's icon is the ghost on a dark tile, `#080808`. The iPhone's is on a white tile in light and the dark tile in dark. An icon is drawn for its size, never shrunk from a larger one: on a tile up to 48px the ghost stands on whole pixels, with eyes set for that size (`packages/ui/scripts/icon.mts`).
-- A Mac also gets the icon in layers (`icons/Ghost.icon`). Since version 26 macOS lights an icon that is one picture: it shades the ghost from its head down, and sets the icon in a grey frame wherever it is small. The layers say that the ghost takes no light, so it is flat there too.
+- A Mac also gets the icon in layers (`icons/Ghost.icon`). Since version 26 macOS lights an icon that is one picture: it shades the ghost from its head down, and sets the icon in a grey frame wherever it is small. The layers say that the ghost takes no light, so it is flat there too. The iPhone's icon is made the same way (`AppIcon.icon`), for iOS does the same.
 - Never shade it, light it, give it an outline, another colour, a texture or a glow.
 
 ### The living ghost
