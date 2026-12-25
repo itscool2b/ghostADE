@@ -506,6 +506,12 @@ The first script in the head writes the visitor's system there, so what names it
 (`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
 page under it, so in the lower half of a page that ground has the foot's colour.
 
+The remote page wears its computer's theme and brings two of its own. `remote/lastLook.ts` keeps the
+look of the computer it opens with, and the first script on the page puts it on the root, so a dark
+computer's page is never white first. And `--remote-ground` (`styles/remote.css`) is the ground of the
+screen in front, on the root, the body and the page, for Safari's bars: a new screen with a ground of
+its own sets it there, never on itself.
+
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.
 
@@ -870,8 +876,14 @@ fixture says how long the window stood elsewhere than the page.
 `sudo safaridriver --enable` lets WebDriver drive it. The iPhone simulators have the iPhone's Safari and
 draw it rightly: choose the runtime by the device types it supports (one of them is there for a single
 model), and wait until the machine has calmed down, minutes after a simulator has started. They showed
-what no other engine did: pictures too small for three dots to a point, and white under Safari's
-floating bar at a page's end.
+what no other engine did: pictures too small for three dots to a point, white under Safari's
+floating bar at a page's end, and a dark page between two white bars.
+
+Safari on an iPhone takes the colour behind its bars from the page's ground (the body's), and follows
+it. Before that it looks at the middle of the window's upper and lower edge for a box that is `fixed`
+or `sticky`: from iOS 26.2 on one that fills the window counts, and its first colour stays for good.
+Such a box lies under the body (`z-index: -1`), which Safari leaves out. `remote-ui.mjs` asks the
+remote page for all of it (`barsBlend`).
 
 ## Older engines
 

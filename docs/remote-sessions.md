@@ -532,7 +532,7 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
 | Service | `crates/ghost-remote` | Pairing links, devices and bot links (`registry.rs`), the sealed channel (`crypto.rs`), one session per browser or app (`host.rs`, `host/session.rs`, additional device operations in `host/app.rs`, and staged photos in `host/uploads.rs`), notifications for the app (sealed in `push.rs`, sent from `host/notify.rs`), bot tools (`bot.rs`, `render.rs`), the socket (`relay.rs`). |
 | App | `apps/desktop/src-tauri/src/remote.rs` | Starts the service, gives it the open profile's chats through the same lease a window's commands take, and exposes the commands Settings uses. |
 | Settings page | `apps/desktop/src/components/settings/RemotePanel.tsx` | The switch, devices, bots, and the two dialogs that show a secret once. |
-| Remote page | `apps/web/app/pages/remote.tsx`, `apps/web/app/remote/` | The browser's session (`client.ts`), its half of the channel (`channel.ts`), where device keys are kept (`storage.ts`). |
+| Remote page | `apps/web/app/pages/remote.tsx`, `apps/web/app/remote/` | The browser's session (`client.ts`), its half of the channel (`channel.ts`), where device keys are kept (`storage.ts`), and the look of the computer it opens with, worn from the first paint (`lastLook.ts`). |
 | Ghost for iPhone | `apps/ios` | The native app: the same sealed channel and requests, on a path of its own at the relay (below). |
 
 The remote page folds a chat with the desktop app's own reducer

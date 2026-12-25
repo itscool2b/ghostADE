@@ -404,7 +404,7 @@ What each one is:
 
 The **admin page** ([admin.md](../admin.md)) is linked from nowhere. Its title, its tabs and Sign out stand in one row, and everything under them is white cards in an even grid on the neutral ground. A chart shows one measure on one scale, with its numbers in a fold under it, and colour says only that something failed or asks for a look.
 
-The **remote page** is not the site: it is the app on a phone, in the computer's own theme and appearance, made of the desktop's shared parts and drawings. A list of chats with Needs you first, a chat with the same bubble, working line, request card and message box, dialogs as sheets from the foot, one filled button to a screen. Unpaired, it is the ghost, a statement and one button.
+The **remote page** is not the site: it is the app on a phone, in the computer's own theme and appearance, made of the desktop's shared parts and drawings. A list of chats with Needs you first, a chat with the same bubble, working line, request card and message box, dialogs as sheets from the foot, one filled button to a screen. Unpaired, it is the ghost, a statement and one button. Its first paint is in its computer's look, and the browser's own bars stand on the ground of the screen in front: the window's, and for a chat the pane's. A command in a request is code, as on the desktop.
 
 ### After the references
 
