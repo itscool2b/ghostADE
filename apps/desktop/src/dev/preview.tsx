@@ -1480,6 +1480,23 @@ function Preview() {
     window.addEventListener("auracode-preview-more", more);
     return () => window.removeEventListener("auracode-preview-more", more);
   }, [mode]);
+  useEffect(() => {
+    // In any chat: events a check has its agent send, and what the look for an agent here found.
+    const say = (event: Event) =>
+      publishPreview.current?.((event as CustomEvent<GhostEvent[]>).detail);
+    const found = (event: Event) => {
+      const { detail } = event as CustomEvent<Pick<AgentEntry, "id" | "availability">>;
+      setAgents((list) =>
+        list.map((entry) => (entry.id === detail.id ? { ...entry, ...detail } : entry)),
+      );
+    };
+    window.addEventListener("ghost-preview-events", say);
+    window.addEventListener("ghost-preview-agent", found);
+    return () => {
+      window.removeEventListener("ghost-preview-events", say);
+      window.removeEventListener("ghost-preview-agent", found);
+    };
+  }, []);
   const transport = useMemo(() => {
     const events =
       mode === "recorded-thinking"

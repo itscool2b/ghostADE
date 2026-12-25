@@ -968,6 +968,90 @@ async function findInChat(page, theme) {
 }
 
 /**
+ * Find shows a match from the first frame it is asked for, and is done then: an answer that is still
+ * being written brings nothing back that the reader has folded or scrolled away meanwhile.
+ */
+async function findInALiveChat(context, engine) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${url}/?preview=thinking`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(paints);
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    window.say = (make) =>
+      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail: make(ev) }));
+  });
+  // The end of a chat: a long prompt, which shows its first ten lines, and a short answer under it.
+  await page.evaluate(() => {
+    const line = (_, at) => `Requirement ${at + 1}: ${at === 14 ? "the needle" : "a line"}.`;
+    window.say((ev) => [
+      ev.turnEnded("next"),
+      ev.turnStarted("asked"),
+      ev.user("asked-user", Array.from({ length: 60 }, line).join("\n")),
+      ev.message("asked-answer", "Done."),
+      ev.messageDone("asked-answer"),
+      ev.turnEnded("asked"),
+    ]);
+  });
+  const prompt = page.locator(".chat-user").last();
+  await prompt.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await settled(page);
+  await page.keyboard.press("Control+f");
+  const field = page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" });
+  await field.waitFor();
+  await page.evaluate(() => {
+    const log = document.querySelector('[data-testid="transcript"]');
+    const prompt = [...document.querySelectorAll(".chat-user")].at(-1);
+    window.shown = [];
+    const look = async () => {
+      while (window.shown.length < 20) {
+        await window.painted();
+        if (prompt.dataset.folded === "true") continue;
+        const view = log.getBoundingClientRect();
+        const match = [...(CSS.highlights?.get("chat-find-current") ?? [])][0];
+        const words = match?.getBoundingClientRect();
+        window.shown.push(!!words && words.top >= view.top && words.bottom <= view.bottom);
+      }
+    };
+    void look();
+  });
+  await field.fill("needle");
+  await page.waitForFunction(() => window.shown.length === 20);
+  assert.deepEqual(
+    [...new Set(await page.evaluate(() => window.shown))],
+    [true],
+    `${engine}: a match under a fold at the chat's end is out of view for a frame`,
+  );
+  // The next answer comes a few words at a time.
+  await page.evaluate(() => {
+    const code = `const first = call(${"argument, ".repeat(40)}haystack, ${"argument, ".repeat(40)});`;
+    window.say((ev) => [
+      ev.turnStarted("written"),
+      ev.user("written-user", "And the call?"),
+      ev.message("written-answer", `Here it is:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nIt goes on. `),
+    ]);
+    window.setInterval(() => window.say((ev) => [ev.message("written-answer", "And on. ")]), 50);
+  });
+  const stays = async (read, first, what) => {
+    assert.deepEqual(await read(), first, `${engine}: ${what}`);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await read(), first, `${engine}: ${what}, and an answer brought it back`);
+  };
+  const asked = page.locator(".chat-user").filter({ hasText: "the needle" });
+  await asked.getByRole("button", { name: "Show less", exact: true }).click();
+  await stays(() => asked.getAttribute("data-folded"), "true", "a prompt is folded again");
+  await field.fill("haystack");
+  const block = page.locator(".answer pre").last();
+  await page.waitForFunction(() => [...document.querySelectorAll(".answer pre")].at(-1).scrollLeft);
+  await block.evaluate((part) => {
+    part.scrollLeft = 0;
+  });
+  await stays(() => block.evaluate((part) => part.scrollLeft), 0, "code is scrolled to its start");
+  await page.close();
+}
+
+/**
  * WebKit before 17.2 (macOS 13, and 14 until December) draws no highlights: two sheets over the rows
  * are cut to the words' boxes there, and go where the words go. What hides the words hides them too.
  */
@@ -1657,6 +1741,7 @@ async function inspect(engine, launcher) {
     uncaught(page, errors);
     await longChatOpens(context, engine);
     await findWithoutHighlights(context, engine);
+    await findInALiveChat(context, engine);
     await rowsMakeRoom(page);
     for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
     for (const theme of ["light", "dark"]) await toolDetails(page, theme);
@@ -2369,6 +2454,33 @@ async function inspect(engine, launcher) {
       await page.keyboard.press("Escape");
     }
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+
+    // The look for the agents ends when it ends, and somebody may be typing: the pill says what was
+    // found, and the words, the keyboard and a menu that is open stay as they were.
+    const message = page.getByTestId("composer-input");
+    for (const open of [false, true]) {
+      await page.goto(`${url}/?preview=settled&agents=lineup`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      if (open) await pill.locator("summary").click();
+      else {
+        await message.click();
+        await page.keyboard.type("Look at ");
+      }
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("ghost-preview-agent", {
+            detail: { id: "claude", availability: { state: "missing", reason: "Not installed." } },
+          }),
+        ),
+      );
+      await pill.locator('[data-testid="agent-pill"][data-state="missing"]').waitFor();
+      if (!open) await page.keyboard.type("the page");
+      assert.deepEqual(
+        [await pill.evaluate((menu) => menu.open), await message.inputValue()],
+        [open, open ? "" : "Look at the page"],
+        `${engine}: an agent found missing takes the keyboard`,
+      );
+    }
 
     // Switching the chat's agent is one step when nothing is under way: choose it on the pill
     // and it is done, with one line that says so and offers Preview and Undo. No review dialog,

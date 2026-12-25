@@ -80,6 +80,7 @@ export function VirtualRows({
   historyRevision,
   historyError,
   captureHistory,
+  goTo,
   focusedKey,
   onFocusKey,
   promptHost,
@@ -92,6 +93,8 @@ export function VirtualRows({
   readonly historyRevision: number;
   readonly historyError: string | null;
   readonly captureHistory: RefObject<(() => void) | null>;
+  /** Scrolls the list there, in the same frame as rows that change their height. */
+  readonly goTo: RefObject<((top: number) => void) | null>;
   readonly focusedKey: string | null;
   readonly onFocusKey: (key: string | null) => void;
   readonly promptHost: HTMLDivElement | null;
@@ -214,6 +217,9 @@ export function VirtualRows({
     paddingStart: 24 + (leading ? leadingHeight + 16 : 0),
     paddingEnd: 32,
     anchorTo: "end",
+    // A list at its end grows upward, for whoever follows it. For a reader who has let go it is a
+    // place like any other: a prompt they open there stays where it is.
+    scrollEndThreshold: stick.current?.pinned === false ? -1 : 1,
     useFlushSync: false,
     rangeExtractor: useCallback(
       (range) => {
@@ -353,6 +359,16 @@ export function VirtualRows({
       stick.current?.acknowledgeAdjustment();
     }
   });
+  // Let go of the end first, and with it rendered: the next row to grow would go back there.
+  useLayoutEffect(() => {
+    goTo.current = (top) => {
+      flushSync(() => stick.current?.release());
+      virtual.scrollToOffset(top);
+    };
+    return () => {
+      goTo.current = null;
+    };
+  }, [goTo, stick, virtual]);
   const revealNonce = revealRow?.nonce;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request; the row index is read as it is then.
   useLayoutEffect(() => {
