@@ -1877,6 +1877,18 @@ details.setup-install-review[open] > summary::before {
   position: relative;
 }
 
+/*
+ * The whole sidebar says its rows' names itself. What the rail will say them with is there all the
+ * same, empty and unseen: WebKit eases a drawn part that comes to be from fully seen, and every tip
+ * stood beside the rail for a moment as the sidebar folded.
+ */
+:is(.chat-nav-shortcut, .chat-nav-action)[data-tip]::after {
+  content: "";
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .chat-popover > summary[data-tip]::after,
 .chat-sidebar-settings[data-tip]::after,
 .chat-remote-light[data-tip]::after,

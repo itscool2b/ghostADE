@@ -162,11 +162,13 @@
 .setup-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  /* Room at its sides for the pill of Refresh, whose words end where the column does, and its ring. */
-  margin-inline: calc(-1 * var(--g-space-16));
-  padding: var(--g-space-4) calc(var(--g-space-16) - var(--ui-bar)) var(--g-space-4)
-    var(--g-space-16);
+  /* Never sideways, where a step's words come from. */
+  overflow: hidden auto;
+  /* Room at its sides for the pill of Refresh, whose words end where the column does, and its ring. A
+     bar that takes room stands past it, between the column and the picture: out of that room it would
+     leave the pill too little, and the page would scroll sideways as well. */
+  margin-inline: calc(-1 * var(--g-space-16)) calc(-1 * (var(--g-space-16) + var(--ui-bar)));
+  padding: var(--g-space-4) var(--g-space-16);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -652,9 +654,12 @@
     width: calc(100% - var(--g-space-32));
   }
 
+  /* As tall as what it holds, it has no bar, and the window's edge is near. */
   .setup-scroll {
     flex: auto;
     max-height: none;
+    margin-inline: calc(-1 * var(--g-space-16));
+    scrollbar-gutter: auto;
   }
 
   .setup-content[data-page="project"] > .setup-folder {

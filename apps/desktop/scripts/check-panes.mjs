@@ -5,7 +5,8 @@
  * over its place; a chat held at its bottom stays held; nothing scrolls sideways meanwhile and nothing
  * is left on it afterwards; and all that moved, in a list that makes room too, still answers after a
  * dialog has been open in between. With reduced motion, or where the processor draws the window,
- * nothing moves at all. A scroll bar that takes room, as on Windows, moves nothing when it comes.
+ * nothing moves at all. A scroll bar that takes room, as on Windows, moves nothing when it comes. And
+ * the sidebar folds without a glimpse of the tips that say its rows' names in the rail.
  *
  * What is asked of the page is read as it is asked, not caught in a frame, so a slow machine sees what
  * a fast one does.
@@ -271,6 +272,25 @@ async function inspect(engine, launcher) {
       assert.deepEqual(await still.page.evaluate(() => window.__sent), [], `${engine}: ${how}`);
       await still.page.close();
     }
+    const folds = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    patience(folds, 12000);
+    await folds.goto(`${url}/?preview=settled&sidebar=busy`);
+    const collapse = folds.getByRole("button", { name: "Collapse sidebar", exact: true });
+    await collapse.waitFor();
+    const tips = await collapse.evaluate(async (button) => {
+      const rows = document.querySelectorAll(".chat-sidebar [data-tip]");
+      const seen = new Set();
+      button.click();
+      for (const end = performance.now() + 300; performance.now() < end; ) {
+        await new Promise(requestAnimationFrame);
+        for (const row of rows) {
+          const { content, opacity } = getComputedStyle(row, "::after");
+          if (!["none", '""'].includes(content) && Number(opacity) > 0) seen.add(row.dataset.tip);
+        }
+      }
+      return [...seen];
+    });
+    assert.deepEqual(tips, [], `${engine}: tips are seen as the sidebar folds`);
     console.log(`${engine}: panes come in from their edge, and the chat makes room for them`);
   } finally {
     await browser.close();
@@ -280,7 +300,9 @@ async function inspect(engine, launcher) {
 /**
  * What scrolls keeps the room of its bar from the start (lib/scrollBar.ts): 12px on Windows, where
  * a chat's words went 8px to the left as it grew past its pane, and stood that far beside their
- * message box in every long one. Chromium hides its bars from a script unless it is told not to.
+ * message box in every long one. Nor does its room push anything out at the side: setup's list of
+ * agents had a second bar along its foot. Chromium hides its bars from a script unless it is told not
+ * to.
  */
 async function barsMoveNothing() {
   const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
@@ -342,6 +364,33 @@ async function barsMoveNothing() {
         await page.close();
       }),
     );
+    const setup = await browser.newPage({ viewport: { width: 1024, height: 675 } });
+    patience(setup, 12000);
+    await setup.goto(`${url}/?preview=setup&os=windows`);
+    await setup.getByRole("button", { name: "Get started" }).click();
+    await setup.getByRole("heading", { name: /^Found 3 agents/ }).waitFor();
+    const agents = await setup.locator(".setup-scroll").evaluate(async (list) => {
+      // The step's words come in from the side, which is no reason for a bar along the foot either.
+      let foot = 0;
+      for (const end = performance.now() + 900; performance.now() < end; ) {
+        foot = Math.max(foot, list.offsetHeight - list.clientHeight);
+        await new Promise(requestAnimationFrame);
+      }
+      const column = list.parentElement.getBoundingClientRect();
+      const words = list.querySelector(".setup-agent-summary").getBoundingClientRect();
+      return {
+        foot,
+        bar: list.offsetWidth - list.clientWidth,
+        aside: list.scrollWidth - list.clientWidth,
+        column: [column.left, column.right],
+        words: [words.left, words.right],
+      };
+    });
+    assert.equal(agents.bar, 12, "setup's agents have a bar that takes room");
+    assert.equal(agents.foot, 0, "setup's agents have a bar along their foot as they come");
+    assert.equal(agents.aside, 0, "setup's agents scroll sideways");
+    assert.deepEqual(agents.words, agents.column, "setup's agents are as wide as their column");
+    await setup.close();
     console.log("chromium: a scroll bar that takes room moves nothing when it comes");
   } finally {
     await browser.close();
