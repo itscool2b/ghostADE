@@ -3892,7 +3892,8 @@ ul.chat-user-memory-changed {
   list-style: none;
 }
 
-.chat-app .answer :not(pre) > code {
+/* Code in an answer, and the command or the file a request names in its title. */
+.chat-app :is(.answer :not(pre) > code, .chat-block-title code) {
   padding: var(--g-space-2) var(--g-space-4);
   border-radius: var(--g-radius-6);
   background-color: var(--g-glass-control-active);

@@ -100,9 +100,14 @@ export interface ToolTitle {
   readonly command: boolean;
 }
 
-export function parseTitle(title: string, kind: ToolKind): ToolTitle {
-  const unwrap = (value: string) => value.replace(/^`([^`]+)`$/, "$1");
-  const text = unwrap(title.trim());
+/** What a pair of backticks holds, where it holds all of a text. One of the text's own is `\``. */
+const quoted = (text: string): string | null =>
+  /^`((?:\\`|[^`])+)`$/.exec(text)?.[1]?.replaceAll("\\`", "`") ?? null;
+
+const unwrap = (text: string): string => quoted(text) ?? text;
+
+/** A title's leading verb with its particle, and the rest of it as it is written. */
+function leading(text: string) {
   const space = text.indexOf(" ");
   const first = space > 0 ? text.slice(0, space) : text;
   if (/^[A-Z][a-z]+$/.test(first) && Object.hasOwn(FORMS, first.toLowerCase())) {
@@ -114,11 +119,47 @@ export function parseTitle(title: string, kind: ToolKind): ToolTitle {
         rest = rest.slice(words.length + 1).trim();
         break;
       }
-    if (rest !== "") return { verb: first, particle, object: unwrap(rest), command: false };
+    if (rest !== "") return { verb: first, particle, rest };
   }
-  if (kind === "execute" && COMMAND.test(text))
-    return { verb: null, particle: "", object: unwrap(text), command: true };
-  return { verb: null, particle: "", object: text, command: false };
+  return { verb: null, particle: "", rest: text };
+}
+
+export function parseTitle(title: string, kind: ToolKind): ToolTitle {
+  const { verb, particle, rest } = leading(unwrap(title.trim()));
+  const command = verb === null && kind === "execute" && COMMAND.test(rest);
+  return { verb, particle, object: verb || command ? unwrap(rest) : rest, command };
+}
+
+/** A stretch of a request's title: words, or the code its agent wrote between backticks. */
+export interface TitlePart {
+  readonly text: string;
+  readonly code: boolean;
+}
+
+/**
+ * What a request asks for, word for word. Its agent's backticks say where a command or a path
+ * begins and ends, and what they hold is set as code without them. A command that nothing marks may
+ * hold them itself: they are part of what it does, and stay.
+ */
+export function askedParts(title: string, kind: ToolKind | null): readonly TitlePart[] {
+  const { rest } = leading(title.trim());
+  const command = kind === null || kind === "execute";
+  if (command && COMMAND.test(rest) && !PROSE.test(rest)) return [{ text: title, code: false }];
+  // Words and code by turns. A backtick without another, or a pair with nothing in it, is a word's.
+  const parts = title
+    .split(/(`(?:\\`|[^`])+`)/)
+    .map((part, at) => {
+      const code = at % 2 ? quoted(part) : null;
+      return code?.trim() ? { text: code, code: true } : { text: part, code: false };
+    })
+    .filter((part) => part.text !== "");
+  // One command between two backticks, and backticks of its own that nothing marks: the pairs do
+  // not come out even, and all of it is the command.
+  const uneven = parts.some(({ text, code }) => (code ? text !== text.trim() : text.includes("`")));
+  if (!uneven || !/^`.+`$/s.test(rest)) return parts;
+  const before = title.slice(0, title.lastIndexOf(rest));
+  const whole = { text: rest.slice(1, -1), code: true };
+  return before === "" ? [whole] : [{ text: before, code: false }, whole];
 }
 
 /** A base verb in the tense of a call's state, keeping its capital. */
@@ -141,8 +182,7 @@ export interface ToolPhrase {
 export function toolPhrase(title: string, kind: ToolKind, display: ToolDisplayStatus): ToolPhrase {
   // "write_file: aura-perm.txt": a tool's own name and its argument.
   const named = /^([a-z][\w.-]*):\s+(\S.*)$/.exec(title.trim());
-  if (named?.[1] && named[2])
-    return { verb: named[1], object: named[2].replace(/^`([^`]+)`$/, "$1"), literal: true };
+  if (named?.[1] && named[2]) return { verb: named[1], object: unwrap(named[2]), literal: true };
   const parsed = parseTitle(title, kind);
   if (parsed.command)
     return { verb: inflect("Run", display), object: parsed.object, literal: true };

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "../../bindings";
-import { type GroupedTool, groupResult, parseTitle, toolPhrase, toolsSummary } from "./toolWords";
+import {
+  askedParts,
+  type GroupedTool,
+  groupResult,
+  parseTitle,
+  toolPhrase,
+  toolsSummary,
+} from "./toolWords";
 import type { ToolDisplayStatus } from "./transcript";
 
 const tools = (...entries: [ToolKind, ToolDisplayStatus][]): GroupedTool[] =>
@@ -65,6 +72,7 @@ describe("a call's line", () => {
       object: "git status",
       literal: true,
     });
+    expect(toolPhrase("`echo \\`date\\``", "execute", "completed").object).toBe("echo `date`");
   });
 
   it("keeps a title without a verb as it is", () => {
@@ -91,6 +99,43 @@ describe("a call's line", () => {
       object: "x",
       command: false,
     });
+  });
+});
+
+describe("a request's title", () => {
+  /** Code between angle brackets, words as they are. */
+  const read = (title: string, kind: ToolKind = "execute") =>
+    askedParts(title, kind)
+      .map(({ text, code }) => (code ? `<${text}>` : text))
+      .join("");
+
+  it("sets what stands between backticks as code", () => {
+    expect(read("`git status`")).toBe("<git status>");
+    expect(read("Run `npm test`")).toBe("Run <npm test>");
+    expect(read("Let the watcher write `cache/index.json`?", "edit")).toBe(
+      "Let the watcher write <cache/index.json>?",
+    );
+    expect(read("Move `a.ts` to `b.ts`", "move")).toBe("Move <a.ts> to <b.ts>");
+  });
+
+  it("leaves a title without them as it is", () => {
+    expect(read("Write todo.md", "edit")).toBe("Write todo.md");
+    expect(read("rm -rf dist")).toBe("rm -rf dist");
+  });
+
+  it("takes no backtick away that belongs to a command", () => {
+    expect(read("echo `whoami`")).toBe("echo `whoami`");
+    expect(read("Run echo `whoami`")).toBe("Run echo `whoami`");
+    expect(read("`echo \\`whoami\\``")).toBe("<echo `whoami`>");
+    expect(read("Run `echo \\`whoami\\``")).toBe("Run <echo `whoami`>");
+    // Ghost's own terminal marks none of them.
+    expect(read("Run `echo `whoami``")).toBe("Run <echo `whoami`>");
+    expect(read("Run `echo `whoami` twice`")).toBe("Run <echo `whoami` twice>");
+    expect(read("Run `npm test` in `apps/web`")).toBe("Run <npm test> in <apps/web>");
+    // One alone, or a pair with nothing in it, marks nothing.
+    expect(read("Keep the ` as it is", "other")).toBe("Keep the ` as it is");
+    expect(read("Remove the `` there", "other")).toBe("Remove the `` there");
+    expect(read("Keep ` ` and `a b`, not `", "other")).toBe("Keep ` ` and <a b>, not `");
   });
 });
 

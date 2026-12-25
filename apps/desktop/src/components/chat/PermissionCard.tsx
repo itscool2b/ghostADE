@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { PermissionDecision, Value } from "../../bindings";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { permissionResolutionLabel } from "../../lib/chat/present";
+import { askedParts } from "../../lib/chat/toolWords";
 import type { PermissionItem } from "../../lib/chat/transcript";
 import {
   longPlanBlob,
@@ -165,7 +166,10 @@ export function PermissionCard({
     >
       <div className="chat-block-head">
         <span className="chat-block-title" data-testid="permission-title">
-          {ask.title}
+          {askedParts(ask.title, ask.kind).map(({ text, code }, at) =>
+            // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
+            code ? <code key={at}>{text}</code> : text,
+          )}
         </span>
       </div>
       {rows !== null ? (

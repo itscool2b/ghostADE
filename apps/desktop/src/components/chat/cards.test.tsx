@@ -130,6 +130,13 @@ describe("the permission card", () => {
     expect(buttons(busy).every((button) => button.disabled)).toBe(true);
   });
 
+  it("sets what its agent put between backticks as code, without them", () => {
+    const html = permissionCard(permission({ title: "Run `npm test` in `apps/web`" }));
+    expect(html).toContain(
+      'data-testid="permission-title">Run <code>npm test</code> in <code>apps/web</code></span>',
+    );
+  });
+
   it("permission_card_flow: a resolution or request_not_pending closes the card", () => {
     const resolved = permissionCard({
       ...permission(),

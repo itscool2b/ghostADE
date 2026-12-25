@@ -59,7 +59,7 @@ export function layoutTurn(answered: boolean): GhostEvent[] {
     ev.toolCall("cmd", { kind: "execute", title: TESTS }),
     {
       ...ev.permission("permission"),
-      title: `Run ${TESTS}`,
+      title: `Run \`${TESTS}\``,
       raw_input: { command: TESTS },
     } as GhostEvent,
     ...(answered
