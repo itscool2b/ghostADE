@@ -8,6 +8,7 @@ export const TOUCHED = [
   [360, 740],
   [390, 844],
   [430, 932],
+  [440, 956],
   [667, 375],
   [844, 390],
   [600, 960],
@@ -38,6 +39,7 @@ export const POINTED = [
  *     over     two texts lie over each other
  *     covered  something lies on the middle of a control
  *     small    a control is less than 44px tall on a screen for fingers
+ *     alone    a heading ends in one short word on a line of its own
  */
 function faults() {
   const width = window.innerWidth;
@@ -155,6 +157,32 @@ function faults() {
       );
       if (meet) say("over", a.el, `and .${classOf(b.el)} "${words(b.el, 24)}"`);
     }
+
+  for (const title of document.querySelectorAll("main :is(h1, h2, h3)")) {
+    if (!seen(title)) continue;
+    const lines = [];
+    const range = document.createRange();
+    const walk = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode())
+      for (const { 0: word, index } of walk.currentNode.data.matchAll(/\S+/g)) {
+        range.setStart(walk.currentNode, index);
+        range.setEnd(walk.currentNode, index + word.length);
+        const { left, right, top, bottom, width } = range.getBoundingClientRect();
+        if (!width) continue;
+        const line = lines.at(-1);
+        if (line && Math.abs(line.middle - (top + bottom) / 2) < (bottom - top) / 2) {
+          line.words += 1;
+          line.right = right;
+        } else lines.push({ words: 1, left, right, middle: (top + bottom) / 2 });
+      }
+    const [last, widest] = [lines.at(-1), Math.max(...lines.map((one) => one.right - one.left))];
+    if (lines.length > 1 && last.words === 1 && last.right - last.left < widest * 0.3)
+      say(
+        "alone",
+        title,
+        `its last word, ${Math.round(last.right - last.left)}px of ${Math.round(widest)}px`,
+      );
+  }
 
   const fingers = matchMedia("(pointer: coarse)").matches;
   const controls = "a[href], button, summary, input, select, textarea, [role=button], [role=tab]";

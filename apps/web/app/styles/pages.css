@@ -266,6 +266,7 @@ body > .page {
   line-height: var(--l-0);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
+  text-wrap: balance;
 }
 .prose ul,
 .prose ol {

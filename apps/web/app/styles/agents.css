@@ -61,6 +61,7 @@
 .roll h2 {
   font: inherit;
   letter-spacing: inherit;
+  text-wrap: balance;
 }
 /* No line ends with one name on its own. */
 .roll-names {

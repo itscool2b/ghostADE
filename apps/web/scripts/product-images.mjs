@@ -50,11 +50,12 @@ const product = values.out ? resolve(values.out) : resolve(web, "public/product"
  * The windows the agents are photographed in, and how many pixels wide each picture is. The wide one,
  * the smallest the app has, stands 600 points wide on the page: its pictures have the pixels of that
  * at 100, 150, 200 and 300 percent, so on each such screen a pixel of theirs is one of its own. A
- * phone shows the upright one, its sidebar closed to the agents' marks, so its letters can be read.
+ * phone shows the upright one, its sidebar closed to the agents' marks, so its letters can be read;
+ * its finest picture is for the densest screens, 344 points wide with three and a half dots to one.
  */
 const WINDOWS = [
   { name: "", width: 960, height: 640, pixels: [600, 900, 1200, 1800] },
-  { name: "tall-", width: 576, height: 720, pixels: [720, 1080] },
+  { name: "tall-", width: 576, height: 720, pixels: [720, 1080, 1224] },
 ];
 
 /**

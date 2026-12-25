@@ -483,7 +483,7 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
   // Each agent's window is there for screens of 100, 150, 200 and 300 percent, and an upright one for
   // a phone's.
   const wide = [600, 900, 1200, 1800];
-  const tall = [720, 1080];
+  const tall = [720, 1080, 1224];
   for (const agent of AGENTS) {
     for (const width of wide)
       wanted.set(`agents/${agent}-${width}.webp`, { width, height: (width * 640) / 960 });

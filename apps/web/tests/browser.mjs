@@ -37,6 +37,7 @@ import {
   ghostsBoxed,
   hiddenUndrawn,
   linesHold,
+  neverEnlarged,
   nothingBig,
   partsFit,
   typeHolds,
@@ -849,6 +850,27 @@ async function phone({ open, base, name }) {
     assert.ok(fits, `fits with enlarged text: ${await title.textContent()}`);
   }
   assert.deepEqual(failures, []);
+
+  // The densest screens there are: a Galaxy at its full resolution, the largest iPhone, and a desk's.
+  for (const [width, height, deviceScaleFactor] of [
+    [412, 915, 3.5],
+    [440, 956, 3],
+    [1440, 900, 3],
+  ]) {
+    const phone = width < 600;
+    const dense = await open({
+      viewport: { width, height },
+      deviceScaleFactor,
+      isMobile: phone,
+      hasTouch: phone,
+      reducedMotion: "reduce",
+    });
+    await dense.page.goto(base);
+    await ready(dense.page);
+    await neverEnlarged(dense.page, `${width}px wide with ${deviceScaleFactor} dots to a point`);
+    assert.deepEqual(dense.failures, []);
+    await dense.page.context().close();
+  }
 }
 
 /** The pages beside the home page, at the narrowest width. */

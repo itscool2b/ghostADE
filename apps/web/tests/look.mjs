@@ -288,3 +288,34 @@ export async function ghostsBoxed(page) {
     "a living ghost stands in a plain box",
   );
 }
+
+/**
+ * No picture of the app is ever enlarged (owner, 23 December 2026: "ALL IMAGES FROM THE APP ITSELF R
+ * THE HIGHEST QUALITY"): each has a dot of its own for every dot of the screen it is shown on.
+ */
+export async function neverEnlarged(page, where) {
+  const shown = await page.evaluate(async () => {
+    const pictures = [...document.images].filter(
+      (one) =>
+        /\/product\//.test(one.currentSrc || one.src) &&
+        one.checkVisibility({ visibilityProperty: true }),
+    );
+    return Promise.all(
+      pictures.map(async (one) => {
+        one.loading = "eager";
+        await one.decode();
+        // The file itself: one chosen by its width tells the page another size.
+        const file = Object.assign(new Image(), { src: one.currentSrc });
+        await file.decode();
+        const dots = one.getBoundingClientRect().width * devicePixelRatio;
+        return { name: one.currentSrc.split("/").at(-1), has: file.naturalWidth, dots };
+      }),
+    );
+  });
+  assert.ok(shown.length > 8, `pictures of the app ${where}: ${shown.length}`);
+  assert.deepEqual(
+    shown.filter(({ has, dots }) => has < Math.floor(dots)),
+    [],
+    `every picture is as fine as the screen ${where}`,
+  );
+}

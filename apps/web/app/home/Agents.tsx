@@ -76,7 +76,7 @@ const AGENTS: readonly Shown[] = [
  * upright one for a phone.
  */
 const WIDE = { name: "", pixels: [600, 900, 1200, 1800], size: { width: 960, height: 640 } };
-const TALL = { name: "tall-", pixels: [720, 1080], size: { width: 576, height: 720 } };
+const TALL = { name: "tall-", pixels: [720, 1080, 1224], size: { width: 576, height: 720 } };
 const picturesOf = (agent: AgentBrandId, { name, pixels }: typeof WIDE) =>
   pixels.map((wide) => `/product/agents/${agent}-${name}${wide}.webp ${wide}w`).join(", ");
 
