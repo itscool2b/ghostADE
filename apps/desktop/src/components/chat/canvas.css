@@ -29,10 +29,12 @@
   box-shadow:
     inset 0 0 0 1px var(--g-glass-rim),
     var(--g-shadow-layer);
-  outline: none;
 }
 
 .canvas-frame:focus-visible {
+  /* What high contrast draws in place of the ring. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   box-shadow:
     inset 0 0 0 2px var(--g-focus),
     var(--g-shadow-layer);

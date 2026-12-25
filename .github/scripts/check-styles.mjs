@@ -39,7 +39,8 @@
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
  * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
- * browser leaves out silently.
+ * browser leaves out silently, and on a part that takes its focus ring away and gives Windows' high
+ * contrast none, which draws neither the fill nor the shadow that shows the focus instead.
  *
  * The website's own sheets (apps/web/app/styles) keep to the site's system, which its base.css
  * defines (docs/design/visual-language.md, "Website"). The sheets that lay its pages out fail on:
@@ -195,6 +196,21 @@ export const ALLOWLIST = [
     file: "styles/chat-images.css",
     fragment: "height: 68px",
     reason: "A draft picture's thumbnail in the message box: a picture's size, not a row's.",
+  },
+  {
+    file: "chat.css",
+    fragment: ".chat-permission-dock:focus-visible",
+    reason: "Only a script gives a request the focus, to have it read out: no key goes there.",
+  },
+  {
+    file: "components/tour/tour.css",
+    fragment: ".tour",
+    reason: "The tour's layer over the window, which only a script focuses: no key goes there.",
+  },
+  {
+    file: "apps/web/app/styles/phone.css",
+    fragment: ".r-app-icon > .g-agent-mark",
+    reason: "A picture of an app's icon: the outline is the mark's own hairline, not a ring.",
   },
 ];
 
@@ -869,6 +885,118 @@ export function lintUnreached(css, file) {
   );
 }
 
+/*
+ * A ring taken away that high contrast misses. Windows' high contrast draws neither fills nor
+ * shadows, so there only an outline shows whoever goes by the keyboard where they are. A part whose
+ * focus something else shows (a fill, a shadow, the box around it) takes its ring away, and then its
+ * sheet gives that focus an outline again: a clear one, which only high contrast draws, or one under
+ * `@media (forced-colors: active)`, on the part or on the box around it by
+ * `.box:has(.part:focus-visible)` (docs/developing-in-ghost.md, "Looks"). Thirteen fields, the
+ * canvas, the edges of three panes and the rows of the menus and of the agents had none
+ * (December 2026).
+ *
+ * `:focus` alone is how a sheet speaks of what a script focuses, a heading or a dialog. No key goes
+ * there, so it passes, unless it shows the focus by a fill, a border's colour or a shadow after all.
+ */
+const RING_TAKEN = /(?:^|;)\s*outline(?:-style)?\s*:\s*(?:none|0)(?![\w.])/;
+const RING_GIVEN =
+  /(?:^|;)\s*outline(?:-style)?\s*:(?!\s*(?:none|0|unset|initial|inherit)(?![\w.]))/;
+const SHOWN =
+  /(?:^|;)\s*(?:background|(?:background|border)-color|box-shadow)\s*:(?!\s*(?:none|transparent)\b)/;
+const FOCUS = /:focus(?:-visible)?(?![\w-])/;
+
+/** The outer brackets of a selector, `:is()`, `:where()`, `:not()` and `:has()`, and their choices. */
+function bracketsOf(selector) {
+  const brackets = [];
+  for (const { 0: opening, 1: kind, index } of selector.matchAll(/:(is|where|not|has)\(/g)) {
+    if (index < (brackets.at(-1)?.end ?? 0)) continue;
+    const from = index + opening.length;
+    let end = from;
+    for (let depth = 1; depth > 0 && end < selector.length; end++)
+      depth += selector[end] === "(" ? 1 : selector[end] === ")" ? -1 : 0;
+    brackets.push({ kind, start: index, end, choices: splitTop(selector.slice(from, end - 1)) });
+  }
+  return brackets;
+}
+
+/** A selector with each of its brackets as `turn` has it. */
+function turned(selector, turn) {
+  let out = "";
+  let at = 0;
+  for (const bracket of bracketsOf(selector)) {
+    out += selector.slice(at, bracket.start) + turn(bracket);
+    at = bracket.end;
+  }
+  return out + selector.slice(at);
+}
+
+/** The states a selector's last part is in, `:not()` and what `:has()` looks for left out. */
+function statesOf(selector) {
+  const own = (one) =>
+    turned(one, ({ kind, choices }) =>
+      kind === "not" || kind === "has" ? "" : `:${kind}(${choices.map(own).join(", ")})`,
+    );
+  return own(compoundsOf(selector).at(-1) ?? "");
+}
+
+/** The part a selector names, in whatever state: `.edge:is(:hover, :focus-visible)` is ".edge". */
+function partOf(selector) {
+  const part = turned(selector, ({ kind, choices, start, end }) =>
+    kind === "not" || kind === "has" || choices.every((one) => /^:/.test(one) || /^\[/.test(one))
+      ? ""
+      : selector.slice(start, end),
+  );
+  return part
+    .replace(/:(?:focus(?:-visible)?|hover|active)(?![\w-])/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** What a box asks after: the parts whose focus `:has()` looks for in a selector's last part. */
+function heldBy(selector) {
+  return bracketsOf(compoundsOf(selector).at(-1) ?? "").flatMap(({ kind, choices }) =>
+    kind === "has"
+      ? choices
+          .filter((one) => FOCUS.test(statesOf(one)))
+          .map((one) => compoundsOf(partOf(one)).at(-1) ?? "")
+      : choices.flatMap(heldBy),
+  );
+}
+
+/** The parts of one stylesheet that take their ring away and leave high contrast none. */
+export function lintRingless(css, file, allowlist = ALLOWLIST) {
+  const text = stripComments(css);
+  const sheet = file.replace(/^apps\/desktop\/src\//, "");
+  const rules = blocksOf(text)
+    .filter(({ prelude }) => !prelude.startsWith("@"))
+    .flatMap(({ open, close, prelude }) => {
+      const line = text.slice(0, open).split("\n").length;
+      const body = text.slice(open + 1, close).replace(/[^;{}]*\{[^{}]*\}/g, "");
+      return splitTop(prelude.replace(/\s+/g, " ")).map((selector) => ({ selector, line, body }));
+    });
+  const given = rules.filter(({ body }) => RING_GIVEN.test(body)).map(({ selector }) => selector);
+  const ringed = new Set(given.filter((one) => FOCUS.test(statesOf(one))).map(partOf));
+  const held = new Set(given.flatMap(heldBy));
+  return rules
+    .filter(({ selector, body }) => {
+      if (!RING_TAKEN.test(body) || selector.includes("::")) return false;
+      const states = statesOf(selector);
+      if (/:focus(?![\w-])/.test(states) && !SHOWN.test(body)) return false;
+      const part = partOf(selector);
+      if (ringed.has(part) || held.has(compoundsOf(part).at(-1) ?? "")) return false;
+      // The whole selector: ".tour" is no exception for what stands inside the tour.
+      const entry = allowlist.find((one) => one.file === sheet && one.fragment === selector);
+      if (entry) usedEntries.add(entry);
+      return !entry;
+    })
+    .map(({ selector, line }) => ({
+      file,
+      line,
+      declaration: selector,
+      problem: "its focus ring is taken away and high contrast gets none",
+    }));
+}
+
 /** One of these over every stylesheet under some folders of the repository. */
 const lintRulesIn = (root, folders, lint) =>
   folders
@@ -884,6 +1012,10 @@ export const lintWideIn = (root) =>
 /** What reaches nothing, in the app, the shared primitives and the website. */
 export const lintUnreachedIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintUnreached);
+
+/** Whose focus high contrast does not show, in the app, the shared primitives and the website. */
+export const lintRinglessIn = (root) =>
+  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintRingless);
 
 /** Lints every stylesheet under <root>/apps/desktop/src and returns the problems. */
 export function lintDesktop(root) {
@@ -1094,6 +1226,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       );
       process.exitCode = 1;
     }
+    // Before the allowlist is looked over, which keeps its exceptions too.
+    const ringless = lintRinglessIn(root);
     const stale = staleEntries(root);
     if (stale.length) {
       for (const entry of stale)
@@ -1135,6 +1269,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${unreached.length} selector(s) name a pseudo-element where the browser leaves it out. Write it behind the brackets (:is(.row, .tile)::after) or as a selector of its own.`,
+      );
+      process.exitCode = 1;
+    }
+    if (ringless.length === 0) {
+      console.log("High contrast shows the focus of every part that takes its ring away.");
+    } else {
+      for (const { file, line, declaration, problem } of ringless) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${ringless.length} part(s) show nothing to who goes by the keyboard in Windows' high contrast, which draws no fill and no shadow. Give the part, or the box around it by :has(.part:focus-visible), outline: 2px solid transparent; a text field takes its outline under @media (forced-colors: active) (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }

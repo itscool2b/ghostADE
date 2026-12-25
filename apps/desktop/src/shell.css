@@ -3177,6 +3177,14 @@ details.setup-install-review[open] > summary::before {
   box-shadow: inset 0 -1px var(--g-focus);
 }
 
+/* High contrast draws no shadow: there a line runs round it, inside the window's round corners. */
+@media (forced-colors: active) {
+  .palette-input:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -8px;
+  }
+}
+
 .palette-input > svg:has(~ input:focus-visible) {
   color: var(--g-accent-line);
 }
@@ -3289,6 +3297,9 @@ details.setup-install-review[open] > summary::before {
 }
 
 .palette-results > [aria-selected="true"] {
+  /* What high contrast draws in place of the wash. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   color: var(--g-fg-2);
 }
 

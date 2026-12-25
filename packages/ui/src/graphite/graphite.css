@@ -2050,6 +2050,14 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   box-shadow: inset 0 0 0 1px var(--g-focus);
 }
 
+/* High contrast draws no shadow: there the card wears a line of its own. */
+@media (forced-colors: active) {
+  .g-sheet:where(:has(.g-sheet-text:focus-visible)) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .g-sheet-head,
 .g-sheet-foot {
   display: flex;

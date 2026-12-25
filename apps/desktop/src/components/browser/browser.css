@@ -233,6 +233,14 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
+/* High contrast draws neither: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-address:has(.browser-address-input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .browser-address-mark {
   display: inline-flex;
   flex: none;
@@ -295,6 +303,9 @@
 
 /* What Enter opens. */
 .browser-suggestion[aria-selected="true"] {
+  /* What high contrast draws in place of the fill. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-chosen);
 }
 
@@ -768,6 +779,14 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-history-search:has(.browser-history-field:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .browser-history-field {
   flex: 1;
   min-width: 0;
@@ -1044,6 +1063,14 @@
 
 .browser-note-field:focus-visible {
   outline: none;
+}
+
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-note-field:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .browser-note-field::placeholder {

@@ -126,6 +126,9 @@
 }
 
 .ui-select-option[data-active] {
+  /* What high contrast draws in place of the fill. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
 }
 

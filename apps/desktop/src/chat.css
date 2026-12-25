@@ -2389,6 +2389,14 @@ ul.chat-user-memory-changed {
   box-shadow: inset 0 0 0 1px var(--g-focus);
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .chat-plan-editor:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* The answers. Waiting in the dock they stay in view while the plan scrolls behind them. */
 .chat-plan-foot {
   display: flex;
@@ -4142,6 +4150,17 @@ ul.chat-user-memory-changed {
   outline: none;
 }
 
+/*
+ * High contrast draws no shadow, so there the field wears a line of its own. Only there: over a
+ * field an outline, a clear one too, takes the words painted after it out of ClearType.
+ */
+@media (forced-colors: active) {
+  .chat-composer .g-textarea:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .chat-composer .g-textarea:disabled {
   background: transparent;
 }
@@ -4525,6 +4544,9 @@ ul.chat-user-memory-changed {
 
 .chat-slash button[data-active="true"],
 .composer-mentions button.is-active {
+  /* What high contrast draws in place of the fill. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-chosen);
 }
 
@@ -4939,6 +4961,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 }
 :is(.chat-picker-search, .new-chat-agent-search):focus-within {
   box-shadow: inset 0 -1px var(--g-focus);
+}
+
+/* High contrast draws no shadow: there a line runs round it, inside the menu's round corners. */
+@media (forced-colors: active) {
+  :is(.chat-picker-search, .new-chat-agent-search):has(> input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -8px;
+  }
 }
 :is(.chat-picker-search, .new-chat-agent-search):focus-within > svg {
   color: var(--g-accent-line);
@@ -5812,6 +5842,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   box-shadow:
     var(--g-shadow-pop),
     inset 0 0 0 1px var(--g-focus);
+}
+
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .chat-find-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .chat-find-row {

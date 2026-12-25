@@ -470,6 +470,14 @@ html.js [data-opening] .page-title {
   box-shadow: inset 0 0 0 2px var(--s-focus);
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .field-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* ------------------------------------------------------------------------------- editor */
 
 /* The document at the left; at the right, what is done with it. */

@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintSent, lintStylesheet, lintUnreached, lintWide } from "./check-styles.mjs";
+import {
+  lintRingless,
+  lintSent,
+  lintStylesheet,
+  lintUnreached,
+  lintWide,
+} from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -85,6 +91,63 @@ test("a pseudo-element stands outside the brackets the browser would drop it fro
     @supports selector(:is(::before)) { .row { opacity: 0; } }`),
     [],
   );
+});
+
+test("a focus ring taken away comes back for high contrast, which draws no fill and no shadow", () => {
+  const ringless = (css, file = "x.css", allowlist = []) =>
+    lintRingless(css, file, allowlist).map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    ringless(`
+    /* .note:focus-visible { outline: none; } is only written about here. */
+    .field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--g-focus); }
+    .edge:is(:hover, :focus-visible, [data-dragging]) { outline: 0; }
+    .canvas { overflow: hidden; outline: none; }
+    .canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--g-focus); }
+    .tile:focus { background-color: var(--g-chosen); outline: none; }
+    :is(.search, .find) > input { outline: none; }
+    .search:focus-within { outline: 2px solid transparent; }
+    .open:focus-visible, .name { outline-style: none; }
+    .row:has(> .name) { outline: 1px solid var(--g-line); }
+    @media (hover: hover) { .more button:focus-visible { outline: none; } }
+    .name-field:focus { border-color: var(--g-focus); outline: none; }
+    .canvas:not(:focus-visible) { outline: 1px solid var(--g-line); }`),
+    [
+      [3, ".field:focus-visible"],
+      [4, ".edge:is(:hover, :focus-visible, [data-dragging])"],
+      [5, ".canvas"],
+      [7, ".tile:focus"],
+      [8, ":is(.search, .find) > input"],
+      [10, ".open:focus-visible"],
+      [10, ".name"],
+      [12, ".more button:focus-visible"],
+      [13, ".name-field:focus"],
+    ],
+  );
+  assert.deepEqual(
+    ringless(`
+    /* A clear outline, one for high contrast alone, and either on the box around the part. */
+    .edge { outline: none; }
+    .edge:is(:hover, :focus-visible) { outline: 2px solid transparent; }
+    .field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--g-focus); }
+    @media (forced-colors: active) { .field:focus-visible { outline: 2px solid Highlight; } }
+    .list .open:focus-visible { outline: none; }
+    .row:where(:has(> .open:focus-visible)):not(:active) { outline: 2px solid transparent; }
+    :is(.search, .find) > input { outline: none; }
+    :is(.search, .find):has(> input:focus-visible) { outline: 2px solid transparent; }
+    /* What only a script focuses, or a press, and what has no ring to take. */
+    .title:focus, .page:focus:not(:focus-visible) { outline: none; }
+    .pane { --pane-outline: none; outline: 0.5px solid var(--g-line); }
+    .row::before { outline: none; }`),
+    [],
+  );
+  // An exception is one whole selector of one sheet.
+  const layer = [{ file: "tour.css", fragment: ".tour", reason: "Only a script focuses it." }];
+  const tour = ".tour, .tour-next { outline: none; }";
+  assert.deepEqual(ringless(tour, "apps/desktop/src/tour.css", layer), [[1, ".tour-next"]]);
+  assert.deepEqual(ringless(tour, "apps/desktop/src/chat.css", layer), [
+    [1, ".tour"],
+    [1, ".tour-next"],
+  ]);
 });
 
 test("a selection or a highlight is never the root's own, which every view transition restyles", () => {

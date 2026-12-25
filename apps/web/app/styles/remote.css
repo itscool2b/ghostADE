@@ -1226,6 +1226,14 @@ body:has(.remote) {
   box-shadow: none;
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .remote-composer .g-textarea:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .remote-composer-controls {
   display: flex;
   justify-content: flex-end;

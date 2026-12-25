@@ -369,7 +369,14 @@ Before a change that people can see is merged:
    are in `src/dev/requests.ts`: `?preview=permission&ask=script` here, `&view=chat-asking&ask=script`
    on the remote page, or `terminal`, `windows`, `hidden`, `cut`, `edit`, `line`.
    What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
-   `none`: Windows' high contrast draws neither of the two, and that outline it does.
+   `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
+   row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`
+   menus'). A text field takes `outline: 2px solid Highlight` under `@media (forced-colors: active)`
+   instead: over a field an outline, a clear one too, puts the words painted after it in a layer of
+   their own, which Chromium draws without ClearType. `check-styles.mjs` refuses a ring that is taken
+   away while the same sheet gives none, on the part or on the box around it by
+   `.box:has(.part:focus-visible)`. It lets `:focus` alone pass, which is for what only a script
+   focuses, and it cannot see the rows a field points at.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing

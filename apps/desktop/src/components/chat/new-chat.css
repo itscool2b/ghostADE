@@ -152,6 +152,14 @@
   outline: none;
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .new-chat-message:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* A terminal chat takes its words in the agent's own terminal. */
 .new-chat-terminal-note {
   margin: 0;
@@ -400,9 +408,10 @@
   transition-duration: 0ms;
 }
 
+/* Inside its own box: the menu it stands in cuts what is around it. */
 .new-chat-agent:has(> input:focus-visible) {
   outline: 2px solid var(--g-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .new-chat-agent:has(> input:checked) {
