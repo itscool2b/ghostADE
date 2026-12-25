@@ -26,6 +26,8 @@ export class DialogPlace {
   #height = 0;
   #top = 0;
   #way: Animation | null = null;
+  /** Whether a frame with the dialog in it has been painted. Before that nobody saw a height to leave. */
+  #seen = false;
 
   /**
    * `stands` is told whenever the dialog stands at its height, before it is sent there: a part that
@@ -46,6 +48,13 @@ export class DialogPlace {
     if (!stepped(node)) node.style.marginTop = "";
     this.#top = node.offsetTop;
     if (!stepped(node)) node.style.marginTop = `${this.#top}px`;
+    // The next frame paints it, and the one after that begins once it has.
+    if (!this.#seen)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          this.#seen = true;
+        }),
+      );
   };
 
   /** As what it holds changes size. */
@@ -67,7 +76,7 @@ export class DialogPlace {
     }
     this.stands();
     const timing = roomTiming();
-    if (!timing || Math.abs(height - from.height) < STEP) return;
+    if (!timing || !this.#seen || Math.abs(height - from.height) < STEP) return;
     const { duration, easing } = timing.way;
     // Where all of it fits, it does not scroll on the way there either: a bar would come and go.
     const body = node.querySelector(":scope > :is(.g-dialog-body, .overlay-page)");

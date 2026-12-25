@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-/** The longest a view is held back. What it waits for takes a frame or two. */
+/** The longest a view is held back, from its first frame. What it waits for takes a frame or two. */
 const HELD_MS = 150;
 
 /** Holds the view around it until what it returns is called. A part outside of one holds nothing. */
@@ -55,20 +55,21 @@ export function useHeld(ready = true): {
   useLayoutEffect(() => (ready ? undefined : hold()), [ready, hold]);
   // The parts say what they wait for before the first paint, though not all of them at once: a list
   // that measures its room first (VirtualRows) puts its rows in a moment later. So it counts as drawn
-  // with the first frame nothing holds, and not before.
+  // with the first frame nothing holds, and not before. The time it is held for begins with a frame
+  // too: a slow computer can need longer than that to come to the first one, and drew the view
+  // without the answers that were there by then.
   useEffect(() => {
     if (drawn.current) return;
-    since.current ??= performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const draw = () => {
       drawn.current = true;
       setWaits(false);
     };
-    const timer = setTimeout(draw, since.current + HELD_MS - performance.now());
-    const frame = waits
-      ? 0
-      : requestAnimationFrame(() => {
-          if (holds.current === 0) draw();
-        });
+    const frame = requestAnimationFrame(() => {
+      if (!waits && holds.current === 0) return draw();
+      since.current ??= performance.now();
+      timer = setTimeout(draw, since.current + HELD_MS - performance.now());
+    });
     return () => {
       clearTimeout(timer);
       cancelAnimationFrame(frame);

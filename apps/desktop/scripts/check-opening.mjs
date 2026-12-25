@@ -168,6 +168,15 @@ function recorded() {
   };
 }
 
+/** A computer so slow that it draws nothing for `ms` after a dialog was put in. */
+function busy(ms) {
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    show.call(this);
+    for (const until = performance.now() + ms; performance.now() < until; );
+  };
+}
+
 /**
  * A dialog and a page over the window are drawn once, with what they open with, and hold their top
  * from then on. An answer that takes longer is said to be coming, and the dialog's foot glides to
@@ -184,7 +193,10 @@ async function dialogsHoldTheirPlace(browser, what) {
     "a project's variables": { at: "preview=project&tab=variables" },
     Fork: { at: "preview=settled", open: fork },
   };
-  const opened = async ({ at, open }, late, ms) => {
+  // The longest a dialog waits begins with its first frame: a slow computer reaches that one late, and
+  // used to draw the dialog without the answers that were there by then.
+  const onSlow = (name) => [`${name}, on a slow computer,`, { ...cases[name], slow: 300 }];
+  const opened = async ({ at, open, slow }, late, ms) => {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       colorScheme: "light",
@@ -192,14 +204,19 @@ async function dialogsHoldTheirPlace(browser, what) {
     const page = await context.newPage();
     patience(page, 12000);
     await page.addInitScript({ content: painted(recorded) });
+    if (slow) await page.addInitScript(busy, slow);
     await page.goto(`${url}/?${at}&late${late}`);
     await open?.(page);
     await page.waitForFunction((ms) => (window.__frames.at(-1)?.after ?? 0) > ms, ms);
     const seen = await page.evaluate(() => ({ frames: window.__frames, ways: window.__ways }));
     return { page, context, ways: seen.ways, drawn: seen.frames.filter(({ drawn }) => drawn) };
   };
+  const every = [
+    ...Object.entries(cases),
+    ...["Git workspace", "Delete all Ghost data", "a project's page"].map(onSlow),
+  ];
   await Promise.all(
-    Object.entries(cases).map(async ([name, one]) => {
+    every.map(async ([name, one]) => {
       const { context, drawn, ways } = await opened(one, "", 700);
       for (const { after, ...frame } of drawn) {
         const { after: _, ...first } = drawn[0];

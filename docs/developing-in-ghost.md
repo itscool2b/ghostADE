@@ -319,7 +319,8 @@ Before a change that people can see is merged:
    again behind that (`lib/last.ts`: a chat's repository, a project's board, a message's pictures).
    The rest is waited for, not made room for: a page of Settings, a dialog and a surface over the
    window are laid out at once and drawn when their parts have their first answers, a frame or two
-   later and never more than 150 ms (`components/whole.tsx`). A part says `useWhole(ready)`,
+   later and never more than 150 ms after the first frame they could be drawn in, which a slow
+   computer reaches late (`components/whole.tsx`). A part says `useWhole(ready)`,
    `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
    `Modal` `waits`. Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
    What only the network knows stands last, with nothing under it. A chat's words wait the same way
