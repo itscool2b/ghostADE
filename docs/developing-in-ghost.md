@@ -893,6 +893,14 @@ or `sticky`: from iOS 26.2 on one that fills the window counts, and its first co
 Such a box lies under the body (`z-index: -1`), which Safari leaves out. `remote-ui.mjs` asks the
 remote page for all of it (`barsBlend`).
 
+An iPhone and an iPad cut a layer wider or higher than 1280px into tiles, and while it moves by a
+transform they paint those that come into view too late: the film's camera uncovered strips of
+nothing, over half of its frame at the most. What moves there stays within 1280px, by a `zoom` of
+its own if it must (`film.css`), and its dots are the screen's for each of its own points, however
+much larger a transform shows it. No still picture shows such a strip, and in a white window no eye
+is sure of it: put a loud colour behind what moves, film the simulator's screen (`xcrun simctl io
+<udid> recordVideo`), and count the frames that hold that colour.
+
 ## Older engines
 
 The app runs from macOS 13.3 on and draws in the system's own WebKit: 16.4 on the oldest of them,

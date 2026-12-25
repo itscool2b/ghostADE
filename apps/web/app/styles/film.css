@@ -89,6 +89,26 @@
 .film-world {
   transition: transform var(--glide) var(--s-camera);
 }
+/*
+ * An iPhone and an iPad cut a layer wider than 1280px into tiles, and while the camera moves they
+ * paint those that come into view too late: strips of the window stood empty. There the window is
+ * smaller and shown as much larger, so it is one layer, painted whole before it moves. It keeps
+ * its dots: a layer has as many to a point as the screen has, two on an iPad and three on a phone.
+ */
+@supports (-webkit-touch-callout: none) {
+  .film-fit {
+    --less: 0.6666667;
+    transform: scale(calc(var(--k) / var(--less)));
+  }
+  .film-world {
+    zoom: var(--less);
+  }
+  @media (max-resolution: 2.5dppx) {
+    .film-fit {
+      --less: 0.8888889;
+    }
+  }
+}
 .film-take {
   position: absolute;
   inset: 0;

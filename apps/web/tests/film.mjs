@@ -243,6 +243,51 @@ export async function filmPlays(page) {
   );
 }
 
+/**
+ * On an iPhone and an iPad the window the camera moves over is made smaller and shown as much larger
+ * (film.css). No engine here is one of those, so its rules are taken out of their condition: all that
+ * is in the film stands where it stood, and the window is no wider than what stays in one piece.
+ */
+export async function filmLessens(page) {
+  await bring(page, ".film");
+  await page.locator(".film-frame[data-plays]").waitFor({ timeout: 2 * PATIENT });
+  await pause(page).click();
+  await holds(page, "before its window is made smaller");
+  const places = () =>
+    page.locator('.film-take[data-state="on"] .film-part, .film-hand svg').evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y, width, height } = one.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  const before = await places();
+  const zoom = await page.evaluate(() => {
+    const rules = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .find((rule) => rule.conditionText?.includes("-webkit-touch-callout"));
+    const sheet = new CSSStyleSheet();
+    // At once, or the camera would glide from the one to the other.
+    sheet.replaceSync(
+      ["* { transition: none !important }", ...rules.cssRules]
+        .map((rule) => rule.cssText ?? rule)
+        .join("\n"),
+    );
+    document.adoptedStyleSheets = [sheet];
+    return Number(getComputedStyle(document.querySelector(".film-world")).zoom);
+  });
+  assert.ok(zoom < 1 && zoom * 1440 <= 1280.5, `the film's window is ${zoom} of its size`);
+  const after = await places();
+  assert.ok(before.length > 3 && before.length === after.length, "the film has its parts");
+  const off = after.flatMap((box, index) =>
+    box.some((side, i) => Math.abs(side - before[index][i]) > 0.5) ? [[before[index], box]] : [],
+  );
+  assert.deepEqual(off, [], "all of the film stands where it did");
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = [];
+  });
+  await play(page).click();
+}
+
 /** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
 const FITS = { inside: true, whole: true, filled: true, small: [], off: [], perched: true };
 export async function filmFits(page, where) {

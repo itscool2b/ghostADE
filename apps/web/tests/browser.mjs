@@ -18,7 +18,7 @@ import {
   nameOf,
   roster,
 } from "./agents.mjs";
-import { filmFits, filmPlays, filmStands } from "./film.mjs";
+import { filmFits, filmLessens, filmPlays, filmStands } from "./film.mjs";
 import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
 import {
   crowdLives,
@@ -1250,6 +1250,7 @@ async function sizes({ open, base, name }) {
   await toTop(page);
   await ghostComes(page, HERO);
   await page.screenshot({ path: join(artifacts, `${name}-moving-phone.png`) });
+  await filmLessens(page);
   await chooseSecond(page, ".faq-item", 105);
 
   await resize(page, 1440);
