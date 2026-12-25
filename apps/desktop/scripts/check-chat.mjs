@@ -2252,6 +2252,25 @@ function retryStrandedNavigation(page) {
   };
 }
 
+/**
+ * The animation frames a page asks for in a quarter of a second once it has come to rest, `most` of
+ * them allowed. An animation draws every frame, about fifteen, and never rests. What was just opened
+ * or closed settles first: on a Mac a list that was moved asks for its place for up to half a second
+ * (lib/askAgain.ts).
+ */
+async function framesAtRest(page, most = 0) {
+  let frames = 0;
+  for (let look = 0; look < 6; look += 1) {
+    await page.evaluate(() => {
+      window.__chatFrames = 0;
+    });
+    await page.waitForTimeout(250);
+    frames = await page.evaluate(() => window.__chatFrames);
+    if (frames <= most) break;
+  }
+  return frames;
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const errors = [];
@@ -2481,13 +2500,9 @@ async function inspect(engine, launcher) {
         }
         // Reduced motion and settled views must consume no continuous animation frames.
         await page.waitForTimeout(100);
-        await page.evaluate(() => {
-          window.__chatFrames = 0;
-        });
-        await page.waitForTimeout(250);
-        // Continuous animation draws every frame, about fifteen in 250ms. One frame is a single
-        // measurement (the virtual list reconciling after a running timer's text changed width).
-        const frames = await page.evaluate(() => window.__chatFrames);
+        // One frame is a single measurement (the virtual list reconciling after a running timer's
+        // text changed width).
+        const frames = await framesAtRest(page, 1);
         assert.ok(frames <= 1, `${mode}: ${frames} frames under reduced motion`);
       }
     }
@@ -3815,15 +3830,7 @@ async function inspect(engine, launcher) {
       for (const node of nodes) node.style.display = "none";
     });
     await page.waitForTimeout(150);
-    await page.evaluate(() => {
-      window.__chatFrames = 0;
-    });
-    await page.waitForTimeout(250);
-    assert.equal(
-      await page.evaluate(() => window.__chatFrames),
-      0,
-      "offscreen marks still animate",
-    );
+    assert.equal(await framesAtRest(page), 0, "offscreen marks still animate");
     await page.locator(live).evaluateAll((nodes) => {
       for (const node of nodes) node.style.removeProperty("display");
     });
@@ -3831,14 +3838,8 @@ async function inspect(engine, launcher) {
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
-      window.__chatFrames = 0;
     });
-    await page.waitForTimeout(250);
-    assert.equal(
-      await page.evaluate(() => window.__chatFrames),
-      0,
-      "hidden document still animates",
-    );
+    assert.equal(await framesAtRest(page), 0, "hidden document still animates");
 
     // A plan waiting for review: the plan as prose, Accept plan, and Request changes, which
     // declines the plan with the note inside the refusal, so the agent keeps planning with it. The rest of the
