@@ -144,7 +144,11 @@ reproduce. Give the owner a way to try the finished change before any remote run
   chat's rows are placed in the step that measured them, and its word for a module the development
   server refused under load. Every other error counts.
 - **A dialog's rows keep one line.** They stand 24px in on both sides, as its title does, and nothing
-  in it goes sideways. `aside` (`apps/desktop/scripts/aside.mjs`) names what does not.
+  in it goes sideways. `aside` (`apps/desktop/scripts/aside.mjs`) names what does not. `endsApart`
+  (`scripts/edges.mjs`) holds the button that ends or deletes something to its place and its red.
+- **A terminal is opened by `components/xterm.ts` and by nothing else.** It stands in a box of its own
+  without padding: xterm counts the padding of the box it is given as room for letters, and its last
+  row and column were cut. `insideWell` (`scripts/edges.mjs`) asks any terminal whether it is whole.
 - **A press that hangs in WebKit on Windows**, at "visible, enabled and stable" for 15 to 30 seconds,
   can be the engine: the frames of a page stop there now and then for 8 to 24 seconds while its script
   and timers go on. A plain page with one button did it 9 times in 39,589 presses (24 December 2026).
