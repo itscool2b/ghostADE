@@ -715,6 +715,13 @@
   }
 }
 
+/* It takes the list's focus, as a row above it does: a ring around it would be cut by the card. */
+.agent-list-more button:focus-visible {
+  outline: none;
+  background-color: var(--g-glass-control-hover);
+  box-shadow: inset 2px 0 0 var(--g-focus);
+}
+
 .agent-list-more button:active {
   background-color: var(--g-glass-control-hover);
   transition-duration: 0ms;

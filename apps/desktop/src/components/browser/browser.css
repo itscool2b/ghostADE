@@ -743,6 +743,11 @@
   border-bottom: 1px solid var(--g-glass-rim);
 }
 
+/* It stands two pixels from the pane's edge: that is all the room its ring has. */
+.browser-history-bar > .g-button:focus-visible {
+  outline-offset: 0;
+}
+
 .browser-history-search {
   display: flex;
   flex: 1;

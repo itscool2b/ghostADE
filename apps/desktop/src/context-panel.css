@@ -256,6 +256,11 @@
   transition: color var(--g-dur-micro) var(--g-ease);
 }
 
+/* The first row stands at the top of what scrolls. */
+.changes-file-list button:focus-visible {
+  outline-offset: -2px;
+}
+
 @media (hover: hover) {
   .changes-file-list button:hover {
     color: var(--g-fg-1);

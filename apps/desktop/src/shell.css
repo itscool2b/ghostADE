@@ -1442,7 +1442,7 @@ details.setup-install-review[open] > summary::before {
     color var(--g-dur-micro) var(--g-ease);
 }
 
-.chat-project-fold:focus-visible {
+:is(.chat-project-fold, .chat-project-new):focus-visible {
   outline-offset: -2px;
 }
 

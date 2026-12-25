@@ -52,6 +52,11 @@
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
+/* It fills its pane, which would cut a ring around it. */
+.chat-transcript:focus-visible {
+  outline-offset: -2px;
+}
+
 /*
  * The header draws no line; words scrolling up fade out beneath it into the pane, as the Grok Bot
  * app's toolbar does. A 16px band held at the scroller's top that takes no room, so at rest it
@@ -71,6 +76,11 @@
     color-mix(in srgb, var(--ui-pane-fill) 1%, transparent)
   );
   pointer-events: none;
+}
+
+/* The band lies over what it fades, the ring as well: it leaves the ring its two pixels. */
+.chat-transcript:focus-visible::before {
+  clip-path: inset(2px 2px 0);
 }
 
 .chat-transcript-inner {
@@ -1766,6 +1776,16 @@ ul.chat-user-memory-changed {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+}
+
+/* Both fill the card from edge to edge: the ring runs inside them, round where the card is. */
+:is(.chat-diff-scroll, .chat-diff-expand):focus-visible {
+  outline-offset: -2px;
+}
+
+.chat-diff > :is(.chat-diff-scroll, .chat-diff-expand):last-child {
+  border-end-start-radius: var(--g-radius-12);
+  border-end-end-radius: var(--g-radius-12);
 }
 
 .chat-diff-table {
@@ -3519,6 +3539,16 @@ ul.chat-user-memory-changed {
   line-height: var(--g-leading-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The pill cuts what reaches over its edge, so it wears the ring of the name it holds. */
+.chat-changed-list > li:has(> .file-link:focus-visible) {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+}
+
+.chat-changed-list .file-link:focus-visible {
+  outline: none;
 }
 
 /* While the card measures which names fit, each sits at its natural width. */

@@ -16,8 +16,10 @@
   padding-inline: var(--g-space-40);
 }
 
+/* Its first button stands at the very top: the step above it is room for a focus ring. */
 .plugins-screen:not([data-embedded]) > .customize-page {
-  padding-bottom: var(--g-space-48);
+  margin-top: calc(var(--g-space-4) * -1);
+  padding-block: var(--g-space-4) var(--g-space-48);
   overflow: auto;
 }
 

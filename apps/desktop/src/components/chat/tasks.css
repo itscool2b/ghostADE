@@ -68,6 +68,11 @@
   }
 }
 
+/* The row of pills cuts what reaches over it. */
+.chat-task-pill:focus-visible {
+  outline-offset: -2px;
+}
+
 button.chat-task-pill:active {
   background-color: var(--g-glass-control-active);
   transition-duration: var(--g-dur-micro);
