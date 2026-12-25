@@ -692,3 +692,11 @@
     margin: 0;
   }
 }
+
+/* High contrast paints over a piece's ground, which is all that sets it off from the words. */
+@media (forced-colors: active) {
+  .piece:not(.piece-notes) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}

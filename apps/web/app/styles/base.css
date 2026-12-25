@@ -890,11 +890,58 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
     color: CanvasText;
   }
 
-  .btn {
+  .btn,
+  .shot::after {
     border: 1px solid ButtonBorder;
   }
 
-  .g-agent-mark {
+  /* The button that acts stays the filled one. */
+  .btn-primary:not(:disabled, [aria-disabled="true"]) {
+    border-color: Highlight;
+    background-color: Highlight;
+    color: HighlightText;
     forced-color-adjust: none;
+  }
+
+  /* The app where it is drawn, and every other drawing, is a picture: its colours, on its ground. */
+  .g-agent-mark,
+  .ui,
+  .sheet,
+  .night-sheet,
+  .film-frame,
+  .how,
+  .art {
+    forced-color-adjust: none;
+  }
+
+  :is(.ui, .sheet, .night-sheet, .film-frame, .how, .art, .handset) :is(.g-logo, .g-ghost) {
+    color: var(--g-ghost);
+  }
+
+  /* A window's edge is a firm line, where it was a faint one or a shadow. */
+  .night-sheet,
+  .film-frame,
+  .how {
+    outline: 1px solid CanvasText;
+  }
+
+  /* Its marks stand in the page's own ink and wear its own hairline (packages/ui, tokens.css). */
+  :is(.ui, .sheet, .night-sheet, .film-frame, .how, .art, .handset) {
+    --g-mark: var(--g-fg-1);
+    --g-accent-line: var(--g-focus);
+    --g-line-strong: color-mix(in srgb, var(--g-fg-1) 48%, transparent);
+    --g-glass-rim: color-mix(in srgb, var(--g-fg-1) 8%, transparent);
+  }
+
+  :is(.ui, .sheet, .night-sheet, .film-frame, .how, .art, .handset) .g-agent-mark {
+    --g-mark: inherit;
+    --g-fg-2: inherit;
+    --g-fg-3: inherit;
+    --g-surface-3: inherit;
+  }
+
+  /* A sign drawn in the ink of its words: the browser would lay a ground there. */
+  .disclosure-icon > span {
+    background: CanvasText;
   }
 }

@@ -216,10 +216,11 @@ function themeKey(): string {
 
 /**
  * The theme's colours as Mermaid takes them. It mixes tints of its own from what it is given, and
- * reads only plain colours, so each token is laid on the block's ground and read back as one.
+ * reads only plain colours, so each token is laid on the block's ground and read back as one. They
+ * are read where the diagram goes, which has the theme's own in high contrast too (shell.css).
  */
-function diagramColors(): (name: string) => string {
-  const style = getComputedStyle(document.documentElement);
+function diagramColors(at: Element): (name: string) => string {
+  const style = getComputedStyle(at);
   const token = (name: string) => style.getPropertyValue(name).trim();
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -322,7 +323,7 @@ export function MermaidBlock({
     let live = true;
     loadMermaid()
       .then(async (engine) => {
-        const color = diagramColors();
+        const color = diagramColors(holder.current ?? document.documentElement);
         const [ground, node, edge] = [
           color("--g-surface-1"),
           color("--g-chosen"),

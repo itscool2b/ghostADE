@@ -702,3 +702,18 @@
     align-items: start;
   }
 }
+
+/* High contrast paints over the lines, which say what is on: there the one that is on is thick. */
+@media (forced-colors: active) {
+  .film-line {
+    forced-color-adjust: none;
+    background: linear-gradient(CanvasText 0 0) center / 100% 1px no-repeat;
+  }
+  .film-hold {
+    border: 1px solid ButtonBorder;
+  }
+  .film-names label:has(:checked) .film-line:empty,
+  .film-line i {
+    background: Highlight;
+  }
+}

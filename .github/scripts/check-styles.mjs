@@ -39,8 +39,9 @@
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
  * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
- * browser leaves out silently, and on a part that takes its focus ring away and gives Windows' high
- * contrast none, which draws neither the fill nor the shadow that shows the focus instead.
+ * browser leaves out silently, and on what Windows' high contrast leaves unsaid, which draws neither
+ * our shadows nor our fills: a part that takes its focus ring away and gives it none, an edge that
+ * is only a shadow, a choice that is only a fill and a mark filled with an ink.
  *
  * The website's own sheets (apps/web/app/styles) keep to the site's system, which its base.css
  * defines (docs/design/visual-language.md, "Website"). The sheets that lay its pages out fail on:
@@ -211,6 +212,62 @@ export const ALLOWLIST = [
     file: "apps/web/app/styles/phone.css",
     fragment: ".r-app-icon > .g-agent-mark",
     reason: "A picture of an app's icon: the outline is the mark's own hairline, not a ring.",
+  },
+  {
+    file: "shell.css",
+    fragment: ".chat-main:has(.changes-panel) .chat-conversation",
+    reason: "The chat beside its changes is one pane in two pieces: .chat-main draws their edge.",
+  },
+  {
+    file: "shell.css",
+    fragment: ".chat-main:has(.ui-pane:not([data-full])) .chat-conversation",
+    reason: "The chat beside a tool's pane is one pane in two pieces: .chat-main draws their edge.",
+  },
+  {
+    file: "shell.css",
+    fragment: ".chat-nav-create",
+    reason: "New chat is a .g-button, whose clear border high contrast draws.",
+  },
+  {
+    file: "styles/chat-images.css",
+    fragment: ".chat-image .chat-image-remove",
+    reason: "A picture's cross is a .g-button, whose clear border high contrast draws.",
+  },
+  {
+    file: "motion.css",
+    fragment: ".ui-pulse::after",
+    reason: "Never drawn: the dot stands still, so the ring round it stays clear.",
+  },
+  {
+    file: "packages/ui/src/graphite/graphite.css",
+    fragment: ".g-dialog",
+    reason: "Its ::after lies over everything in it and wears the line.",
+  },
+  {
+    file: "packages/ui/src/graphite/graphite.css",
+    fragment: ".g-button-outline",
+    reason: "Always a .g-button too, whose clear border high contrast draws.",
+  },
+  {
+    file: "apps/web/app/styles/base.css",
+    fragment: ".btn-quiet",
+    reason: "Always a .btn too, which has a border of its own in high contrast.",
+  },
+  {
+    file: "components/setup/agents.css",
+    fragment: ".agents-split .agent-row-toggle::before",
+    reason:
+      'Clear until its row is [aria-selected="true"], which is on the list of what is chosen.',
+  },
+  {
+    file: "components/settings/settings.css",
+    fragment: ".theme-stage-pane",
+    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
+  },
+  {
+    file: "components/settings/settings.css",
+    fragment: ".theme-stage-box",
+    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
   },
 ];
 
@@ -997,13 +1054,182 @@ export function lintRingless(css, file, allowlist = ALLOWLIST) {
     }));
 }
 
-/** One of these over every stylesheet under some folders of the repository. */
-const lintRulesIn = (root, folders, lint) =>
+/*
+ * What high contrast leaves unsaid. It draws no shadow and no fill of ours either, so the edge of a
+ * menu, the row that is chosen and the dot of a chat are gone there. A sheet says them again under
+ * `@media (forced-colors: active)`, mostly by a name more on a list that is there already
+ * (docs/developing-in-ghost.md, "Looks"):
+ *
+ * - a part whose edge is a shadow (a ring, a hairline, a token that holds one) takes a line: the
+ *   lists are at the ends of graphite.css and shell.css, and in the website's own sheets;
+ * - what paints --g-chosen is in a state on the one list of what is chosen, in graphite.css;
+ * - an element filled with an ink or a tone is among the marks. A pseudo-element always is.
+ *
+ * Until December 2026 it drew no switch, no chosen row and no edge of a menu, a dialog or a card.
+ */
+const FORCED = /^@media\b[^{]*\bforced-colors\s*:\s*active\b/;
+/** Drawings keep their own colours there: a theme's window, the tour's scenes, the app on the site. */
+const DRAWN = new Set([
+  "apps/desktop/src/components/settings/theme-window.css",
+  "apps/desktop/src/components/tour/scenes/scenes.css",
+  "apps/desktop/src/components/whatsNew/new-look.css",
+  "apps/web/app/styles/mock.css",
+  "apps/web/app/styles/night-scenes.css",
+  "apps/web/app/styles/phone.css",
+  "apps/web/app/styles/scenes.css",
+]);
+/** A layer of a shadow that is an edge: a ring, or a line along one side. */
+const EDGE = /^(?:inset )?(?:0 0 0 [\d.]+px|(?:0 -?[\d.]+px|-?[\d.]+px 0)(?: 0){0,2}) (?!-?[\d.])/;
+/** An edge in the colour behind the part only cuts it out, a highlight is none, a pane has its line. */
+const NO_EDGE = /var\(--(?:g-(?:window|bg|glass-highlight)|ui-pane-(?:fill|rim[\w-]*))\)/;
+/** The inks and the tones, which high contrast takes from an element's fill (tokens.css, its end). */
+const INKED =
+  /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-(?:fg-\d|volt|green|warning|red)\)\s*(?:;|$)/;
+/** The ink of the words around it, which it takes from a pseudo-element's fill too. */
+const WORDED = /(?:^|;)\s*background(?:-color)?\s*:\s*currentcolor\s*(?:;|$)/i;
+const CHOSEN = /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-chosen\)/;
+const LINED =
+  /(?:^|;)\s*(?:outline|border(?:-(?:top|right|bottom|left|block|inline))?)\s*:(?!\s*(?:0|none|unset|initial|inherit)(?![\w.]))/;
+/** How a sheet says a mark there: a ground, the inks as marks, or leave to keep its own colours. */
+const MARKED =
+  /(?:^|;)\s*(?:background(?:-color)?|--g-(?:fg-\d|volt|green|warning|red)|forced-color-adjust)\s*:/;
+const KEPT = /(?:^|;)\s*forced-color-adjust\s*:\s*none\b/;
+const PASSING = /:(?:focus(?:-visible|-within)?|hover|active)(?![\w-])/;
+
+/** What a compound asks for, one list for each way through its `:is()` and `:where()`. */
+function waysOf(compound) {
+  let ways = [[]];
+  const own = turned(compound, ({ kind, start, end, choices }) => {
+    if (kind === "has") ways = ways.map((way) => [...way, compound.slice(start, end)]);
+    if (kind !== "is" && kind !== "where") return "";
+    const inner = choices.flatMap((one) => waysOf(compoundsOf(one).at(-1) ?? ""));
+    ways = ways.flatMap((way) => inner.map((more) => [...way, ...more]));
+    return "";
+  }).match(/::?[\w-]+(?:\([^)]*\))?|[.#][\w-]+|\[[^\]]*\]|^[a-z][\w-]*/g);
+  return ways.map((way) => [...(own ?? []), ...way]);
+}
+
+const pseudoOf = (way) => way.find((one) => one.startsWith("::"));
+
+/**
+ * Whether a list names a part: the part has all that one entry's last part asks for, and stands where
+ * the entry says if that is a tag alone, as in `.git-worktrees > li + li`. What is chosen is filled
+ * whole, whichever of its pseudo-elements paints it otherwise.
+ */
+const namedBy = (list, way, selector) =>
+  list.some(
+    ({ asked, under, whole }) =>
+      (asked.length > 0 || way.length === 0) &&
+      (whole || pseudoOf(asked) === pseudoOf(way)) &&
+      asked.every(
+        (one) => way.includes(one) || way.some((own) => own.startsWith(`${one.slice(0, -1)}=`)),
+      ) &&
+      under.every((name) => selector.includes(name)),
+  );
+
+/** The rules of one stylesheet, one for each selector, and whether high contrast alone reads it. */
+function rulesOf({ css, file }) {
+  const text = stripComments(css);
+  const blocks = blocksOf(text);
+  return blocks
+    .filter(({ prelude, open }) => !prelude.startsWith("@") && !inKeyframes(blocks, open))
+    .flatMap(({ open, close, prelude }) => {
+      const line = text.slice(0, open).split("\n").length;
+      const body = text.slice(open + 1, close).replace(/[^;{}]*\{[^{}]*\}/g, "");
+      const forced = blocks.some(
+        (block) => block.open < open && open < block.close && FORCED.test(block.prelude),
+      );
+      return splitTop(prelude.replace(/\s+/g, " ")).map((selector) => ({
+        file,
+        line,
+        selector,
+        body: body.replace(/\s+/g, " "),
+        forced,
+      }));
+    });
+}
+
+/** What the sheets of one page, `{ file, css }` each, leave unsaid in high contrast. */
+export function lintUnsaid(sheets, allowlist = ALLOWLIST) {
+  const rules = sheets.flatMap(rulesOf);
+  const list = (pick, whole = false) =>
+    rules.filter(pick).flatMap(({ selector }) => {
+      const compounds = compoundsOf(selector);
+      return waysOf(compounds.at(-1) ?? "").map((asked) => ({
+        whole,
+        asked,
+        under: asked.some((one) => /^[.#[]/.test(one))
+          ? []
+          : (compounds
+              .slice(0, -1)
+              .join(" ")
+              .match(/\.[\w-]+/g) ?? []),
+      }));
+    });
+  const kept = list(({ forced, body }) => forced && KEPT.test(body));
+  const lines = [
+    ...kept,
+    ...list(({ selector, body }) => LINED.test(body) && !PASSING.test(selector)),
+  ];
+  const marks = list(({ forced, body }) => forced && MARKED.test(body));
+  const choices = list(({ forced, body }) => forced && /--g-chosen\s*:/.test(body), true);
+  const filled = list(({ forced, body }) => forced && /(?:^|;)\s*background/.test(body));
+  const said = [...filled, ...list(({ forced, body }) => forced && LINED.test(body))];
+
+  // The tokens that hold an edge, and those that hold one of these.
+  const tokens = rules.flatMap(({ body }) => [...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)]);
+  const edged = new Set();
+  const drawsEdge = (value) =>
+    splitTop(value).some(
+      (layer) =>
+        (EDGE.test(layer) && !NO_EDGE.test(layer)) ||
+        edged.has(/^var\((--[\w-]+)\)$/.exec(layer)?.[1] ?? ""),
+    );
+  for (let found = -1; found !== edged.size; ) {
+    found = edged.size;
+    for (const [, name, value] of tokens) if (drawsEdge(value)) edged.add(name);
+  }
+
+  return rules.flatMap(({ file, line, selector, body, forced }) => {
+    if (forced || DRAWN.has(file) || PASSING.test(selector)) return [];
+    const compounds = compoundsOf(selector);
+    const last = compounds.at(-1) ?? "";
+    const missing = (...lists) =>
+      waysOf(last).some((way) => !lists.some((one) => namedBy(one, way, selector)));
+    if (!compounds.every((one) => waysOf(one).some((way) => !namedBy(choices, way, selector))))
+      return [];
+    const shadow = /(?:^|;)\s*box-shadow\s*:\s*([^;]+)/.exec(body)?.[1] ?? "";
+    const problem =
+      drawsEdge(shadow) && missing(lines)
+        ? "an edge that is only a shadow, which high contrast does not draw"
+        : CHOSEN.test(body) && missing(said)
+          ? "a choice that is only a fill, which high contrast does not know as one"
+          : (INKED.test(body) && !last.includes("::") && missing(marks)) ||
+              (WORDED.test(body) && missing(filled))
+            ? "a mark that is only a fill, which high contrast paints over"
+            : null;
+    if (!problem) return [];
+    const sheet = file.replace(/^apps\/desktop\/src\//, "");
+    const entry = allowlist.find((one) => one.file === sheet && one.fragment === selector);
+    if (entry) usedEntries.add(entry);
+    return entry ? [] : [{ file, line, declaration: selector, problem }];
+  });
+}
+
+/** The stylesheets under some folders of the repository, each named from its root. */
+const sheetsIn = (root, folders) =>
   folders
     .map((folder) => resolve(root, folder))
     .filter((folder) => existsSync(folder))
     .flatMap((folder) => stylesheets(folder))
-    .flatMap((path) => lint(readFileSync(path, "utf8"), relative(root, path).split(sep).join("/")));
+    .map((path) => ({
+      file: relative(root, path).split(sep).join("/"),
+      css: readFileSync(path, "utf8"),
+    }));
+
+/** One of these over every stylesheet under some folders of the repository. */
+const lintRulesIn = (root, folders, lint) =>
+  sheetsIn(root, folders).flatMap(({ css, file }) => lint(css, file));
 
 /** What styles the whole page for a part, in the desktop app and the shared primitives. */
 export const lintWideIn = (root) =>
@@ -1016,6 +1242,14 @@ export const lintUnreachedIn = (root) =>
 /** Whose focus high contrast does not show, in the app, the shared primitives and the website. */
 export const lintRinglessIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintRingless);
+
+/** What high contrast leaves unsaid in the app, and on the website, which wears the shared parts. */
+export const lintUnsaidIn = (root) => [
+  ...lintUnsaid(sheetsIn(root, ["apps/desktop/src", "packages/ui/src"])),
+  ...lintUnsaid(sheetsIn(root, ["apps/web/app", "packages/ui/src"])).filter(({ file }) =>
+    file.startsWith("apps/web/"),
+  ),
+];
 
 /** Lints every stylesheet under <root>/apps/desktop/src and returns the problems. */
 export function lintDesktop(root) {
@@ -1228,6 +1462,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     // Before the allowlist is looked over, which keeps its exceptions too.
     const ringless = lintRinglessIn(root);
+    const unsaid = lintUnsaidIn(root);
     const stale = staleEntries(root);
     if (stale.length) {
       for (const entry of stale)
@@ -1280,6 +1515,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${ringless.length} part(s) show nothing to who goes by the keyboard in Windows' high contrast, which draws no fill and no shadow. Give the part, or the box around it by :has(.part:focus-visible), outline: 2px solid transparent; a text field takes its outline under @media (forced-colors: active) (docs/developing-in-ghost.md, "Looks").`,
+      );
+      process.exitCode = 1;
+    }
+    if (unsaid.length === 0) {
+      console.log("High contrast draws every edge, choice and mark that a shadow or a fill draws.");
+    } else {
+      for (const { file, line, declaration, problem } of unsaid) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${unsaid.length} part(s) say something by a shadow or a fill, and Windows' high contrast draws neither. Add the part to the list for its kind under @media (forced-colors: active), at the end of packages/ui/src/graphite/graphite.css, apps/desktop/src/shell.css or, on the website, its own sheet (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }

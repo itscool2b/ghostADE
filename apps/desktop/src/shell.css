@@ -3785,3 +3785,475 @@ details.setup-install-review[open] > summary::before {
   opacity: 1;
   transform: none;
 }
+
+/* ---------- High contrast ---------- */
+
+/*
+ * What the app's own parts say by a shadow or a fill, in the colours of a contrast theme. The marks
+ * and the shared parts are done where they are made (tokens.css and graphite.css, at their ends);
+ * the style check holds the other sheets to these lists.
+ */
+@media (forced-colors: active) {
+  /*
+   * What a shadow drew the edge of wears a line. Weightless, so a part in focus still shows that. The
+   * agents' card and a request stand bare where something round them has the edge already.
+   */
+  :where(
+    .agent-connect-hub,
+    .agent-chip,
+    .agent-connect-tile,
+    .agent-list:not(.agents-split > .agent-list),
+    .agent-list-empty,
+    .agent-pane,
+    .agent-row-output > pre,
+    .agent-terminal-view,
+    .annotation-card,
+    .browser-address,
+    .browser-history-search,
+    .browser-note,
+    .browser-page,
+    .browser-start-run,
+    .browser-suggestions,
+    .canvas-frame,
+    .canvas-narration,
+    .canvas-phrase-number[data-live],
+    .canvas-toolbar,
+    .changes-confirm-files,
+    .chat-banner,
+    .chat-block:not(.chat-permission-dock .chat-block),
+    .chat-changed,
+    .chat-composer,
+    .chat-diff,
+    .chat-diff-comment,
+    .chat-diff-comment-editor,
+    .chat-dock > :is(.chat-tasks, .chat-queue-list),
+    .chat-find,
+    .chat-handoff,
+    .chat-held,
+    .chat-latest,
+    .chat-move-busy,
+    .chat-plan:not(.chat-permission-dock .chat-plan),
+    .chat-plan-editor,
+    .chat-popover-panel,
+    .chat-project-event-body,
+    .chat-send-group[data-split],
+    .chat-sent-handoff-body,
+    .chat-slash,
+    .chat-sticky-prompt,
+    .chat-tool-pattern,
+    .chat-tool-well,
+    .chat-user,
+    .chat-user-memory-body,
+    .clone-command,
+    .code-block,
+    .composer-mentions,
+    .context-code-view,
+    .context-usage-tiles > div,
+    .conversation-context,
+    .conversation-turns,
+    .dashboard-activity,
+    .dashboard-card,
+    .device-canvas,
+    .device-license,
+    .diagnostics-panel,
+    .error-well,
+    .folder-resolver-roots,
+    .folder-resolver-matches,
+    .game-asset-detail,
+    .game-asset-field > input,
+    .game-asset-model,
+    .game-asset-stage,
+    .game-asset-thumb,
+    .game-assets-find,
+    .game-canvas,
+    .game-code,
+    .game-hint,
+    .game-log,
+    .game-log-lines,
+    .game-new-assets,
+    .game-pick-label,
+    .git-repository,
+    .git-result,
+    .git-review,
+    .git-review pre,
+    .git-worktrees,
+    .handoff-error,
+    .handoff-failure,
+    .handoff-raw,
+    .handoff-well,
+    .instructions-removals,
+    .new-chat-busy,
+    .new-chat-card,
+    .overlay-panel,
+    .plugins-history,
+    .project-panel-card,
+    .project-panel-stats,
+    .project-tools-card,
+    .remote-bot-pick,
+    .remote-called,
+    .remote-kind,
+    .remote-qr,
+    .settings-badge,
+    .task-panel-prompt,
+    .task-panel-summary,
+    .terminal-chat-ended,
+    .terminal-chat-frame,
+    .tour-card,
+    .tour-step,
+    .ui-pane-bar,
+    .ui-rows,
+    .ui-select-list,
+    .whats-new-look,
+    .whats-new-panel,
+    .workspace-removal-list
+  ) {
+    outline: 1px solid var(--g-line);
+    outline-offset: -1px;
+  }
+
+  /* The tour's picture lies over its card's own edge: there the line goes round the outside. */
+  .tour-card {
+    outline-offset: 0;
+  }
+
+  /* The sidebar's tips are pseudo-elements; the agents' card is drawn in pieces, one to a row. */
+  :where([data-tip])::after,
+  .new-chat-agent-mark::after {
+    outline: 1px solid var(--g-line);
+    outline-offset: -1px;
+  }
+
+  .agents-split > .agent-list > .agent-row::after {
+    border: 1px solid var(--g-line);
+  }
+
+  /*
+   * The hairlines a shadow drew over what follows, under what came before, and beside what belongs
+   * together. Some of these parts take their border away in their own sheet, which is loaded later.
+   */
+  :root
+    :is(
+      .agent-account,
+      .agent-accounts-actions,
+      .agent-accounts-title,
+      .agent-connection > .settings-row,
+      .agent-fact,
+      .changes-panel-footer,
+      .chat-account-actions,
+      .chat-agent-list,
+      .chat-folder-context,
+      .chat-header-actions,
+      .chat-inbox-list > .chat-banner,
+      .chat-kv,
+      .chat-other-options,
+      .chat-picker-roles,
+      .chat-picker-thinking,
+      .chat-plan-foot,
+      .chat-plan-outcome,
+      .context-plan li,
+      .conversation-turns li + li,
+      .dialog-section,
+      .folder-resolver-matches > li + li,
+      .folder-resolver-roots > li + li,
+      .git-recreate-rows,
+      .git-worktrees > li + li,
+      .new-chat-worktree-panel > section + section,
+      .setup-install-review dl,
+      .settings-sidebar nav hr,
+      .terminal-panel,
+      .ui-rows > * + *,
+      .workspace-removal-list > li + li
+    ) {
+    border-top: 1px solid var(--g-line);
+  }
+
+  :root
+    :is(
+      .chat-account-usage,
+      .chat-kv,
+      .chat-picker-search,
+      .chat-plan-sections,
+      .context-properties > div,
+      .git-recreate-rows > :is(dt, dd),
+      .new-chat-agent-search,
+      .palette-input,
+      .palette-scopes,
+      .setup-install-review :is(dt, dd)
+    ) {
+    border-bottom: 1px solid var(--g-line);
+  }
+
+  .chat-thought-body,
+  .task-children {
+    border-left: 1px solid var(--g-line);
+  }
+
+  /*
+   * These lines say that there is more behind them and are clear until there is. A clear border
+   * would be drawn.
+   */
+  .settings-main:not([data-stuck]) > .settings-bar {
+    border-bottom-color: Canvas;
+  }
+
+  :root .chat-permission-dock[data-held] .chat-answers {
+    border-top: 1px solid Canvas;
+  }
+
+  :root .chat-permission-dock[data-held][data-below] .chat-answers {
+    border-top-color: var(--g-line);
+  }
+
+  /* An open chat's fill starts where its words do, clear of the branch it hangs on. */
+  .chat-navigation .chat-row[aria-current="true"] {
+    background-color: transparent;
+  }
+
+  .chat-navigation .chat-row[aria-current="true"]::after {
+    border-color: CanvasText;
+  }
+
+  /* A dot or a bar that is an element of its own takes the ink of a mark (graphite.css). */
+  .agent-update-progress-bar,
+  .chat-agent-dot,
+  .chat-queue-dot,
+  .context-loaded-state,
+  .handoff-dot,
+  .project-panel-activity-bar,
+  .thought-dot,
+  .ui-pulse {
+    --g-fg-1: var(--g-mark);
+    --g-fg-2: var(--g-mark);
+    --g-fg-3: var(--g-mark);
+    --g-fg-4: var(--g-mark);
+  }
+
+  /* How it stands, by shape, as .g-status-dot says it. */
+  :is(
+    .chat-agent-dot,
+    .context-loaded-state:is([data-state="starting"], [data-state="needs_sign_in"]),
+    .handoff-dot[data-state="running"]
+  ) {
+    clip-path: var(--g-shape-waits);
+  }
+
+  :is(
+    .chat-agent-dot:is([data-state="missing"], [data-state="broken"]),
+    .chat-picker-error-dot,
+    .chat-queue-reason[data-failed] .chat-queue-dot,
+    .context-loaded-state[data-state="failed"],
+    .handoff-dot[data-state="failed"],
+    .new-chat-worktree-flag
+  ) {
+    clip-path: var(--g-shape-failed);
+  }
+
+  .agent-row-hollow {
+    outline: 1px solid var(--g-mark);
+    outline-offset: -1px;
+  }
+
+  /* A bar's track is an edge, so what is used of it is all that is filled. */
+  .agent-update-progress,
+  .app-update-progress progress,
+  .context-capacity progress,
+  .project-panel-agent-bar,
+  .setup-step-bar {
+    outline: 1px solid var(--g-line);
+  }
+
+  .agent-update-progress {
+    background-color: Canvas;
+  }
+
+  /* A part's own sheet is loaded after this one: what takes a colour back from it starts at :root. */
+  :root .setup-step[data-state="done"] > .setup-step-bar::after {
+    background-color: CanvasText;
+  }
+
+  :root .project-panel-activity-bar[data-empty] {
+    background-color: GrayText;
+  }
+
+  /* A year of days: a square is an edge, and the busier its day the fuller it is. */
+  :root .dashboard-activity-day {
+    --day: 0%;
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+    background: linear-gradient(Highlight 0 0) 50% 100% / 100% var(--day) no-repeat Canvas;
+    forced-color-adjust: none;
+  }
+
+  :root .dashboard-activity-day[data-level="1"] {
+    --day: 25%;
+  }
+
+  :root .dashboard-activity-day[data-level="2"] {
+    --day: 50%;
+  }
+
+  :root .dashboard-activity-day[data-level="3"] {
+    --day: 75%;
+  }
+
+  :root .dashboard-activity-day[data-level="4"] {
+    --day: 100%;
+  }
+
+  /* The bars that stand where the chats will be, until they are here. */
+  .chat-skeleton > li::before {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
+
+  /*
+   * While one dictates, the draft hides under the words that repeat it, and the browser would give
+   * it an ink again. What was heard and may still change is underlined; the bars are drawn from
+   * two tokens.
+   */
+  .chat-composer-field[data-ghost] > .g-textarea {
+    forced-color-adjust: none;
+  }
+
+  .dictation-word[data-kind="tentative"] {
+    text-decoration: underline dotted;
+  }
+
+  :root .dictation-hint {
+    color: GrayText;
+  }
+
+  :root .dictation-wave {
+    --dictation-voiced: CanvasText;
+    color: GrayText;
+  }
+
+  /* An error's bar and a warning's, which were told apart by their colour. */
+  .game-log-errors > li {
+    border-left: 2px solid CanvasText;
+  }
+
+  .game-log-errors > li[data-kind="warning"] {
+    border-left-style: dotted;
+  }
+
+  /* A slider's line and its knob are a gradient and a fill. */
+  .game-tune-slider {
+    --g-fg-1: var(--g-mark);
+    forced-color-adjust: none;
+  }
+
+  /* So are the rule across an answer and the dot between two facts. */
+  .chat-app .answer hr,
+  .dashboard-card-dot {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  /* What a change took away is hollow beside what it added. */
+  :root .chat-diff-stat [data-op="remove"] {
+    outline: 1px solid var(--g-mark);
+    outline-offset: -1px;
+    background-color: Canvas;
+  }
+
+  /*
+   * A colour to draw with is a sample: it keeps its own, and the chosen one wears the ring. As heavy
+   * as the list of what is chosen, which would fill it. The ink is the palette's, as it draws.
+   */
+  :root .canvas-toolbar .canvas-swatch {
+    --g-fg-1: CanvasText;
+    --g-glass-rim-strong: CanvasText;
+    background-color: var(--canvas-swatch);
+    forced-color-adjust: none;
+  }
+
+  :root .canvas-toolbar .canvas-swatch[aria-pressed="true"] {
+    box-shadow:
+      0 0 0 2px Canvas,
+      0 0 0 4px Highlight;
+  }
+
+  /* Marks cut out of the ink of their words: the browser would lay a ground there. */
+  :root .dashboard-programs > summary::before,
+  :root .canvas-width {
+    background-color: var(--g-mark);
+  }
+
+  /* The keys beside New chat have no cap, and lie on its fill where it is where you are. */
+  .chat-nav-actions .g-keycap {
+    outline-width: 0;
+  }
+
+  .chat-nav-create[aria-current="page"] ~ .chat-keys {
+    --g-fg-2: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /* The card of a chat that needs you, where a thing dragged here would land, what the game shows. */
+  .dashboard-card[data-lane="attention"],
+  .factory-lane[data-over],
+  .game-pick,
+  .setup-folder[data-over] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* Setup's drawing: an agent's tile, and the ring where one will be. */
+  .setup-map-mark,
+  .setup-map-tile::before {
+    outline: 1px solid var(--g-line);
+    outline-offset: -1px;
+  }
+
+  /* A number, a few words or a tick on a filled mark. */
+  :root
+    :is(
+      .app-update-pill,
+      .browser-mark-number,
+      .browser-note-number,
+      .canvas-phrase-number:not([data-live]),
+      .chat-inbox-count,
+      .context-plan li[data-status="completed"] > span
+    ) {
+    --g-mark: HighlightText;
+    background-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /*
+   * Pictures keep their colours: what a theme looks like, the new look, a project's own colour. So
+   * does a terminal, whose cells are drawn: the words it keeps for a screen reader lie over them,
+   * clear, and would be given a ground.
+   */
+  .new-look,
+  .overlay-spot,
+  .theme-stage,
+  .theme-window,
+  .xterm {
+    forced-color-adjust: none;
+  }
+
+  /* A diagram and the tour's scenes are painted from the theme's own tokens, on a ground of it. */
+  .mermaid-diagram,
+  .scene {
+    --g-mark: var(--g-fg-1);
+    --g-on-mark: var(--g-on-light);
+    --g-accent: var(--g-ghost);
+    --g-accent-line: var(--g-focus);
+    --g-line: color-mix(in srgb, var(--g-fg-1) 14%, transparent);
+    --g-glass-rim: var(--g-line);
+    forced-color-adjust: none;
+  }
+
+  .mermaid-diagram {
+    --g-accent: var(--g-focus);
+    background-color: var(--g-surface-1);
+  }
+
+  /* The cross that lies on the new look's picture has a ground of its own. */
+  .whats-new-close > .g-button {
+    background-color: Canvas;
+  }
+}

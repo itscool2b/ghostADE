@@ -10,6 +10,7 @@ import {
   lintSent,
   lintStylesheet,
   lintUnreached,
+  lintUnsaid,
   lintWide,
 } from "./check-styles.mjs";
 
@@ -148,6 +149,81 @@ test("a focus ring taken away comes back for high contrast, which draws no fill 
     [1, ".tour"],
     [1, ".tour-next"],
   ]);
+});
+
+test("what a shadow or a fill says is said for high contrast too, which draws neither", () => {
+  const KINDS = { edge: /^an edge/, choice: /^a choice/, mark: /^a mark/ };
+  const unsaid = (css, file = "apps/desktop/src/shell.css", allowlist = []) =>
+    lintUnsaid([{ file, css }], allowlist).map(({ line, declaration, problem }) => [
+      line,
+      declaration,
+      Object.keys(KINDS).find((kind) => KINDS[kind].test(problem)),
+    ]);
+  const forced = (css) => `@media (forced-colors: active) { ${css} }`;
+
+  assert.deepEqual(
+    unsaid(`
+    /* .note { box-shadow: 0 0 0 1px var(--g-line); } is only written about here. */
+    :root { --pop: 0 0 0 1px var(--g-line), 0 8px 24px rgb(0 0 0 / 0.2); }
+    .menu { border: 0; box-shadow: var(--pop); }
+    .card, .tip::after { box-shadow: inset 0 0 0 1px var(--g-glass-rim); }
+    .list > li + li { box-shadow: inset 0 1px var(--g-line); }
+    .row[data-open] { background-color: var(--g-chosen); }
+    .tab[aria-selected="true"]::before { background-color: var(--g-chosen); }
+    .dot[data-tone="on"] { background-color: var(--g-green); }
+    .sign::before { background: currentColor; }`),
+    [
+      [4, ".menu", "edge"],
+      [5, ".card", "edge"],
+      [5, ".tip::after", "edge"],
+      [6, ".list > li + li", "edge"],
+      [7, ".row[data-open]", "choice"],
+      [8, '.tab[aria-selected="true"]::before', "choice"],
+      [9, '.dot[data-tone="on"]', "mark"],
+      [10, ".sign::before", "mark"],
+    ],
+  );
+  assert.deepEqual(
+    unsaid(`
+    /* A line of its own, one for high contrast alone, and a part that keeps its colours there. */
+    .card { border: 1px solid var(--g-line); box-shadow: 0 0 0 1px var(--g-line); }
+    .menu, .tip::after, .list > li + li { box-shadow: 0 0 0 1px var(--g-line); }
+    .picture { box-shadow: 0 0 0 1px var(--g-line); }
+    ${forced(`:where(.menu, .bar), .tip::after { outline: 1px solid CanvasText; }
+      .list > li + li { border-top: 1px solid CanvasText; }
+      .picture { forced-color-adjust: none; }`)}
+    /* The one list of what is chosen fills the whole part, whichever of its layers paints it. */
+    .tab[aria-selected="true"]::before, .row[data-open] { background-color: var(--g-chosen); }
+    .tab[aria-selected="true"] { box-shadow: 0 0 0 1px var(--g-chosen-rim); }
+    ${forced('[aria-selected="true"], .row[data-open] { --g-chosen: Highlight; }')}
+    /* A mark takes the system's ink; a pseudo-element's does by itself, but for its words' own. */
+    .dot[data-tone="on"], .bar::before { background-color: var(--g-green); }
+    .sign::before { background: currentColor; }
+    ${forced(".dot { --g-green: CanvasText; } .sign::before { background: CanvasText; }")}
+    /* No edge: a glow, a cut in the colour behind it, and what only the pointer or the focus draws. */
+    .glow { box-shadow: 0 8px 24px var(--g-line); }
+    .cut { box-shadow: 0 0 0 2px var(--g-window); }
+    .bare:hover, .bare:focus-visible { box-shadow: 0 0 0 1px var(--g-line); }`),
+    [],
+  );
+
+  // A line on a part is none on its ::after, and one that comes in one state is none in another.
+  assert.deepEqual(
+    unsaid(`.tip::after, .item { box-shadow: 0 0 0 1px var(--g-line); }
+    ${forced(".tip, .item[data-open] { outline: 1px solid CanvasText; }")}`),
+    [
+      [1, ".tip::after", "edge"],
+      [1, ".item", "edge"],
+    ],
+  );
+  // The website wears the shared parts, and its drawing of the app keeps its own colours.
+  const drawn = ".app { box-shadow: 0 0 0 1px var(--g-line); }";
+  assert.deepEqual(unsaid(drawn, "apps/web/app/styles/mock.css"), []);
+  assert.deepEqual(unsaid(drawn, "apps/web/app/styles/home.css"), [[1, ".app", "edge"]]);
+  // An exception is one whole selector of one sheet.
+  const why = [{ file: "shell.css", fragment: ".app", reason: "Its parent draws the edge." }];
+  assert.deepEqual(unsaid(drawn, "apps/desktop/src/shell.css", why), []);
+  assert.deepEqual(unsaid(drawn, "apps/desktop/src/chat.css", why), [[1, ".app", "edge"]]);
 });
 
 test("a selection or a highlight is never the root's own, which every view transition restyles", () => {

@@ -1226,8 +1226,65 @@ body:has(.remote) {
   box-shadow: none;
 }
 
-/* High contrast draws no shadow: there the field wears a line of its own. */
+/*
+ * High contrast draws no shadow and no fill of ours: there what floats, what was said and what is
+ * asked wear a line, and so does the field in focus. The marks and the shared parts are done where
+ * they are made (packages/ui, tokens.css and graphite.css, at their ends).
+ */
 @media (forced-colors: active) {
+  :where(
+    .remote-card,
+    .remote-choice:not(:has(input:checked)),
+    .remote-composer-box,
+    .remote-document,
+    .remote-latest,
+    .remote-markdown pre,
+    .remote-menu,
+    .remote-pending,
+    .remote-user
+  ) {
+    outline: 1px solid var(--g-line);
+    outline-offset: -1px;
+  }
+
+  /* It takes the focus as it opens, and has no ring for that. */
+  :root .remote-dialog,
+  :root .remote-dialog:focus {
+    outline: 1px solid var(--g-line);
+    outline-offset: -1px;
+  }
+
+  .remote-skeleton-row {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
+
+  .remote-asked {
+    border-block: 1px solid var(--g-line);
+  }
+
+  /* A quiet button has an edge there, which stands clear of the notice's own. */
+  .remote .g-notice > .g-button {
+    margin: 8px 0 0;
+  }
+
+  .remote :is(.remote-failure, .remote-help, .remote-document) summary::before {
+    background-color: var(--g-mark);
+  }
+
+  .remote-bar {
+    border-bottom: 1px solid var(--g-line);
+  }
+
+  .remote-link-dot {
+    --g-green: var(--g-mark);
+    --g-warning: var(--g-mark);
+  }
+
+  .remote-link[data-tone="away"] .remote-link-dot {
+    clip-path: var(--g-shape-waits);
+  }
+
   .remote-composer .g-textarea:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;

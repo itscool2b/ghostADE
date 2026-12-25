@@ -320,3 +320,18 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
 html:not(.js) .site-nav:has(details[open]) {
   position: relative;
 }
+
+/* High contrast draws no shadow: the line under the bar and a menu's edge are lines of their own. */
+@media (forced-colors: active) {
+  .site-nav::before {
+    border-bottom: 1px solid CanvasText;
+  }
+  .nav-bar > .nav-links .nav-panel .wrap {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  /* The page you are on is filled, as all that is chosen is (packages/ui, graphite.css, at its end). */
+  .site-nav a[aria-current] {
+    --s-chosen: Highlight;
+  }
+}

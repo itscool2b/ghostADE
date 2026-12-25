@@ -875,13 +875,19 @@
   }
 }
 
-/* High contrast paints neither grounds nor shadows, which are all the edge a drawn window has. */
+/*
+ * In high contrast a drawn window keeps its own colours (base.css) and has a firm line for an edge.
+ * The button that plays it again lies beside it and wears a button's line.
+ */
 @media (forced-colors: active) {
   .app,
   .app .app-box,
   .sheet {
     outline: 1px solid;
     outline-offset: -1px;
+  }
+  .replay {
+    border: 1px solid ButtonBorder;
   }
 }
 /* On a phone the window holds this one pane alone. */

@@ -278,3 +278,19 @@
     line-height: var(--l-0);
   }
 }
+
+/*
+ * High contrast has no blue for the name that is chosen, and no shadow for its window: there the
+ * name is filled, as what is chosen is, and the window has an edge.
+ */
+@media (forced-colors: active) {
+  .reel-window {
+    outline: 1px solid ButtonBorder;
+  }
+  .name:has(:checked) {
+    border-radius: var(--r-xs);
+    background-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

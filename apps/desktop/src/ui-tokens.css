@@ -158,3 +158,10 @@
   --ui-pane-shadow: none;
   --ui-pane-outline: 1px solid var(--g-ring-layer);
 }
+
+/* High contrast draws no shadow at all: there too a pane keeps its edge as an outline. */
+@media (forced-colors: active) {
+  :root {
+    --ui-pane-outline: 1px solid var(--g-line);
+  }
+}

@@ -436,7 +436,7 @@ Compositions come from four sites, read in light mode: [Aside](https://aside.com
 - **On the website** a thing arrives once, a scene plays only while it is in view, and one motion at a time asks for the eye. What is on screen as the scripts come goes on standing, at the top of the page or in its middle, and only what lies below still arrives. What is heavy, like the phone, rises solid and never fades in.
 - **Smooth is measured**: `node apps/desktop/scripts/measure-smooth.mjs` counts late frames in the app's busiest moments on a production build. It is run by hand on a quiet machine.
 
-Reduced motion, from the system or from Settings > Appearance, removes movement and duration, and every state stays clear without it. The website honours the system's setting while it changes. Preserve visible focus, native dialogs, accessible names, announced errors, contrast, zoom to 200% and reflow. High contrast draws the ghost in its own ink.
+Reduced motion, from the system or from Settings > Appearance, removes movement and duration, and every state stays clear without it. The website honours the system's setting while it changes. Preserve visible focus, native dialogs, accessible names, announced errors, contrast, zoom to 200% and reflow. High contrast draws the ghost in its own ink. There the colours are the person's own: every surface has a line for an edge, what is chosen, what is on and the button that acts are filled with the scheme's highlight, and how something stands is a shape, a disc, a triangle or a cross.
 
 ## Checking a change
 
@@ -446,6 +446,6 @@ Reduced motion, from the system or from Settings > Appearance, removes movement 
 4. The website from 320 to 3840 wide, on phones lying down and on low laptop windows too, in Chromium, WebKit and Firefox, without JavaScript and under reduced motion.
 5. Previews take `&glass=acrylic` and `&backdrop=worst` to imitate the window's material. A browser fixture never proves the native window: check materials, menus and title controls on Windows and macOS themselves, and say which of the two a result is.
 
-The style gate fails on a raw colour, a soft shadow that is not a token, a space, radius, size, weight, time or height off the scales, an undefined token, an inline colour, an eyebrow and, on the website, any blur at rest. Each exception is listed there with its reason, and one that no longer matches fails too.
+The style gate fails on a raw colour, a soft shadow that is not a token, a space, radius, size, weight, time or height off the scales, an undefined token, an inline colour, an eyebrow, a focus, an edge, a choice or a mark that Windows' high contrast would not draw and, on the website, any blur at rest. Each exception is listed there with its reason, and one that no longer matches fails too.
 
 When the owner changes a decision, change this file in the same pull request: the line in the rulings, and the paragraph it touches. Leave no second direction in a plan or a README.

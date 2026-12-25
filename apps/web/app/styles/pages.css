@@ -1181,3 +1181,35 @@ html:has(.archive) {
     grid-area: 3 / 1 / 4 / 3;
   }
 }
+
+/*
+ * High contrast paints over the white of a card and the ground it stands on: there it has an edge, as
+ * has the entry a link leads to. The ghost of the rail stands on the fill of what is being read.
+ */
+@media (forced-colors: active) {
+  .rail a[aria-current] {
+    border-radius: var(--r-xs);
+  }
+  .rail a[aria-current] .g-ghost {
+    color: HighlightText;
+  }
+  .change:target {
+    outline: 2px solid Highlight;
+    outline-offset: var(--sp-3);
+  }
+  /* A place still to be had is hollow beside those that are taken. */
+  .place {
+    fill: CanvasText;
+  }
+  .place[data-open] {
+    fill: none;
+    stroke: CanvasText;
+    stroke-width: 40px;
+  }
+  .tier,
+  .done-cards li,
+  .installer-stage {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}

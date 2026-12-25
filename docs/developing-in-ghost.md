@@ -388,6 +388,17 @@ Before a change that people can see is merged:
    away while the same sheet gives none, on the part or on the box around it by
    `.box:has(.part:focus-visible)`. It lets `:focus` alone pass, which is for what only a script
    focuses, and it cannot see the rows a field points at.
+   The same goes for everything else a shadow or a fill says. In high contrast the hairlines and the
+   tokens that mark take the person's own colours (the end of `tokens.css`), and the rest is said
+   once for each kind, at the ends of `graphite.css` and `shell.css` and in the website's own
+   sheets. A part whose edge is a shadow is on a list that gives it a line. What is chosen is on the
+   one list that fills it, by the attribute that tells a screen reader so, or by name. A dot, a bar
+   or a sign that is an element of its own is among the marks (a pseudo-element always is), and how
+   it stands is a shape, since there is no green, amber or red. A picture keeps its colours with
+   `forced-color-adjust: none`. So a new part is one name more on one of these lists:
+   `check-styles.mjs` says when it is on none, and `check-themes.mjs` reads the painted dots of
+   Settings, a chat, a menu, a dialog, a request and a meter. Look at it in the white scheme and the
+   black one (DevTools, Rendering, `forced-colors`), with the app's theme the other way round too.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing

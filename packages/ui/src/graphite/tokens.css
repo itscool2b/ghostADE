@@ -830,3 +830,52 @@
   --g-text-chat: var(--g-text-prose);
   --g-leading-chat: var(--g-leading-prose);
 }
+
+/*
+ * High contrast (a contrast theme in Windows). The browser paints words, lines and grounds in the
+ * few colours the person chose and draws none of our shadows and fills, so what a fill alone says
+ * would be gone: what is chosen, what is on, how far something is, how it stands. A colour named in
+ * the system's own words is painted as asked, so here the tokens that mark, and the hairlines, take
+ * those. Words keep what the browser gives them: a link, a button and a control that is off each
+ * have their own. What the shared parts make of it is at the end of graphite.css.
+ */
+@media (forced-colors: active) {
+  /* As heavy as a theme's palette (themes.css, loaded later) and one more, so every theme yields. */
+  :root:is(:root, [data-palette][data-theme][data-os]) {
+    --g-primary: Highlight;
+    --g-primary-hover: Highlight;
+    --g-primary-active: Highlight;
+    --g-accent: Highlight;
+    --g-accent-hover: Highlight;
+    --g-accent-active: Highlight;
+    --g-accent-line: Highlight;
+    /* How something stands is told by the shape of its mark: there is no green, amber or red. */
+    --g-green-line: CanvasText;
+    --g-warning-line: CanvasText;
+    --g-red-line: CanvasText;
+    --g-line-faint: CanvasText;
+    --g-line: CanvasText;
+    --g-line-strong: CanvasText;
+    --g-glass-rim: CanvasText;
+    --g-glass-rim-strong: CanvasText;
+    /* The ink of a mark where it stands, and of what stands on a fill of it. */
+    --g-mark: CanvasText;
+    --g-on-mark: HighlightText;
+    /* A disc works, or simply is; a triangle waits; a cross failed. */
+    --g-shape-waits: polygon(50% 0, 100% 100%, 0 100%);
+    --g-shape-failed: polygon(
+      18% 0,
+      50% 32%,
+      82% 0,
+      100% 18%,
+      68% 50%,
+      100% 82%,
+      82% 100%,
+      50% 68%,
+      18% 100%,
+      0 82%,
+      32% 50%,
+      0 18%
+    );
+  }
+}
