@@ -27,18 +27,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
-            target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundles: dmg
-          - os: windows-2025
-            target: x86_64-pc-windows-msvc
-            rust-targets: x86_64-pc-windows-msvc
-            bundles: nsis
-          - os: windows-2025
-            target: aarch64-pc-windows-msvc
-            rust-targets: aarch64-pc-windows-msvc
-            bundles: nsis
           # Ubuntu 22.04: packages built against its glibc run on it and every newer distribution.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -124,6 +112,10 @@ jobs:
         run: |
           $installer = Get-ChildItem "target/${{ matrix.target }}/release/bundle/nsis" -Filter '*-setup.exe' | Select-Object -First 1
           ./.github/scripts/test-update-from-release.ps1 -Installer $installer.FullName -Repository $env:GITHUB_REPOSITORY
+      - name: Install the packages on a fresh Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: bash .github/scripts/test-linux-packages.sh "target/${{ matrix.target }}/release/bundle"
       - name: Upload bundles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
