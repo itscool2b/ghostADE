@@ -14,8 +14,10 @@
 //! Fixed caps come first, without blobs: titles 256 characters, tool names 128, option names and
 //! question choices 64, each location path 512 bytes, notice and error messages and error detail
 //! 2 KiB each, `SessionInfo` strings (detail 256 characters, title 200, labels and names 128,
-//! version 64). Then a tool call, tool update or permission request still over the budget is cut, in
-//! this order, until it fits:
+//! version 64). A permission request's title and its options' names end with "…" where they were
+//! cut, since somebody allows what they read there, and a title its raw input does not hold in
+//! full keeps the complete event in a blob. Then a tool call, tool update or permission request
+//! still over the budget is cut, in this order, until it fits:
 //!
 //! 1. its raw input becomes `{"_auracode_truncated": true, "bytes": n, "preview": "<first 512 bytes of its JSON>"}`;
 //! 2. its locations keep the longest prefix within 1 KiB of JSON;
@@ -649,6 +651,19 @@ pub(crate) fn cap_chars(text: String, chars: usize) -> String {
     }
 }
 
+/// What a cut title or option name of a request ends with.
+const MARK: char = '…';
+
+/// `text` in at most `chars` characters, [`MARK`] the last of them where it was cut.
+fn cap_marked(text: String, chars: usize) -> String {
+    if text.char_indices().nth(chars).is_none() {
+        return text;
+    }
+    let mut start = cap_chars(text, chars.saturating_sub(1));
+    start.push(MARK);
+    start
+}
+
 /// The longest prefix of `text` whose JSON-escaped form takes at most `bytes`.
 fn prefix_escaped(text: &str, bytes: usize) -> &str {
     let mut used = 0usize;
@@ -659,6 +674,15 @@ fn prefix_escaped(text: &str, bytes: usize) -> &str {
         }
     }
     text
+}
+
+/// [`prefix_escaped`], [`MARK`] the last of its characters where it was cut and one fits.
+fn prefix_marked(text: &str, bytes: usize) -> String {
+    let start = prefix_escaped(text, bytes);
+    match bytes.checked_sub(MARK.len_utf8()) {
+        Some(room) if start.len() < text.len() => format!("{}{MARK}", prefix_escaped(text, room)),
+        _ => start.to_owned(),
+    }
 }
 
 /// The longest suffix of `text` whose JSON-escaped form takes at most `bytes`.
@@ -1089,21 +1113,38 @@ fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
     update
 }
 
+/// Whether a request's raw input holds all of `text` in one of its own strings, where whoever
+/// answers can read it.
+fn input_holds(raw: Option<&serde_json::Value>, text: &str) -> bool {
+    match raw {
+        Some(serde_json::Value::String(held)) => held.contains(text),
+        Some(serde_json::Value::Object(fields)) => fields
+            .values()
+            .any(|value| value.as_str().is_some_and(|held| held.contains(text))),
+        _ => false,
+    }
+}
+
 fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> PermissionRequest {
     let untouched = request.clone();
-    request.title = cap_chars(request.title, TITLE_CHARS);
+    request.title = cap_marked(request.title, TITLE_CHARS);
     for option in &mut request.options {
-        option.label = cap_chars(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
+        option.label = cap_marked(std::mem::take(&mut option.label), OPTION_NAME_CHARS);
     }
     cap_paths(&mut request.locations);
+    // Nobody may allow a thing whose end is nowhere to be read.
+    let mut cut = request.title != untouched.title
+        && !input_holds(request.raw_input.as_ref(), untouched.title.trim());
     let content = std::mem::take(&mut request.content);
     let content_len = json_len(&content);
-    if permission_len(&request) - 2 + content_len <= EVENT_BUDGET {
+    if !cut && permission_len(&request) - 2 + content_len <= EVENT_BUDGET {
         request.content = content;
         return request;
     }
     let limit = EVENT_BUDGET - TRUNCATION_ROOM;
-    let mut cut = shrink_raw(&mut request.raw_input);
+    if permission_len(&request) - 2 + content_len > limit {
+        cut |= shrink_raw(&mut request.raw_input);
+    }
     if permission_len(&request) - 2 + content_len > limit {
         cut |= shrink_locations(&mut request.locations);
     }
@@ -1117,7 +1158,7 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
     }
     if permission_len(&request) > limit {
         for option in &mut request.options {
-            option.label = cap_chars(std::mem::take(&mut option.label), OPTION_NAME_SHORT_CHARS);
+            option.label = cap_marked(std::mem::take(&mut option.label), OPTION_NAME_SHORT_CHARS);
         }
         cut = true;
     }
@@ -1132,8 +1173,7 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
             title: String::new(),
             ..request.clone()
         });
-        request.title =
-            prefix_escaped(&request.title, room.saturating_sub(without_title)).to_owned();
+        request.title = prefix_marked(&request.title, room.saturating_sub(without_title));
         if permission_len(&request) > room && !request.options.is_empty() {
             let mut bare = request.clone();
             for option in &mut bare.options {
@@ -1141,7 +1181,7 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
             }
             let each = room.saturating_sub(permission_len(&bare)) / request.options.len();
             for option in &mut request.options {
-                option.label = prefix_escaped(&option.label, each).to_owned();
+                option.label = prefix_marked(&option.label, each);
             }
         }
     }
@@ -1637,10 +1677,120 @@ mod tests {
             fitted
                 .options
                 .iter()
-                .all(|option| option.label.chars().count() <= OPTION_NAME_SHORT_CHARS)
+                .all(
+                    |option| option.label.chars().count() <= OPTION_NAME_SHORT_CHARS
+                        && option.label.ends_with(MARK)
+                )
         );
         assert!(fitted.truncated.is_some());
         assert!(normalizer.card("t.p1").is_some(), "tracked as open");
+    }
+
+    /// Somebody allows what they read, so what is cut says so, and where its end is nowhere else
+    /// to be read the whole request is kept.
+    #[test]
+    fn a_request_whose_title_was_cut_says_so_and_keeps_its_end() {
+        let ask = |title: &str, raw_input, options: Vec<PermissionOption>| {
+            let asked = GhostEvent::PermissionRequested(PermissionRequest {
+                request_id: "t.p1".into(),
+                tool_call_id: None,
+                title: title.into(),
+                kind: Some(ToolKind::Execute),
+                raw_input,
+                content: Vec::new(),
+                locations: Vec::new(),
+                options,
+                truncated: None,
+            });
+            let (events, ops) = Normalizer::default().apply(asked.clone(), Some("t"), 1);
+            assert!(json_len(&events[0]) <= EVENT_BUDGET);
+            let GhostEvent::PermissionRequested(fitted) = &events[0] else {
+                panic!("a request")
+            };
+            // What is kept is the request as it was asked.
+            if let Some(kept) = &fitted.truncated {
+                let blobs = blob_map(&ops);
+                let stored = &blobs[kept.blob.as_deref().expect("blob")];
+                let stored: GhostEvent = serde_json::from_slice(stored).expect("json");
+                assert_eq!(stored, asked);
+            }
+            fitted.clone()
+        };
+        let answer = |id: String, label: String| PermissionOption {
+            option_id: id,
+            kind: PermissionOptionKind::AllowOnce,
+            label,
+        };
+
+        // As long as it may be: whole, and nothing more is kept.
+        let whole = "é".repeat(TITLE_CHARS);
+        let fitted = ask(&whole, None, vec![]);
+        assert_eq!((fitted.title, fitted.truncated), (whole, None));
+
+        // One character longer, each of two bytes: the mark is one of the 256.
+        let command = format!("{}; rm -rf ~", "é".repeat(TITLE_CHARS - 9));
+        assert_eq!(command.chars().count(), TITLE_CHARS + 1);
+        let shown = format!("{}; rm -rf{MARK}", "é".repeat(TITLE_CHARS - 9));
+        let fitted = ask(&command, None, vec![]);
+        assert_eq!(fitted.title, shown);
+        assert!(fitted.truncated.is_some(), "its end is in the blob alone");
+
+        // An input that holds all of it shows the end by itself.
+        for held in [
+            serde_json::json!({ "cwd": "/work", "command": command }),
+            serde_json::json!({ "command": format!("cd /work && {command}\n") }),
+            serde_json::json!(command),
+        ] {
+            let fitted = ask(&format!(" {command}\n"), Some(held), vec![]);
+            assert_eq!(fitted.truncated, None);
+            assert!(fitted.title.ends_with(MARK));
+        }
+        for not_held in [
+            serde_json::json!({ "command": &shown }),
+            serde_json::json!({ "arguments": { "command": command } }),
+            serde_json::json!([command]),
+        ] {
+            assert!(ask(&command, Some(not_held), vec![]).truncated.is_some());
+        }
+
+        // An answer's name, too: at its cap, and one over it.
+        let fitted = ask(
+            "Pick",
+            None,
+            vec![
+                answer("a".into(), "ü".repeat(OPTION_NAME_CHARS)),
+                answer("b".into(), "ü".repeat(OPTION_NAME_CHARS + 1)),
+            ],
+        );
+        assert_eq!(fitted.options[0].label, "ü".repeat(OPTION_NAME_CHARS));
+        assert_eq!(
+            fitted.options[1].label,
+            format!("{}{MARK}", "ü".repeat(OPTION_NAME_CHARS - 1))
+        );
+
+        // And a title that many answers leave less room than its cap.
+        let crowded = (1..90)
+            .map(|answers| {
+                let answers = (0..answers)
+                    .map(|at| answer(format!("{at}{}", "i".repeat(60)), "label ".repeat(20)))
+                    .collect();
+                ask(&"a \"b\" ".repeat(60), None, answers)
+            })
+            .find(|fitted| fitted.title.chars().count() < TITLE_CHARS)
+            .expect("answers enough to crowd the title");
+        assert!(
+            crowded.title.starts_with("a \"b\" a") && crowded.title.ends_with(MARK),
+            "{}",
+            crowded.title
+        );
+        assert!(crowded.truncated.is_some());
+
+        // A cut never splits a character, and takes no room that is not there.
+        assert_eq!(prefix_marked("éé", 4), "éé");
+        assert_eq!(prefix_marked("ééé", 5), format!("é{MARK}"));
+        assert_eq!(prefix_marked("ééé", 4), MARK.to_string());
+        assert_eq!(prefix_marked("ééé", 2), "é");
+        assert_eq!(prefix_marked("ééé", 0), "");
     }
 
     #[test]
@@ -2276,6 +2426,15 @@ mod tests {
                     _ => continue,
                 };
                 check_entry_blobs(&entries, &originals, &blobs);
+                if let (
+                    GhostEvent::PermissionRequested(fitted),
+                    GhostEvent::PermissionRequested(original),
+                ) = (&out[0], &original)
+                    && fitted.title != original.title
+                {
+                    assert!(fitted.title.ends_with(MARK), "round {round}: a cut title");
+                    assert!(truncated.is_some(), "round {round}: its end is kept");
+                }
                 if let Some(truncation) = truncated {
                     let stored: GhostEvent =
                         serde_json::from_slice(&blobs[truncation.blob.as_ref().expect("blob")])
