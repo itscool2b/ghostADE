@@ -347,6 +347,7 @@ const SAMPLES = [
   "Open Code",
   "my-acp-agent",
   "gemini-cli",
+  "mock",
   "future-agent",
   "agent",
   "",

@@ -442,7 +442,8 @@ fn build_catalog() -> Vec<AgentSpec> {
             startup_timeout: Duration::from_secs(5),
             turns_survive_process: false,
             daemons: Vec::new(),
-            last_verified: "auracode",
+            // A part of Ghost, so no release of it was ever tried apart.
+            last_verified: "",
         },
     ]
 }
@@ -726,6 +727,15 @@ mod tests {
         assert_eq!(mock.kind, DriverKind::Mock);
         assert_eq!(mock.recipe, Recipe::Builtin);
         assert_eq!(mock.startup_timeout, Duration::from_secs(5));
+        // Only what is built in has no release that was tried: the others say theirs, or why not.
+        for spec in catalog() {
+            assert_eq!(
+                spec.last_verified.is_empty(),
+                spec.recipe == Recipe::Builtin,
+                "{}",
+                spec.id
+            );
+        }
     }
 
     #[test]

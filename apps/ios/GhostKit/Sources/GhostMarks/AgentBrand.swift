@@ -62,11 +62,13 @@ public struct AgentBrand: Sendable, Hashable {
 
 /// An agent's two-letter code, as AgentMark.tsx's `agentCode`: the designed code for a branded
 /// agent (CC Claude Code, CX Codex, PI Pi, MP oh-my-pi, AG Antigravity, HM Hermes, CU Cursor,
-/// GB Grok Build, OC OpenCode); for any other agent the first two letters or digits of its id,
-/// uppercased; "?" for an empty or "generic" id.
+/// GB Grok Build, OC OpenCode) and DE for Ghost's own Demo agent, whose id nobody is shown; for any
+/// other agent the first two letters or digits of its id, uppercased; "?" for an empty or "generic"
+/// id.
 public func agentCode(_ agent: String) -> String {
     let brand = AgentBrand.lookup(agent)
     if let code = brand.code { return code }
+    if agent == "mock" { return "DE" }
     let kept = agent.precomposedStringWithCanonicalMapping.unicodeScalars.filter(isLetterOrNumber)
     let letters = String(String.UnicodeScalarView(kept)).uppercased()
     if letters.isEmpty || letters == "GENERIC" { return "?" }

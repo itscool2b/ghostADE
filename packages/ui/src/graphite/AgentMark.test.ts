@@ -163,6 +163,7 @@ describe("agent codes", () => {
     expect(agentCode("Claude Code")).toBe("CC");
     expect(agentCode("cursor-agent")).toBe("CU");
     expect(agentCode("gemini-cli")).toBe("GE");
+    expect(agentCode("mock")).toBe("DE");
     expect(agentCode("generic")).toBe("?");
     expect(agentCode("")).toBe("?");
     expect(agentCode("!!")).toBe("?");

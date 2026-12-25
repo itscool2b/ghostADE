@@ -37,6 +37,7 @@ import {
   useAgentAccounts,
 } from "../../lib/agentAccounts";
 import { installsHere } from "../../lib/agentInstall";
+import { DEMO } from "../../lib/chat/agentLineup";
 import { Select } from "../Select";
 import { AgentAccounts, AgentUsage } from "./AgentAccounts";
 import { AgentInstallations } from "./AgentInstallations";
@@ -996,7 +997,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function AgentDetail({
+export function AgentDetail({
   agent,
   maintenance,
   updateLine,
@@ -1082,7 +1083,7 @@ function AgentDetail({
         />
       ) : null}
       {children}
-      {agent.id !== "demo" ? <AgentInstallations agentId={agent.id} onChanged={onRefresh} /> : null}
+      {agent.id !== DEMO ? <AgentInstallations agentId={agent.id} onChanged={onRefresh} /> : null}
     </div>
   );
 }

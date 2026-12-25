@@ -103,6 +103,7 @@ struct BrandTests {
         #expect(agentCode("Claude Code") == "CC")
         #expect(agentCode("cursor-agent") == "CU")
         #expect(agentCode("gemini-cli") == "GE")
+        #expect(agentCode("mock") == "DE")
         #expect(agentCode("generic") == "?")
         #expect(agentCode("") == "?")
         #expect(agentCode("!!") == "?")

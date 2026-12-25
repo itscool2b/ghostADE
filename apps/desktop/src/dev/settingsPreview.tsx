@@ -299,21 +299,32 @@ Object.assign(window, {
     general: () => structuredClone(preferences.preferences.general),
   },
 });
-// Settings > Agents lists these through the same store the chats use; nothing is installed.
+// Settings > Agents lists these through the same store the chats use; nothing is installed. The demo
+// is last, as the catalog has it.
 function agentsFixture() {
+  const demo = {
+    ...agent("mock", "Demo agent (scripted, no AI)", true),
+    description:
+      "A scripted agent for trying Ghost without an AI: it streams a demo turn, asks for permissions and questions, and can fail on purpose.",
+    availability: { state: "ready", version: null, path: "built in" },
+  } satisfies AgentEntry;
   const listed = [
     agent("claude", "Claude Code", true),
     agent("codex", "Codex", true),
     agent("pi", "Pi", false),
+    demo,
   ];
   const transport = new FakeTransport({
     agentsList: async () => listed,
     agentsRefresh: async () => listed,
     agentSetConnection: async () => listed,
-    agentMaintenance: async () => ({
+    agentMaintenance: async (id) => ({
       auth_status: false,
       login_available: false,
-      update_unavailable: "Synthetic fixture: no vendor command can run here.",
+      update_unavailable:
+        id === demo.id
+          ? "It is a part of Ghost and is updated with it."
+          : "Synthetic fixture: no vendor command can run here.",
     }),
   });
   const app = new AppStore(transport);

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentConnections, AgentEntry } from "../../bindings";
 import {
+  AgentDetail,
   automaticChoice,
   ConnectionSetting,
   connectionDetail,
@@ -153,5 +154,33 @@ describe("a row on the Agents page", () => {
       "Hermes, Not installed",
     );
     expect(state({ phase: "broken" }).mark).toBe("red");
+  });
+});
+
+describe("the open agent's facts", () => {
+  const detail = (agent: AgentEntry, update_unavailable: string) =>
+    renderToStaticMarkup(
+      <AgentDetail
+        agent={agent}
+        maintenance={{ auth_status: false, login_available: false, update_unavailable }}
+        level={4}
+        updateLine={false}
+        onRefresh={() => {}}
+        onError={() => {}}
+      />,
+    );
+
+  it("says of the demo what is true of a part of Ghost, and offers it no program to run", () => {
+    const own = "It is a part of Ghost and is updated with it.";
+    const demo = detail(
+      { ...claude, id: "mock", name: "Demo agent", last_verified: "", connections: null },
+      own,
+    );
+    expect(demo).toContain(own);
+    expect(demo).not.toContain("Verified");
+    expect(demo).not.toContain("Choose executable");
+    const real = detail(claude, "Update it with its own installer.");
+    expect(real).toContain("Verified");
+    expect(real).toContain("Choose executable");
   });
 });

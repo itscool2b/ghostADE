@@ -31,12 +31,14 @@ const AGENT_CODES: Readonly<Record<Exclude<AgentBrandId, "generic">, string>> = 
 
 /**
  * An agent's two-letter code: CC Claude Code, CX Codex, PI Pi, MP oh-my-pi, AG Antigravity,
- * HM Hermes, CU Cursor, GB Grok Build, OC OpenCode. Any other agent takes the first two letters of
- * its id; an empty or "generic" id is "?".
+ * HM Hermes, CU Cursor, GB Grok Build, OC OpenCode, and DE Ghost's own Demo agent, whose id
+ * (`mock`) nobody is shown. Any other agent takes the first two letters of its id; an empty or
+ * "generic" id is "?".
  */
 export function agentCode(agent: string): string {
   const brand = getBrand(agent);
   if (brand.id !== "generic") return AGENT_CODES[brand.id];
+  if (agent === "mock") return "DE";
   const letters = (typeof agent === "string" ? agent : "")
     .normalize("NFC")
     .replace(/[^\p{L}\p{N}]/gu, "")
