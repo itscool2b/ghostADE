@@ -51,6 +51,18 @@ fn one_line(command: &str) -> String {
     }
 }
 
+/// The title of the card that asks to run a command. The command's own backticks are written
+/// `\``, as Claude's adapter writes them, so a reader can tell where the command ends.
+fn run_title(command: &str) -> String {
+    format!("Run `{}`", one_line(command).replace('`', "\\`"))
+}
+
+/// The title of the card that asks to type into a command that runs. It names that command
+/// without backticks: what stands between them is what would be done.
+fn type_title(terminal: &str, command: &str) -> String {
+    format!("Type into terminal {terminal} ({})", one_line(command))
+}
+
 /// What a command printed since the agent last read it, as the agent reads it: plain, cut, and
 /// with the project's secrets masked.
 fn new_output(terminal: &Terminal, masker: &Masker) -> String {
@@ -222,7 +234,7 @@ impl SessionManager {
         }
         let env = self.deps().env.get().await;
         let shell = pick_shell(agent_terminals::shells(&env), text_arg(arguments, "shell"))?;
-        let title = format!("Run `{}`", one_line(&command));
+        let title = run_title(&command);
         let input = serde_json::json!({
             "command": command,
             "shell": shell.label,
@@ -327,11 +339,7 @@ impl SessionManager {
         if !info.running {
             return Err(format!("Terminal {name} has ended, so it takes no input."));
         }
-        let title = format!(
-            "Type into terminal {} (`{}`)",
-            info.name,
-            one_line(&info.command)
-        );
+        let title = type_title(&info.name, &info.command);
         let input = serde_json::json!({
             "terminal": info.name,
             "command": info.command,
@@ -525,6 +533,32 @@ mod tests {
         assert_eq!(one_line("npm   run\n  build"), "npm run build");
         let long = "x".repeat(300);
         assert_eq!(one_line(&long).chars().count(), 120);
+    }
+
+    #[test]
+    fn a_card_marks_the_backticks_that_are_the_commands_own() {
+        assert_eq!(run_title("npm run build"), "Run `npm run build`");
+        assert_eq!(
+            run_title("rm -rf /tmp/`whoami`/cache"),
+            "Run `rm -rf /tmp/\\`whoami\\`/cache`"
+        );
+        // A long one is cut before it is marked: no backtick loses its mark.
+        assert_eq!(
+            run_title(&"`".repeat(300)),
+            format!("Run `{}...`", "\\`".repeat(117))
+        );
+    }
+
+    #[test]
+    fn typing_names_the_command_it_types_into_without_backticks() {
+        assert_eq!(
+            type_title("t1", "npm run dev"),
+            "Type into terminal t1 (npm run dev)"
+        );
+        assert_eq!(
+            type_title("t2", "tail -f `ls -t | head -1`"),
+            "Type into terminal t2 (tail -f `ls -t | head -1`)"
+        );
     }
 
     #[test]
