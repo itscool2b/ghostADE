@@ -40,7 +40,7 @@ test("every icon is what the script draws", () => {
     );
 });
 
-test("no icon is left over, and the app and its installer take these", () => {
+test("no icon is left over, and the app and its installers take these", () => {
   const files = readdirSync(resolve(tauri, "icons"), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => resolve(entry.parentPath, entry.name));
@@ -51,7 +51,8 @@ test("no icon is left over, and the app and its installer take these", () => {
   );
   const { bundle } = JSON.parse(readFileSync(resolve(tauri, "tauri.conf.json"), "utf8"));
   const { installerIcon, uninstallerIcon, sidebarImage } = bundle.windows.nsis;
-  for (const path of [...bundle.icon, installerIcon, uninstallerIcon, sidebarImage]) {
+  const { background } = bundle.macOS.dmg;
+  for (const path of [...bundle.icon, installerIcon, uninstallerIcon, sidebarImage, background]) {
     assert.ok(known.has(resolve(tauri, path)), path);
     assert.ok(existsSync(resolve(tauri, path)), path);
   }

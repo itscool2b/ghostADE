@@ -324,7 +324,8 @@ jobs:
         run: |
           config=$(jq -nc --arg version "$BUILD_VERSION" --arg key "$GHOST_UPDATER_PUBLIC_KEY" \
             '{version:$version, plugins:{updater:{pubkey:$key}}}')
-          pnpm --filter @ghost/desktop exec tauri bundle --target "$BUNDLE_TARGET" --bundles app,dmg \
+          # The Tauri CLI, which also lays out the disk image's window (scripts/disk-image.mjs).
+          pnpm --filter @ghost/desktop exec node scripts/disk-image.mjs bundle --target "$BUNDLE_TARGET" --bundles app,dmg \
             --config "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.updater.conf.json" --config "$config"
       - name: Notarize and staple the DMG and verify both distribution paths
         env:

@@ -135,6 +135,13 @@ the image before checksums are computed. Both the extracted update and the mount
 pass signature, team, identifier, version, architecture, stapling and Gatekeeper checks.
 Only a successful Mac run establishes notarization. The manual Build workflow stays ad hoc.
 
+The disk image opens as a window of its own: the app, an arrow and Applications over the ghost
+(`bundle.macOS.dmg` in `tauri.conf.json`, drawn by `app-icons.mjs`). The Finder lays it out from an
+AppleScript of Tauri's, which Tauri leaves away where `CI` is set. `apps/desktop/scripts/disk-image.mjs`
+asks for it there too, in Build and in Publish, ends a Finder that has not answered in two minutes,
+and packages an app whose image failed once more without the layout. After a change to the window or
+its picture, open an image of the Build workflow on a Mac and look at it in light and in dark.
+
 ### Windows publisher signing
 
 Set the repository Actions secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and

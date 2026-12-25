@@ -7,6 +7,7 @@
 //   icons/tray/16.png to 48.png   the notification area on Windows, one for each screen scale, and Linux
 //   icons/tray/menu-bar.png       the menu bar on macOS, which draws it in its own colour
 //   windows/installer.bmp         beside the installer's first and last page
+//   macos/disk-image.png          behind the app and Applications as the disk image opens
 //
 // app-icons.test.mjs fails when a file is no longer what this draws.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -76,6 +77,50 @@ function installer() {
   );
 }
 
+/** A straight line with round ends. */
+function line([x0, y0], [x1, y1], thick) {
+  const steps = 16;
+  const along = Math.atan2(y1 - y0, x1 - x0);
+  const end = (x, y, turn) =>
+    Array.from({ length: steps + 1 }, (_, i) => {
+      const at = along + (turn + i / steps) * Math.PI;
+      return [x + (Math.cos(at) * thick) / 2, y + (Math.sin(at) * thick) / 2];
+    });
+  return [[...end(x1, y1, -0.5), ...end(x0, y0, 0.5)]];
+}
+
+/**
+ * The window of the Mac's disk image, 660 by 400 points at twice their density. The app stands left
+ * and Applications right (`dmg` in tauri.conf.json), an arrow says what goes where, and the ghost
+ * looks up at them over the window's edge. The title bar takes 28 points of it, 32 since macOS 26:
+ * the foot of the picture is not seen.
+ */
+function diskImage() {
+  const scale = 2;
+  const [width, height] = [660 * scale, 400 * scale];
+  const [across, down] = LOGO_VIEWBOX;
+  const wide = 204 * scale;
+  const peeking = {
+    x: (width - wide) / 2,
+    y: 262 * scale,
+    width: wide,
+    height: (wide * down) / across,
+  };
+  const [from, tip, middle, wing] = [294, 366, 170, 15].map((points) => points * scale);
+  const arrow = [
+    line([from, middle], [tip, middle], 4 * scale),
+    line([tip - wing, middle - wing], [tip, middle], 4 * scale),
+    line([tip - wing, middle + wing], [tip, middle], 4 * scale),
+  ];
+  return paint(
+    width,
+    height,
+    [new Float64Array(width * height).fill(1), "#ffffff"],
+    [ghost(width, height, peeking), LOGO_COLOR],
+    ...arrow.map((part) => [cover(part, width, height), "#0b0d12"]),
+  );
+}
+
 /** Each pixel as the mean of the three by three around it. */
 function soft(part, width, height) {
   const at = (x, y) =>
@@ -100,6 +145,7 @@ export const appIcons = () =>
     ...TRAY.map((size) => [`icons/tray/${size}.png`, png(icon(size))]),
     ["icons/tray/menu-bar.png", png(menuBar())],
     ["windows/installer.bmp", bmp(installer())],
+    ["macos/disk-image.png", png(diskImage(), true, 2)],
   ]);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

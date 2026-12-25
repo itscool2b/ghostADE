@@ -330,7 +330,7 @@ const SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
  * An 8-bit PNG in sRGB. A picture with nothing to see through can do without its opacity. Its rows
  * are unfiltered: flat colours come out smallest that way.
  */
-export function png({ width, height, rgba }: Picture, opaque = false): Buffer {
+export function png({ width, height, rgba }: Picture, opaque = false, density = 0): Buffer {
   const each = opaque ? 3 : 4;
   const stride = 1 + width * each;
   const rows = new Uint8Array(stride * height);
@@ -347,6 +347,10 @@ export function png({ width, height, rgba }: Picture, opaque = false): Buffer {
     SIGNATURE,
     chunk("IHDR", header),
     chunk("sRGB", Uint8Array.of(0)),
+    // Pixels a metre, across and down. A point is a 72nd of an inch.
+    ...(density
+      ? [chunk("pHYs", Buffer.concat([...Array(2).fill(be32(metre(density))), Buffer.of(1)]))]
+      : []),
     chunk("IDAT", deflateSync(rows, { level: 9, memLevel: 9 })),
     chunk("IEND", new Uint8Array()),
   ]);
@@ -356,6 +360,8 @@ function chunk(type: string, body: Uint8Array): Buffer {
   const named = Buffer.concat([Buffer.from(type, "latin1"), body]);
   return Buffer.concat([be32(body.length), named, be32(crc32(named))]);
 }
+
+const metre = (density: number) => Math.round((density * 72) / 0.0254);
 
 const be32 = (value: number) => {
   const out = Buffer.alloc(4);

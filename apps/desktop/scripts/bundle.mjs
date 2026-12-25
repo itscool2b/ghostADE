@@ -4,8 +4,8 @@
 // builds, so macOS keeps its privacy grants (~/Desktop access) instead of asking again. When this
 // Mac has no identity yet the bundle is signed ad hoc, as CI does, with a warning: a machine
 // without the certificate can still build. APPLE_SIGNING_IDENTITY, when set, always wins (it is
-// Tauri's own setting). Elsewhere this is plain `tauri build`. Arguments are passed on to it. See
-// ../README.md. Every bundle first fetches dictation's models and read aloud's voice model, or
+// Tauri's own setting). The disk image gets its window from disk-image.mjs. Elsewhere this is plain
+// `tauri build`. Arguments are passed on to it. See ../README.md. Every bundle first fetches dictation's models and read aloud's voice model, or
 // verifies the ones already fetched, against their pinned SHA-256 (scripts/dictation-models.mjs),
 // since the installer carries them. A Linux AppImage carries GStreamer's base and good plugins, staged from this machine and
 // checked in the image afterwards, unless `--without-media` says otherwise
@@ -17,16 +17,15 @@
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtImages, checkImage, imageDir, prepareMedia } from "./appimage-media.mjs";
 import { appVersion, releaseBuildEnv, requireUpdaterSigning } from "./build-env.mjs";
 import { ensureModels } from "./dictation-models.mjs";
+import { tauri } from "./disk-image.mjs";
 
 const signingScript = fileURLToPath(new URL("./macos-signing.sh", import.meta.url));
-const tauriCli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 const args = process.argv.slice(2);
 const versioned = args.indexOf("--app-version");
 if (versioned >= 0) {
@@ -130,16 +129,16 @@ try {
 }
 
 const startedAt = Date.now();
-const build = spawnSync(process.execPath, [tauriCli, "build", ...media.args], {
-  stdio: "inherit",
-  env: media.env,
-});
-media.cleanup();
-if (build.error) {
-  console.error(`Ghost: could not run tauri build: ${build.error.message}`);
+let status;
+try {
+  status = await tauri(["build", ...media.args], media.env);
+} catch (error) {
+  console.error(`Ghost: could not run tauri build: ${error.message}`);
   process.exit(1);
+} finally {
+  media.cleanup();
 }
-if (build.status === 0 && media.appimage) {
+if (status === 0 && media.appimage) {
   const images = builtImages(imageDir(media.args, media.env, repoRoot), startedAt);
   if (images.length === 0) {
     console.error("Ghost: the build made no AppImage to check.");
@@ -159,4 +158,4 @@ if (build.status === 0 && media.appimage) {
     );
   }
 }
-process.exit(build.status ?? 1);
+process.exit(status);

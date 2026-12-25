@@ -203,7 +203,7 @@ test("only the main Mac release job can request Apple credentials and attest not
   assert.doesNotMatch(mac, /APPLE_SIGNING_IDENTITY=-|--no-sign|--no-staple/u);
   const compile = mac.indexOf("bundle --no-bundle");
   const credential = mac.indexOf("APPLE_CERTIFICATE:");
-  const bundle = mac.indexOf("exec tauri bundle");
+  const bundle = mac.indexOf("exec node scripts/disk-image.mjs bundle");
   const verify = mac.indexOf("bash .github/scripts/verify-macos.sh");
   assert.ok(compile > 0 && credential > compile && bundle > credential);
   assert.ok(verify > bundle && mac.indexOf("*upload") > verify);

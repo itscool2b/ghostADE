@@ -110,7 +110,13 @@
     "copyright": "Copyright 2026 BASH.AI LLC",
     "macOS": {
       "minimumSystemVersion": "13.3",
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "dmg": {
+        "background": "./macos/disk-image.png",
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
     },
     "windows": {
       "webviewInstallMode": {

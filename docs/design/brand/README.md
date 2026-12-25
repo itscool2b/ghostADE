@@ -61,7 +61,7 @@ and how the sheet sets them together. The app and the website draw from it in co
 | To write again | Run |
 | --- | --- |
 | The SVGs, `icon-dark.png` and `github-avatar.png` | `node packages/ui/scripts/write-brand.mts` |
-| The app's icons, the tray and the Windows installer's picture | `pnpm --filter @ghost/desktop icons` |
+| The app's icons, the tray, the Windows installer's picture and the window of the Mac's disk image | `pnpm --filter @ghost/desktop icons` |
 | The iPhone's icon and marks | `pnpm --filter @ghost/ios generate` |
 | The website's favicons | nothing: the site's build draws them |
 | `github-social.jpg` and the website's own card | `node apps/web/scripts/product-images.mjs --only og` |
