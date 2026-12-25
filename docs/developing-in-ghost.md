@@ -138,6 +138,15 @@ reproduce. Give the owner a way to try the finished change before any remote run
   itself: WebKit calls it finished before it has drawn it. The ghost never stops floating,
   so Playwright never calls it stable: dispatch the press on it instead of `.click()`. And one Chromium tab strands a load at about its 45th quick page unless
   its cache is off (`withoutCache` in `check-chat.mjs`).
+- **A check collects what a page throws** with `uncaught` (`apps/desktop/scripts/uncaught.mjs`). One
+  line is left out, WebKit's notice that a ResizeObserver was told of a part a frame later: a chat's
+  rows are placed in the step that measured them. Every other error counts.
+- **A press that hangs in WebKit on Windows**, at "visible, enabled and stable" for 15 to 30 seconds,
+  can be the engine: the frames of a page stop there now and then for 8 to 24 seconds while its script
+  and timers go on. A plain page with one button did it 9 times in 39,589 presses (24 December 2026).
+  A page that stays empty can have had one of its hundreds of modules refused: ten browsers on one
+  development server leave thousands of its connections waiting, so give them several servers. Run
+  such a check once more. If it falls again, it is a fault.
 - **The native app:** `tauri build --debug --no-bundle`, then `target\debug\ghost.exe`. It
   opens the development folder. For a throwaway first launch, set `GHOST_DATA_DIR` to a new
   folder. `pnpm dev` works too, but its Vite port (1420) is fixed, so only one worktree can run it
