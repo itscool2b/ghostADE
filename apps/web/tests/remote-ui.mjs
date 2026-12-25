@@ -393,6 +393,95 @@ async function asksWhole(browser, name) {
 }
 
 /**
+ * The newest words stay above a phone's keyboard, also right after a stretch of work was folded: the
+ * browser then moves the view by itself, which was taken for the reader's own scrolling, and the end
+ * went under the keyboard. A reader further up is left alone. The visible area plays the keyboard.
+ */
+async function keepsItsEnd(browser, name) {
+  // Only with a touch screen does Chromium bring back the place a fold took away.
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 839 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const keyboard = (up, fold = false) =>
+    page.evaluate(
+      ([up, fold]) => {
+        if (fold) [...document.querySelectorAll(".remote-work > summary")].at(-1).click();
+        const area = window.visualViewport;
+        const height = up ? innerHeight - 320 : innerHeight;
+        Object.defineProperty(area, "height", { configurable: true, get: () => height });
+        area.dispatchEvent(new Event("resize"));
+      },
+      [up, fold],
+    );
+  const view = () =>
+    page.locator(".remote-transcript").evaluate((node) => ({
+      top: node.scrollTop,
+      left: node.scrollHeight - node.scrollTop - node.clientHeight,
+    }));
+  const atItsEnd = async (what) => {
+    const deadline = Date.now() + 5000;
+    while ((await view()).left > 1 && Date.now() < deadline) await page.waitForTimeout(20);
+    // Whatever scrolled has said so by now, and the page has answered it.
+    await page.waitForTimeout(150);
+    const { left } = await view();
+    assert.ok(left <= 1, `${name}, ${what}: ${left}px of the newest words are out of view`);
+  };
+  const work = page.locator(".remote-work > summary").last();
+  const steps = page.locator(".remote-work-list").last();
+  try {
+    for (const atOnce of [false, true]) {
+      const how = atOnce
+        ? "work folds as the keyboard comes"
+        : "work folds, then the keyboard comes";
+      await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
+      await work.waitFor();
+      await atItsEnd("as it opens");
+      await work.click();
+      await steps.waitFor();
+      await atItsEnd("work unfolds");
+      if (atOnce) await keyboard(true, true);
+      else {
+        await work.click();
+        await steps.waitFor({ state: "hidden" });
+        await atItsEnd("work folds");
+        await keyboard(true);
+      }
+      await atItsEnd(how);
+      await keyboard(false);
+      await atItsEnd("the keyboard goes");
+    }
+
+    // Further up: the view stays, and "Latest" says that there is more, until a fold brings the end.
+    await keyboard(true);
+    await atItsEnd("the keyboard comes again");
+    await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));
+    const latest = page.getByRole("button", { name: "Latest" });
+    await latest.waitFor();
+    // From code: a press would bring the line into view first, and this one lies below it.
+    const fold = () => work.evaluate((node) => node.click());
+    await fold();
+    await steps.waitFor();
+    await page.waitForTimeout(150);
+    assert.equal((await view()).top, 0, `${name}: a reader further up was moved`);
+    await keyboard(false);
+    await page.locator(".remote-transcript").evaluate((node) => {
+      node.scrollTop = node.scrollHeight - node.clientHeight - 85;
+    });
+    await latest.waitFor();
+    await fold();
+    await latest.waitFor({ state: "detached" });
+  } catch (error) {
+    await page.screenshot({ path: join(out, `${name}-keeps-its-end.png`) });
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * The page opens in its computer's look and stays in it: from before its scripts have come, while
  * the pairings are read, and after. Nothing else is worn in between, as the phone goes light and
  * dark no more than when the computer follows it. Without a computer nothing is kept.
@@ -588,6 +677,9 @@ try {
           small(browser, name).then(() => console.log(`Remote chat: ${name} small passed`)),
           asksWhole(browser, name).then(() =>
             console.log(`Remote chat: ${name} shows a whole request passed`),
+          ),
+          keepsItsEnd(browser, name).then(() =>
+            console.log(`Remote chat: ${name} keeps its end passed`),
           ),
           opensInLook(browser, name).then(() =>
             console.log(`Remote chat: ${name} opens in its look passed`),

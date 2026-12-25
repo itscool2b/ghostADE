@@ -32,7 +32,7 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
-import { type AskedRow, asked, askedContent } from "../../../desktop/src/lib/chat/asked";
+import { type AskedRow, asked, askedContent, seen } from "../../../desktop/src/lib/chat/asked";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
@@ -1161,9 +1161,20 @@ function ChatBody({
   const scroller = useRef<HTMLDivElement>(null);
   /** Whether the reader is at the newest words: only then does new text pull the view down. */
   const pinned = useRef(true);
-  /** While older messages load: how far from the bottom the reader was, to keep their place. */
+  /** While older messages load: how far from the bottom the reader is, to keep their place. */
   const anchor = useRef<number | null>(null);
+  /**
+   * The heights the view was last put right for. A scroll that comes with others is not the reader's:
+   * as work folds and a keyboard comes, the browser moves the view by itself and says so first.
+   */
+  const settled = useRef("");
   const [below, setBelow] = useState(false);
+  /** Reads off the view whether the reader is at the newest words. */
+  const look = useCallback((node: HTMLElement) => {
+    if (anchor.current !== null) anchor.current = node.scrollHeight - node.scrollTop;
+    else pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    setBelow(!pinned.current);
+  }, []);
   const replies = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const alive = chat.snapshot.chat.status !== "stopped" && chat.snapshot.chat.status !== "failed";
@@ -1187,12 +1198,15 @@ function ChatBody({
     const node = scroller.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
+      settled.current = heights(node);
       if (pinned.current) node.scrollTop = node.scrollHeight;
+      // What was folded may have brought the end to the reader, with nothing that scrolled.
+      else look(node);
     });
     watch.observe(node);
     if (node.firstElementChild) watch.observe(node.firstElementChild);
     return () => watch.disconnect();
-  }, []);
+  }, [look]);
   const reply = useCallback(
     (request: string, act: () => Promise<void>) => {
       if (!ready || replies.current.has(request)) return;
@@ -1225,8 +1239,7 @@ function ChatBody({
         ref={scroller}
         onScroll={(event) => {
           const node = event.currentTarget;
-          pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-          setBelow(!pinned.current);
+          if (settled.current === "" || settled.current === heights(node)) look(node);
         }}
       >
         <div className="remote-column">
@@ -1324,6 +1337,9 @@ function ChatBody({
     </div>
   );
 }
+
+/** How high a scroller stands, and what is in it. */
+const heights = (node: Element): string => `${node.clientHeight}/${node.scrollHeight}`;
 
 type Step = Extract<RenderedItem, { kind: "tool" | "thought" }>;
 type Tool = Extract<Step, { kind: "tool" }>;
@@ -1729,7 +1745,7 @@ function PermissionCard({
     const option = options.find((entry) => entry.option_id === chosen);
     return (
       <p className="remote-notice">
-        {words}: {option ? option.label : "declined"}
+        {words}: {option ? seen(option.label) : "declined"}
       </p>
     );
   }
@@ -1771,7 +1787,7 @@ function PermissionCard({
             }
             onClick={() => onChoose(option.option_id)}
           >
-            {option.label}
+            {seen(option.label)}
           </button>
         ))}
         {options.length === 0 ? (
@@ -1798,8 +1814,9 @@ function QuestionCard({
   readonly onAnswer: (answer: UiAnswer | null) => void;
 }) {
   const [text, setText] = useState("");
-  if (prompt.type === "notify") return <p className="remote-notice">{prompt.message}</p>;
-  if (resolved) return <p className="remote-notice">{prompt.message}: answered</p>;
+  const words = seen(prompt.message);
+  if (prompt.type === "notify") return <p className="remote-notice">{words}</p>;
+  if (resolved) return <p className="remote-notice">{words}: answered</p>;
   const dismiss = (
     <button
       type="button"
@@ -1815,7 +1832,7 @@ function QuestionCard({
         <StatusDot tone="volt" size={7} />
         Waiting on you
       </p>
-      <p className="remote-card-title">{prompt.message}</p>
+      <p className="remote-card-title">{words}</p>
       {prompt.type === "confirm" ? (
         <div className="remote-card-actions">
           <button
@@ -1844,7 +1861,7 @@ function QuestionCard({
               className="g-button remote-button remote-quiet"
               onClick={() => onAnswer({ type: "select", index })}
             >
-              {option}
+              {seen(option)}
             </button>
           ))}
           {dismiss}
@@ -1862,7 +1879,7 @@ function QuestionCard({
             className="g-input"
             aria-label="Your answer"
             value={text}
-            placeholder={prompt.placeholder ?? ""}
+            placeholder={seen(prompt.placeholder ?? "")}
             onChange={(event) => setText(event.currentTarget.value)}
           />
           <div className="remote-card-actions">
@@ -1929,7 +1946,7 @@ function Questions({
     >
       {questions.map((question) => (
         <fieldset key={question.id}>
-          <legend>{question.question}</legend>
+          <legend>{seen(question.question)}</legend>
           <div className="g-choices">
             {question.options.map((option, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
@@ -1941,15 +1958,15 @@ function Questions({
                   onChange={() => toggle(question, index)}
                 />
                 <span>
-                  <strong>{option.label}</strong>
-                  {option.description ? <span>{option.description}</span> : null}
+                  <strong>{seen(option.label)}</strong>
+                  {option.description ? <span>{seen(option.description)}</span> : null}
                 </span>
               </label>
             ))}
             {question.allow_free_text ? (
               <input
                 className="g-input"
-                aria-label={`Another answer to: ${question.question}`}
+                aria-label={`Another answer to: ${seen(question.question)}`}
                 placeholder="Something else"
                 value={texts[question.id] ?? ""}
                 onChange={(event) =>
