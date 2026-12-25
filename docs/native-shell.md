@@ -87,9 +87,10 @@ focus and that event. It returns `string | null`, consuming the latest pending c
 the returned ID against its current chats before selecting it (`navigationTarget` in
 `apps/desktop/src/lib/nativeNavigation.ts`): it waits until the chat list and the workspace have
 loaded, opens an archived chat with the archived view, and ignores an unknown ID (a deleted chat or
-another profile's notification), leaving the current selection as it was. This survives webview
-suspension and reload within the running app. Delivery, installed-app attribution and behavior
-after the process has exited remain subject to the OS notification service.
+another profile's notification), leaving the current selection as it was. A click opens its chat
+once, and not again when the chats come back from Diagnostics or setup (`lib/once.ts`). The queued
+ID survives webview suspension and reload within the running app. Delivery, installed-app
+attribution and behavior after the process has exited remain subject to the OS notification service.
 
 ## Evidence and remaining checks
 

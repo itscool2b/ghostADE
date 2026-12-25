@@ -256,7 +256,10 @@ step a card asks for is done on the real control, with nothing sent and no agent
 open is put back, and what a person did stays. It fails when a control of the sidebar or of the
 chat's header has neither a stop nor a reason; a new surface that should be held to the same rule is
 added to its list of controls. `--only tries,keys` runs some of its parts, `--engines chromium`
-one engine. `?preview=tour&run` has a chat with a Run button, and `&full` one full of words.
+one engine. `?preview=tour&run` has a chat with a Run button, and `&full` one full of words. The
+part `again` opens the app itself over a made-up native shell (`scripts/native-shell.mjs`), goes
+to Diagnostics and through setup, and back to the chats: nothing asked for before may come back by
+itself.
 
 How it is built, in `components/tour/`: `useTour.ts` says when the tour is offered, what a flight
 brings up in the window and what its end puts back. `Tour.tsx` holds the offer, the chapters and the
@@ -270,6 +273,13 @@ in `packages/ui`). The stops a profile has seen are `tour_seen` in its setup pre
 (`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. How far
 each chapter was walked is kept on the computer, for each profile (`lib/tour/progress.ts`). Setup
 hands the ghost to the tour where it last stood (`lib/tour/handover.ts`).
+
+The chats make way for Diagnostics and for setup, and are built anew when they come back, while
+`App.tsx` still holds what it asked of them: the tour, a notification's chat, setup's demo. Each is
+done once all the same, and the tour offers itself once for each occasion (the window opened, setup
+ended), because what is done is kept outside every screen (`lib/once.ts`). Whatever else the app
+asks of a screen goes the same way: a new object in the app's state each time it is asked, and
+`useRequest` in the screen.
 
 ## Looks
 
