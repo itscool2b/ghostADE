@@ -142,7 +142,7 @@ The Ghost theme is white, near black and one blue. Values are in `tokens.css`; t
 ### Light and dark
 
 - **Light is white.** Window, panes and menus are `#ffffff`, and light is opaque in every theme: the window's tint is its own colour, so nothing of the desktop behind it shows and nothing is grainy. Panes are pure white in every theme but Bone and Gruvbox, which are cream because that is what they are. A cool hairline and 8px of space set panes apart. What floats casts one small shadow in a blue black. The scrim behind a dialog is the theme's own paper, so white stays white: never a grey veil.
-- **Dark keeps its glass.** The window's material (Acrylic or Mica on Windows, vibrancy or Liquid Glass on macOS) shows behind the sidebar under a tint of 60%. Panes are solid. Dark draws no shadows: tone and hairlines carry the depth.
+- **Dark keeps its glass.** The window's material (Acrylic or Mica on Windows, vibrancy or Liquid Glass on macOS) shows behind the sidebar under a tint of 60%. Panes are solid. Dark draws no shadows: tone and hairlines carry the depth. What is behind a dark page is dark for as long as the page is: the window turns light only once the page covers it, and dark before the page does ([../native-shell.md](../native-shell.md)).
 - System, Light and Dark are a choice of each profile, and System follows the computer as it changes. A new install opens in the Ghost theme and follows the system. The root, the native window, its title bar, menus, portals and terminals change together.
 
 ### Type

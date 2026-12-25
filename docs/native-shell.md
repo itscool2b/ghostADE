@@ -12,10 +12,13 @@ The window, its menus and its title bar follow the open profile's look: System, 
 profile's theme (`appearance.rs`, `window.rs`). In dark the window's material (Acrylic or Mica on
 Windows 11, vibrancy or Liquid Glass on macOS) shows behind the sidebar and up through the title
 bar. Light is opaque in every theme: the window's own color is under its page and in its caption.
-Turned to Light over a material, the window waits until the page says it has turned, or a second and
-a half, so the material never shows through what is left of the dark page. Turned to System the
-window goes first, since what System means is known only then, and the old page keeps a ground of its
-own until it is gone. The rest of the look is in [design/visual-language.md](design/visual-language.md).
+A dark page is clear over that material, so what is behind the page is dark for as long as the page
+is. Turned to Light, the window waits until the page says it covers it, or a second and a half. Turned
+to System, or by the system itself, the window goes first, since what System means is known only then:
+its ground stays dark behind the old page until the new one covers it (`Behind::ground`), on a Mac
+by the material's own appearance and on Windows by the color under the page. Turned to Dark, the page
+waits for the window, for 150 ms at most (`look_coming`). The rest of the look is in
+[design/visual-language.md](design/visual-language.md).
 
 On a Mac the window's own three buttons stand in the middle of the page's top band, on macOS 26 by
 another number than before it (`lights_lower` in `window.rs`), and take every press over them, so the
