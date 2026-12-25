@@ -1306,8 +1306,21 @@ async function chapters(browser, label) {
   await page.keyboard.press("ArrowLeft");
   await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
   assert.equal(await t.card.getAttribute("data-stop"), "themes", what("the arrows chose"));
+  // One that cannot be saved goes back, and the card says so until the next one is.
+  const refusal = t.card.getByRole("alert");
+  const refuse = (how) =>
+    page.evaluate((how) => sessionStorage.setItem("settings-fail-save", how), how);
+  await refuse("yes");
+  await choice.getByText("Dark", { exact: true }).click();
+  await refusal.waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  assert.equal(await choice.getByRole("radio", { name: "Light" }).isChecked(), true);
+  const { y, height } = await t.card.boundingBox();
+  assert.ok(y >= 0 && y + height <= LARGE.height, what("the card is whole with its refusal"));
+  await refuse("");
   await choice.getByText("Dark", { exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+  await refusal.waitFor({ state: "detached" });
   await t.leave();
   assert.equal(await root(), "dark", what("a choice made in the tour is kept"));
   await t.close();
@@ -1361,6 +1374,27 @@ async function trail(browser, label) {
     page.locator(".tour-trail").evaluate((node, value) => {
       node.style.visibility = value;
     }, how);
+  /** The most by which any pixel of the one picture differs from the other's, of 255. */
+  const apart = (one, other) =>
+    page.evaluate(
+      async (pictures) => {
+        const [a, b] = await Promise.all(
+          pictures.map(async (png) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${png}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const pen = canvas.getContext("2d");
+            pen.drawImage(image, 0, 0);
+            return pen.getImageData(0, 0, image.width, image.height).data;
+          }),
+        );
+        return a.reduce((most, part, at) => Math.max(most, Math.abs(part - b[at])), 0);
+      },
+      [one, other].map((png) => png.toString("base64")),
+    );
   /**
    * Looks at a flight, a frame every so many ms, until its trail has run out, and answers how often
    * that lay behind its eyes.
@@ -1386,7 +1420,13 @@ async function trail(browser, label) {
       await drawn("");
       // Something else moved behind them, by the real clock: a card that comes in.
       if (!as.equals(await page.screenshot({ clip }))) continue;
-      assert.ok(as.equals(without), what(`${flight}, frame ${frame}: its trail is in its eyes`));
+      // The trail is 40 from the page it lies on. The rim of an eye, half body, keeps a hint of it in
+      // some frames: 1, in one pixel, which nobody sees.
+      const most = as.equals(without) ? 0 : await apart(as, without);
+      assert.ok(
+        most <= 8,
+        what(`${flight}, frame ${frame}: its trail is in its eyes, by ${most} of 255`),
+      );
       seen += 1;
     }
     assert.ok(trailed, what(`${flight}: it left a trail`));
