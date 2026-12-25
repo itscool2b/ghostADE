@@ -213,16 +213,16 @@ export async function agentsTurn(page) {
 
 /**
  * Under a finger, which picks no name before it presses one: the window beside, then the name that
- * was in turn until then, and any other.
+ * was in turn until then, and any other. The window at the left is pressed, the last of the row: at
+ * the right edge a Mac has the page's scroll bar, and a tap on that turns a whole page further.
  */
 export async function agentsTapped(page) {
   await bring(page, ".reel");
   await roster(page, "claude-code");
-  const { width } = page.viewportSize();
   const { y, height } = await page.locator(".reel").boundingBox();
-  await page.touchscreen.tap(width - 3, y + height / 2);
-  await roster(page, "codex");
-  for (const id of ["claude-code", "hermes", "cursor"]) {
+  await page.touchscreen.tap(6, y + height / 2);
+  await roster(page, "hermes");
+  for (const id of ["claude-code", "codex", "cursor"]) {
     await nameOf(page, id).tap();
     await roster(page, id);
   }

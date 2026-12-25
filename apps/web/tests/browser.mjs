@@ -1228,10 +1228,11 @@ async function sizes({ open, base, name }) {
   // Somebody asks for less motion while all of it moves: it stops, whole.
   await toTop(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.waitForFunction(
+  await until(
+    page,
     () => !document.getAnimations().some((animation) => animation.playState === "running"),
     null,
-    { timeout: 1500 },
+    "all of it stops",
   );
   await ghostsRest(page, await (await page.request.get(base)).text());
   assert.deepEqual(await waiting(page), [], "nothing waits unseen once it is still");
