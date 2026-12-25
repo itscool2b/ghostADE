@@ -94,7 +94,14 @@ export function InstallAgent({
   const latest = useRef({ availability, onRefresh, onSheet });
   latest.current = { availability, onRefresh, onSheet };
   const sheet = review !== null;
-  useEffect(() => latest.current.onSheet?.(sheet), [sheet]);
+  // Told of a change only. "Closed" said as this appears had the agent's menu close and take the
+  // keyboard, from somebody who was typing.
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current === sheet) return;
+    told.current = sheet;
+    latest.current.onSheet?.(sheet);
+  }, [sheet]);
   // Called once React has drawn what was there when it was set.
   const [drawn, setDrawn] = useState<{ tell: () => void } | null>(null);
   useEffect(() => drawn?.tell(), [drawn]);
