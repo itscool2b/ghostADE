@@ -18,6 +18,9 @@ export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=locatio
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
+/** As much of a page as Safari's floating bar can lie over on an iPhone, below the window's own height. */
+const UNDER_BAR = 120;
+
 /**
  * What every page does once its scripts have come:
  * - a link to a part that is folded opens it;
@@ -27,7 +30,7 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
  *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
  *   What the reader has gone past has arrived as well, and stands there on the way back up;
- * - in the lower half of a page the ground behind it has the colour of its foot (base.css), unless
+ * - as a page's foot comes in, the ground behind the page takes the foot's colour (base.css), unless
  *   the window's scroll bar takes room of its own: its track shows that ground.
  */
 export function Enhancements() {
@@ -48,9 +51,15 @@ export function Enhancements() {
     // screen's subpixels.
     const place = () =>
       root.toggleAttribute(
-        "data-lower-half",
+        "data-at-foot",
         window.innerWidth <= root.clientWidth &&
-          window.scrollY * 2 > root.scrollHeight - window.innerHeight,
+          // A page hardly higher than its window shows its foot from the start: at its top the ground is
+          // the page's own all the same.
+          window.scrollY * 2 > root.scrollHeight - window.innerHeight &&
+          // The first of the two: under the home page the foot begins with the close.
+          (document.querySelector(".close-field, .site-footer")?.getBoundingClientRect().top ??
+            Number.POSITIVE_INFINITY) <
+            window.innerHeight + UNDER_BAR,
       );
     place();
     window.addEventListener("scroll", place, { passive: true });
