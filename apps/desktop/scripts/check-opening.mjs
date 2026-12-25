@@ -70,6 +70,11 @@ async function firstChatIsWhole(page, what) {
         new Promise((done) => {
           const frames = [];
           let first = 0;
+          let pressed = 0;
+          const press = () => {
+            pressed = performance.now();
+          };
+          addEventListener("click", press, { capture: true, once: true });
           const look = (now) => {
             const footer = document.querySelector('[data-testid="turn-footer"]');
             const box = document.querySelector(".chat-composer");
@@ -77,6 +82,7 @@ async function firstChatIsWhole(page, what) {
               first ||= now;
               frames.push({
                 after: Math.round(now - first),
+                waited: Math.round(now - pressed),
                 actions: [...footer.querySelectorAll("button")]
                   .map((one) => `${one.getAttribute("aria-label")} ${one.offsetLeft}`)
                   .join(", "),
@@ -104,8 +110,8 @@ async function firstChatIsWhole(page, what) {
   assert.match(frames[0].actions, /Read aloud/, what("the first frame of a chat has the speaker"));
   assert.match(frames[0].pickers, /·/, what("the first frame of a chat has the model's level"));
   for (const frame of frames) {
-    const { after, ...held } = frame;
-    const { after: _, ...first } = frames[0];
+    const { after, waited: _, ...held } = frame;
+    const { after: __, waited: ___, ...first } = frames[0];
     assert.deepEqual(held, first, what(`a chat stands still, ${after} ms after it opened`));
   }
   assert.equal(frames[0].says, "", what("a draft that opens at once is not mentioned"));
@@ -113,7 +119,7 @@ async function firstChatIsWhole(page, what) {
   const slow = await open("=900", 1200);
   const said = slow.filter((frame) => frame.says);
   assert.equal(said[0]?.says, "Opening draft…", what("a slow draft is said to be opening"));
-  assert.ok(said[0].after >= 250, what(`not before it is slow, but ${said[0].after} ms`));
+  assert.ok(said[0].waited >= 250, what(`not before it is slow, but ${said[0].waited} ms`));
   assert.equal(slow.at(-1).says, "", what("nor once it is open"));
 }
 
@@ -133,19 +139,14 @@ function recorded() {
   // A page's own dialog fills the window, and the panel in it is what is seen.
   const opened = () =>
     document.querySelector(".overlay-panel") ?? document.querySelector("dialog[open]");
-  // Counted from when it was put in: a busy machine draws its first frame of it a good deal later.
+  // Counted from when it was asked for, as its own words are ("Reading…", .g-slow): a busy machine
+  // needs a good deal longer to put it in, and longer still to draw its first frame of it.
   let first = 0;
-  const came = new MutationObserver(() => {
-    if (!opened()) return;
-    first = performance.now();
-    came.disconnect();
-  });
-  came.observe(document, {
-    attributes: true,
-    attributeFilter: ["open"],
-    childList: true,
-    subtree: true,
-  });
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    first ||= performance.now();
+    show.call(this);
+  };
   return (now) => {
     const node = opened();
     if (!node) return;
