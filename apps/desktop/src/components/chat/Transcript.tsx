@@ -17,6 +17,7 @@ import {
 } from "../../lib/chat/activity";
 import type { ChatState } from "../../lib/chat/chatStore";
 import { findMatches, highlightRanges } from "../../lib/chat/find";
+import { bringIntoSight } from "../../lib/chat/findInSight";
 import { findMarks } from "../../lib/chat/findMarks";
 import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { type RenderedItem, renderCache } from "../../lib/chat/transcript";
@@ -586,15 +587,14 @@ export function Transcript({
       return shownRange;
     };
     const shownRange = paint();
-    // The row is in view; bring the words themselves there, a long answer's included.
-    const frame = requestAnimationFrame(() => {
+    // The row is in view; bring the words themselves there, a long answer's included. A prompt
+    // they made open has them in place a frame later.
+    const bring = (again: boolean) => () => {
       const range = paint() ?? shownRange;
-      if (!range) return;
-      const box = range.getBoundingClientRect();
-      const view = element.getBoundingClientRect();
-      if (box.top < view.top + 48 || box.bottom > view.bottom - 48)
-        element.scrollTop += box.top - view.top - view.height / 2 + box.height / 2;
-    });
+      if (range && !bringIntoSight(range, element) && again)
+        frame = requestAnimationFrame(bring(false));
+    };
+    let frame = requestAnimationFrame(bring(true));
     let pending = 0;
     const again = () => {
       cancelAnimationFrame(pending);

@@ -851,7 +851,8 @@ async function hunkRevert(page, theme) {
 /**
  * Find in chat (missing features D): Ctrl+F opens a bar over the transcript that counts the
  * query in messages and answers, steps through the matches with Enter and Shift+Enter, highlights
- * them, and brings a match in a row the virtual list had not rendered into view.
+ * them, and brings a match in a row the virtual list had not rendered into view, as one under the
+ * fold of a long prompt or out of a code block's view.
  */
 async function findInChat(page, theme) {
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -918,11 +919,57 @@ async function findInChat(page, theme) {
     const box = range.getBoundingClientRect();
     return box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
   });
+  /** The match find is at can be read: the part that holds its words is what lies there. */
+  const read = async (what) => {
+    const lies = () =>
+      page.evaluate(() => {
+        const range = [...(CSS.highlights.get("chat-find-current") ?? [])][0];
+        if (!range) return false;
+        const box = range.getBoundingClientRect();
+        const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const words = range.commonAncestorContainer;
+        return !!at && (words.nodeType === Node.TEXT_NODE ? words.parentNode : words).contains(at);
+      });
+    for (let tries = 0; !(await lies()); tries++) {
+      assert.ok(tries < 40, `find is at a match nobody can read ${what}`);
+      await page.waitForTimeout(50);
+    }
+  };
+  // Ten lines of a long prompt show. A match among them leaves it folded, one further down opens it.
+  await page.goto(`${url}/?preview=long-prompt`);
+  const prompt = page.locator(".chat-user");
+  await page.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await page.keyboard.press("Control+f");
+  await field.fill("requirement");
+  await count.getByText("1 of 30", { exact: true }).waitFor();
+  await read("in the lines that show");
+  assert.equal(
+    await prompt.getAttribute("data-folded"),
+    "true",
+    "a match in view opens its prompt",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await count.getByText("30 of 30", { exact: true }).waitFor();
+  await read("under a prompt's fold");
+  assert.equal(await prompt.getAttribute("data-folded"), "false");
+  // A code block goes to a match at the end of a line it cuts off, and to one in a line further down.
+  await page.setViewportSize({ width: 700, height: 640 });
+  await page.goto(`${url}/?preview=rich-answer`);
+  await page.locator(".answer pre").first().waitFor();
+  await page.addStyleTag({ content: ".chat-app .answer pre { max-height: 60px }" });
+  await page.keyboard.press("Control+f");
+  await field.fill("): void {");
+  await count.getByText("1 of 1", { exact: true }).waitFor();
+  await read("to the side of its code block");
+  await field.fill("preventscroll");
+  await count.getByText("1 of 1", { exact: true }).waitFor();
+  await read("under what its code block shows");
+  await page.setViewportSize({ width: 960, height: 640 });
 }
 
 /**
  * WebKit before 17.2 (macOS 13, and 14 until December) draws no highlights: two sheets over the rows
- * are cut to the words' boxes there, and go where the words go.
+ * are cut to the words' boxes there, and go where the words go. What hides the words hides them too.
  */
 async function findWithoutHighlights(context, engine) {
   const page = await context.newPage();
@@ -988,6 +1035,64 @@ async function findWithoutHighlights(context, engine) {
     const view = document.querySelector("[data-testid=transcript]")?.getBoundingClientRect();
     return box && view && box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
   });
+  /** Every sheet that is drawn, and what `room` shows of the first `word` in it, or null. */
+  const seen = (selector, word) =>
+    page.evaluate(
+      async ([selector, word]) => {
+        await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+        const room = [...document.querySelectorAll(selector)].find((part) =>
+          part.textContent.includes(word),
+        );
+        const { left, top, right, bottom } = room.getBoundingClientRect();
+        const walker = document.createTreeWalker(room, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.data.indexOf(word);
+          if (at < 0) continue;
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          break;
+        }
+        const box = range.getBoundingClientRect();
+        const cut = [
+          Math.max(left, box.left),
+          Math.max(top, box.top),
+          Math.min(right, box.right),
+          Math.min(bottom, box.bottom),
+        ].map(Math.round);
+        const sheets = [...document.querySelectorAll(".chat-find-sheet:not([hidden])")];
+        return {
+          room: [left, top, right, bottom].map(Math.round),
+          word: cut[2] > cut[0] && cut[3] > cut[1] ? cut : null,
+          drawn: sheets.map((one) => {
+            const at = one.getBoundingClientRect();
+            return [at.left, at.top, at.right, at.bottom].map(Math.round);
+          }),
+        };
+      },
+      [selector, word],
+    );
+  const within = ([left, top, right, bottom], room) =>
+    left >= room[0] - 1 && top >= room[1] - 1 && right <= room[2] + 1 && bottom <= room[3] + 1;
+  await page.goto(`${url}/?preview=long-prompt`);
+  await page.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await find("requirement", "1 of 30");
+  const folded = await seen(".chat-user-text", "Requirement");
+  assert.equal(folded.drawn.length, 2);
+  for (const sheet of folded.drawn)
+    assert.ok(within(sheet, folded.room), `${engine}: words under a prompt's fold are marked`);
+  await page.setViewportSize({ width: 480, height: 640 });
+  await page.goto(`${url}/?preview=rich-answer`);
+  await page.locator(".answer pre").first().waitFor();
+  await find("preventscroll", "1 of 1");
+  const code = page.locator(".answer pre").first();
+  for (const left of [0, 60, 120, 400]) {
+    await code.evaluate((part, to) => {
+      part.scrollLeft = to;
+    }, left);
+    const { word, drawn: marks } = await seen(".answer pre", "preventScroll");
+    assert.deepEqual(marks, word ? [word] : [], `${engine}: a mark stays as its code scrolls`);
+  }
   await page.close();
 }
 
