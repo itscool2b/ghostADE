@@ -54,14 +54,16 @@ impl Translator {
     pub fn overflowed(&self) -> bool {
         self.overflow
     }
-    pub fn enrich_permission(&self, native: &str, request: &mut PermissionRequest) {
+    /// Ties a request to its tool call and says that one's changes to files with it. `false` where
+    /// Codex has told of none.
+    pub fn enrich_permission(&self, native: &str, request: &mut PermissionRequest) -> bool {
         let id = self.id(native);
-        if let Some(item) = self.items.get(&id).filter(|item| item.tool) {
-            request.tool_call_id = Some(id);
-            if let Some(content) = &item.approval {
-                request.content.push(content.clone());
-            }
-        }
+        let Some(item) = self.items.get(&id).filter(|item| item.tool) else {
+            return false;
+        };
+        request.tool_call_id = Some(id);
+        request.content.extend(item.approval.clone());
+        item.approval.is_some()
     }
     pub fn notification(&mut self, method: &str, params: &Value) -> Vec<GhostEvent> {
         let mut events = Vec::new();
@@ -214,7 +216,8 @@ impl Translator {
                             ToolStatus::InProgress
                         };
                         let mut content = content(item);
-                        if item["type"] == "fileChange" && !content.is_empty() {
+                        let changes = asked_changes(item);
+                        if !changes.is_empty() {
                             if let Some(ToolContent::Text { text, .. }) = &state.approval {
                                 self.approval_bytes =
                                     self.approval_bytes.saturating_sub(text.len());
@@ -223,22 +226,19 @@ impl Translator {
                                 .min((4 * 1024 * 1024_usize).saturating_sub(self.approval_bytes));
                             let mut preview = String::new();
                             let mut total_bytes = 0usize;
-                            for part in &content {
-                                if let ToolContent::Text { text, .. } = part {
-                                    if total_bytes > 0 {
-                                        total_bytes = total_bytes.saturating_add(1);
-                                        if preview.len() < budget {
-                                            preview.push('\n');
-                                        }
+                            for text in &changes {
+                                if total_bytes > 0 {
+                                    total_bytes = total_bytes.saturating_add(1);
+                                    if preview.len() < budget {
+                                        preview.push('\n');
                                     }
-                                    total_bytes = total_bytes.saturating_add(text.len());
-                                    let mut end =
-                                        budget.saturating_sub(preview.len()).min(text.len());
-                                    while !text.is_char_boundary(end) {
-                                        end -= 1;
-                                    }
-                                    preview.push_str(&text[..end]);
                                 }
+                                total_bytes = total_bytes.saturating_add(text.len());
+                                let mut end = budget.saturating_sub(preview.len()).min(text.len());
+                                while !text.is_char_boundary(end) {
+                                    end -= 1;
+                                }
+                                preview.push_str(&text[..end]);
                             }
                             self.approval_bytes += preview.len();
                             state.approval = Some(ToolContent::Text {
@@ -434,6 +434,31 @@ fn tool_identity(item: &Value) -> (ToolKind, String) {
             item["tool"].as_str().unwrap_or("Codex tool").into(),
         ),
     }
+}
+/// An item's changes as a request says them, each beginning with what becomes of the file: Codex
+/// writes the whole text both of one it makes and of one it deletes.
+fn asked_changes(item: &Value) -> Vec<String> {
+    let changes = item["changes"]
+        .as_array()
+        .filter(|_| item["type"] == "fileChange");
+    changes
+        .into_iter()
+        .flatten()
+        .filter_map(|change| {
+            let path = change["path"].as_str()?;
+            let kind = &change["kind"];
+            let becomes = match (kind["type"].as_str(), kind["move_path"].as_str()) {
+                (Some("add"), _) => format!("New file {path}"),
+                (Some("delete"), _) => format!("Deletes {path}"),
+                (_, Some(to)) => format!("Changes {path} and moves it to {to}"),
+                _ => format!("Changes {path}"),
+            };
+            Some(format!(
+                "{becomes}\n{}",
+                change["diff"].as_str().unwrap_or("")
+            ))
+        })
+        .collect()
 }
 fn content(item: &Value) -> Vec<ToolContent> {
     let image_path = match item["type"].as_str() {

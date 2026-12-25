@@ -1443,7 +1443,7 @@ impl Session {
                     options.push(PermissionOption {
                         option_id: format!("always:{i}"),
                         kind: PermissionOptionKind::AllowAlways,
-                        label: "Always allow this rule".into(),
+                        label: lasting(suggestion),
                     });
                 }
             }
@@ -1987,6 +1987,36 @@ impl Session {
                 self.outbox.push_back(DriverEvent::Commands(commands));
             }
         }
+    }
+}
+
+/// The answer that lasts, by the rule Claude suggests and where it would hold. One that names no
+/// rule as Claude writes them stays unnamed: nothing here is guessed.
+fn lasting(suggestion: &Value) -> String {
+    let named = |rule: &Value| {
+        let tool = rule["toolName"].as_str().filter(|tool| !tool.is_empty())?;
+        match &rule["ruleContent"] {
+            Value::Null => Some(tool.to_owned()),
+            Value::String(only) if only.is_empty() => Some(tool.to_owned()),
+            Value::String(only) => Some(format!("{tool}({only})")),
+            _ => None,
+        }
+    };
+    let rules = suggestion["rules"].as_array().and_then(|rules| {
+        let rules = rules.iter().map(named).collect::<Option<Vec<_>>>()?;
+        (!rules.is_empty()).then(|| rules.join(", "))
+    });
+    let Some(rules) = rules else {
+        return "Always allow this rule".into();
+    };
+    match suggestion["destination"].as_str() {
+        Some("session") => format!("Allow {rules} for this session"),
+        Some("localSettings" | "projectSettings") => {
+            format!("Always allow {rules} in this project")
+        }
+        Some("userSettings") => format!("Always allow {rules} in every project"),
+        Some(other) => format!("Always allow {rules} ({other})"),
+        None => format!("Always allow {rules}"),
     }
 }
 

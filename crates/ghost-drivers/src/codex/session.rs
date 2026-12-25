@@ -1074,8 +1074,11 @@ impl Session {
                 }
             }
         } else if let Some((body, mut request)) = requests::approval(method, &params, key.clone()) {
-            if let Some(item) = params["itemId"].as_str() {
-                self.translator.enrich_permission(item, &mut request);
+            let told = params["itemId"]
+                .as_str()
+                .is_some_and(|item| self.translator.enrich_permission(item, &mut request));
+            if !told && method == "item/fileChange/requestApproval" {
+                request.title.push_str(" (Codex did not say which)");
             }
             (
                 body,

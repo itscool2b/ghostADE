@@ -197,22 +197,7 @@
           "title": "echo test",
           "kind": "execute",
           "raw_input": {
-            "threadId": "thread-1",
-            "turnId": "turn-1",
-            "itemId": "tool-1",
-            "command": "echo test",
-            "startedAtMs": 1,
-            "availableDecisions": [
-              "accept",
-              {
-                "acceptWithExecpolicyAmendment": {
-                  "execpolicy_amendment": [
-                    "echo"
-                  ]
-                }
-              },
-              "cancel"
-            ]
+            "command": "echo test"
           },
           "content": [],
           "locations": [],
@@ -242,22 +227,7 @@
           "title": "echo test",
           "kind": "execute",
           "raw_input": {
-            "threadId": "thread-1",
-            "turnId": "turn-1",
-            "itemId": "tool-1",
-            "command": "echo test",
-            "startedAtMs": 1,
-            "availableDecisions": [
-              "accept",
-              {
-                "acceptWithExecpolicyAmendment": {
-                  "execpolicy_amendment": [
-                    "echo"
-                  ]
-                }
-              },
-              "cancel"
-            ]
+            "command": "echo test"
           },
           "content": [],
           "locations": [],

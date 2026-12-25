@@ -895,7 +895,7 @@
             {
               "option_id": "always:0",
               "kind": "allow_always",
-              "label": "Always allow this rule"
+              "label": "Always allow Bash(touch aura-perm.txt && ls -la aura-perm.txt) in this project"
             }
           ],
           "truncated": null

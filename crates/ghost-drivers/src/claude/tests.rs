@@ -775,6 +775,87 @@ async fn permissions_preserve_input_and_withdrawal_ignores_late_answers() {
     h.stop().await;
 }
 
+/// Whoever allows something for good reads what and where, in Claude's own words for the rule, and
+/// what they choose is what Claude is told. Where Claude names no rule, nothing is guessed.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_lasts_names_its_rule() {
+    use crate::driver::PermissionOutcome;
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    let rule = |rules: Value, destination: &str| json!({"type":"addRules","behavior":"allow","rules":rules,"destination":destination});
+    let tests = json!([{"toolName":"Bash","ruleContent":"npm test:*"}]);
+    let cases = [
+        (
+            rule(tests.clone(), "localSettings"),
+            "Always allow Bash(npm test:*) in this project",
+        ),
+        (
+            rule(tests.clone(), "projectSettings"),
+            "Always allow Bash(npm test:*) in this project",
+        ),
+        (
+            rule(
+                json!([{"toolName":"WebFetch"},{"toolName":"Bash","ruleContent":"git log"}]),
+                "userSettings",
+            ),
+            "Always allow WebFetch, Bash(git log) in every project",
+        ),
+        (
+            rule(
+                json!([{"toolName":"mcp__docs__search","ruleContent":null}]),
+                "session",
+            ),
+            "Allow mcp__docs__search for this session",
+        ),
+        (
+            rule(json!([{"toolName":"Read","ruleContent":""}]), "elsewhere"),
+            "Always allow Read (elsewhere)",
+        ),
+        (
+            json!({"type":"addRules","behavior":"allow","rules":tests}),
+            "Always allow Bash(npm test:*)",
+        ),
+        (rule(json!([]), "session"), "Always allow this rule"),
+        (
+            rule(json!([{"ruleContent":"npm test"}]), "session"),
+            "Always allow this rule",
+        ),
+        (
+            rule(
+                json!([{"toolName":"Bash","ruleContent":{"prefix":"npm"}}]),
+                "localSettings",
+            ),
+            "Always allow this rule",
+        ),
+        (
+            json!({"type":"addRules","behavior":"allow"}),
+            "Always allow this rule",
+        ),
+    ];
+    let suggestions: Vec<_> = cases.iter().map(|(suggestion, _)| suggestion).collect();
+    h.send(json!({"type":"control_request","request_id":"lasts","request":{"subtype":"can_use_tool","tool_name":"Bash","permission_suggestions":suggestions,"input":{"command":"npm test"}}})).await;
+    let request = loop {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            break request;
+        }
+    };
+    let labels: Vec<_> = request.options[2..].iter().map(|o| &o.label[..]).collect();
+    let named: Vec<_> = cases.iter().map(|(_, label)| *label).collect();
+    assert_eq!(labels, named);
+    h.tx.send(DriverCommand::RespondPermission {
+        request_id: "lasts".into(),
+        outcome: PermissionOutcome::Selected(request.options[4].option_id.clone()),
+    })
+    .expect("answer");
+    assert_eq!(
+        h.wire().await["response"]["response"]["updatedPermissions"],
+        json!([cases[2].0])
+    );
+    h.stop().await;
+}
+
 /// Approving ExitPlanMode is the implementation approval: its card is marked as a mode switch so
 /// the session records the approval and follows Claude out of Plan, and it keeps the plan.
 #[tokio::test(start_paused = true)]

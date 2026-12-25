@@ -8,7 +8,7 @@ use ghost_process::{
     EnvMap, EnvSource, LaunchSpec, ProcessCwd, ProcessSpawner, ProtocolLog, ResolvedEnv,
     ShutdownPlan, SpawnError, SpawnSpec, SpawnedProcess,
 };
-use ghost_protocol::{Autonomy, GhostEvent, PromptPart, StopReason};
+use ghost_protocol::{Autonomy, GhostEvent, PromptPart, StopReason, ToolContent};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -1085,9 +1085,46 @@ async fn file_approval_names_only_its_matching_tool_and_keeps_reason_context() {
             assert!(shown.contains("two.rs") && shown.contains("+content for two.rs"));
             assert!(shown.contains("Requested update") && shown.contains("/work"));
             assert!(!shown.contains("one.rs"));
+            assert_eq!(request.title, "Allow file changes");
+            assert_eq!(
+                request.raw_input,
+                Some(json!({"grantRoot":"/work","reason":"Requested update"}))
+            );
             break;
         }
     }
+    h.stop().await;
+}
+
+/// Codex writes a file's whole text both where it makes it and where it deletes it: what is asked
+/// says which, and what becomes of a file that moves.
+#[tokio::test(start_paused = true)]
+async fn file_approval_says_what_becomes_of_each_file() {
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.begin().await;
+    let changes = json!([
+        {"path":"new.rs","kind":{"type":"add"},"diff":"fn new() {}\n"},
+        {"path":"old.rs","kind":{"type":"delete"},"diff":"fn old() {}\n"},
+        {"path":"here.rs","kind":{"type":"update","move_path":"there.rs"},"diff":"@@ -1 +1 @@\n-a\n+b\n"},
+        {"path":"same.rs","kind":{"type":"update","move_path":null},"diff":"@@ -1 +1 @@\n-c\n+d\n"},
+    ]);
+    h.send(json!({"method":"item/started","params":{"threadId":"thread-1","turnId":"turn-1","item":{"id":"files","type":"fileChange","status":"inProgress","changes":changes}}}));
+    h.send(json!({"id":"approve","method":"item/fileChange/requestApproval","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"files","startedAtMs":1}}));
+    let request = loop {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            break request;
+        }
+    };
+    let [ToolContent::Text { text, truncated }] = &request.content[..] else {
+        panic!("{:?}", request.content)
+    };
+    assert_eq!(*truncated, None);
+    assert_eq!(
+        text,
+        "New file new.rs\nfn new() {}\n\nDeletes old.rs\nfn old() {}\n\nChanges here.rs and moves it to there.rs\n@@ -1 +1 @@\n-a\n+b\n\nChanges same.rs\n@@ -1 +1 @@\n-c\n+d\n"
+    );
+    assert_eq!(request.raw_input, Some(json!({})));
     h.stop().await;
 }
 
@@ -1127,7 +1164,12 @@ async fn an_unanswered_callback_is_cancelled_before_turn_completion() {
     h.begin().await;
     h.send(json!({"id":"approval","method":"item/fileChange/requestApproval","params":{"threadId":"thread-1","turnId":"turn-1","itemId":"files","startedAtMs":1}}));
     loop {
-        if matches!(h.event().await, DriverEvent::Permission { .. }) {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            // Codex never told of the item, so nobody can see what they would allow.
+            assert_eq!(
+                request.title,
+                "Allow file changes (Codex did not say which)"
+            );
             break;
         }
     }
