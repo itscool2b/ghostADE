@@ -9,6 +9,8 @@
 # transcribe-cpp-sys forwards TRANSCRIBE_CMAKE_ARGS to CMake after its own defaults and rebuilds
 # when it changes. CMP0091 with MultiThreaded keeps the engine's C/C++ runtime in the static
 # library; otherwise the Windows app imports MSVCP140.dll without shipping that prerequisite.
-# Non-MSVC platforms ignore the runtime property. See docs/local-dictation.md for the link checks.
+# Non-MSVC platforms ignore the runtime property. TRANSCRIBE_USE_SYSTEM_BLAS=OFF keeps the engine
+# from linking a BLAS library it finds on a Linux build machine, which neither package would ask for
+# (macOS has its own, Accelerate, whatever this says). See docs/local-dictation.md for the link checks.
 [env]
-TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_SSE42=ON -DGGML_BMI2=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_SSE42=ON -DGGML_BMI2=OFF -DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"

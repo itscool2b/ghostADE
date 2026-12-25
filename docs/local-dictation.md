@@ -247,6 +247,12 @@ is no longer needed.
   November 2026 debug app listed only Windows system and Universal CRT API-set DLLs: no `MSVCP*`,
   `VCRUNTIME*`, `VCOMP*` or ggml DLL. Repeat it on the bundled executable after changing the engine
   or the toolchain.
+- **BLAS on Linux.** The engine links a BLAS library it finds on the build machine, and GitHub's
+  Ubuntu has one. Up to 0.29.2 the `.deb` and the `.rpm` therefore needed `libblas.so.3` and named it
+  nowhere: on a fresh system Ghost was installed and did not start. `TRANSCRIBE_USE_SYSTEM_BLAS=OFF`
+  leaves it out, as on Windows. Build and Publish install both packages on a fresh Ubuntu, Debian and
+  Fedora before they upload them (`.github/scripts/test-linux-packages.sh`) and ask the loader there
+  whether anything is missing. The AppImage carries its libraries and always opened.
 - **Windows ARM64.** ggml accepts MSVC's `cl.exe` on ARM only when it tunes to the build machine, so
   the Build workflow selects Ninja and `.github/cmake/windows-arm64-clang.cmake` (clang-cl with the
   runner's MSVC ABI, headers and libraries, and C++ `/EHsc`) for that row only.

@@ -243,6 +243,10 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/sign-windows.ps1 -VerifyBundle
 
+      - name: Install the packages on a fresh Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: bash .github/scripts/test-linux-packages.sh "target/$BUNDLE_TARGET/release/bundle"
       - &upload
         name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -46,10 +46,11 @@ fails the Wasm build. Native workspace tests require no frontend output and use 
 
 The only deployment modules are `build/index.js`, the generated platform glue, and
 `build/index_bg.wasm`. The Wasm module holds every public file, so it is about as large as they are
-together: some 11 MB in about 210 files at the end of December 2026, most of it pictures of the app.
+together: some 13 MB in 280 files at the end of December 2026, most of it pictures of the app.
 Rebuild and measure the final integrated source before upload. The build rejects more than 1,024
 public files or 16 MiB of public content. Cloudflare's current
-[Worker size limit](https://developers.cloudflare.com/workers/platform/limits/) is 64 MiB uncompressed.
+[Worker size limit](https://developers.cloudflare.com/workers/platform/limits/) is 64 MiB uncompressed;
+the smaller limit on the compressed size went on 4 September 2026.
 
 ## Response contract
 

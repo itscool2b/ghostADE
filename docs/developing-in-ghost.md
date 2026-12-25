@@ -350,7 +350,9 @@ Before a change that people can see is merged:
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
-   a workspace. `check-settings-navigation.mjs` and `check-opening.mjs` ask in every frame whether
+   a workspace. And what the app takes away, its fixture takes away too: the install sheet's kept the
+   button that held the sheet, and hid that in the app the sheet was gone before it had said how the
+   install went. `check-settings-navigation.mjs` and `check-opening.mjs` ask in every frame whether
    anything is laid out elsewhere than it was, the second with `--only dialogs` of the dialogs and
    the pages over the window alone. Such a check reads its frames with `scripts/painted.mjs`: a
    reader called by `requestAnimationFrame` alone also sees what the page's own observers put right
@@ -867,9 +869,9 @@ page, New chat was blank, and a chat stood at the window's left edge.
   install sheet had: there the rows keep the room at that edge themselves (`.terminal-sheet` in
   `shell.css`), so nothing reaches over any (`check-setup-actions.mjs` asks).
 - **A timer does not wait for a drawing.** Before 26 a `setTimeout` of 0 may go before React has drawn
-  what was just set. The install sheet read what detection had found that way, and four of ten
-  installs that had worked were called failed. What reads what is drawn waits for the drawing itself:
-  an effect that answers (`drawn` in `InstallAgent.tsx`).
+  what was just set. The install sheet read what detection had found that way, and in its fixture four
+  of ten installs that had worked were called failed. What reads what is drawn waits for the drawing
+  itself: an effect that answers (`drawn` in `InstallAgent.tsx`).
 - **The corners of a box in a drawing** (`rx`, `ry`) come from its own attributes alone in 16, never
   from a stylesheet. Diagrams get them there (`RichBlocks.tsx`).
 - **`URL.canParse`** came with 17 and **`CSS.highlights`** with 17.2. Mermaid asks the first of every

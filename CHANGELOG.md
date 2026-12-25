@@ -10,9 +10,9 @@ that changes the app adds its own line in the same pull request; see "Changelog"
 [docs/developing-in-ghost.md](docs/developing-in-ghost.md). `node .github/scripts/check-changelog.mjs`
 checks the format, and with `--dates` checks each day against the time GitHub says it merged.
 
-## 2026-12-24
+## 2026-12-25
 
-- Ghost has a new look, and a ghost of its own. It flies you through a new tour where you try things yourself, and cheers when an agent finishes. Light mode is a true white, dark is cleaner, and the font is new. Pages no longer jump as they open. In Annotate, Escape no longer stops the agent. Search shows results on Mac and Linux. A Mac no longer changes what you type or calls a good install failed. New installs open in the Ghost theme and follow your system. If you were on Gruvbox Dark, the old default, Ghost switches you once and stays dark, and What's new can put it back. Other themes stay. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
+- Ghost has a new look, and a ghost of its own. It leads a new tour where you try things yourself, and cheers when an agent finishes. Light mode is true white, and the font is new. Pages open without a jump. In Annotate, Escape no longer stops the agent. Search shows results on Mac and Linux. The deb and rpm packages open on a fresh Linux. A Mac no longer changes what you type. An agent's install says how it went. New installs use the Ghost theme and follow your system. If you were on the old default, Gruvbox Dark, Ghost switches once and stays dark. What's new can undo it. Other themes stay. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
 
 ## 2026-12-22
 

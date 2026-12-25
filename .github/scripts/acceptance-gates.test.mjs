@@ -176,6 +176,20 @@ test("unsigned packages use exact bindings and need no release secret or updater
   assert.equal(config.bundle.macOS.signingIdentity, undefined);
 });
 
+test("the Linux packages are installed on a fresh Linux before anybody gets them", () => {
+  for (const [name, workflow] of [
+    ["Build", build],
+    ["Publish", read(".github/workflows/publish.yml")],
+  ]) {
+    const bundle = workflow.indexOf("pnpm --filter @ghost/desktop bundle ");
+    const fresh = workflow.indexOf("bash .github/scripts/test-linux-packages.sh");
+    const upload = workflow.indexOf("actions/upload-artifact@", bundle);
+    assert.ok(bundle > 0 && fresh > bundle && upload > fresh, name);
+  }
+  // The speech engine links a BLAS library where the build machine has one, unless it is told not to.
+  assert.match(read(".cargo/config.toml"), /-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF/u);
+});
+
 test("only the main Mac release job can request Apple credentials and attest notarization", () => {
   const publish = read(".github/workflows/publish.yml");
   const [before, rest] = publish.split("\n  macos:\n");
