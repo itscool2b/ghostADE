@@ -2,7 +2,8 @@
 // files the builds take. Run with: pnpm --filter @ghost/desktop icons
 //
 //   icons/icon.ico                Windows: the app, its shortcuts, the taskbar and the installer
-//   icons/icon.icns               macOS
+//   icons/icon.icns               macOS up to 15, and the disk image
+//   icons/Ghost.icon              macOS from 26 on: the icon in layers, which Tauri compiles
 //   icons/32x32.png, 128x128.png  Linux, and @2x
 //   icons/tray/16.png to 48.png   the notification area on Windows, one for each screen scale, and Linux
 //   icons/tray/menu-bar.png       the menu bar on macOS, which draws it in its own colour
@@ -21,6 +22,7 @@ import {
   icns,
   ico,
   icon,
+  layered,
   outline,
   paint,
   place,
@@ -28,6 +30,7 @@ import {
 } from "../../../packages/ui/scripts/icon.mts";
 import {
   LOGO_COLOR,
+  LOGO_TILE,
   LOGO_VIEWBOX,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
@@ -139,6 +142,10 @@ export const appIcons = () =>
   new Map([
     ["icons/icon.ico", ico(WINDOWS.map((size) => icon(size)))],
     ["icons/icon.icns", icns(inset)],
+    ...[...layered({ tile: LOGO_TILE, squares: ["macOS"] })].map(([path, text]) => [
+      `icons/Ghost.icon/${path}`,
+      Buffer.from(text),
+    ]),
     ["icons/32x32.png", png(inset(32))],
     ["icons/128x128.png", png(inset(128))],
     ["icons/128x128@2x.png", png(inset(256))],

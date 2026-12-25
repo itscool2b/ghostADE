@@ -19,7 +19,7 @@
       "!apps/ios/**/*.xctestplan",
       "!apps/ios/**/*.xcworkspace",
       "!apps/ios/**/*.xcodeproj",
-      "!apps/ios/**/*.icon",
+      "!**/*.icon",
       "!apps/ios/**/Package.resolved",
       "!apps/ios/GhostKit/Sources/GhostHighlight/Resources",
       "!apps/ios/GhostKit/Tests/**/Goldens",

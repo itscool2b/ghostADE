@@ -10,6 +10,7 @@ import { appIcons } from "./app-icons.mjs";
 
 const tauri = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri");
 const drawn = appIcons();
+const config = (name) => JSON.parse(readFileSync(resolve(tauri, name), "utf8"));
 
 /** The pictures inside a file, as pixels: how zlib packs them may differ from one Node to the next. */
 function pictures(path, bytes) {
@@ -49,12 +50,30 @@ test("no icon is left over, and the app and its installers take these", () => {
     files.filter((file) => !known.has(file)),
     [],
   );
-  const { bundle } = JSON.parse(readFileSync(resolve(tauri, "tauri.conf.json"), "utf8"));
+  const { bundle } = config("tauri.conf.json");
   const { installerIcon, uninstallerIcon, sidebarImage } = bundle.windows.nsis;
   const { background } = bundle.macOS.dmg;
   for (const path of [...bundle.icon, installerIcon, uninstallerIcon, sidebarImage, background]) {
     assert.ok(known.has(resolve(tauri, path)), path);
     assert.ok(existsSync(resolve(tauri, path)), path);
+  }
+});
+
+test("a Mac gets the icon in layers beside the picture that the systems before 26 take", () => {
+  // Tauri replaces a list whole, and takes the first .icns it comes to before it compiles a folder.
+  const icons = config("tauri.macos.conf.json").bundle.icon;
+  assert.deepEqual(icons, [...config("tauri.conf.json").bundle.icon, "icons/Ghost.icon"]);
+  const layers = JSON.parse(drawn.get("icons/Ghost.icon/icon.json"));
+  for (const group of layers.groups) {
+    assert.deepEqual(
+      [group.shadow.kind, group.specular, group.translucency.enabled],
+      ["none", false, false],
+      "the ghost is flat: no shadow, no light, nothing shows through",
+    );
+    for (const layer of group.layers) {
+      assert.equal(layer.glass, false);
+      assert.ok(drawn.has(`icons/Ghost.icon/Assets/${layer["image-name"]}`), layer.name);
+    }
   }
 });
 

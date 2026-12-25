@@ -1,7 +1,7 @@
 // The disk image is laid out on CI too, and no release fails over how its window looks. A stand-in for
 // the Tauri CLI notes what it was asked and makes the files it is told to.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ const TARGET = "universal-apple-darwin";
 const args = ["bundle", "--target", TARGET, "--bundles", "app,dmg"];
 
 /** Runs it with a CLI whose every turn makes these files, waits and ends as told. */
-async function bundle(turns, options = {}) {
+async function bundle(turns, { ci = "true", ...options } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "ghost-disk-image-"));
   try {
     const cli = join(folder, "tauri.mjs");
@@ -30,10 +30,12 @@ async function bundle(turns, options = {}) {
       }
       setTimeout(() => process.exit(ends), waits);`,
     );
-    const env = { ...process.env, CARGO_TARGET_DIR: folder, CI: "true" };
-    const code = await tauri(args, env, { platform: "darwin", cli, running: () => [], ...options });
-    const notes = readFileSync(join(folder, "notes"), "utf8").trim().split("\n");
-    return { code, asked: notes.map((line) => JSON.parse(line)) };
+    const env = { ...process.env, CARGO_TARGET_DIR: folder, CI: ci };
+    const mac = { platform: "darwin", cli, xcode: () => 26, running: () => [] };
+    const code = await tauri(args, env, { ...mac, ...options });
+    const notes = join(folder, "notes");
+    const lines = existsSync(notes) ? readFileSync(notes, "utf8").trim().split("\n") : [];
+    return { code, asked: lines.map((line) => JSON.parse(line)) };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -76,8 +78,20 @@ test("a Finder that never answers is given up", async () => {
   assert.deepEqual(ended, [4711]);
 });
 
+test("no release is made with an Xcode that cannot compile the icon in layers", async () => {
+  const makes = [APP, IMAGE];
+  for (const xcode of [() => 0, () => 16])
+    assert.deepEqual(await bundle([{ makes }], { xcode }), { code: 1, asked: [] });
+  // On a person's own Mac the app is made all the same.
+  const own = await bundle([{ makes }], { xcode: () => 16, ci: "" });
+  assert.deepEqual(own, { code: 0, asked: [{ ...laidOut, ci: "" }] });
+});
+
 test("elsewhere the CLI runs as it is", async () => {
-  const { code, asked } = await bundle([{ makes: [APP], ends: 1 }], { platform: "linux" });
+  const { code, asked } = await bundle([{ makes: [APP], ends: 1 }], {
+    platform: "linux",
+    xcode: () => 0,
+  });
   assert.equal(code, 1);
   assert.deepEqual(asked, [{ args, ci: "true" }]);
 });

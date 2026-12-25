@@ -26,6 +26,9 @@ verify_app() {
   codesign --verify --deep --strict --all-architectures -R="$requirement" "$app"
   [[ $(plutil -extract CFBundleIdentifier raw "$plist") == dev.onghost.desktop ]] || fail "Wrong Mac app"
   [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$BUILD_VERSION" ]] || fail "Wrong Mac version"
+  # Without its layers macOS 26 shades the icon, and frames it where it is small (app-icons.mjs).
+  [[ $(plutil -extract CFBundleIconName raw "$plist") == Icon && -s "$app/Contents/Resources/Assets.car" ]] ||
+    fail "The icon's layers are missing"
   lipo "$app/Contents/MacOS/ghost" -verify_arch arm64 x86_64
   xcrun stapler validate "$app"
   spctl --assess --type execute "$app"

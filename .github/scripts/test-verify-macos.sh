@@ -16,7 +16,8 @@ export APPLE_TEAM_ID=TESTTEAM01 APPLE_ID=fixture APPLE_PASSWORD=fixture
 export PATH="$work/bin:$PATH"
 bundle=target/universal-apple-darwin/release/bundle
 archive="$bundle/macos/Ghost.app.tar.gz"
-mkdir -p "$bundle/dmg" "$bundle/macos" bin Ghost.app
+mkdir -p "$bundle/dmg" "$bundle/macos" bin Ghost.app/Contents/Resources
+echo fixture > Ghost.app/Contents/Resources/Assets.car
 touch "$bundle/dmg/Ghost.dmg"
 tar -czf "$archive" Ghost.app
 
@@ -31,6 +32,7 @@ case "${0##*/}" in
     ;;
   plutil)
     if [[ $2 == CFBundleIdentifier ]]; then echo dev.onghost.desktop
+    elif [[ $2 == CFBundleIconName ]]; then [[ $failure != icon ]] && echo Icon
     elif [[ $failure == version ]]; then echo 0.0.1
     else echo "$BUILD_VERSION"
     fi
@@ -45,7 +47,13 @@ case "${0##*/}" in
     ;;
   lipo) [[ $failure != architecture ]] || exit 1 ;;
   spctl) [[ $failure != gatekeeper ]] || exit 1 ;;
-  hdiutil) echo "$1" >> mounts ;;
+  hdiutil)
+    echo "$1" >> mounts
+    [[ $1 == attach ]] || exit 0
+    mkdir -p "$5"
+    cp -R Ghost.app "$5/"
+    [[ $failure != layers ]] || rm "$5/Ghost.app/Contents/Resources/Assets.car"
+    ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -62,10 +70,11 @@ expect_failure() {
 }
 expect_failure missing-signature
 echo fixture > "$archive.sig"
-for problem in update version rejected ticket architecture gatekeeper disk; do
+for problem in update version icon rejected ticket architecture gatekeeper disk layers; do
   expect_failure "$problem"
 done
-[[ $(cat mounts) == $'attach\ndetach' ]]
+# Only the last two came as far as the disk image, and left it again.
+[[ $(cat mounts) == $'attach\ndetach\nattach\ndetach' ]]
 : > mounts
 failure=none bash "$script"
 [[ $(cat mounts) == $'attach\ndetach' ]]

@@ -8,6 +8,10 @@
 // layout away, and the script waits for the Finder without an end. So here it is asked for on CI too,
 // a Finder that has not answered in two minutes is given up, and an app whose image could not be made
 // is packaged once more without the layout: an image that opens as a plain window is still a release.
+//
+// It also asks for an Xcode that can compile the app's icon in layers (icons/Ghost.icon). With an
+// older one Tauri leaves the layers out and only says so in its log, and macOS 26 then shades the
+// ghost and sets every small icon in a grey frame. No release may leave without them.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -30,6 +34,13 @@ function layouts() {
   return (stdout ?? "").split(/\s+/u).filter(Boolean).map(Number);
 }
 
+/** The Xcode that compiles the icon's layers, by its first number, or 0 without one. */
+function xcodeVersion() {
+  const asked = ["--version", "--output-format", "human-readable-text"];
+  const { stdout } = spawnSync("actool", asked, { encoding: "utf8" });
+  return Number(/short-bundle-version: (\d+)/u.exec(stdout ?? "")?.[1] ?? 0);
+}
+
 /** What lies in one of Tauri's bundle folders with this ending, made since `since`. */
 const made = (folder, ending, since) =>
   existsSync(folder) &&
@@ -39,7 +50,8 @@ const made = (folder, ending, since) =>
 
 /**
  * Runs `tauri ...args` in `env` and answers its exit code. The rest is for the tests: the machine,
- * the CLI, how long the Finder has, how often it is looked at, and how its script is found and ended.
+ * the CLI, its Xcode, how long the Finder has, how often it is looked at, and how its script is found
+ * and ended.
  */
 export async function tauri(
   args,
@@ -47,6 +59,7 @@ export async function tauri(
   {
     platform = process.platform,
     cli = tauriCli,
+    xcode = xcodeVersion,
     patience = 120_000,
     every = 5_000,
     running = layouts,
@@ -63,6 +76,14 @@ export async function tauri(
       child.on("close", (code) => done(code ?? 1));
     });
   if (platform !== "darwin") return run({});
+  if (xcode() < 26) {
+    const without = "Ghost: only Xcode 26 or newer compiles the app's icon in layers.";
+    if (env.CI) {
+      console.error(`${without} Choose one with xcode-select.`);
+      return 1;
+    }
+    console.warn(`${without} This app gets the plain one, which macOS 26 shades and frames.`);
+  }
 
   // A little earlier than now: a file's time can be coarser than the clock.
   const since = Date.now() - 2_000;

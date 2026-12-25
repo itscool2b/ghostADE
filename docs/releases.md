@@ -142,6 +142,12 @@ asks for it there too, in Build and in Publish, ends a Finder that has not answe
 and packages an app whose image failed once more without the layout. After a change to the window or
 its picture, open an image of the Build workflow on a Mac and look at it in light and in dark.
 
+A Mac's app carries its icon twice: `icon.icns` for macOS up to 15, and `icons/Ghost.icon`, the same
+icon in layers, for 26 and newer (`tauri.macos.conf.json`). Tauri has Xcode compile the layers into
+`Assets.car`, which takes Xcode 26 or newer. With an older one Tauri leaves them out and goes on, and
+macOS then shades the ghost and frames every small icon, so `disk-image.mjs` ends a build on CI that
+has no such Xcode, and `verify-macos.sh` asks both the update and the installer for the layers.
+
 ### Windows publisher signing
 
 Set the repository Actions secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and

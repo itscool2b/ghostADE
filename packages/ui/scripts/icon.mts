@@ -1,6 +1,7 @@
 /**
  * Draws Ghost's icons as pixels, from the one mark in src/graphite/logoPaths.ts, and writes the
- * files that hold them: PNG, ICO, ICNS, BMP and the SVG of a small icon. The desktop's icons
+ * files that hold them: PNG, ICO, ICNS, BMP, the SVG of a small icon and the layers of Apple's
+ * (`layered`). The desktop's icons
  * (apps/desktop/scripts/app-icons.mjs) and the website's favicons (apps/web/scripts/site-images.ts)
  * come from here, so there is one way an icon is drawn.
  *
@@ -14,6 +15,7 @@ import {
   LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
+  LOGO_PATH,
   LOGO_TILE,
   LOGO_VIEWBOX,
 } from "../src/graphite/logoPaths.ts";
@@ -322,6 +324,68 @@ export function plate(size: number, share: number = APP_ICON.ghost): Picture {
     [new Float64Array(size * size).fill(1), LOGO_TILE],
     [ghost(size, size, standing(size, share)), LOGO_COLOR],
   );
+}
+
+/** What a layered icon stands on, and the systems that take it. */
+export interface Layered {
+  readonly tile: string;
+  /** The tile where somebody has their icons dark, if it is another. */
+  readonly dark?: string;
+  /** As Icon Composer names them: "shared" is every system whose icons are squares. */
+  readonly squares: "shared" | readonly string[];
+}
+
+/**
+ * The icon in layers, as Apple's Icon Composer keeps it: the files of its folder, by their path in it.
+ *
+ * An icon that is one picture is lit by the system since macOS 26: the ghost is shaded from its head
+ * down, and a small icon stands in a grey frame. Of this one the system knows the parts, and that the
+ * ghost takes no light, so it is as flat as the logo at every size. Where somebody has their icons
+ * tinted or clear the ghost is white.
+ */
+export function layered({ tile, dark, squares }: Layered): ReadonlyMap<string, string> {
+  const side = 1024;
+  const [across, down] = LOGO_VIEWBOX;
+  const { x, y, width, height } = standing(side, APP_ICON.ghost);
+  const scale = `${(width / across).toFixed(6)} ${(height / down).toFixed(6)}`;
+  const solid = (hex: string) => ({
+    solid: `srgb:${[...channels(hex), 255].map((value) => (value / 255).toFixed(5)).join(",")}`,
+  });
+  const icon = {
+    ...(dark
+      ? {
+          "fill-specializations": [
+            { value: solid(tile) },
+            { appearance: "dark", value: solid(dark) },
+          ],
+        }
+      : { fill: solid(tile) }),
+    groups: [
+      {
+        layers: [
+          {
+            "fill-specializations": [{ appearance: "tinted", value: solid("#ffffff") }],
+            glass: false,
+            "image-name": "ghost.svg",
+            name: "ghost",
+          },
+        ],
+        shadow: { kind: "none", opacity: 0 },
+        specular: false,
+        translucency: { enabled: false, value: 0 },
+      },
+    ],
+    "supported-platforms": { squares },
+  };
+  return new Map([
+    ["icon.json", `${JSON.stringify(icon, null, 2)}\n`],
+    [
+      "Assets/ghost.svg",
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}">` +
+        `<path transform="translate(${x} ${y}) scale(${scale})" fill="${LOGO_COLOR}" fill-rule="evenodd" ` +
+        `d="${LOGO_PATH}"/></svg>\n`,
+    ],
+  ]);
 }
 
 const SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
