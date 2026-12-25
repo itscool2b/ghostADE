@@ -140,9 +140,8 @@ export function AgentMark({
         logo ? (
           <LogoDrawing logo={logo} size={logoSide(box)} className="g-agent-mark-logo" />
         ) : (
-          <span className="g-agent-mark-glyph" aria-hidden="true">
-            {glyph}
-          </span>
+          // Drawn, not written: as text the letters would be words of a button its label lacks.
+          <span className="g-agent-mark-glyph" aria-hidden="true" data-code={glyph} />
         )
       ) : (
         <svg

@@ -49,7 +49,7 @@ describe("AgentMark", () => {
         expect(html, `${id} ${size}`).not.toContain("font-size");
       }
       const custom = mark({ agent: "my-acp-agent", size });
-      expect(custom, `custom ${size}`).toContain(">MY</span>");
+      expect(custom, `custom ${size}`).toContain('data-code="MY"');
       expect(custom, `custom ${size}`).not.toContain("data-logo");
     }
     expect(mark({ agent: "codex", size: 16 })).toContain('data-agent-logo="codex"');
@@ -130,7 +130,7 @@ describe("AgentMark", () => {
     const html = mark({ agent: "future-agent", size: Number.NaN });
     expect(html).toContain('data-agent="generic"');
     expect(html).toContain("width:24px");
-    expect(html).toContain(">FU</span>");
+    expect(html).toContain('data-code="FU"');
     expect(mark({ agent: "agent", size: 400 })).toContain("width:256px");
     expect(mark({ agent: "agent", size: 2 })).toContain("width:12px");
   });
@@ -147,7 +147,7 @@ describe("AgentMark", () => {
     expect(html).toContain('data-agent-logo="cursor"');
     expect(html).not.toContain("g-px");
     const code = mark({ agent: "my-acp-agent", state: "waiting", ghost: true, size: 24 });
-    expect(code).toContain(">MY</span>");
+    expect(code).toContain('data-code="MY"');
     expect(code).not.toContain("g-agent-mark-waiting");
   });
 });
