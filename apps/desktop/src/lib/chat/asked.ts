@@ -170,6 +170,21 @@ const written = (value: Value): string => {
   return line.length > TITLE_CHARS ? JSON.stringify(value, null, 2) : line;
 };
 
+/**
+ * An input too long to travel comes as its beginning, under three names of Ghost's own
+ * (crates/ghost-core/src/session/normalize.rs). With another beside them it is the agent's own
+ * input, and nothing of it may hide behind the mark.
+ */
+function beginning(held: { readonly [key in string]?: Value }) {
+  const { _auracode_truncated: mark, preview, bytes, ...own } = held;
+  return mark === true &&
+    typeof preview === "string" &&
+    typeof bytes === "number" &&
+    Object.keys(own).length === 0
+    ? { preview, bytes }
+    : null;
+}
+
 /** What a request says it would do, and its whole input by the agent's own names, a command first. */
 export function asked(request: Asks): Asked {
   const { raw_input: input, content } = request;
@@ -178,13 +193,8 @@ export function asked(request: Asks): Asked {
   const title = titleParts(request, command);
   if (input === null) return { title, rows: [], cut: null };
   if (held === null) return { title, rows: [askedRow("input", written(input))], cut: null };
-  // Too long to travel with the request (crates/ghost-core/src/session/normalize.rs).
-  if (held._auracode_truncated === true)
-    return {
-      title,
-      rows: typeof held.preview === "string" ? [askedRow("input", `${held.preview}…`)] : [],
-      cut: typeof held.bytes === "number" ? held.bytes : null,
-    };
+  const cut = beginning(held);
+  if (cut !== null) return { title, rows: [askedRow("input", `${cut.preview}…`)], cut: cut.bytes };
   const saying = new Set([
     title.map((part) => part.text).join(""),
     ...title.flatMap((part) => (part.code ? [part.text] : [])),
