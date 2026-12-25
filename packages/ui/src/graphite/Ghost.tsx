@@ -11,7 +11,7 @@ import {
   ghostLife,
 } from "./ghostLife";
 import type { GhostMagic } from "./ghostMagic";
-import { GHOST_REST, ghostPath, type Pair } from "./ghostPose";
+import { GHOST_MIDDLE, GHOST_REST, ghostPath, type Pair } from "./ghostPose";
 import {
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
@@ -37,6 +37,8 @@ export interface GhostHandle {
   vanish(quietly?: boolean): Promise<void>;
   /** Pops back into the air in a burst of stars, wherever it stands by then. Or is just there. */
   appear(quietly?: boolean): Promise<void>;
+  /** How it hangs in the air as it was last drawn, for what keeps to its shape (`ghostPoint`). */
+  stance(): GhostStance;
 }
 
 export interface GhostProps {
@@ -60,8 +62,8 @@ export interface GhostProps {
   readonly ref?: Ref<GhostHandle>;
 }
 
-/** What the drawing turns and stretches about: the middle of its body. */
-const MIDDLE: Pair = [560, 480];
+/** How the logo itself hangs in the air. */
+const UPRIGHT: GhostStance = { x: 0, y: 0, lean: 0, wide: 1, tall: 1 };
 /** Every other frame will do while nothing quick goes on: at rest it moves a fraction of a pixel. */
 const EASY = 1 / 31;
 /** How long after the pointer last moved it still looks there, in ms. */
@@ -72,9 +74,9 @@ const MANNERS = 400;
 let born = 0;
 
 const stand = ({ x, y, lean, wide, tall }: GhostStance): string =>
-  `translate(${(MIDDLE[0] + x).toFixed(1)} ${(MIDDLE[1] + y).toFixed(1)}) ` +
+  `translate(${(GHOST_MIDDLE[0] + x).toFixed(1)} ${(GHOST_MIDDLE[1] + y).toFixed(1)}) ` +
   `rotate(${lean.toFixed(2)}) scale(${wide.toFixed(4)} ${tall.toFixed(4)}) ` +
-  `translate(${-MIDDLE[0]} ${-MIDDLE[1]})`;
+  `translate(${-GHOST_MIDDLE[0]} ${-GHOST_MIDDLE[1]})`;
 
 /**
  * The Ghost logo, alive: the same shape in the same blue, which floats, ripples, blinks and looks
@@ -112,6 +114,7 @@ export function Ghost({
     twirl: async () => live.current?.trick("twirl"),
     vanish: async (quietly) => live.current?.trick("vanish", quietly),
     appear: async (quietly) => live.current?.trick("appear", quietly),
+    stance: () => live.current?.stance() ?? UPRIGHT,
   }));
   useEffect(() => {
     const node = svg.current;
@@ -232,6 +235,7 @@ function haunt(
   let onScreen = false;
   let drawn = "";
   let stood = "";
+  let hangs = UPRIGHT;
   let unsubscribe: (() => void) | undefined;
   let nap: ReturnType<typeof setTimeout> | undefined;
 
@@ -262,7 +266,8 @@ function haunt(
       path.setAttribute("d", d);
       drawn = d;
     }
-    const stance = stand(moment.stance);
+    hangs = moment.stance;
+    const stance = stand(hangs);
     if (stance !== stood) {
       path.setAttribute("transform", stance);
       stood = stance;
@@ -332,6 +337,7 @@ function haunt(
     reconcile();
   };
   return {
+    stance: () => hangs,
     /** Tells it something, waking it if it was at rest. */
     tell,
     /** Has it do a trick, and answers once that is over. Unseen, it is over at once. */

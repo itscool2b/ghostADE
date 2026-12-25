@@ -1,4 +1,11 @@
-import { flightPose, GHOST_RATIO } from "@ghost/ui/graphite";
+import {
+  flightPose,
+  GHOST_RATIO,
+  GHOST_REST,
+  type GhostPose,
+  ghostPath,
+  LOGO_VIEWBOX,
+} from "@ghost/ui/graphite";
 import { describe, expect, it } from "vitest";
 import type { SetupAction, SetupSnapshot } from "../../bindings";
 import { DEFAULT_GENERAL } from "../setup";
@@ -16,8 +23,10 @@ import {
   mixHole,
   type Pose,
   place,
+  roundFace,
   type Size,
   trailPath,
+  type Wake,
   wide,
 } from "./stand";
 import {
@@ -521,24 +530,139 @@ describe("the light on a control", () => {
   });
 });
 
+/** Every coordinate pair of a path. */
+const pairs = (d: string) => {
+  const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  return Array.from({ length: numbers.length / 2 }, (_, i) => ({
+    x: numbers[i * 2] as number,
+    y: numbers[i * 2 + 1] as number,
+  }));
+};
+type Spot = { readonly x: number; readonly y: number };
+const apartBy = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+
 describe("the ghost's trail", () => {
+  const was = (x: number, y: number, age: number, wide = 1): Wake => ({ x, y, age, wide });
+  /** The two edges of a trail, each from the ghost to its end. */
+  const edges = (wake: readonly Wake[], width = 20) => {
+    const all = pairs(trailPath(wake, width));
+    return [all.slice(0, all.length / 2), all.slice(all.length / 2).reverse()] as const;
+  };
+  /** Once round, in as few places as a machine leaves that draws twenty frames a second. */
+  const loop = [0, 0.28, 0.56, 0.84, 1].map((age) =>
+    was(200 + 60 * Math.cos(5 * age), 200 + 60 * Math.sin(5 * age), age),
+  );
+
   it("is as wide as it is told where the ghost is, and runs out to nothing", () => {
-    const path = trailPath(
-      [
-        { x: 100, y: 50, age: 0 },
-        { x: 80, y: 50, age: 0.5 },
-        { x: 60, y: 50, age: 1 },
-      ],
-      20,
-    );
+    const path = trailPath([was(100, 50, 0), was(80, 50, 0.5), was(60, 50, 1)], 20);
     expect(path.startsWith("M100 60") || path.startsWith("M100 40")).toBe(true);
     expect(path).toContain("L60 50");
     expect(path.endsWith("z")).toBe(true);
+    // Also when the ghost has only just set out.
+    expect(trailPath([was(100, 50, 0), was(60, 50, 0.2)], 20)).toContain("L60 50");
   });
   it("is not there while the ghost stands still", () => {
     expect(trailPath([], 20)).toBe("");
-    const still = [0, 0.3, 0.6, 0.9].map((age) => ({ x: 10, y: 10, age }));
-    expect(trailPath(still, 20)).toBe("");
+    expect(
+      trailPath(
+        [0, 0.3, 0.6, 0.9].map((age) => was(10, 10, age)),
+        20,
+      ),
+    ).toBe("");
+  });
+  it("has no corner, however few places a slow machine leaves", () => {
+    for (const edge of edges(loop, 0)) {
+      const ways = edge.slice(1).map((to, i) => {
+        const from = edge[i] as Spot;
+        return Math.atan2(to.y - from.y, to.x - from.x);
+      });
+      const turns = ways.slice(1).map((way, i) => {
+        const turn = Math.abs(way - (ways[i] as number));
+        return Math.min(turn, 2 * Math.PI - turn);
+      });
+      expect(Math.max(...turns) * (180 / Math.PI)).toBeLessThan(14);
+    }
+  });
+  it("goes the way the ghost went, through every place there is", () => {
+    const [one, other] = edges(loop);
+    const middle = one.map((from, i) => {
+      const to = other[i] as Spot;
+      return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    });
+    for (const place of loop)
+      expect(Math.min(...middle.map((spot) => apartBy(spot, place)))).toBeLessThan(5);
+    // Between two places it keeps to the loop too, and does not cut across it.
+    for (const spot of middle) {
+      const out = apartBy(spot, { x: 200, y: 200 });
+      expect(out).toBeGreaterThan(54);
+      expect(out).toBeLessThan(66);
+    }
+  });
+  it("is no wider than the ghost shows itself as it turns round", () => {
+    const [one, other] = edges([was(100, 50, 0, 0.1), was(80, 50, 0.4), was(60, 50, 1)]);
+    expect(apartBy(one[0] as Spot, other[0] as Spot)).toBeCloseTo(2, 1);
+  });
+  it("runs out behind the ghost once that has landed, and never ahead of it", () => {
+    for (const { x } of pairs(trailPath([was(100, 50, 0.6), was(80, 50, 0.8), was(60, 50, 1)], 20)))
+      expect(x).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("the ghost's face, which its trail leaves out", () => {
+  // The logo in its own units, upright.
+  const [across, down] = LOGO_VIEWBOX;
+  const upright = { x: 0, y: 0, lean: 0, wide: 1, tall: 1 };
+  const path = roundFace({ x: across / 2, y: down / 2, size: across }, upright);
+  const face = pairs(path.slice(path.lastIndexOf("M")));
+  /** How far a point is inside every edge of the face, in units. Below nothing it is outside. */
+  const inside = ({ x, y }: Spot) =>
+    Math.min(
+      ...face.map((from, i) => {
+        const to = face[(i + 1) % face.length] as Spot;
+        const cross = (to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x);
+        return cross / apartBy(from, to);
+      }),
+    );
+  const drawn = (pose: Partial<GhostPose>) =>
+    ghostPath({ ...GHOST_REST, ...pose }, true)
+      .split("Z")
+      .filter(Boolean);
+
+  it("holds both eyes, wherever they look and however glad they are", () => {
+    const sides = [-1, -0.7, 0, 0.7, 1];
+    const looks = sides.flatMap((x) => sides.map((y) => [x, y] as const));
+    // A curve keeps within its handles, so they are all there is to ask.
+    for (const glad of [-1, 0, 0.5, 1])
+      for (const shut of [0, 0.5, 1])
+        for (const look of looks)
+          for (const spot of drawn({ glad, shut, look }).slice(1).flatMap(pairs))
+            expect(inside(spot)).toBeGreaterThan(4);
+  });
+  it("lies under the body, whichever way the wind blows that", () => {
+    for (const time of [0, 0.7, 1.4, 2.1])
+      for (const wind of [
+        [0, 0],
+        [-250, 0],
+        [250, 0],
+        [0, 140],
+        [0, -140],
+      ] as const) {
+        const [outline] = drawn({ time, wind, ripple: 2.1 });
+        const [start, ...rest] = pairs(outline as string);
+        let from = start as Spot;
+        for (let i = 0; i + 2 < rest.length; i += 3) {
+          const [a, b, to] = rest.slice(i, i + 3) as [Spot, Spot, Spot];
+          for (let k = 0; k <= 1; k += 0.05) {
+            const [p, q, r, s] = [(1 - k) ** 3, 3 * k * (1 - k) ** 2, 3 * k * k * (1 - k), k ** 3];
+            const spot = {
+              x: p * from.x + q * a.x + r * b.x + s * to.x,
+              y: p * from.y + q * a.y + r * b.y + s * to.y,
+            };
+            expect(inside(spot)).toBeLessThan(-10);
+          }
+          from = to;
+        }
+      }
   });
 });
 

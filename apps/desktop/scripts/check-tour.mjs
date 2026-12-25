@@ -19,6 +19,8 @@
  *   it the keyboard is back where it was; on the ground nothing moves for words that come later.
  * - `chapters`: one left half way goes on where it was left, a finished one starts over, and the tour
  *   is found again in Settings and in Search.
+ * - `trail`: in the air the ghost is the flat logo: its trail comes from behind it and never shows in
+ *   its eyes, which are holes.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
  *
  * Usage: node scripts/check-tour.mjs [--server URL] [--engines chromium,webkit] [--only tries,keys]
@@ -1268,6 +1270,102 @@ async function chapters(browser, label) {
   await t.close();
 }
 
+/**
+ * The ghost in the air, frame by frame, as setup leaves it to the tour and on its way home from the
+ * last stop, with a loop and a turn in it. The clock stands still in between, so that a frame can be
+ * pictured as it is and once more without the trail: its eyes have to look the same.
+ */
+async function trail(browser, label) {
+  const t = await visit(browser, label, { look: { viewport: SMALL, deviceScaleFactor: 2 } });
+  const { page, what } = t;
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  // Setup hands the ghost over in the air: the tour flies it before it knows that it is on screen,
+  // and from then on it is drawn after the tour in every frame.
+  await page.addInitScript(() => {
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(seen, how) {
+        super((...all) => requestAnimationFrame(() => seen(...all)), how);
+      }
+    };
+  });
+  /** Its eyes and its trail in this frame, or nothing while it has none. */
+  const look = () =>
+    page.evaluate(() => {
+      const trail = document.querySelector(".tour-trail");
+      const body = document.querySelector('[data-testid="tour-ghost"] .g-ghost-body');
+      const ends = trail?.getAttribute("d")?.match(/-?\d+(\.\d+)?/g);
+      if (!ends) return null;
+      const eyes = body.cloneNode();
+      eyes.setAttribute("d", body.getAttribute("d").split("Z").slice(1).join("Z"));
+      body.after(eyes);
+      const { left, top, width, height } = eyes.getBoundingClientRect();
+      const [round, to] = [eyes.getTotalLength(), eyes.getScreenCTM()];
+      const behind = Array.from({ length: 30 }, (_, i) =>
+        eyes.getPointAtLength((round * i) / 30).matrixTransform(to),
+      ).some((spot) => trail.isPointInFill(spot));
+      eyes.remove();
+      return {
+        clip: { x: left, y: top, width, height },
+        // Half way through turning round it is a line, and so are they.
+        open: width > body.ownerSVGElement.getBoundingClientRect().width / 4,
+        behind,
+        starts: Math.hypot(ends[0] - ends.at(-2), ends[1] - ends.at(-1)),
+        shows: body.getBoundingClientRect().width,
+      };
+    });
+  const drawn = (how) =>
+    page.locator(".tour-trail").evaluate((node, value) => {
+      node.style.visibility = value;
+    }, how);
+  /**
+   * Looks at a flight, a frame every so many ms, until its trail has run out, and answers how often
+   * that lay behind its eyes.
+   */
+  const watch = async (flight, step) => {
+    let seen = 0;
+    let trailed = false;
+    for (let frame = 0; frame < 160; frame += 1) {
+      await page.clock.fastForward(step);
+      const now = await look();
+      if (!now && trailed) break;
+      if (!now) continue;
+      trailed = true;
+      assert.ok(
+        now.starts <= now.shows + 1,
+        what(`${flight}: its trail is ${now.starts}px where the ghost shows ${now.shows}px`),
+      );
+      if (!now.behind || !now.open) continue;
+      const { clip } = now;
+      const as = await page.screenshot({ clip });
+      await drawn("hidden");
+      const without = await page.screenshot({ clip });
+      await drawn("");
+      // Something else moved behind them, by the real clock: a card that comes in.
+      if (!as.equals(await page.screenshot({ clip }))) continue;
+      assert.ok(as.equals(without), what(`${flight}, frame ${frame}: its trail is in its eyes`));
+      seen += 1;
+    }
+    assert.ok(trailed, what(`${flight}: it left a trail`));
+    return seen;
+  };
+
+  await page.goto(`${url}/?preview=tour&offer&arrive`);
+  // Few frames, as on a slow computer, and then more.
+  assert.ok((await watch("setup leaves", 50)) > 3, what("setup leaves: it runs behind its eyes"));
+  await page.goto(`${url}/?preview=tour&go&open`);
+  await page.clock.runFor(2000);
+  await t.take("intro");
+  const [intro] = await t.topics();
+  for (const stop of intro.stops) {
+    await page.clock.runFor(1500);
+    assert.equal(await t.card.getAttribute("data-stop"), stop, what(`the tour is at ${stop}`));
+    await page.keyboard.press("ArrowRight");
+  }
+  assert.ok((await watch("home", 32)) > 3, what("home: it runs behind its eyes"));
+  await t.close();
+}
+
 /** The smallest window: every stop has room for its card and its ghost. */
 async function small(browser, label) {
   const t = await visit(browser, label, {
@@ -1347,6 +1445,7 @@ const PARTS = {
   rules,
   keys,
   stays,
+  trail,
   small,
   chapters,
   still,

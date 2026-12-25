@@ -33,6 +33,9 @@ export interface GhostPose {
   readonly flare: number;
 }
 
+/** What the drawing turns and stretches about: the middle of its body, in the logo's units. */
+export const GHOST_MIDDLE: Pair = [560, 480];
+
 /** Hanging still, looking ahead: the logo. */
 export const GHOST_REST: GhostPose = {
   time: 0,

@@ -30,9 +30,10 @@ export {
   flightPose,
   flightTime,
   GHOST_RATIO,
+  ghostPoint,
   sail,
 } from "./ghostFlight";
-export type { GhostMood } from "./ghostLife";
+export type { GhostMood, GhostStance } from "./ghostLife";
 export { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
 export { Keycap, type KeycapProps } from "./Keycap";
 export { Logo, type LogoProps, Wordmark, type WordmarkProps } from "./Logo";

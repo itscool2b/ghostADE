@@ -2,6 +2,8 @@
  * How the ghost flies from one place to another, in the app's tour, its setup and on the website.
  * Plain geometry, so it is tested without a window.
  */
+import type { GhostStance } from "./ghostLife";
+import { GHOST_MIDDLE, type Pair } from "./ghostPose";
 import { LOGO_VIEWBOX } from "./logoPaths";
 
 export interface FlightPoint {
@@ -23,6 +25,27 @@ export interface FlightOptions {
 
 /** How the ghost's height follows from its width. */
 export const GHOST_RATIO = LOGO_VIEWBOX[1] / LOGO_VIEWBOX[0];
+
+/**
+ * Where a point of the logo is drawn, for a ghost that stands there and hangs in the air like that.
+ * Ghost.tsx does it with a transform; this is for what has to keep to the ghost's shape.
+ */
+export function ghostPoint(
+  [across, down]: Pair,
+  { x, y, size }: FlightPose,
+  hangs: GhostStance,
+): FlightPoint {
+  const turn = (hangs.lean * Math.PI) / 180;
+  const dx = (across - GHOST_MIDDLE[0]) * hangs.wide;
+  const dy = (down - GHOST_MIDDLE[1]) * hangs.tall;
+  const left = GHOST_MIDDLE[0] + hangs.x + dx * Math.cos(turn) - dy * Math.sin(turn);
+  const top = GHOST_MIDDLE[1] + hangs.y + dx * Math.sin(turn) + dy * Math.cos(turn);
+  const share = size / LOGO_VIEWBOX[0];
+  return {
+    x: x + (left - LOGO_VIEWBOX[0] / 2) * share,
+    y: y + (top - LOGO_VIEWBOX[1] / 2) * share,
+  };
+}
 
 /** Two places this close are joined by a slide, not a flight, in px. */
 const NEAR = 24;

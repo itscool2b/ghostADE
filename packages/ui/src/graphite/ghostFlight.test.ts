@@ -6,8 +6,10 @@ import {
   flightPose,
   flightTime,
   GHOST_RATIO,
+  ghostPoint,
   sail,
 } from "./ghostFlight";
+import { LOGO_VIEWBOX } from "./logoPaths";
 
 const WINDOW = { width: 1440, height: 900 };
 const LEFT: FlightPose = { x: 300, y: 500, size: 120 };
@@ -35,6 +37,30 @@ const PLACES = [34, 260, 720, 1180, 1406].flatMap((x) =>
 const WAYS = PLACES.flatMap((from) =>
   PLACES.filter((to) => to !== from).map((to) => [from, to] as const),
 );
+
+describe("where a point of the logo is drawn", () => {
+  const [across, down] = LOGO_VIEWBOX;
+  /** The logo in its own units. */
+  const whole = at(across / 2, down / 2, across);
+  const upright = { x: 0, y: 0, lean: 0, wide: 1, tall: 1 };
+
+  it("is where the logo has it, as far as it is from the middle and as large as the ghost is", () => {
+    expect(ghostPoint([660, 480], whole, upright)).toEqual({ x: 660, y: 480 });
+    const half = ghostPoint([across, 0], at(100, 100, across / 2), upright);
+    expect(half.x).toBeCloseTo(100 + across / 4);
+    expect(half.y).toBeCloseTo(100 - down / 4);
+  });
+
+  it("goes along as the ghost floats, leans, stretches and turns round", () => {
+    const spot = ghostPoint([660, 480], whole, { x: 10, y: 0, lean: 90, wide: -1, tall: 1 });
+    expect(spot.x).toBeCloseTo(570);
+    expect(spot.y).toBeCloseTo(380);
+    expect(ghostPoint([660, 580], whole, { ...upright, y: 5, wide: 0.5, tall: 2 })).toEqual({
+      x: 610,
+      y: 685,
+    });
+  });
+});
 
 describe("how long a flight takes", () => {
   it("is a moment next door, and grows with the way as far as its limit", () => {

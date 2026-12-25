@@ -21,7 +21,9 @@ import {
   mixHole,
   type Point,
   type Pose,
+  roundFace,
   trailPath,
+  type Wake,
   wide,
 } from "../../lib/tour/stand";
 
@@ -89,6 +91,7 @@ export class TourStage {
   readonly #parts: StageParts;
   readonly #mist: SVGPathElement;
   readonly #trail: SVGPathElement;
+  readonly #round: SVGPathElement;
   readonly #edge: SVGRectElement;
   readonly #flier: GhostFlier;
   /** The flier's steps: this stage's frame takes them, after it has looked at the window. */
@@ -108,7 +111,7 @@ export class TourStage {
   /** The ring round the control shows: not while the light is still wide open. */
   #ringed = false;
   #corner: Point | null = null;
-  #wake: { readonly x: number; readonly y: number; readonly at: number }[] = [];
+  #wake: (Omit<Wake, "age"> & { readonly at: number })[] = [];
 
   #last = 0;
   #off: (() => void) | null = null;
@@ -117,6 +120,7 @@ export class TourStage {
     this.#parts = parts;
     this.#mist = parts.light.querySelector(".tour-mist") as SVGPathElement;
     this.#trail = parts.light.querySelector(".tour-trail") as SVGPathElement;
+    this.#round = parts.light.querySelector("path.tour-round-face") as SVGPathElement;
     this.#edge = parts.light.querySelector(".tour-ring") as SVGRectElement;
     this.#flier = ghostFlier(
       parts.ghost,
@@ -179,7 +183,7 @@ export class TourStage {
     if (this.#parts.still() || (between(this.#flier.now, at) < 1 && !this.#light)) {
       this.#light = null;
       this.#turn = null;
-      this.#wake = [];
+      this.#forget();
       this.stand(at);
       this.#parts.life()?.face(1);
       landed();
@@ -273,8 +277,8 @@ export class TourStage {
 
     const flew = flier.flying;
     for (const step of [...this.#steps]) step(now);
-    if (flew && !slow()) this.#wake.unshift({ x: flier.now.x, y: flier.now.y, at: now });
-    while ((this.#wake.at(-1)?.at ?? now) < now - WAKE_MS) this.#wake.pop();
+    // The ghost may be drawn after this in the same frame, and its trail keeps to how it hangs then.
+    if (flew || this.#wake.length) queueMicrotask(() => this.#trailed(now, flew && !slow()));
 
     if (!flew && aimed) {
       const way = between(flier.now, aimed.ghost);
@@ -301,7 +305,7 @@ export class TourStage {
           : aimed.card;
     }
 
-    this.#draw(now);
+    this.#draw();
     const passing = this.#passing;
     if (passing && flier.along >= passing.at && now >= passing.after) {
       this.#passing = null;
@@ -369,7 +373,7 @@ export class TourStage {
     this.#aimed = aim;
     this.#turn = null;
     this.#passing = null;
-    this.#wake = [];
+    this.#forget();
     this.#light = { ring: aim.ring, lit: aim.lit };
     this.#ringed = true;
     if (this.#corner) this.#corner = aim.card;
@@ -378,21 +382,32 @@ export class TourStage {
     this.#draw();
   }
 
+  /** The trail as of this frame, and with `flew` as far as the ghost is now. */
+  #trailed(now: number, flew: boolean): void {
+    const { x, y, size } = this.#flier.now;
+    const hangs = this.#parts.life()?.stance();
+    if (!hangs) return;
+    if (flew) this.#wake.unshift({ x, y, at: now, wide: Math.min(1, Math.abs(hangs.wide)) });
+    while ((this.#wake.at(-1)?.at ?? now) < now - WAKE_MS) this.#wake.pop();
+    const wake = this.#wake.map(({ at, ...place }) => ({ ...place, age: (now - at) / WAKE_MS }));
+    this.#trail.setAttribute("d", trailPath(wake, size * WAKE_WIDE));
+    this.#round.setAttribute("d", roundFace(this.#flier.now, hangs));
+  }
+
+  /** It has no trail any more. */
+  #forget(): void {
+    this.#wake = [];
+    this.#trail.setAttribute("d", "");
+  }
+
   /** The card goes where it stands. */
   #place(): void {
     if (this.card && this.#corner)
       this.card.style.translate = `${this.#corner.x.toFixed(2)}px ${this.#corner.y.toFixed(2)}px`;
   }
 
-  #draw(now = performance.now()): void {
+  #draw(): void {
     this.#place();
-    this.#trail.setAttribute(
-      "d",
-      trailPath(
-        this.#wake.map(({ x, y, at }) => ({ x, y, age: (now - at) / WAKE_MS })),
-        this.#flier.now.size * WAKE_WIDE,
-      ),
-    );
     const shown = this.#light;
     this.#mist.setAttribute("d", shown ? mistPath(room(), shown.ring, shown.lit) : "");
     if (shown) {

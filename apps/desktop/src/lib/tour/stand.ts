@@ -3,7 +3,14 @@
  * shape of the light on it. Plain geometry, so it is tested without a window. The way the ghost
  * flies from one place to the next is the design system's (`ghostFlier` in @ghost/ui).
  */
-import { bezierEase, type FlightPoint, type FlightPose, GHOST_RATIO } from "@ghost/ui/graphite";
+import {
+  bezierEase,
+  type FlightPoint,
+  type FlightPose,
+  GHOST_RATIO,
+  type GhostStance,
+  ghostPoint,
+} from "@ghost/ui/graphite";
 import type { TourSide } from "./stops";
 
 export type Point = FlightPoint;
@@ -465,30 +472,93 @@ export function mistPath({ width, height }: Size, ring: Hole, lit: Hole | null):
 /** Where the ghost was, and how long ago as a share of the time a trail lasts (0 to 1). */
 export interface Wake extends Point {
   readonly age: number;
+  /** How much of its width it showed there: nothing, half way through turning round. */
+  readonly wide: number;
+}
+
+/** How many lines each edge of a trail is drawn in: a loop of the ghost's has no corner in so many. */
+const LINES = 40;
+
+const part = (from: Point, to: Point, k: number): Point => ({
+  x: mix(from.x, to.x, k),
+  y: mix(from.y, to.y, k),
+});
+
+/** How fast the ghost was in one of its places: as on a parabola through the three nearest. */
+function pace(places: readonly Wake[], i: number): Point {
+  const first = Math.max(0, Math.min(i - 1, places.length - 3));
+  const [a, b, c] = places.slice(first, first + 3) as [Wake, Wake, Wake?];
+  const over = (from: Wake, to: Wake) => ({
+    x: (to.x - from.x) / (to.age - from.age),
+    y: (to.y - from.y) / (to.age - from.age),
+  });
+  if (!c) return over(a, b);
+  const { age } = places[i] as Wake;
+  return part(over(a, b), over(b, c), (2 * age - a.age - b.age) / (c.age - a.age));
 }
 
 /**
  * The trail as one flat shape: as wide as `width` where the ghost is and nothing where its last
- * place fades out. Newest first. Empty while it has hardly moved.
+ * place fades out. Newest first. Empty while it has hardly moved. A slow machine leaves few places,
+ * so it runs through them in one curve, as the ghost did, and not straight from each to the next.
  */
 export function trailPath(wake: readonly Wake[], width: number): string {
-  const points = wake.filter(
-    (point, i) =>
-      i === 0 ||
-      Math.hypot(point.x - (wake[i - 1] as Wake).x, point.y - (wake[i - 1] as Wake).y) > 0.5,
+  const places = wake.filter(
+    (at, i) =>
+      i === 0 || Math.hypot(at.x - (wake[i - 1] as Wake).x, at.y - (wake[i - 1] as Wake).y) > 0.5,
   );
-  if (points.length < 3) return "";
+  const last = places.length - 1;
+  if (last < 1) return "";
+  const place = (i: number) => places[i] as Wake;
+  const paces = places.map((_, i) => pace(places, i));
   const one: string[] = [];
   const other: string[] = [];
-  for (const [i, { x, y, age }] of points.entries()) {
-    const ahead = points[Math.max(0, i - 1)] as Wake;
-    const behind = points[Math.min(points.length - 1, i + 1)] as Wake;
-    const dx = ahead.x - behind.x;
-    const dy = ahead.y - behind.y;
-    const way = Math.hypot(dx, dy) || 1;
-    const half = (width / 2) * Math.max(0, 1 - age) ** 1.4;
-    one.push(`${n(x + (dy / way) * half)} ${n(y - (dx / way) * half)}`);
-    other.push(`${n(x - (dy / way) * half)} ${n(y + (dx / way) * half)}`);
+  let i = 0;
+  for (let line = 0; line <= LINES; line += 1) {
+    const share = line / LINES;
+    const age = mix(place(0).age, place(last).age, share);
+    while (i < last - 1 && place(i + 1).age < age) i += 1;
+    const [from, to] = [place(i), place(i + 1)];
+    const [off, on] = [paces[i] as Point, paces[i + 1] as Point];
+    // A cubic that leaves the one place and comes to the other as fast as the ghost did.
+    const time = to.age - from.age;
+    const k = (age - from.age) / time;
+    const a = { x: from.x + (off.x * time) / 3, y: from.y + (off.y * time) / 3 };
+    const b = { x: to.x - (on.x * time) / 3, y: to.y - (on.y * time) / 3 };
+    const near = part(part(from, a, k), part(a, b, k), k);
+    const far = part(part(a, b, k), part(b, to, k), k);
+    const { x, y } = part(near, far, k);
+    const way = Math.hypot(near.x - far.x, near.y - far.y) || 1;
+    const fades = Math.max(0, 1 - Math.max(age, share)) ** 1.4;
+    const half = ((width / 2) * mix(from.wide, to.wide, k) * fades) / way;
+    const [dx, dy] = [(near.x - far.x) * half, (near.y - far.y) * half];
+    one.push(`${n(x + dy)} ${n(y - dx)}`);
+    other.push(`${n(x - dy)} ${n(y + dx)}`);
   }
   return `M${one.join("L")}L${other.reverse().join("L")}z`;
+}
+
+/** The ghost's face, in the logo's units: its eyes wherever they look, and some body round them. */
+const FACE = [
+  [550, 157],
+  [955, 157],
+  [1002, 177],
+  [1022, 220],
+  [1040, 330],
+  [1036, 440],
+  [900, 585],
+  [460, 585],
+  [400, 300],
+] as const;
+
+/**
+ * Everywhere but the ghost's face (`clip-rule: evenodd`), for its trail to be drawn in: the eyes are
+ * holes, so a trail behind them would show there, and the ghost is one flat blue.
+ */
+export function roundFace(at: Pose, hangs: GhostStance): string {
+  const face = FACE.map((point) => {
+    const { x, y } = ghostPoint(point, at, hangs);
+    return `${n(x)} ${n(y)}`;
+  });
+  return `M-9999-9999H29999V29999H-9999zM${face.join("L")}z`;
 }
