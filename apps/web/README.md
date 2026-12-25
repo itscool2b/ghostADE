@@ -54,7 +54,10 @@ the answer is yes. A check waits for what it needs, never for a time, and any er
 fails it, a failed hydration's too. Axe reads every page. A pass that fails leaves a picture of each
 page it had open in `target/web-checks`. Chromium and Firefox verify native Tab order; Windows
 WebKit lacks the OS full-keyboard-access setting, so that harness focuses the skip link itself and
-verifies keyboard activation. Real Safari/macOS acceptance remains pending.
+verifies keyboard activation. Real Safari is no part of the suite. On 24 and 25 December 2026 the built
+site was walked through in it on GitHub's Macs, at five sizes and under reduced motion, and in the
+iPhone simulators of iOS 26 and 27 ("macOS" in
+[developing-in-ghost.md](../../docs/developing-in-ghost.md) says how).
 
 `test:release` builds the site with an invented release and checks the download page made from it.
 `tests/remote-ui.mjs` works the remote page in Chromium and WebKit, or in the engines you name, in

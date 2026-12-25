@@ -139,6 +139,10 @@ reproduce. Give the owner a way to try the finished change before any remote run
   itself: WebKit calls it finished before it has drawn it. The ghost never stops floating,
   so Playwright never calls it stable: dispatch the press on it instead of `.click()`. And one Chromium tab strands a load at about its 45th quick page unless
   its cache is off (`withoutCache` in `check-chat.mjs`).
+- **A chat that changes while it is looked at.** The chat fixtures take what an agent says, or what
+  detection finds, as an event on the window: `ghost-preview-events` with a list of `GhostEvent`, and
+  `ghost-preview-agent` with `{ id, availability }` (`src/dev/preview.tsx`). `check-chat.mjs` streams
+  an answer into an open chat that way.
 - **A check collects what a page throws** with `uncaught` (`apps/desktop/scripts/uncaught.mjs`). Two
   lines are left out: WebKit's notice that a ResizeObserver was told of a part a frame later, as a
   chat's rows are placed in the step that measured them, and its word for a module the development
@@ -335,6 +339,13 @@ Before a change that people can see is merged:
    under it glide too (`data-reveal`). At most 40 rows of a stretch glide, and the rest are there at
    once: rows without a height would all count as in view, and a thousand of them would be mounted.
    `check-chat.mjs` asks it of every frame (`rowsGoAlong`).
+   What moves a long chat goes by `LogMoves` (`lib/stick.ts`). A jump draws the rows of the place it
+   goes to and is there in one step, and before a page key scrolls, the rows it brings are drawn. That
+   scroll is the browser's own, and nothing writes a place while it runs: in Chromium a write ends it
+   part of the way. On a Mac a page only asks the system to scroll, and macOS 26 forgets it when the
+   content changes at the same time, so the chat goes on asking until the system answers
+   (`lib/askAgain.ts`). `check-chat.mjs` asks for the jumps (`longChatMoves`); what the window of a
+   Mac shows meanwhile no script in the page can tell ("macOS", below).
    Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
    grew past its pane its words went to the left, away from their message box. A scroller whose bar
    may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
@@ -386,7 +397,10 @@ Before a change that people can see is merged:
     makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
     appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
     corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
-    a box of paths, arguments or commands says `spellCheck={false}` itself.
+    a box of paths, arguments or commands says `spellCheck={false}` itself. A ring runs around its
+    control, and whatever cuts its children cuts the ring: a control that fills its box, or stands at
+    the edge of one that scrolls, wears it inside (`outline-offset: -2px`). To see one, press a key
+    first: until then Chromium shows none for a focus that code gives.
 11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, but
     for a fold's one row and a dialog's height, and nothing dense fades over something dense. A list
     whose rows come and go stands beside a `MakeRoom` (`components/MakeRoom.tsx`), so the other rows
@@ -399,7 +413,10 @@ Before a change that people can see is merged:
     frames in a dozen things a person does all day. CI does not run it, since a shared runner's
     frames say nothing. The style gate refuses what once made every small change style the whole
     window: a `:has()` whose last part names nothing (a bare tag or any element), and a
-    `::selection` that hangs on nothing.
+    `::selection` that hangs on nothing. It also refuses a `::before` or `::after` inside `:is()`,
+    `:where()`, `:not()` or `:has()`, which a browser leaves out without a word. And WebKit eases a
+    drawn part that has just come to be from fully seen: one with a transition stands in both states,
+    hidden by its style in the one that does not show it.
     The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
     nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
 12. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
@@ -482,6 +499,12 @@ Three things once cost it frames, and none of them shows in the code that has it
   whole phone was drawn in the one frame its fade began. It rises solid now.
 - **A bare `::selection`** makes Chromium style every element as one page begins to fade into the
   next and again as it ends. It hangs on what is under the root: `:where(:root) ::selection`.
+
+Two things stand on the root of every page before its scripts have come, and a new page needs both.
+The first script in the head writes the visitor's system there, so what names it (`ForSystem` in
+`platform.tsx`) is right from the first frame. And `data-foot` says which colour the foot has
+(`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
+page under it, so in the lower half of a page that ground has the foot's colour.
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.
@@ -830,8 +853,25 @@ folder, presses keys and photographs the window (`screencapture -x -o -l <window
 the pictures come back with the run's evidence. Those Macs have "reduce transparency" on, so the
 window is opaque in dark too, until the script turns it off: `defaults write
 com.apple.universalaccess reduceTransparency -bool false`, as the person and with `sudo` on the
-file, then `killall cfprefsd`. In a browser check Playwright's WebKit calls itself a Mac, so the
-page there has a Mac's sizes too (`:root[data-os="macos"]`).
+file, then `killall cfprefsd`. They also have "reduce motion" on (`reduceMotion`, the same way), so
+nothing of the app moves there until it is off, and their scroll bars always take their room, as on
+a Mac with a mouse. In a browser check Playwright's WebKit calls itself a Mac, so the page there has a
+Mac's sizes too (`:root[data-os="macos"]`).
+
+**Filming it.** What moves is right in every number the page can read and wrong in the window, now and
+then: a sidebar that is grey for one frame, a chat that stands still while its answer goes on. Take the
+window's picture every 10 to 60 ms from the press on, lay the pictures side by side and look at all of
+them. For a chat, ask the system as well: WebKit's own account of what it has scrolled
+(`_scrollingTreeAsText` of the `WKWebView`, on macOS 26) in a small window of your own that shows a
+fixture says how long the window stood elsewhere than the page.
+
+**Asking Safari itself.** On those Macs Safari draws only where there are four cores or more
+(`macos-26-intel`); with fewer its pictures are white, though an app's own web view draws there.
+`sudo safaridriver --enable` lets WebDriver drive it. The iPhone simulators have the iPhone's Safari and
+draw it rightly: choose the runtime by the device types it supports (one of them is there for a single
+model), and wait until the machine has calmed down, minutes after a simulator has started. They showed
+what no other engine did: pictures too small for three dots to a point, and white under Safari's
+floating bar at a page's end.
 
 ## Older engines
 
