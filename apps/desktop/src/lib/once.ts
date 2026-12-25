@@ -14,7 +14,11 @@ export function markDone(request: object): void {
   done.add(request);
 }
 
-/** Does what is asked, once for each request. */
+/**
+ * Does what is asked, at once and once for each request. One that has to wait for something is not
+ * for this: the screen may go meanwhile, so it is marked as it is answered (ChatsScreen's
+ * `pendingOpen`).
+ */
 export function useRequest<T extends object>(
   request: T | undefined,
   answer: (request: T) => void,

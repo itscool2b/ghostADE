@@ -279,7 +279,8 @@ The chats make way for Diagnostics and for setup, and are built anew when they c
 done once all the same, and the tour offers itself once for each occasion (the window opened, setup
 ended), because what is done is kept outside every screen (`lib/once.ts`). Whatever else the app
 asks of a screen goes the same way: a new object in the app's state each time it is asked, and
-`useRequest` in the screen.
+`useRequest` in the screen. What has to wait there first, as a notification's chat does for the
+lists, is marked once it is answered (`markDone`), and so waits on when the screen comes back.
 
 ## Looks
 
