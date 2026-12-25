@@ -1,0 +1,51 @@
+#!/bin/bash
+# Throwaway: the website in the real Safari of this Mac and in iPhone simulators.
+#   WHAT="mac phone" PHONES="iPhone 17 Pro Max|iPhone 17e" bash run.sh <site> <tests>
+set -u
+within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+kit="$(cd "$(dirname "$0")" && pwd)"; site="$1"; tests="$2"
+out="$RUNNER_TEMP/look"; tools="$RUNNER_TEMP/tools"; mkdir -p "$out" "$tools"
+{ sw_vers; echo "Safari $(defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString) $(defaults read /Applications/Safari.app/Contents/Info CFBundleVersion)"; node --version; uname -m
+  within 40 system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks|Chipset"; xcodebuild -version; xcrun simctl list runtimes; } 2>&1 | tee "$out/mac.txt"
+for one in press wheel burst; do swiftc -O "$kit/$one.swift" -o "$tools/$one" > "$out/$one.txt" 2>&1 & done
+( curl -fsSL --retry 3 -o "$tools/axe.tar.gz" "https://github.com/cameroncooke/AXe/releases/download/v2.0.4/AXe-macOS-v2.0.4-universal.tar.gz" \
+  && echo "3178ec66d9ff46455fec737debad719c41cab16edb1435b2c721e07760a208c3  $tools/axe.tar.gz" | shasum -a 256 -c - && mkdir -p "$tools/axe" && tar -xzf "$tools/axe.tar.gz" -C "$tools/axe" ) > "$out/axe.txt" 2>&1 &
+wait
+axe="$(find "$tools/axe" -name axe -type f -perm -u+x | head -1)"; echo "axe: ${axe:-none}"
+walk() { within "$1" node "$kit/walk.mjs" --site "$site" --tests "$tests" --out "$out" --tools "$tools" "${@:2}"; }
+if [[ " $WHAT " == *" blank "* ]]; then sudo -n safaridriver --enable; within 420 node "$kit/blank.mjs" "$site" "$out" "$tools"; fi
+if [[ " $WHAT " == *" mac "* ]]; then
+  walk 330 --host mac --name mac-1440 --size 1440x900 --parts opening,strip,look,press,scroll,ghost,pages
+  again() { killall Safari; sleep 2; }; again
+  walk 150 --host mac --name mac-1142 --size 1142x1000 --parts strip,look
+  again; walk 150 --host mac --name mac-1920 --size 1920x1050 --parts strip,look
+  again; walk 130 --host mac --name mac-600 --size 600x900 --parts strip,look
+  sudo -n defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool true; sudo -n chown "$USER" "$HOME/Library/Preferences/com.apple.universalaccess.plist"
+  killall Safari cfprefsd; sleep 3
+  walk 130 --host mac --name mac-still --size 1440x900 --parts still
+  killall Safari
+fi
+if [[ " $WHAT " == *" phone "* ]]; then
+  within 30 xcrun simctl help > "$out/simctl-help.txt" 2>&1; within 30 xcrun simctl ui > "$out/simctl-ui.txt" 2>&1; within 30 xcrun devicectl device --help > "$out/devicectl.txt" 2>&1
+  runtime="$(xcrun simctl list runtimes -j | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{const all=JSON.parse(s).runtimes.filter((r)=>r.isAvailable&&r.platform==="iOS"&&(!process.env.IOS||r.version.startsWith(process.env.IOS)));all.sort((a,b)=>b.version.localeCompare(a.version,"en",{numeric:true}));console.log(all[0]?.identifier??"")})')"
+  echo "runtime: $runtime"
+  IFS='|' read -ra phones <<< "$PHONES"
+  for phone in "${phones[@]}"; do
+    type="$(xcrun simctl list devicetypes -j | PHONE="$phone" node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>console.log(JSON.parse(s).devicetypes.find((t)=>t.name===process.env.PHONE)?.identifier??""))')"
+    udid="$(within 60 xcrun simctl create "Walk $phone" "$type" "$runtime")" || { echo "no $phone"; continue; }
+    name="$(echo "$phone" | tr 'A-Z ' 'a-z-')"; echo "== $phone $udid"
+    s=$SECONDS; within 240 xcrun simctl bootstatus "$udid" -b > "$out/$name-boot.txt" 2>&1; echo "booted in $((SECONDS - s)) s"
+    open -a Simulator --args -CurrentDeviceUDID "$udid"; sleep 8
+    walk 420 --host simulator --name "$name" --udid "$udid" --axe "$axe" --parts "${PHONE_PARTS:-opening,strip,look,press,scroll,ghost,pages}"
+    [ -f "$out/$name/report.txt" ] || within 40 xcrun simctl io "$udid" screenshot "$out/$name-stuck.png"
+    walk 200 --host simulator --name "$name-lying" --udid "$udid" --axe "$axe" --turn 124 --parts strip,look
+    [ -f "$out/$name-lying/report.txt" ] || within 40 screencapture -x "$out/$name-lying-stuck.png"
+    if [ "${STILL:-}" = "$phone" ]; then
+      within 30 "$tools/press" "$(pgrep -x Simulator | head -1)" key 123 cmd; sleep 2
+      within 30 xcrun simctl spawn "$udid" defaults write com.apple.Accessibility ReduceMotionEnabled -int 1; within 30 xcrun simctl terminate "$udid" com.apple.mobilesafari; sleep 2
+      walk 150 --host simulator --name "$name-still" --udid "$udid" --parts still
+    fi
+    within 60 xcrun simctl shutdown "$udid"
+  done
+fi
+ls -R "$out" | wc -l
