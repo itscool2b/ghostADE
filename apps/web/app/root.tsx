@@ -38,11 +38,10 @@ export function Layout({ children }: { children: ReactNode }) {
     >
       <head>
         <meta charSet="utf-8" />
-        {/* Remote runs to the screen's edges and keeps clear of a notch itself (remote.css). */}
-        <meta
-          name="viewport"
-          content={`width=device-width, initial-scale=1${tool ? ", viewport-fit=cover" : ""}`}
-        />
+        {/* To the screen's edges on a phone lying down, where Safari would else leave a white strip
+            beside every field. What there is to read keeps clear of the camera: by the page's margin
+            (--s-gutter, base.css), and in Remote by its own (remote.css). */}
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="color-scheme" content={tool ? "light dark" : "light"} />
         <meta
           name="theme-color"

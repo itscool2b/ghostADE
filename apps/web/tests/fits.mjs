@@ -182,8 +182,39 @@ function faults() {
   return [...found];
 }
 
+/** Runs in the page: the words its window shows now in the strips a phone lying down keeps clear. */
+function inStrips(strip) {
+  const found = new Set();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    if (!/\S/.test(walk.currentNode.data) || el.closest("script, style, noscript")) continue;
+    if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    if (el.closest(".sr-only")) continue;
+    // Where spaces are kept, the one a line breaks at hangs over the end of its box.
+    const end = el.getBoundingClientRect().right;
+    const range = document.createRange();
+    range.selectNodeContents(walk.currentNode);
+    for (const { left, right, top, bottom, width } of range.getClientRects())
+      if (width > 1.5 && bottom > 0 && top < window.innerHeight)
+        if (left < strip - 1 || Math.min(right, end) > window.innerWidth - strip + 1)
+          found.add(
+            `"${walk.currentNode.data.trim().slice(0, 40)}" from ${Math.round(left)} to ${Math.round(right)}`,
+          );
+  }
+  return [...found];
+}
+
 /** Walks an open page through its window, and says what in it is out of place. */
-export async function misfits(page) {
+export const misfits = (page) => walked(page, faults);
+
+/**
+ * The same for the camera of a phone lying down: the page runs on beside it to the screen's edge,
+ * and no word of it stands within `strip` px of one.
+ */
+export const besideCamera = (page, strip) => walked(page, inStrips, strip);
+
+async function walked(page, look, argument) {
   const found = new Set();
   const { high, step } = await page.evaluate(() => ({
     high: document.documentElement.scrollHeight,
@@ -198,7 +229,7 @@ export async function misfits(page) {
         }),
       top,
     );
-    for (const fault of await page.evaluate(faults)) found.add(fault);
+    for (const fault of await page.evaluate(look, argument)) found.add(fault);
   }
   return [...found];
 }

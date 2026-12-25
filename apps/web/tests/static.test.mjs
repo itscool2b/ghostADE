@@ -450,6 +450,17 @@ test("every ghost in the HTML is the logo, whole, on every page", async () => {
     assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="boil/, `/${path}`);
   }
 });
+
+test("every page runs to the screen's edges on a phone lying down", async () => {
+  // Without it Safari lays the page between the camera and its twin, and leaves white beside every field.
+  for (const path of allPages)
+    assert.match(
+      await pageHead(path),
+      /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/,
+      `/${path}`,
+    );
+});
+
 test("a page with a filled button of its own says so, and its foot then shows none", async () => {
   for (const path of allPages) {
     const html = await pageHtml(path);

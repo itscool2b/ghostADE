@@ -18,7 +18,7 @@ import {
   roster,
 } from "./agents.mjs";
 import { filmFits, filmPlays, filmStands } from "./film.mjs";
-import { misfits, POINTED, TOUCHED } from "./fits.mjs";
+import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
 import {
   crowdLives,
   ghostComes,
@@ -1256,8 +1256,37 @@ const WIDTHS = new Set([320, 390, 768, 844, 1024, 1280, 1440, 3840]);
  * Every page in every window, at rest. Each is opened once for a finger and once for a pointer, and
  * then turned and resized, as a phone is turned and a window is dragged.
  */
-async function windows({ open, base }) {
+async function windows({ open, base, name }) {
   const found = {};
+  /** Lying down, an iPhone keeps 47 to 62px at both sides for its camera. Only Chromium plays one. */
+  const lying = async () => {
+    const { page, failures } = await open({
+      reducedMotion: "reduce",
+      hasTouch: true,
+      isMobile: true,
+    });
+    const strip = 62;
+    const phone = await page.context().newCDPSession(page);
+    const insets = { left: strip, right: strip, top: 0, bottom: 21 };
+    await phone.send("Emulation.setSafeAreaInsetsOverride", { insets });
+    for (const address of ["", ...ADDRESSES]) {
+      await page.goto(`${base}/${address}`);
+      await ready(page);
+      for (const [width, height] of [
+        [667, 375],
+        [844, 390],
+        [956, 440],
+      ]) {
+        await resize(page, width, height);
+        await settled(page);
+        for (const words of await besideCamera(page, strip)) {
+          found[words] ??= [];
+          found[words].push(`beside the camera of /${address} at ${width} by ${height}`);
+        }
+      }
+    }
+    assert.deepEqual(failures, []);
+  };
   const walk = async (addresses, hand) => {
     const { page, failures } = await open({
       reducedMotion: "reduce",
@@ -1283,6 +1312,7 @@ async function windows({ open, base }) {
     walk([""], "pointer"),
     walk(ADDRESSES, "finger"),
     walk(ADDRESSES, "pointer"),
+    ...(name === "chromium" ? [lying()] : []),
   ]);
   assert.deepEqual(found, {}, "everything stands in its place in every window");
 }
