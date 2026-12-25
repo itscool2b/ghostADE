@@ -200,7 +200,7 @@
     -webkit-user-select: none;
     user-select: none;
     cursor: default;
-    transition: background-color var(--g-dur-fast) var(--g-ease);
+    /* Its ground never eases: it would come in over the window's glass with the first content. */
   }
 
   /* Sentences end on a full last line, never on one orphaned word ("network." alone). */

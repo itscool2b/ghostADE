@@ -10,7 +10,8 @@
  * eases to it a beat after the rest.
  *
  * A dark page on glass is clear while a light look grows over it, and has its own ground again before
- * the pictures go: a Mac's window showed grey behind the sidebar for the frame between the two.
+ * the pictures go: a Mac's window showed grey behind the sidebar for the frame between the two. A page
+ * that opens has its ground with its first content, too, and never eases to it over that grey.
  *
  * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
  * on a slow machine too. An engine without view transitions changes at once and passes the same way.
@@ -136,6 +137,22 @@ async function inspect(engine, launcher) {
       ["grow, its own ground", "grow, clear", "grow, its own ground", "still, its own ground"],
       `${engine}: a dark page on glass turns light`,
     );
+    const opens = await glass.evaluate(() => {
+      const root = document.documentElement;
+      const ground = () => getComputedStyle(document.body).backgroundColor;
+      const own = ground();
+      root.dataset.opening = "";
+      document.body.style.background = "transparent";
+      const before = ground();
+      document.body.style.background = "";
+      delete root.dataset.opening;
+      return { own, before, first: ground() };
+    });
+    assert.deepEqual(
+      [opens.before, opens.first],
+      ["rgba(0, 0, 0, 0)", opens.own],
+      `${engine}: a page that opens has its ground at once and never eases to it`,
+    );
     await glass.close();
 
     // The system turns in the evening and back in the morning, with nobody's hand on it.
@@ -189,7 +206,7 @@ async function inspect(engine, launcher) {
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
     console.log(`${engine}: the system's own change of look is there at once`);
-    console.log(`${engine}: glass never shows through a page that has just turned light`);
+    console.log(`${engine}: glass never shows through a page that opens or has just turned light`);
   } finally {
     await browser.close();
   }
