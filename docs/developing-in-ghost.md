@@ -213,8 +213,9 @@ The ghost flies from its place at the sidebar's foot to each control, and a card
 shows a small moving scene of what it does. A first visit is offered five stops: projects, New chat,
 choosing an agent, a first prompt and Search. After them come three chapters, Agents, Tools and
 Organizing, and each goes on where it was left. Take the tour, in Settings under General and in the
-command palette, opens the list of chapters with the introduction in it. The window stays usable
-under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
+command palette, opens the list of chapters with the introduction in it. Take the new tour, on the
+What's new card, begins the introduction itself, whatever was seen of it before. The window stays
+usable under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
 wherever nothing else wants the key. The tour holds the keyboard from the first stop to the last, so
 nothing pressed at a card reaches the chat. Under reduced motion the ghost stands beside each
 control at once and the scenes are still.
