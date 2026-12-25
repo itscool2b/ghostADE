@@ -306,7 +306,9 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **A plan** is a document: it takes the message box's place as a raised sheet up to 72% of the window's height, with its title, its sections, Accept plan filled, Request changes, Edit, and Decline at the far end. Answered, it folds under Show plan.
 
-**Questions and permissions** take the message box's place one at a time, in the order they came, with how many wait. A group of questions is one to a step. The draft stays behind them.
+**Questions and permissions** take the message box's place one at a time, in the order they came, with how many wait. A group of questions is one to a step. The draft stays behind them. However long a request is, its answers stay in view at the foot while the rest scrolls behind them.
+
+**A request shows exactly what would be done,** on the desktop, on the remote page and in the iPhone app: what is allowed is what was read. The agent's title comes first, in its own words, then everything it would act on, to the last character: a command with its line breaks and its backticks, a change as a diff. A long text is folded and says how much there is ("Show all 40 lines"). Characters nobody would see, such as those that turn the reading direction, are written out as `<U+202E>`. Only what never reached this side is missing, and then the card says how much. Nothing is left out to look tidy but what stands there already.
 
 **Tasks** (subagents, background commands) are pills on the sheet over the message box, then one "N earlier" pill, so nothing an agent ran is lost. A task opens beside the chat.
 

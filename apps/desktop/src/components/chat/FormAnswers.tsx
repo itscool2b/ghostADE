@@ -87,7 +87,7 @@ export function FormAnswers({
           />
         );
       })}
-      <div className="ui-row">
+      <div className="ui-row chat-answers">
         <button
           type="submit"
           className="g-button g-button-primary"
@@ -291,7 +291,7 @@ export function LinkAnswers({
           url
         )}
       </p>
-      <div className="ui-row">
+      <div className="ui-row chat-answers">
         {href ? (
           <a
             className="g-button g-button-primary"

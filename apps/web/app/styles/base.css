@@ -378,6 +378,10 @@ input.sr-only {
   appearance: none;
 }
 
+/*
+ * The way past the header waits above the window, and is drawn only while the keyboard is on it: an
+ * iPhone's Safari shows what stands above the window's top under its clock.
+ */
 .skip {
   position: fixed;
   top: var(--sp-3);
@@ -391,11 +395,15 @@ input.sr-only {
   line-height: var(--l-2);
   font-weight: 500;
   text-decoration: none;
+  opacity: 0;
   transform: translateY(-200%);
-  transition: transform var(--d-base) var(--s-expo);
+  transition:
+    transform var(--d-base) var(--s-expo),
+    opacity var(--d-base) var(--s-expo);
 }
 
 .skip:focus {
+  opacity: 1;
   transform: none;
 }
 

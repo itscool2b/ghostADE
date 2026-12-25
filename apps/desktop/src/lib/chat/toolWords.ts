@@ -101,13 +101,11 @@ export interface ToolTitle {
 }
 
 /** What a pair of backticks holds, where it holds all of a text. One of the text's own is `\``. */
-const quoted = (text: string): string | null =>
-  /^`((?:\\`|[^`])+)`$/.exec(text)?.[1]?.replaceAll("\\`", "`") ?? null;
-
-const unwrap = (text: string): string => quoted(text) ?? text;
+const unwrap = (text: string): string =>
+  /^`((?:\\`|[^`])+)`$/.exec(text)?.[1]?.replaceAll("\\`", "`") ?? text;
 
 /** A title's leading verb with its particle, and the rest of it as it is written. */
-function leading(text: string) {
+export function leading(text: string) {
   const space = text.indexOf(" ");
   const first = space > 0 ? text.slice(0, space) : text;
   if (/^[A-Z][a-z]+$/.test(first) && Object.hasOwn(FORMS, first.toLowerCase())) {
@@ -128,38 +126,6 @@ export function parseTitle(title: string, kind: ToolKind): ToolTitle {
   const { verb, particle, rest } = leading(unwrap(title.trim()));
   const command = verb === null && kind === "execute" && COMMAND.test(rest);
   return { verb, particle, object: verb || command ? unwrap(rest) : rest, command };
-}
-
-/** A stretch of a request's title: words, or the code its agent wrote between backticks. */
-export interface TitlePart {
-  readonly text: string;
-  readonly code: boolean;
-}
-
-/**
- * What a request asks for, word for word. Its agent's backticks say where a command or a path
- * begins and ends, and what they hold is set as code without them. A command that nothing marks may
- * hold them itself: they are part of what it does, and stay.
- */
-export function askedParts(title: string, kind: ToolKind | null): readonly TitlePart[] {
-  const { rest } = leading(title.trim());
-  const command = kind === null || kind === "execute";
-  if (command && COMMAND.test(rest) && !PROSE.test(rest)) return [{ text: title, code: false }];
-  // Words and code by turns. A backtick without another, or a pair with nothing in it, is a word's.
-  const parts = title
-    .split(/(`(?:\\`|[^`])+`)/)
-    .map((part, at) => {
-      const code = at % 2 ? quoted(part) : null;
-      return code?.trim() ? { text: code, code: true } : { text: part, code: false };
-    })
-    .filter((part) => part.text !== "");
-  // One command between two backticks, and backticks of its own that nothing marks: the pairs do
-  // not come out even, and all of it is the command.
-  const uneven = parts.some(({ text, code }) => (code ? text !== text.trim() : text.includes("`")));
-  if (!uneven || !/^`.+`$/s.test(rest)) return parts;
-  const before = title.slice(0, title.lastIndexOf(rest));
-  const whole = { text: rest.slice(1, -1), code: true };
-  return before === "" ? [whole] : [{ text: before, code: false }, whole];
 }
 
 /** A base verb in the tense of a call's state, keeping its capital. */

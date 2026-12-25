@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import type { PermissionDecision, Value } from "../../bindings";
+import type { PermissionDecision } from "../../bindings";
+import { type AskedRow, asked } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { permissionResolutionLabel } from "../../lib/chat/present";
-import { askedParts } from "../../lib/chat/toolWords";
 import type { PermissionItem } from "../../lib/chat/transcript";
+import { useDisclosure } from "./DisclosureMemory";
 import {
   longPlanBlob,
   type PlanApproval,
@@ -21,32 +22,33 @@ export interface PlanBuild {
 
 import { type BlobProps, EventDetails, Locations, ToolContentView } from "./ToolBlock";
 
-/** The most of a request's raw input the card shows; "Show full details" has the rest. */
-const RAW_INPUT_CHARS = 2000;
-
-/** A permission request's raw input, as readable text. */
-export function rawInputSummary(input: Value | null): string | null {
-  if (input === null) return null;
-  const text = typeof input === "string" ? input : JSON.stringify(input, null, 2);
-  return text.length > RAW_INPUT_CHARS ? `${text.slice(0, RAW_INPUT_CHARS)}…` : text;
-}
-
-/**
- * A flat request input (`{ command: "npm test", cwd: "/work" }`) as key and value rows, which read
- * at a glance where raw JSON does not; anything nested, long or large stays the raw text.
- */
-export function inputRows(input: Value | null): [string, string][] | null {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
-  const entries = Object.entries(input);
-  if (entries.length === 0 || entries.length > 8) return null;
-  const rows: [string, string][] = [];
-  for (const [key, value] of entries) {
-    if (value === null || typeof value === "object") return null;
-    const text = String(value);
-    if (text.length > 240 || text.includes("\n")) return null;
-    rows.push([key, text]);
-  }
-  return rows;
+/** One thing the request holds; a long text stands folded, and its button says how much there is. */
+function InputRow({ row, id }: { readonly row: AskedRow; readonly id: string }) {
+  const [open, setOpen] = useDisclosure(id, "input", false);
+  return (
+    <div>
+      <dt>{row.key}</dt>
+      <dd className="ui-mono">
+        {row.more === null ? (
+          row.text
+        ) : (
+          <>
+            <div className="chat-asked-text" data-folded={!open}>
+              {row.text}
+            </div>
+            <button
+              type="button"
+              className="chat-user-expand"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? "Show less" : row.more}
+            </button>
+          </>
+        )}
+      </dd>
+    </div>
+  );
 }
 
 /** A decision as `data-test-decision` carries it: the chosen option's id, or `cancelled`. */
@@ -148,8 +150,9 @@ export function PermissionCard({
         }
       />
     );
-  const rows = inputRows(ask.raw_input);
-  const raw = rows === null ? rawInputSummary(ask.raw_input) : null;
+  const { title, rows, cut } = asked(ask);
+  // What the title says is not said twice, but for the command: it is what will be run.
+  const shown = rows.filter((row) => !row.said || row.key === "command");
   const closed = resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
   return (
@@ -166,23 +169,24 @@ export function PermissionCard({
     >
       <div className="chat-block-head">
         <span className="chat-block-title" data-testid="permission-title">
-          {askedParts(ask.title, ask.kind).map(({ text, code }, at) =>
+          {title.map(({ text, code }, at) =>
             // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
             code ? <code key={at}>{text}</code> : text,
           )}
         </span>
       </div>
-      {rows !== null ? (
-        <dl className="chat-kv">
-          {rows.map(([key, value]) => (
-            <div key={key}>
-              <dt>{key}</dt>
-              <dd className="ui-mono">{value}</dd>
-            </div>
+      {shown.length > 0 ? (
+        <dl className="chat-kv" data-testid="permission-input">
+          {shown.map((row) => (
+            <InputRow key={row.key} row={row} id={`permission:${ask.request_id}:in:${row.key}`} />
           ))}
         </dl>
       ) : null}
-      {raw !== null ? <pre className="ui-pre">{raw}</pre> : null}
+      {cut !== null ? (
+        <p className="chat-resolution">
+          Only the beginning is shown here, of {cut.toLocaleString()} bytes in all.
+        </p>
+      ) : null}
       <Locations locations={ask.locations} />
       {ask.content.map((content, index) => (
         <ToolContentView
@@ -206,7 +210,7 @@ export function PermissionCard({
           This request is no longer waiting for an answer.
         </p>
       ) : (
-        <div className="ui-row">
+        <div className="ui-row chat-answers">
           {ask.options.map((option) => (
             <button
               key={option.option_id}

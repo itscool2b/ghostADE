@@ -2110,8 +2110,9 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock .chat-plan {
-  padding: var(--g-space-20) var(--g-space-20) 0;
-  max-height: min(72vh, 760px);
+  /* Inside the dock's rim: its room, and its height, short of that. */
+  padding: calc(var(--g-space-20) - 1px) calc(var(--g-space-20) - 1px) 0;
+  max-height: calc(min(72vh, 760px) - 2px);
   box-sizing: border-box;
   border-radius: 0;
   background-color: transparent;
@@ -2124,7 +2125,7 @@ ul.chat-user-memory-changed {
   max-height: min(72vh, 760px);
   /* At this size its edge alone lifts it: a soft shadow under so much of the window is repainted
      with every change inside it where the page paints on the CPU (check-layout's paint rule). */
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  box-shadow: none;
 }
 
 /* A plan says what it answers in its own title: the line naming the request's prompt is left out. */
@@ -2399,12 +2400,10 @@ ul.chat-user-memory-changed {
 
 .chat-permission-dock .chat-plan-foot {
   position: sticky;
-  bottom: 1px;
+  bottom: 0;
   z-index: 1;
-  /* A pixel short of the sheet's sides and its foot, so its rim runs round it unbroken. */
-  margin: 0 calc(1px - var(--g-space-20)) 1px;
+  margin: 0 calc(1px - var(--g-space-20));
   padding: var(--g-space-12) calc(var(--g-space-20) - 1px) calc(var(--g-space-16) - 1px);
-  border-radius: 0 0 var(--ui-composer-radius) var(--ui-composer-radius);
   background-color: var(--g-glass-pop);
 }
 
@@ -2688,11 +2687,28 @@ ul.chat-user-memory-changed {
 }
 
 .chat-kv dd {
+  min-width: 0;
   margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-code);
   line-height: var(--g-leading-code);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A long one stands folded at twelve whole lines (lib/chat/asked.ts); its button opens the rest. */
+.chat-asked-text[data-folded="true"] {
+  max-height: calc(var(--g-leading-code) * 12);
+  overflow: hidden;
+}
+
+.chat-kv .chat-user-expand {
+  font-family: var(--g-sans);
+}
+
+/* A request's title keeps the lines it was sent in. */
+.chat-block[data-kind="permission"] .chat-block-title {
+  white-space: pre-wrap;
 }
 
 .chat-question-option-copy {
@@ -2797,21 +2813,22 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock {
+  box-sizing: border-box;
   max-height: 50vh;
   overflow: auto;
+  /* The message box's own depth with its edge a step firmer: it is waiting on you. A border, so
+     nothing that scrolls, or is held at its foot, is ever drawn over it. */
+  border: 1px solid var(--g-glass-rim-strong);
   border-radius: var(--ui-composer-radius);
   background-color: var(--g-glass-pop);
-  /* The message box's own depth with its edge a step firmer: it is waiting on you. */
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim-strong),
-    var(--g-shadow-inline);
+  box-shadow: var(--g-shadow-inline);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
 .chat-request-remaining {
   margin: 0;
-  padding: 0 var(--g-space-16) var(--g-space-12);
+  padding: 0 calc(var(--g-space-16) - 1px) calc(var(--g-space-12) - 1px);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -2820,7 +2837,7 @@ ul.chat-user-memory-changed {
 .chat-request-scope {
   display: flex;
   gap: var(--g-space-6);
-  margin: 0 var(--g-space-16) var(--g-space-12);
+  margin: 0 calc(var(--g-space-16) - 1px) calc(var(--g-space-12) - 1px);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -2839,7 +2856,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock .chat-block {
-  padding: var(--g-space-12) var(--g-space-16) var(--g-space-16);
+  padding: calc(var(--g-space-12) - 1px) calc(var(--g-space-16) - 1px) var(--g-space-16);
   border-radius: 0;
   background-color: transparent;
   box-shadow: none;
@@ -2848,6 +2865,24 @@ ul.chat-user-memory-changed {
 .chat-permission-dock .chat-block-title {
   font-size: var(--g-text-heading);
   line-height: var(--g-leading-prose);
+}
+
+/*
+ * The answers stay in view however long the request is (RequestDock.tsx): held at the dock's foot
+ * on its own ground, with a hairline over them while there is more behind. Opaque, so their words
+ * are smoothed as the rest of the dock's.
+ */
+.chat-permission-dock[data-held] .chat-answers {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: calc(var(--g-space-12) * -1) calc(1px - var(--g-space-16)) calc(var(--g-space-16) * -1);
+  padding: var(--g-space-12) calc(var(--g-space-16) - 1px) var(--g-space-16);
+  background-color: var(--g-glass-pop);
+}
+
+.chat-permission-dock[data-held][data-below] .chat-answers {
+  box-shadow: inset 0 1px var(--g-line);
 }
 
 .chat-permission-dock .chat-block :is(.ui-pre, .chat-diff) {
@@ -5051,7 +5086,8 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 }
 
 .chat-picker-more:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
   color: var(--g-fg-1);
 }
@@ -5157,9 +5193,11 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   color: var(--g-fg-2);
 }
 
-/* Inside a list the highlight and a 2px rail are the focus, not a ring (3.7). */
+/* Inside a list the highlight and a 2px rail are the focus, not a ring (3.7): only high contrast
+   draws the clear outline. */
 .picker-choices:not([data-layout]) > button:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
 }
 

@@ -157,7 +157,7 @@ export function QuestionGroupForm({
             );
           })()
         : null}
-      <div className="ui-row">
+      <div className="ui-row chat-answers">
         {index > 0 ? (
           <button
             type="button"

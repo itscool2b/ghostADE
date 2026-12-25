@@ -52,6 +52,7 @@ import type { NewChatScenario } from "./newChatWorktreeFixture";
 import { withPreviewContext } from "./previewContext";
 import { QUEUED_NOTES, queuedNotesImages } from "./queuedNotesFixture";
 import { remoteFixture } from "./remoteFixture";
+import { CUT_REQUEST } from "./requests";
 import { LAYOUT_REQUEST, layoutTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
@@ -1022,8 +1023,12 @@ function synthetic(mode: string): GhostEvent[] {
         `The chat's folder ${MISSING_FOLDER} can't be found. Restore it (or reconnect its drive), then press Retry.`,
       ),
     ];
+  // `&ask=` waits on another request: a long, a cut or a misleading one (requests.ts).
   if (mode === "permission" || mode === "answered")
-    return [...events, ...layoutTurn(mode === "answered")];
+    return [
+      ...events,
+      ...layoutTurn(mode === "answered", new URLSearchParams(location.search).get("ask")),
+    ];
   events.push(ev.turnStarted("next"), ev.user("u2", LAYOUT_REQUEST));
   if (mode === "streaming") return events;
   if (mode === "plan")
@@ -1678,6 +1683,15 @@ function Preview() {
     };
     const context = withPreviewContext(
       new FakeTransport({
+        // The stored rest of `&ask=cut`.
+        blob: async (_chat, sha256, offset) => ({
+          sha256,
+          offset,
+          next_offset: CUT_REQUEST.length,
+          total: CUT_REQUEST.length,
+          text: CUT_REQUEST.slice(offset),
+          eof: true,
+        }),
         // Claude Code chats show the account picker: one added account beside the main one, the
         // main one a third used (all of it in `queue-limited`, which stopped at its limit, and 92%
         // with `usage=near`, which Claude grades a warning).

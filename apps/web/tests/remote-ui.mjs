@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright";
+import { REQUESTS } from "../../desktop/src/dev/requests.ts";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
@@ -57,10 +58,11 @@ async function dot(page, x, y) {
  * window's upper and lower edge, and one that fills the window keeps the colour it first had, which
  * left a dark computer's page between two white bars; with none it shows the page's own ground. So
  * there is none, the ground is what the screen in front stands on (the window, and for a chat the
- * pane's layer), up to both edges, and a browser that asks the page for its bars' colour gets the same.
+ * pane's layer), up to both edges, and a browser that asks the page for its bars' colour gets the
+ * same. What waits outside the window shows under its clock, so nothing there is drawn.
  */
 async function barsBlend(page, what, layer = "--g-window") {
-  const { fixed, body, root, ground, asked, width, height } = await page.evaluate((layer) => {
+  const seen = await page.evaluate((layer) => {
     const held = (y) => {
       for (let box = document.elementFromPoint(innerWidth / 2, y); box; box = box.parentElement) {
         const { position, zIndex } = getComputedStyle(box);
@@ -78,8 +80,15 @@ async function barsBlend(page, what, layer = "--g-window") {
     probe.style.color = `var(${layer})`;
     const ground = getComputedStyle(probe).color;
     probe.remove();
+    const outside = [...document.querySelectorAll("body *")].filter((node) => {
+      const { position, opacity, visibility } = getComputedStyle(node);
+      if (position !== "fixed" || opacity === "0" || visibility === "hidden") return false;
+      const { top, bottom, height } = node.getBoundingClientRect();
+      return height > 0 && (bottom <= 0 || top >= innerHeight);
+    });
     return {
       fixed: [...held(4), ...held(innerHeight - 4)],
+      outside: outside.map((node) => node.className),
       ground,
       root: getComputedStyle(document.documentElement).backgroundColor,
       body: getComputedStyle(document.body).backgroundColor,
@@ -88,15 +97,17 @@ async function barsBlend(page, what, layer = "--g-window") {
       height: innerHeight,
     };
   }, layer);
+  const { fixed, outside, body, root, ground, asked, width, height } = seen;
   assert.deepEqual(fixed, [], `${what}: Safari colours its bars by a fixed box`);
+  assert.deepEqual(outside, [], `${what}: it shows through Safari's bars`);
   assert.equal(root, ground, `${what}: its ground`);
   assert.deepEqual([body, ...asked], Array(asked.length + 1).fill(root), `${what}: the bars`);
   // Under the message box the last of its shadow is left at the edge, a few parts in 255.
   const parts = (colour) => colour.match(/\d+/g).map(Number);
   for (const y of [1, height - 2]) {
-    const seen = await dot(page, width / 2, y);
-    const off = Math.max(...parts(seen).map((part, at) => Math.abs(part - parts(root)[at])));
-    assert.ok(off <= 5, `${what}: ${seen} at ${y}, and the bars are ${root}`);
+    const drawn = await dot(page, width / 2, y);
+    const off = Math.max(...parts(drawn).map((part, at) => Math.abs(part - parts(root)[at])));
+    assert.ok(off <= 5, `${what}: ${drawn} at ${y}, and the bars are ${root}`);
   }
 }
 
@@ -262,6 +273,119 @@ async function inspect(browser, name, theme, appearance) {
     assert.deepEqual(errors, []);
   } catch (error) {
     await shot("unexpected");
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * What a request shows is what would be done, to its last character. The agent's own words for it
+ * are not enough, a long text says how much there is and opens whole, also while no answer can
+ * leave, and a character nobody would see is written out. On the narrowest phone.
+ */
+async function asksWhole(browser, name) {
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 640 },
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const card = page.locator(".remote-card");
+  const title = card.locator(".remote-card-title");
+  const rows = () =>
+    card
+      .locator(".remote-asked > div")
+      .evaluateAll((all) =>
+        all.map((row) =>
+          [row.querySelector("dt"), row.querySelector(".remote-asked-text")].map(
+            (part) => part.textContent,
+          ),
+        ),
+      );
+  const command = (ask) => REQUESTS[ask].raw_input.command;
+  const open = async (ask) => {
+    await page.goto(`${base}remote?fixture&view=chat-asking&ask=${ask}`, { timeout: 45_000 });
+    await card.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const wide = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll(".remote-card, .remote-card *")]
+        .filter((node) => node.scrollWidth > node.clientWidth && node.clientWidth > 0)
+        .map((node) => node.className || node.tagName),
+    );
+    assert.deepEqual(wide, [], `${ask}: wider than its place`);
+  };
+  /** The answers stand in view, and nothing lies over them. */
+  const answers = async (ask) => {
+    const allow = card.getByRole("button", { name: "Allow once" });
+    const over = await allow.evaluate((node) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2) === node;
+    });
+    assert.ok(over, `${ask}: its answers are out of sight`);
+  };
+  try {
+    // Forty lines behind six plain words of the agent's own.
+    await open("script");
+    await answers("script");
+    assert.equal(await title.textContent(), REQUESTS.script.title);
+    assert.deepEqual(await rows(), [["command", command("script")]]);
+    const hidden = () =>
+      card
+        .locator(".remote-asked-text")
+        .first()
+        .evaluate((text) => text.scrollHeight - text.clientHeight);
+    assert.ok((await hidden()) > 100, "a long command is not folded");
+    const more = card.getByRole("button", { name: "Show all 40 lines" });
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    assert.equal(await more.evaluate((node) => node.closest("fieldset") === null), true);
+    await more.press("Enter");
+    const less = card.getByRole("button", { name: "Show less" });
+    assert.equal(await less.getAttribute("aria-expanded"), "true");
+    assert.equal(await hidden(), 0);
+
+    // The command's own backticks stay in it, and what the title says is not said twice.
+    await open("terminal");
+    await answers("terminal");
+    assert.equal(await title.textContent(), `Run ${command("terminal")}`);
+    assert.equal(await title.locator("code").textContent(), command("terminal"));
+    assert.deepEqual(await rows(), [
+      ["shell", "Git Bash"],
+      ["folder", "the chat's folder"],
+    ]);
+
+    await open("windows");
+    await answers("windows");
+    assert.equal(await title.textContent(), "Run this command");
+    assert.deepEqual(await rows(), [
+      ["command", command("windows")],
+      ["cwd", REQUESTS.windows.raw_input.cwd],
+      ["note", REQUESTS.windows.content[0].text],
+    ]);
+
+    await open("hidden");
+    assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
+
+    await open("cut");
+    await answers("cut");
+    await card
+      .getByText("This is only the beginning of 48,213 bytes. Read the rest on your computer.")
+      .waitFor();
+
+    await open("edit");
+    await answers("edit");
+    const lines = (op) => card.locator(`.remote-asked-text [data-op=${op}]`).allTextContents();
+    assert.deepEqual(
+      [await lines("remove"), await lines("add")],
+      [["-     <nav>"], ['+     <nav aria-label="Projects">']],
+    );
+
+    await open("line");
+    await card.getByRole("button", { name: "Show all 2,008 characters" }).press("Enter");
+    assert.equal(await hidden(), 0);
+    assert.equal((await rows())[0][1], command("line"));
+  } catch (error) {
+    await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;
   } finally {
     await context.close();
@@ -462,6 +586,9 @@ try {
             console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
           }),
           small(browser, name).then(() => console.log(`Remote chat: ${name} small passed`)),
+          asksWhole(browser, name).then(() =>
+            console.log(`Remote chat: ${name} shows a whole request passed`),
+          ),
           opensInLook(browser, name).then(() =>
             console.log(`Remote chat: ${name} opens in its look passed`),
           ),

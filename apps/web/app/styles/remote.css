@@ -102,7 +102,7 @@ body:has(.remote) {
 
 /* The page's own buttons (rows and icons) start from nothing: no bevel, the page's face. Weak
    (:where), so what each of them says of itself below stands. */
-.remote :where(.remote-icon, .remote-chat-row, .remote-latest) {
+.remote :where(.remote-icon, .remote-chat-row, .remote-latest, .remote-asked-more) {
   appearance: none;
   margin: 0;
   border: 0;
@@ -112,7 +112,7 @@ body:has(.remote) {
   cursor: pointer;
 }
 
-.remote :is(.remote-icon, .remote-chat-row, .remote-latest):focus-visible {
+.remote :is(.remote-icon, .remote-chat-row, .remote-latest, .remote-asked-more):focus-visible {
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
 }
@@ -968,7 +968,73 @@ body:has(.remote) {
   font-size: var(--g-text-heading);
   line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-semibold);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* What a request would act on: its command, its files, each under its name (lib/chat/asked.ts). */
+.remote-asked {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0;
+  box-shadow:
+    inset 0 1px var(--g-line),
+    inset 0 -1px var(--g-line);
+}
+
+.remote-asked dt {
+  color: var(--g-fg-3);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.remote-asked dd {
+  margin: 2px 0 0;
+}
+
+.remote-asked-text {
+  font: 13px / 20px var(--g-mono);
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Twelve whole lines of a long one; its button opens the rest. */
+.remote-asked-text[data-folded="true"] {
+  max-height: 240px;
+  overflow: hidden;
+}
+
+/* The lines of a change hang behind their signs, on the desktop's grounds. */
+.remote-asked-text > span {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+
+.remote-asked-text > [data-op="add"] {
+  background-color: var(--g-diff-add-line);
+}
+
+.remote-asked-text > [data-op="remove"] {
+  background-color: var(--g-diff-del-line);
+}
+
+/* As high to a finger as any button, into the space around it. */
+.remote-asked-more {
+  display: block;
+  min-height: var(--remote-press);
+  margin-block: calc((28px - var(--remote-press)) / 2) calc((20px - var(--remote-press)) / 2);
+  padding: 0;
+  color: var(--g-fg-2);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: var(--g-weight-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--g-fg-4);
+  text-underline-offset: 3px;
 }
 
 /* A command or a path in what an agent asks, set as in its answers. */

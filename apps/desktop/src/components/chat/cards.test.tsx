@@ -5,7 +5,7 @@ import type { BlobState, RequestState } from "../../lib/chat/chatStore";
 import type { ErrorItem, PermissionItem, QuestionItem, ToolItem } from "../../lib/chat/transcript";
 import { AuthCard } from "./AuthCard";
 import { ErrorCard } from "./ErrorCard";
-import { PermissionCard, rawInputSummary } from "./PermissionCard";
+import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { EventDetails, FullOutput, ToolBlock, ToolContentView } from "./ToolBlock";
 import { UserMessage } from "./UserMessage";
@@ -114,10 +114,10 @@ describe("the permission card", () => {
   it("permission_card_flow: one button per option, all disabled while the answer is on its way", () => {
     const open = permissionCard(permission());
     expect(open).toContain("Run npm test");
-    // A flat input reads as key and value rows; anything nested stays the raw text.
+    // Its input reads as rows, each by the name its agent gives it.
     expect(open).toContain('<dt>command</dt><dd class="ui-mono">npm test</dd>');
     expect(permissionCard(permission({ raw_input: { command: ["npm", "test"] } }))).toContain(
-      "&quot;command&quot;: [",
+      '<dt>command</dt><dd class="ui-mono">[&quot;npm&quot;,&quot;test&quot;]</dd>',
     );
     expect(open).toContain(
       '<strong>package.json</strong><span class="chat-diff-directory" data-line="">:3</span>',
@@ -130,11 +130,41 @@ describe("the permission card", () => {
     expect(buttons(busy).every((button) => button.disabled)).toBe(true);
   });
 
-  it("sets what its agent put between backticks as code, without them", () => {
-    const html = permissionCard(permission({ title: "Run `npm test` in `apps/web`" }));
-    expect(html).toContain(
-      'data-testid="permission-title">Run <code>npm test</code> in <code>apps/web</code></span>',
+  it("shows a command as it will be run, its own backticks with it", () => {
+    const title = (words: string, command: string | null = null) =>
+      /data-testid="permission-title">(.*?)<\/span>/.exec(
+        permissionCard(permission({ title: words, raw_input: command && { command } })),
+      )?.[1];
+    expect(title("Run `npm test`", "npm test")).toBe("Run <code>npm test</code>");
+    expect(title("Run `rm -rf /tmp/`whoami`/cache`")).toBe("Run `rm -rf /tmp/`whoami`/cache`");
+    expect(title("npm test \u202efr- mr", "npm test \u202efr- mr")).toBe(
+      "<code>npm test &lt;U+202E&gt;fr- mr</code>",
     );
+  });
+
+  it("shows all of a long input: folded, with a button that says how much there is", () => {
+    const command = Array.from({ length: 40 }, (_, at) => `echo ${at}`).join("\n");
+    const html = permissionCard(
+      permission({
+        title: "Count to forty",
+        raw_input: { command, description: "Count to forty" },
+      }),
+    );
+    expect(html).toContain(`<div class="chat-asked-text" data-folded="true">${command}</div>`);
+    expect(html).toContain('aria-expanded="false">Show all 40 lines</button>');
+    // The title says its description already.
+    expect(html).not.toContain("<dt>description</dt>");
+  });
+
+  it("says so where only the beginning of an input came along", () => {
+    const html = permissionCard(
+      permission({
+        raw_input: { _auracode_truncated: true, bytes: 9214, preview: '{"command":"set -e' },
+      }),
+    );
+    expect(html).toContain("<dt>input</dt>");
+    expect(html).toContain(`of ${(9214).toLocaleString()} bytes in all`);
+    expect(html).not.toContain("_auracode_truncated");
   });
 
   it("permission_card_flow: a resolution or request_not_pending closes the card", () => {
@@ -175,14 +205,6 @@ describe("the permission card", () => {
     expect(buttons(permissionCard(permission())).map((button) => button.label)).not.toContain(
       "Dismiss",
     );
-  });
-
-  it("summarizes long raw input", () => {
-    expect(rawInputSummary(null)).toBeNull();
-    expect(rawInputSummary("ls -la")).toBe("ls -la");
-    const long = rawInputSummary({ text: "x".repeat(5000) }) ?? "";
-    expect(long.length).toBe(2001);
-    expect(long.endsWith("…")).toBe(true);
   });
 });
 

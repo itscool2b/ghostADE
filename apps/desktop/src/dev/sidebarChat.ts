@@ -1,5 +1,6 @@
 import type { GhostEvent } from "../bindings";
 import { ev } from "../lib/chat/testing";
+import { REQUESTS } from "./requests";
 
 const TESTS = "pnpm test -- sidebar";
 
@@ -51,8 +52,11 @@ export function sidebarTurn(): GhostEvent[] {
 /** What the person asks next. */
 export const LAYOUT_REQUEST = "Check the small window layout too.";
 
-/** The next turn: it waits for the person to allow one command, or has their answer and is done. */
-export function layoutTurn(answered: boolean): GhostEvent[] {
+/**
+ * The next turn: it waits for the person to allow one command, or has their answer and is done.
+ * `ask` names another request to wait on (requests.ts).
+ */
+export function layoutTurn(answered: boolean, ask?: string | null): GhostEvent[] {
   return [
     ev.turnStarted("next"),
     ev.user("u2", LAYOUT_REQUEST),
@@ -61,6 +65,7 @@ export function layoutTurn(answered: boolean): GhostEvent[] {
       ...ev.permission("permission"),
       title: `Run \`${TESTS}\``,
       raw_input: { command: TESTS },
+      ...(ask ? REQUESTS[ask] : {}),
     } as GhostEvent,
     ...(answered
       ? [

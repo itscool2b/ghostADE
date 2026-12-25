@@ -123,7 +123,7 @@ function Answers({
       );
     case "confirm":
       return (
-        <div className="ui-row">
+        <div className="ui-row chat-answers">
           <button
             type="button"
             className="g-button g-button-primary"
@@ -147,7 +147,7 @@ function Answers({
       );
     case "select":
       return (
-        <div className="ui-row">
+        <div className="ui-row chat-answers">
           {prompt.options.map((option, index) => (
             <button
               // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the choice's index.
@@ -168,7 +168,7 @@ function Answers({
     case "input":
       return (
         <form
-          className="ui-row"
+          className="ui-row chat-answers"
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy) onRespond({ type: "input", text });

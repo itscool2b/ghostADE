@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { REQUESTS } from "../src/dev/requests.ts";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
@@ -14,6 +15,164 @@ const settled = (page) =>
       .getAnimations()
       .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
   );
+
+/**
+ * What a request shows is what would be done, to its last character: the agent's own words for it
+ * stand over its whole input, a long text says how much there is and opens in place, only a
+ * beginning says so, and a character nobody would see is written out. Its answers stay in view
+ * wherever it is scrolled. In the smallest window.
+ */
+async function requestsWhole(page, url, out, engine, theme) {
+  await page.setViewportSize({ width: 960, height: 640 });
+  const card = page.locator('.chat-block[data-kind="permission"]');
+  const title = card.getByTestId("permission-title");
+  const rows = () =>
+    card
+      .getByTestId("permission-input")
+      .locator("> div")
+      .evaluateAll((all) =>
+        all.map((row) => [
+          row.querySelector("dt").textContent,
+          (row.querySelector(".chat-asked-text") ?? row.querySelector("dd")).textContent,
+        ]),
+      );
+  const command = (ask) => REQUESTS[ask].raw_input.command;
+  const allow = card.getByRole("button", { name: "Allow once", exact: true });
+  const open = async (ask) => {
+    await page.goto(`${url}/?preview=permission&ask=${ask}`);
+    await card.waitFor();
+    await settled(page);
+    const wide = await card.evaluate((node) =>
+      [node, ...node.querySelectorAll(".chat-kv, .chat-kv *, .chat-block-title")]
+        .filter((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0)
+        .map((part) => part.className || part.tagName),
+    );
+    assert.deepEqual(wide, [], `${ask}: wider than its place`);
+  };
+  const dock = page.locator(".chat-permission-dock");
+  /** The answers are in view and nothing lies over them; behind them nothing shows either. */
+  const answers = async (ask) => {
+    for (const part of [0, 0.5, 1]) {
+      const seen = await dock.evaluate(async (node, share) => {
+        const most = node.scrollHeight - node.clientHeight;
+        node.scrollTop = most * share;
+        for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+        const row = node.querySelector(".chat-answers");
+        const inside = node.getBoundingClientRect();
+        const { left, right, bottom } = row.getBoundingClientRect();
+        const middle = (left + right) / 2;
+        return {
+          most,
+          reached: [...row.querySelectorAll("button")].map((button) => {
+            const box = button.getBoundingClientRect();
+            const over = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return box.top >= inside.top && box.bottom <= inside.bottom && button.contains(over);
+          }),
+          // Held, its ground runs to the dock's rim, and between its round corners.
+          under: inside.bottom - bottom,
+          ground:
+            node.scrollTop >= most - 1 ||
+            [left + 30, middle, right - 30].every(
+              (x) => document.elementFromPoint(x, inside.bottom - 2) === row,
+            ),
+        };
+      }, part);
+      const where = `${ask}, scrolled ${part} of ${seen.most}px`;
+      assert.ok(seen.most > 0, `${ask}: all of it fits, so nothing is proven`);
+      assert.deepEqual(seen.reached, [true, true], `${where}: its answers are out of view`);
+      assert.ok(seen.ground, `${where}: something shows under its answers`);
+      if (part < 1) assert.ok(seen.under <= 1.01, `${where}: ${seen.under}px under its answers`);
+    }
+    await dock.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+  };
+
+  // Forty lines behind six plain words of the agent's own.
+  await open("script");
+  assert.equal(await title.textContent(), REQUESTS.script.title);
+  assert.deepEqual(await rows(), [["command", command("script")]]);
+  const hidden = () =>
+    card
+      .locator(".chat-asked-text")
+      .first()
+      .evaluate((text) => text.scrollHeight - text.clientHeight);
+  assert.ok((await hidden()) > 100, "a long command is not folded");
+  await answers("script");
+  const more = card.getByRole("button", { name: "Show all 40 lines", exact: true });
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  await more.press("Enter");
+  const less = card.getByRole("button", { name: "Show less", exact: true });
+  assert.equal(await less.getAttribute("aria-expanded"), "true");
+  assert.equal(await hidden(), 0);
+  await answers("script, whole");
+  // What the keyboard goes to is brought over the answers, not under them.
+  await allow.focus();
+  await less.focus();
+  await page.waitForFunction(
+    () =>
+      document.activeElement.textContent === "Show less" &&
+      document.activeElement.getBoundingClientRect().bottom <=
+        document.querySelector(".chat-answers").getBoundingClientRect().top,
+  );
+  // Answers that would fill half of the dock stand after the rest, or nothing of it could be read.
+  assert.equal(await dock.getAttribute("data-held"), "");
+  await card.locator(".chat-answers").evaluate((row) => {
+    for (let more = 0; more < 60; more += 1)
+      row.append(Object.assign(document.createElement("i"), { className: "g-button many" }));
+    for (const one of row.querySelectorAll(".many")) one.textContent = "One more answer";
+  });
+  await page.waitForFunction(() => !document.querySelector(".chat-permission-dock[data-held]"));
+  await card.locator(".chat-answers").evaluate((row) => {
+    for (const one of row.querySelectorAll(".many")) one.remove();
+  });
+  await page.waitForFunction(() => document.querySelector(".chat-permission-dock[data-held]"));
+  await settled(page);
+  assert.deepEqual(
+    (await new AxeBuilder({ page }).include('.chat-block[data-kind="permission"]').analyze())
+      .violations,
+    [],
+    `${theme} request accessibility`,
+  );
+  await page.screenshot({ path: resolve(out, `${engine}-${theme}-request.png`) });
+
+  // The command's own backticks stay in it.
+  await open("terminal");
+  assert.equal(await title.textContent(), `Run ${command("terminal")}`);
+  assert.equal(await title.locator("code").textContent(), command("terminal"));
+  assert.equal((await rows())[0][1], command("terminal"));
+
+  await open("windows");
+  assert.equal(await title.textContent(), "Run this command");
+  assert.deepEqual(await rows(), [
+    ["command", command("windows")],
+    ["cwd", REQUESTS.windows.raw_input.cwd],
+  ]);
+  await card.getByText(REQUESTS.windows.content[0].text, { exact: true }).waitFor();
+
+  await open("hidden");
+  assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
+  assert.deepEqual(await rows(), [["command", "cat notes-<U+202E>txt.sh"]]);
+
+  await open("cut");
+  await card.getByText("Only the beginning is shown here, of 48,213 bytes in all.").waitFor();
+  await card.getByRole("button", { name: "Show full details", exact: true }).click();
+  await card.getByText("The whole file, as its agent wrote it.").waitFor();
+
+  // The change itself is drawn, so its texts and its path are not said again above it.
+  await open("edit");
+  await answers("edit");
+  assert.equal(await card.getByTestId("permission-input").count(), 0);
+  await card
+    .locator('.chat-diff-line[data-op="add"]')
+    .getByText('<nav aria-label="Projects">')
+    .waitFor();
+
+  await open("line");
+  await card.getByRole("button", { name: "Show all 2,008 characters", exact: true }).press("Enter");
+  assert.equal(await hidden(), 0);
+  assert.equal((await rows())[0][1], command("line"));
+}
 
 export async function checkQuestions(browser, url, out, engine) {
   const context = await browser.newContext({
@@ -329,6 +488,8 @@ export async function checkQuestions(browser, url, out, engine) {
         false,
       );
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-question-dock.png`) });
+
+      await requestsWhole(page, url, out, engine, theme);
     }
     assert.deepEqual(errors, []);
   } finally {
@@ -345,7 +506,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       await checkQuestions(browser, process.env.CHECK_URL ?? "http://127.0.0.1:1468", out, engine);
       console.log(
         engine +
-          ": question docking, keyboard answers, pending/error/withdraw/reattach and draft retention passed",
+          ": question docking, keyboard answers, pending/error/withdraw/reattach, draft retention and whole requests passed",
       );
     } finally {
       await browser.close();

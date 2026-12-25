@@ -20,9 +20,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import type {
-  PermissionOption,
+  PermissionRequest,
   SessionStatus,
-  ToolKind,
   UiAnswer,
   UiPrompt,
   UiQuestion,
@@ -33,14 +32,10 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
+import { type AskedRow, asked, askedContent } from "../../../desktop/src/lib/chat/asked";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
-import {
-  askedParts,
-  groupResult,
-  toolPhrase,
-  toolsSummary,
-} from "../../../desktop/src/lib/chat/toolWords";
+import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
   type RenderedItem,
   type RenderedSegment,
@@ -1469,12 +1464,12 @@ const Turn = memo(function Turn(props: TurnProps) {
         case "permission":
         case "question": {
           const request = item.request.request_id;
-          const content =
+          const disabled = !ready || pending.has(request);
+          rows.push(
             item.kind === "permission" ? (
               <PermissionCard
-                title={item.request.title}
-                kind={item.request.kind}
-                options={item.request.options}
+                key={item.key}
+                request={item.request}
                 chosen={
                   item.resolution === null
                     ? undefined
@@ -1482,23 +1477,18 @@ const Turn = memo(function Turn(props: TurnProps) {
                       ? item.resolution.decision.option_id
                       : null
                 }
+                disabled={disabled}
                 onChoose={(option) => onPermission(request, option)}
               />
             ) : (
-              <QuestionCard
-                prompt={item.request.prompt}
-                resolved={item.resolution !== null}
-                onAnswer={(answer) => onAnswer(request, answer)}
-              />
-            );
-          rows.push(
-            <fieldset
-              key={item.key}
-              className="remote-request"
-              disabled={!ready || pending.has(request)}
-            >
-              {content}
-            </fieldset>,
+              <fieldset key={item.key} className="remote-request" disabled={disabled}>
+                <QuestionCard
+                  prompt={item.request.prompt}
+                  resolved={item.resolution !== null}
+                  onAnswer={(answer) => onAnswer(request, answer)}
+                />
+              </fieldset>
+            ),
           );
           break;
         }
@@ -1682,22 +1672,56 @@ function Steps({
   );
 }
 
+/** One thing a request holds, under the agent's name for it; a long text stands folded. */
+function AskedText({ row }: { readonly row: AskedRow }) {
+  const [open, setOpen] = useState(false);
+  // A change is read line by line, each behind its sign.
+  const text = row.change
+    ? row.text.split("\n").map((line, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a change's lines are positional.
+        <span key={at} data-op={line[0] === "+" ? "add" : line[0] === "-" ? "remove" : undefined}>
+          {line}
+        </span>
+      ))
+    : row.text;
+  return (
+    <div>
+      <dt>{row.key}</dt>
+      <dd>
+        <div className="remote-asked-text" data-folded={row.more !== null && !open}>
+          {text}
+        </div>
+        {row.more === null ? null : (
+          <button
+            type="button"
+            className="remote-asked-more"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Show less" : row.more}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 function PermissionCard({
-  title,
-  kind,
-  options,
+  request,
   chosen,
+  disabled,
   onChoose,
 }: {
-  readonly title: string;
-  readonly kind: ToolKind | null;
-  readonly options: readonly PermissionOption[];
+  readonly request: PermissionRequest;
   /** `undefined` while it waits; the chosen option, or `null` when it was declined. */
   readonly chosen: string | null | undefined;
+  /** No answer can leave now; what is asked can still be read to its end. */
+  readonly disabled: boolean;
   readonly onChoose: (optionId: string | null) => void;
 }) {
-  // What its agent wrote between backticks is a command or a path: code, as on the desktop.
-  const words = askedParts(title, kind).map(({ text, code }, at) =>
+  const { options } = request;
+  const { title, rows, cut } = asked(request);
+  const words = title.map(({ text, code }, at) =>
     // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
     code ? <code key={at}>{text}</code> : text,
   );
@@ -1709,6 +1733,8 @@ function PermissionCard({
       </p>
     );
   }
+  // Its title is often the agent's own words for it: what would really be done stands below.
+  const held = [...rows, ...askedContent(request)].filter((row) => !row.said);
   return (
     <section className="remote-card" aria-label="The agent asks for permission">
       <p className="remote-card-head">
@@ -1716,7 +1742,23 @@ function PermissionCard({
         Waiting on you
       </p>
       <p className="remote-card-title">{words}</p>
-      <div className="remote-card-actions">
+      {held.length > 0 ? (
+        <dl className="remote-asked">
+          {held.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a request's rows never change places.
+            <AskedText key={at} row={row} />
+          ))}
+        </dl>
+      ) : null}
+      {cut !== null || request.truncated ? (
+        <p className="remote-notice">
+          {cut === null
+            ? "This is not all of it."
+            : `This is only the beginning of ${cut.toLocaleString()} bytes.`}{" "}
+          Read the rest on your computer.
+        </p>
+      ) : null}
+      <fieldset className="remote-request remote-card-actions" disabled={disabled}>
         {options.map((option) => (
           <button
             key={option.option_id}
@@ -1741,7 +1783,7 @@ function PermissionCard({
             Decline
           </button>
         ) : null}
-      </div>
+      </fieldset>
     </section>
   );
 }

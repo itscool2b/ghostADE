@@ -76,6 +76,7 @@ import { ProjectToolsDialog } from "./ProjectToolsDialog";
 import { QuestionCard } from "./QuestionCard";
 import { QueueList } from "./QueueList";
 import { RecreateWorktreeDialog } from "./RecreateWorktreeDialog";
+import { RequestDock } from "./RequestDock";
 import { RolePicker } from "./RolePicker";
 import { PendingHandoffBanner, SwitchAgentDialog } from "./SwitchAgent";
 import { TaskPanel } from "./TaskPanel";
@@ -1981,12 +1982,7 @@ export function ChatView({
                       onMove={(promptId, index) => store.moveQueued(promptId, index)}
                     />
                     {pendingRequests.length > 0 ? (
-                      <section
-                        ref={requestDock}
-                        tabIndex={-1}
-                        className="chat-permission-dock"
-                        aria-label="Waiting for your response"
-                      >
+                      <RequestDock dock={requestDock}>
                         {pendingRequests.slice(0, 1).map((item) => {
                           if (item.kind !== "permission" && item.kind !== "question") return null;
                           const segment = state.transcript.segments.find((entry) =>
@@ -2047,7 +2043,7 @@ export function ChatView({
                             {pendingRequests.length === 2 ? "request" : "requests"} waiting
                           </p>
                         ) : null}
-                      </section>
+                      </RequestDock>
                     ) : null}
                     <div className="chat-compose-slot" hidden={pendingRequests.length > 0}>
                       <Composer

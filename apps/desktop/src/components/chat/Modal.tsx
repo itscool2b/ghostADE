@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { markEdges } from "../../lib/edges";
 import { Hold, useHeld } from "../whole";
 import { DialogPlace } from "./dialogPlace";
 
@@ -162,14 +163,7 @@ export function DialogBody({
     const update = () => {
       // On its way to another height, it is measured where it arrives.
       if (dialog.hasAttribute("data-gliding")) return;
-      // What the keyboard brings into view stops above the held action row, not under it.
-      const foot = node.querySelector<HTMLElement>(FOOT);
-      node.style.scrollPaddingBottom = foot ? `${foot.offsetHeight}px` : "";
-      node.toggleAttribute("data-above", node.scrollTop > 0);
-      node.toggleAttribute(
-        "data-below",
-        node.scrollHeight - node.scrollTop - node.clientHeight > 1,
-      );
+      markEdges(node, node.querySelector<HTMLElement>(FOOT));
     };
     // Its rows (a step, an error, a list that grows) and the window move its edges. Its own size
     // follows from those, and is not watched: the dialog changes it from here, before the frame.

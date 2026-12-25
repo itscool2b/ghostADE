@@ -341,11 +341,13 @@ Before a change that people can see is merged:
    `check-chat.mjs` asks it of every frame (`rowsGoAlong`).
    What moves a long chat goes by `LogMoves` (`lib/stick.ts`). A jump draws the rows of the place it
    goes to and is there in one step, and before a page key scrolls, the rows it brings are drawn. That
-   scroll is the browser's own, and nothing writes a place while it runs: in Chromium a write ends it
-   part of the way. On a Mac a page only asks the system to scroll, and macOS 26 forgets it when the
-   content changes at the same time, so the chat goes on asking until the system answers
-   (`lib/askAgain.ts`). `check-chat.mjs` asks for the jumps (`longChatMoves`); what the window of a
-   Mac shows meanwhile no script in the page can tell ("macOS", below).
+   scroll is the browser's own, and nothing writes a place while it runs: Chromium goes what is left
+   of the way from there, and a Mac stops there. So a jump asked for meanwhile waits until the log is
+   at rest (`lib/ownScroll.ts`). On a Mac a page only asks the system to scroll, and macOS 26 forgets
+   it when the content changes at the same time, so the chat goes on asking until the system answers
+   or its reader moves it, who always goes first (`lib/askAgain.ts`). `check-chat.mjs` asks for this
+   (`longChatMoves`, `readerGoesFirst`); what the window of a Mac shows meanwhile no script in the
+   page can tell ("macOS", below).
    Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
    grew past its pane its words went to the left, away from their message box. A scroller whose bar
    may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
@@ -362,6 +364,12 @@ Before a change that people can see is merged:
    the words have their room in any case, `useLasting` where they would bring it. A line that comes
    or goes while a program starts lies on its terminal, not above it: above it the terminal changes
    size, the program is told, and a shell writes its prompt again.
+   What an agent asks for is shown whole, wherever it is shown: `asked()` (`src/lib/chat/asked.ts`)
+   says what a request's title and input are for the desktop and the remote page. The cases to look at
+   are in `src/dev/requests.ts`: `?preview=permission&ask=script` here, `&view=chat-asking&ask=script`
+   on the remote page, or `terminal`, `windows`, `hidden`, `cut`, `edit`, `line`.
+   What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
+   `none`: Windows' high contrast draws neither of the two, and that outline it does.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
