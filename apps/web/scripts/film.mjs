@@ -90,10 +90,12 @@ export async function film({ browser, url, out, data, png, only }) {
     await page.getByTestId("composer-input").waitFor({ state: "attached" });
     // The page draws its own caret. And a terminal spreads the fraction of a point a line has left over
     // its letters, which comes out a hair differently from one walk to the next: here it does not.
+    // Its bar is gone a second and a half after its last line: a picture has it as it is at rest.
     await page.addStyleTag({
       content: `
         *, *::before, *::after { caret-color: transparent !important; }
         .xterm-rows span { letter-spacing: 0 !important; }
+        .xterm .scrollbar { visibility: hidden !important; }
       `,
     });
     await page.evaluate(() => document.fonts.ready);
