@@ -16,6 +16,10 @@
  * What was chosen is marked, whole, in the picture of the look that goes: eased, two choices stood half
  * marked in it, side by side, or the mark went back for a moment to the one before.
  *
+ * A look is worn before it is saved, by the window behind the page first where it is dark. One that
+ * cannot be saved is taken back by both: the window stayed dark round a light page until another look
+ * was chosen. And a choice is not refused because another page of Settings saved something meanwhile.
+ *
  * The first turn is given twenty seconds here, so the second press is always made in the middle of it,
  * on a slow machine too. An engine without view transitions changes at once and passes the same way.
  * Usage: node scripts/check-turn.mjs [--server URL] [--engines chromium,webkit]
@@ -24,6 +28,7 @@ import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 import { chromium, webkit } from "playwright";
 import { patience } from "./patience.mjs";
+import { told } from "./told.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
@@ -69,13 +74,14 @@ const covered = (page) =>
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
   const errors = [];
-  const open = async (query) => {
+  const open = async (query, first = null) => {
     const page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
       colorScheme: "light",
     });
     patience(page, 12000);
     uncaught(page, errors);
+    if (first) await page.addInitScript(first);
     await page.goto(`${url}/?${query}`);
     return page;
   };
@@ -210,6 +216,74 @@ async function inspect(engine, launcher) {
     );
     await glass.close();
 
+    // Dark is chosen while another change is on its way to a disk that will refuse it.
+    const kept = await open("preview=settings&page=appearance&theme=light&glass=mica", told);
+    const dark = kept.getByTestId("appearance-dark");
+    await dark.waitFor();
+    const disk = (how) =>
+      kept.evaluate((how) => {
+        for (const [name, value] of Object.entries(how)) sessionStorage.setItem(name, value);
+      }, how);
+    /** The looks the window was told of. That a light page covers it is said as often as it does. */
+    const coming = (page) =>
+      page.evaluate(() => window.told.filter((said) => said !== "look_settled"));
+    await disk({ "settings-slow-save": "3000", "settings-fail-save": "yes" });
+    await press(kept, kept.getByRole("radio", { name: "Compact", exact: true }));
+    await press(kept, dark);
+    await kept.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.deepEqual(
+      await coming(kept),
+      ["look_coming dark aura"],
+      `${engine}: the window goes dark before the page`,
+    );
+    await kept.getByRole("alert").waitFor();
+    await kept.waitForFunction(
+      () =>
+        document.documentElement.dataset.theme === "light" &&
+        document.querySelector('[data-testid="appearance-light"] input').checked &&
+        window.told.at(-1) === "look_settled",
+    );
+    assert.deepEqual(
+      await coming(kept),
+      ["look_coming dark aura", "look_coming light aura"],
+      `${engine}: the window goes back to the look that is saved`,
+    );
+    await kept.close();
+
+    // Instructions saves a switch of its own, so what Appearance has read is behind.
+    const behind = await open("preview=settings&page=instructions&theme=light&glass=mica", told);
+    const copies = behind.getByTestId("instructions-worktree-copies");
+    await copies.waitFor();
+    const copied = await copies.isChecked();
+    await copies.click();
+    await behind.waitForFunction(
+      (before) =>
+        window.settingsFixture.general().copy_instructions_to_worktrees !== before &&
+        !document.querySelector('[data-testid="instructions-worktree-copies"]').disabled,
+      copied,
+    );
+    const pages = behind.getByRole("navigation", { name: "Settings sections" });
+    await pages.getByRole("button", { name: "Appearance", exact: true }).click();
+    await press(behind, behind.getByTestId("appearance-dark"));
+    await behind.waitForFunction(() => window.settingsFixture.appearance() === "dark");
+    // And the other way round: that page is behind now, and saves over it all the same.
+    await pages.getByRole("button", { name: "Instructions", exact: true }).click();
+    await copies.click();
+    await behind.waitForFunction(
+      (before) => window.settingsFixture.general().copy_instructions_to_worktrees === before,
+      copied,
+    );
+    assert.deepEqual(
+      [
+        await behind.evaluate(() => document.documentElement.dataset.theme),
+        await behind.getByRole("alert").count(),
+        await coming(behind),
+      ],
+      ["dark", 0, ["look_coming dark aura"]],
+      `${engine}: two pages of Settings save after one another`,
+    );
+    await behind.close();
+
     // The system turns in the evening and back in the morning, with nobody's hand on it.
     const system = await open("preview=settled&theme=system");
     await system.locator(".chat-composer").waitFor();
@@ -261,6 +335,7 @@ async function inspect(engine, launcher) {
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);
     console.log(`${engine}: what was chosen is marked in the picture of the look that goes`);
+    console.log(`${engine}: a look that is not saved is taken back, by the window too`);
     console.log(`${engine}: the system's own change of look is there at once`);
     console.log(`${engine}: glass never shows through a page that opens or has just turned light`);
   } finally {

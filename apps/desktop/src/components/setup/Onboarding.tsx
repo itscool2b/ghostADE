@@ -41,7 +41,7 @@ import type {
   SetupSnapshot,
   SetupStep,
 } from "../../bindings";
-import { getThemePreference, setLook } from "../../lib/appearance";
+import { getThemePreference, returnToLook, setLook } from "../../lib/appearance";
 import { realAgents } from "../../lib/chat/agentLineup";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
@@ -458,7 +458,7 @@ export function Onboarding({
       if (!answered()) return;
       setError(errorMessage(reason));
       const before = latest.current?.preferences;
-      if (before) setLook(before.appearance, before.theme);
+      if (before) returnToLook(before.appearance, before.theme);
     });
   };
   /** Change pages only after the profile has acknowledged the new step. */

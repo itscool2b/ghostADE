@@ -92,8 +92,8 @@ const setup: SetupApi = {
   apply: async (revision, action) => {
     calls.push("save");
     // A slow disk: lets a check choose again while a save is still in flight.
-    if (sessionStorage.getItem("settings-slow-save"))
-      await new Promise((done) => setTimeout(done, 400));
+    const slow = sessionStorage.getItem("settings-slow-save");
+    if (slow) await new Promise((done) => setTimeout(done, Number(slow) || 400));
     if (sessionStorage.getItem("settings-fail-save"))
       throw new Error("Preferences could not be saved. Your previous setting is unchanged.");
     if (revision !== preferences.preferences.revision)
@@ -293,6 +293,7 @@ const updates: UpdatesApi = {
 Object.assign(window, {
   settingsFixture: {
     calls: () => [...calls],
+    appearance: () => preferences.preferences.appearance,
     motion: () => preferences.preferences.motion,
     theme: () => preferences.preferences.theme,
     textSize: () => preferences.preferences.text_size,

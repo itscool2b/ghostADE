@@ -11,7 +11,7 @@ import {
   type ProjectMemoryApi,
   projectMemoryApi,
 } from "../../lib/projectMemory";
-import { type SetupApi, setupApi } from "../../lib/setup";
+import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
 import { useWhole } from "../whole";
 import { MemoryNotes } from "./MemoryNotes";
@@ -101,26 +101,10 @@ export function ProjectMemoryPanel({
     setPolicyError(null);
     try {
       setPreferences(
-        await setup.apply(preferences.preferences.revision, {
-          type: "agent_memory_writes",
-          enabled,
-        }),
+        await saveChange(setup, { type: "agent_memory_writes", enabled }, preferences),
       );
     } catch (failure) {
-      // Another page may have saved a preference since this one read them: read and try again.
-      try {
-        const fresh = await setup.snapshot();
-        setPreferences(
-          fresh.preferences.general.agent_memory_writes === enabled
-            ? fresh
-            : await setup.apply(fresh.preferences.revision, {
-                type: "agent_memory_writes",
-                enabled,
-              }),
-        );
-      } catch {
-        setPolicyError(errorMessage(failure));
-      }
+      setPolicyError(errorMessage(failure));
     } finally {
       setSavingPolicy(false);
     }

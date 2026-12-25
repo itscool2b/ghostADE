@@ -34,7 +34,7 @@ import {
   targetKey,
   worktreeGap,
 } from "../../lib/instructions";
-import { type SetupApi, setupApi } from "../../lib/setup";
+import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
 import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { useWhole } from "../whole";
@@ -133,12 +133,8 @@ export function InstructionsPanel({
     setSavingCopies(true);
     setCopiesError(null);
     try {
-      setPreferences(
-        await setup.apply(preferences.preferences.revision, {
-          type: "copy_instructions_to_worktrees",
-          enabled,
-        }),
-      );
+      const copies = { type: "copy_instructions_to_worktrees", enabled } as const;
+      setPreferences(await saveChange(setup, copies, preferences));
     } catch (failure) {
       setCopiesError(errorMessage(failure));
     } finally {

@@ -18,8 +18,8 @@ vi.mock("./turn", () => ({
 // Two frames, or the timer that stands in for them, in one tick.
 vi.mock("./ready", () => ({ afterPaint: () => Promise.resolve() }));
 
-import { setLook } from "./appearance";
-import { type SetupApi, saveChange, setupApi } from "./setup";
+import { getThemePreference, returnToLook, setLook } from "./appearance";
+import { newest, type SetupApi, saveChange, setupApi } from "./setup";
 
 const saved = (appearance: string) => ({
   preferences: { revision: 1, appearance, theme: "aura", general: {} },
@@ -74,6 +74,50 @@ describe("saving one change", () => {
     const busy = profile(5);
     await expect(saveChange(busy, action)).rejects.toThrow("Preferences changed.");
     expect(busy.tried).toHaveLength(2);
+  });
+
+  it("goes over what another page of the window has saved, and reads nothing for that", async () => {
+    const at = (revision: number) =>
+      ({ preferences: { revision } }) as Awaited<ReturnType<SetupApi["apply"]>>;
+    const read = vi.fn(async () => at(7));
+    const elsewhere = { ...profile(0), snapshot: read, last: () => at(7) };
+    await saveChange(elsewhere, action, at(3));
+    expect(elsewhere.tried).toEqual([7]);
+    expect(read).not.toHaveBeenCalled();
+    // A slower answer to what this window asked before is no news.
+    expect(newest({ last: () => at(3) }, at(7))?.preferences.revision).toBe(7);
+    expect(newest({ last: () => null }, at(7))?.preferences.revision).toBe(7);
+    expect(newest({}, null)).toBeNull();
+  });
+
+  it("says what was read again before it tries again, and only then", async () => {
+    const heard: number[] = [];
+    const raced = profile(1);
+    await saveChange(raced, action, null, (now) => {
+      heard.push(now.preferences.revision);
+      expect(raced.tried).toEqual([7]);
+    });
+    expect(heard).toEqual([8]);
+  });
+
+  it("does not try again what failed with nothing saved in between", async () => {
+    const tried = vi.fn(async () => {
+      throw new Error("The disk is full.");
+    });
+    const full = { ...profile(0), apply: tried };
+    const heard = vi.fn();
+    await expect(saveChange(full, action, null, heard)).rejects.toThrow("The disk is full.");
+    // Nor when even reading fails: the first word is the one that says why.
+    const gone = {
+      apply: tried,
+      snapshot: async () => {
+        throw new Error("Nothing can be read.");
+      },
+      last: () => ({ preferences: { revision: 7 } }) as Awaited<ReturnType<SetupApi["apply"]>>,
+    };
+    await expect(saveChange(gone, action, null, heard)).rejects.toThrow("The disk is full.");
+    expect(tried).toHaveBeenCalledTimes(2);
+    expect(heard).not.toHaveBeenCalled();
   });
 });
 
@@ -130,6 +174,38 @@ describe("the window following its page", () => {
     expect(told()).toBe(0);
   });
 
+  it("is asked for the saved look again when a choice could not be saved", async () => {
+    const order: string[] = [];
+    let answer = () => {};
+    invoke.mockImplementation(async (command, look) => {
+      order.push([command, ...Object.values(look ?? {})].join(" "));
+      if (command === "look_coming")
+        await new Promise<void>((done) => {
+          answer = done;
+        });
+      return null;
+    });
+    void setLook("dark", "void");
+    returnToLook("light", "aura");
+    for (const covers of turns) covers();
+    await due();
+    expect(getThemePreference()).toBe("aura");
+    expect(order[0]).toBe("look_coming light aura");
+    // The page covers the window already, and the window waits for it only from now on.
+    const before = told();
+    answer();
+    await due();
+    expect(told()).toBe(before + 1);
+    expect(order.at(-1)).toBe("look_settled");
+    // A dark one is worn at once.
+    order.length = 0;
+    returnToLook("dark", "aura");
+    for (const covers of turns) covers();
+    answer();
+    await due();
+    expect(order).toEqual(["look_coming dark aura"]);
+  });
+
   it("costs the choice nothing when it cannot be told", async () => {
     invoke.mockImplementation(async (command) => {
       if (command === "look_settled") throw new Error("no such command");
@@ -139,5 +215,22 @@ describe("the window following its page", () => {
     turns[0]?.();
     await due();
     expect(told()).toBe(1);
+  });
+});
+
+/** Last, for what is read here is newer than what the tests above save. */
+describe("a choice on its way to the disk", () => {
+  it("is left alone by an answer that brings nothing new", async () => {
+    invoke.mockImplementation(async () => saved("light"));
+    await setupApi.apply(1, { type: "appearance", value: "light" });
+    void setLook("dark", "void");
+    await setupApi.snapshot();
+    expect(getThemePreference()).toBe("void");
+    // Something has been saved since: that is what counts.
+    const later = saved("light");
+    later.preferences.revision = 2;
+    invoke.mockImplementation(async () => later);
+    await setupApi.snapshot();
+    expect(getThemePreference()).toBe("aura");
   });
 });

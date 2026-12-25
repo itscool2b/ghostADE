@@ -1,6 +1,6 @@
 import { Keycap, Meter } from "@ghost/ui/graphite";
 import { X } from "lucide-react";
-import { type Ref, useEffect, useId, useRef } from "react";
+import { type Ref, useId } from "react";
 import type { AppearancePreference } from "../../bindings";
 import { OVER_BROWSER } from "../../lib/browserOcclusion";
 import type { SetupApi } from "../../lib/setup";
@@ -183,39 +183,29 @@ const APPEARANCES: readonly (readonly [AppearancePreference, string])[] = [
 /** Settings' own choice of appearance, on the card that is about it: it applies at once. */
 function Appearance({ setup }: { readonly setup: SetupApi }) {
   const name = useId();
-  const { saved, shown, error, change, reload } = usePreferences(setup);
-  // Another view may have saved something in the meantime, and then a choice is refused: it is
-  // read again and made once more.
-  const wanted = useRef<AppearancePreference | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each answer.
-  useEffect(() => {
-    if (error) {
-      reload();
-      return;
-    }
-    const value = wanted.current;
-    if (!saved || value === null) return;
-    wanted.current = null;
-    if (saved.preferences.appearance !== value) change({ type: "appearance", value });
-  }, [saved, error]);
+  const { shown, error, change } = usePreferences(setup);
   return (
-    <fieldset className="g-segmented tour-appearance" disabled={!shown}>
-      <legend className="sr-only">Appearance</legend>
-      {APPEARANCES.map(([value, words]) => (
-        <label key={value} className="g-segment">
-          <input
-            type="radio"
-            name={name}
-            value={value}
-            checked={shown?.appearance === value}
-            onChange={() => {
-              wanted.current = value;
-              change({ type: "appearance", value });
-            }}
-          />
-          {words}
-        </label>
-      ))}
-    </fieldset>
+    <>
+      <fieldset className="g-segmented tour-appearance" disabled={!shown}>
+        <legend className="sr-only">Appearance</legend>
+        {APPEARANCES.map(([value, words]) => (
+          <label key={value} className="g-segment">
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={shown?.appearance === value}
+              onChange={() => change({ type: "appearance", value })}
+            />
+            {words}
+          </label>
+        ))}
+      </fieldset>
+      {error ? (
+        <p className="ui-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }

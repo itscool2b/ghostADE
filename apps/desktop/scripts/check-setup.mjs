@@ -26,6 +26,7 @@ import { chromium, webkit } from "playwright";
 import { LOCKUP } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { told } from "./told.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const PARTS = [
@@ -595,6 +596,7 @@ class Setup {
   async look() {
     const { engine } = this;
     const context = await this.profile({ colorScheme: "light" });
+    await context.addInitScript(told);
     const page = await this.page(context);
     await page.goto(`${url}/?preview=setup&theme=system`);
     await page.getByRole("button", { name: "Get started" }).waitFor();
@@ -629,11 +631,15 @@ class Setup {
     await shown("light");
     await kept("light", 4);
     assert.equal(await mode("Light").isChecked(), true);
-    // One that is not saved is taken back, and says so.
-    await page.evaluate(() => sessionStorage.setItem("fail-setup", "yes"));
+    // One that is not saved is taken back, and says so, to the window too: it went dark for it.
+    await page.evaluate(() => {
+      sessionStorage.setItem("fail-setup", "yes");
+      window.told.length = 0;
+    });
     await page.getByTestId("appearance-dark").click();
     await page.getByRole("alert").waitFor();
     await shown("light");
+    await page.waitForFunction(() => window.told.includes("look_coming light aura"));
     assert.equal(await mode("Light").isChecked(), true, `${engine}: a look not saved goes back`);
     // One that fails while the next is chosen already takes nothing back: the next one stands.
     await page.evaluate(() => {

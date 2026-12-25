@@ -17,8 +17,10 @@ is. Turned to Light, the window waits until the page says it covers it, or a sec
 to System, or by the system itself, the window goes first, since what System means is known only then:
 its ground stays dark behind the old page until the new one covers it (`Behind::ground`), on a Mac
 by the material's own appearance and on Windows by the color under the page. Turned to Dark, the page
-waits for the window, for 150 ms at most (`look_coming`). The rest of the look is in
-[design/visual-language.md](design/visual-language.md).
+waits for the window, for 150 ms at most (`look_coming`). A look is worn from the press on and saved
+behind it. When it cannot be, the page goes back to the saved one and says so to the window with the
+same command, since a choice that was refused or never sent is known to nobody else (`returnToLook`).
+The rest of the look is in [design/visual-language.md](design/visual-language.md).
 
 In Windows' high contrast the window paints nothing of its own, whatever the look: the title bar is the
 system's and what is behind the page is the scheme's ground (`contrast` in `window.rs`). Windows gives

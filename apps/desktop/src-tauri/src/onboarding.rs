@@ -162,7 +162,8 @@ pub async fn setup_apply(
 }
 
 /// A light page is about to turn to this dark look, and does once the window has answered: it is clear
-/// over the window then, which has gone dark behind it (`appearance::coming`).
+/// over the window then, which has gone dark behind it. Or a choice could not be saved, and this is the
+/// look that is (`appearance::coming`).
 #[tauri::command]
 #[specta::specta]
 pub async fn look_coming(app: AppHandle, appearance: AppearancePreference, theme: ThemePreference) {

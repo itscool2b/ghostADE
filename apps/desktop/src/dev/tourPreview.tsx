@@ -291,6 +291,8 @@ const saved = () => ({
 const setup: SetupApi = {
   snapshot: async () => saved(),
   apply: async (at, action) => {
+    if (action.type === "appearance" && sessionStorage.getItem("settings-fail-save"))
+      throw new Error("Preferences could not be saved. Your previous setting is unchanged.");
     if (at !== revision) throw new Error("Setup changed in another view.");
     if (action.type === "appearance") setAppearancePreference(action.value);
     else if (action.type === "tour_seen") seen = [...new Set([...seen, ...action.stops])];

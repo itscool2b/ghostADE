@@ -25,8 +25,7 @@ export interface SetupApi {
 
 let last: SetupSnapshot | null = null;
 
-async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>) {
-  const snapshot = await settle(result);
+function wear(snapshot: SetupSnapshot): SetupSnapshot {
   last = snapshot;
   void applySetupAppearance(snapshot.preferences);
   applyStepsPreference(snapshot.preferences);
@@ -34,23 +33,51 @@ async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>)
 }
 
 export const setupApi: SetupApi = {
-  snapshot: () => withAppearance(commands.setupSnapshot()),
-  apply: (revision, action) => withAppearance(commands.setupApply(revision, action)),
+  snapshot: async () => {
+    const snapshot = await settle(commands.setupSnapshot());
+    // Nothing has been saved since: what the window shows may be a choice on its way to the disk.
+    if (last?.preferences.revision === snapshot.preferences.revision) return snapshot;
+    return wear(snapshot);
+  },
+  apply: async (revision, action) => wear(await settle(commands.setupApply(revision, action))),
   last: () => last,
 };
 export { setMotionPreference };
 
+/** What is saved, as far as this window knows: what a page has read, or what another has since. */
+export function newest(
+  api: Pick<SetupApi, "last">,
+  known: SetupSnapshot | null,
+): SetupSnapshot | null {
+  const seen = api.last?.() ?? null;
+  if (!known || !seen) return known ?? seen;
+  return seen.preferences.revision > known.preferences.revision ? seen : known;
+}
+
 /**
- * Saves one change over what is saved now. Preferences are saved against a revision, so a save that
- * lost a race with another change (a setting flipped in the same moment) reads again and tries once
- * more.
+ * Saves one change over what is saved now. Preferences are saved against a revision, and each page
+ * that changes one knows only its own, so this takes the newest the window has seen. A save that
+ * another change overtook (a setting flipped in the same moment) reads again and tries once more; one
+ * that fails with nothing saved in between has failed.
+ *
+ * `known` is what the page has read. `again` hears what was read again before the second try: a page
+ * that shows a choice ahead of its save puts it back over that.
  */
 export async function saveChange(
-  api: Pick<SetupApi, "snapshot" | "apply">,
+  api: Pick<SetupApi, "snapshot" | "apply" | "last">,
   action: SetupAction,
+  known: SetupSnapshot | null = null,
+  again: (now: SetupSnapshot) => void = () => {},
 ): Promise<SetupSnapshot> {
-  const save = async () => api.apply((await api.snapshot()).preferences.revision, action);
-  return save().catch(save);
+  const { revision } = (newest(api, known) ?? (await api.snapshot())).preferences;
+  try {
+    return await api.apply(revision, action);
+  } catch (failure) {
+    const now = await api.snapshot().catch(() => null);
+    if (!now || now.preferences.revision === revision) throw failure;
+    again(now);
+    return api.apply(now.preferences.revision, action);
+  }
 }
 
 /**

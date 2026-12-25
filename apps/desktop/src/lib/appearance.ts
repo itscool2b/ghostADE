@@ -228,12 +228,16 @@ const letWindowFollow = (covers: Promise<void>) =>
 /** As long as a page waits for the window to go dark before it: a hand never notices, a hang would. */
 const WINDOW_MS = 150;
 
+/** Tells the window of a look before the page has it, and settles once it has done what it can. */
+const tellWindow = (appearance: AppearancePreference, next: ThemePreference) =>
+  Promise.resolve()
+    .then(() => commands.lookComing(appearance, next))
+    .catch(() => undefined);
+
 /** Has the window go dark, and settles when it has. */
 const windowFirst = (appearance: AppearancePreference, next: ThemePreference) => () =>
   Promise.race([
-    Promise.resolve()
-      .then(() => commands.lookComing(appearance, next))
-      .catch(() => undefined),
+    tellWindow(appearance, next),
     new Promise((later) => setTimeout(later, WINDOW_MS)),
   ]);
 
@@ -252,6 +256,18 @@ export function setLook(appearance: AppearancePreference, next: ThemePreference)
   // Said as soon as the page covers it: a choice is painted before it is saved.
   if (look.appearance === "light") void letWindowFollow(turned);
   return turned;
+}
+
+/**
+ * Goes back to the look that is saved, because the one that was chosen could not be. The window may
+ * have gone dark for that one already, and whoever would tell it otherwise has never heard of a
+ * choice that was refused or did not get as far as being saved.
+ */
+export function returnToLook(appearance: AppearancePreference, next: ThemePreference): void {
+  const told = tellWindow(appearance, next);
+  const turned = setLook(appearance, next);
+  // Only once it waits for the page, or it would wait for nothing.
+  if (resolve(appearance) === "light") void letWindowFollow(told.then(() => turned));
 }
 
 /**

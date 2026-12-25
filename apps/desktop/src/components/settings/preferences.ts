@@ -1,17 +1,18 @@
 import { setMotionPreference } from "@ghost/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SetupAction, SetupPreferences, SetupSnapshot } from "../../bindings";
-import { setLook, setTextSizePreference } from "../../lib/appearance";
+import { returnToLook, setLook, setTextSizePreference } from "../../lib/appearance";
 import { setKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { errorMessage } from "../../lib/errors";
-import type { SetupApi } from "../../lib/setup";
+import { newest, type SetupApi, saveChange } from "../../lib/setup";
 
 /**
  * The profile's preferences for the Settings pages, saved one change at a time. A change shows at
  * once, and the appearance, theme, motion and text size apply at once too; no control is disabled
  * while a save runs, so keyboard focus never drops from a radio, a switch or the theme gallery
  * (owner's plan, 4 November 2026). The latest choice for a setting replaces one still waiting. A
- * failed save returns every waiting choice to what is saved, beside the error.
+ * failed save returns every waiting choice to what is saved, beside the error, and the window with
+ * them. Other pages save their own settings, so a change goes over the newest that is saved.
  */
 export interface Preferences {
   readonly saved: SetupSnapshot | null;
@@ -217,15 +218,16 @@ export function usePreferences(api: SetupApi): Preferences {
     try {
       for (;;) {
         const next = waiting.current.entries().next();
+        savedRef.current = newest(apiRef.current, savedRef.current);
         if (next.done || !savedRef.current) break;
         const [key, action] = next.value;
         waiting.current.delete(key);
         inFlight.current = action;
         try {
-          const snapshot = await apiRef.current.apply(
-            savedRef.current.preferences.revision,
-            action,
-          );
+          const snapshot = await saveChange(apiRef.current, action, savedRef.current, (now) => {
+            savedRef.current = now;
+            refresh();
+          });
           savedRef.current = snapshot;
           inFlight.current = null;
           setSaved(snapshot);
@@ -235,6 +237,8 @@ export function usePreferences(api: SetupApi): Preferences {
           inFlight.current = null;
           waiting.current.clear();
           setError(errorMessage(failure));
+          const { appearance, theme } = savedRef.current.preferences;
+          returnToLook(appearance, theme);
         }
         refresh();
       }
