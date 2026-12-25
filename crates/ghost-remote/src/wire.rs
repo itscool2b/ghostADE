@@ -925,8 +925,8 @@ pub struct Asked {
     /// ([`crate::command`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// Whether the request was cut to travel: this is not all of it, and the rest is on the
-    /// computer. It can be answered all the same.
+    /// Whether this is not all of it: the request was cut to travel, or it holds more than its
+    /// title says and is no command. The rest is in the chat. It can be answered all the same.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
     /// A permission's options.

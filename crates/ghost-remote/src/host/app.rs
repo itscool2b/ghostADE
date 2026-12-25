@@ -153,7 +153,7 @@ fn asked(request: Waiting) -> Asked {
             command: command::beside(request.title.clone(), Command::of(&request))
                 .1
                 .map(|command| command.cut(usize::MAX)),
-            partial: request.truncated.is_some(),
+            partial: command::partial(&request),
             id: request.request_id,
             kind: "permission",
             title: request.title,

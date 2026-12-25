@@ -488,7 +488,7 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
             let (title, command) = command::beside(words, Command::of(request));
             let title = title.as_deref().unwrap_or(command::RUN_THIS);
             (
-                command::told(title, command, request.truncated.is_some(), LINE),
+                command::told(title, command, command::partial(request), LINE),
                 Some(push::Request {
                     id: request.request_id.clone(),
                     kind: "permission",
@@ -1346,6 +1346,17 @@ mod tests {
             request.and_then(|request| request.allow).as_deref(),
             Some("allow")
         );
+        // Without a command there is more to it than its title, unless that says it all.
+        let line = |title: &str| {
+            let input = serde_json::json!({ "file_path": "a.txt" });
+            let asked = Waiting::Permission(command::tests::request(title, input));
+            request_of(&asked).0
+        };
+        assert_eq!(
+            line("Edit a file"),
+            format!("Edit a file\n{}", command::PARTIAL)
+        );
+        assert_eq!(line("Read a.txt"), "Read a.txt");
     }
 
     #[test]

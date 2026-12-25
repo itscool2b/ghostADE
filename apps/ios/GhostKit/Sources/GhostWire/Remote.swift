@@ -330,7 +330,8 @@ public struct InboxSnapshot: Codable, Hashable, Sendable {
         public var title: String
         /// What a permission would run, where the title does not hold it word for word.
         public var command: String?
-        /// The computer shortened it: this is not all of it, and the rest is there.
+        /// This is not all of it: the request holds more than its title says, or the computer
+        /// shortened it. The chat has the rest.
         public var partial: Bool?
         public var options: [PermissionOption]?
         public var prompt: UiPrompt?

@@ -10,7 +10,7 @@ struct AskedView: View {
     @Environment(\.style) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: PermissionRequest
-    /// The computer shortened it to send it.
+    /// The Inbox, which has only the title and the command: the chat has the rest.
     var partial = false
 
     var body: some View {
@@ -29,7 +29,8 @@ struct AskedView: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in AskedText(row: row) }
             if partial || all.cut != nil || request.truncated != nil {
                 let missing = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
-                Text("\(missing ?? "This is not all of it.") Read the rest on your computer.")
+                let rest = partial ? "Open the chat to read the rest." : "Read the rest on your computer."
+                Text("\(missing ?? "This is not all of it.") \(rest)")
                     .ghostFont(.meta)
                     .foregroundStyle(style.fg2)
             }

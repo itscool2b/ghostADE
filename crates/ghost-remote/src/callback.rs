@@ -895,5 +895,16 @@ mod tests {
         assert!(lines[0].ends_with("\"Write a.txt\""), "{lines:?}");
         assert_eq!(lines[1], command::PARTIAL);
         assert!(lines[2].ends_with("\"Read a.txt\""), "{lines:?}");
+        // Without a command, what a request holds is read, not told; that there is more is.
+        let issue = serde_json::json!({ "title": "It fails", "body": "one\ntwo" });
+        let read = serde_json::json!({ "file_path": "a.txt" });
+        let lines = told(vec![
+            command::tests::request("Create issue", issue),
+            command::tests::request("Read a.txt", read),
+        ]);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].ends_with("\"Create issue\""), "{lines:?}");
+        assert_eq!(lines[1], command::PARTIAL);
+        assert!(lines[2].ends_with("\"Read a.txt\""), "{lines:?}");
     }
 }
