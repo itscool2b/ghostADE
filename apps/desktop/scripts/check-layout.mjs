@@ -35,6 +35,8 @@
  * 12. A balanced text with boxes among its words (a button, a chip, a word that comes in by itself):
  *    WebKit 18 gives it a line too many until something lays it out again, so the page jumps. Where
  *    an engine draws it right (it knows `field-sizing`), --g-balance divides such a text as well.
+ * 13. A card's line that stands by itself: the lines between the rows of a card all run from where
+ *    its words begin to as far from its other edge, however deep a row stands in the card.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -865,6 +867,26 @@ function probe({ strictGrid = false } = {}) {
         target: path(element),
         detail: `${Math.round(height)}px high, ${Math.round(without)}px where 0% is no height`,
       });
+  }
+
+  // 13. The lines between a card's rows: 16px from both of its edges.
+  for (const card of document.querySelectorAll(".g-card")) {
+    if (hidden(card)) continue;
+    const box = card.getBoundingClientRect();
+    for (const row of card.children) {
+      const line = getComputedStyle(row, "::before");
+      if (line.content === "none" || line.position !== "absolute" || line.height !== "1px")
+        continue;
+      const at = row.getBoundingClientRect();
+      const left = at.left - box.left + Number.parseFloat(line.left);
+      const right = box.right - at.right + Number.parseFloat(line.right);
+      if (Math.max(Math.abs(left - 16), Math.abs(right - 16)) > 0.6)
+        findings.push({
+          kind: "line",
+          target: path(row),
+          detail: `${left.toFixed(1)}px and ${right.toFixed(1)}px from the card's edges, not 16px`,
+        });
+    }
   }
 
   // 8. A Mac's three lights stand in the window's top left, to 78px from its edge (macOS 26). (The
