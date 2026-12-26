@@ -890,6 +890,96 @@ function transcriptTestCases(): void {
     ),
   );
 
+  const at = (path: string) => [{ path, line: null }];
+  /** A turn whose edit is asked about once for each `[option, by]` that answers, and ends as `status`. */
+  const asking = (status: string, ...answers: (readonly [option: string | null, by?: string])[]) =>
+    numbered(
+      [
+        ev.turnStarted("t1"),
+        ev.user("t1.u", "Fix it"),
+        ev.toolCall("edit", { kind: "edit", title: "Edit a.ts", locations: at("a.ts") }),
+        ...answers.flatMap(([option, by], index) => [
+          { ...ev.permission(`ask-${index}`), tool_call_id: "edit" },
+          ev.permissionResolved(`ask-${index}`, option, by),
+        ]),
+        ev.toolUpdate("edit", { status }),
+        ev.message("m", "Done."),
+        ev.turnEnded("t1"),
+      ].map((event) => ["t1", event]),
+    );
+  const DECLINED = "transcript.test.ts: says that a call was declined where the person refused it";
+  transcriptCase(
+    "scenario/refused-then-failed",
+    `${DECLINED}, and its file did not change`,
+    built(asking("failed", ["reject"])),
+  );
+  transcriptCase(
+    "scenario/dismissed-then-failed",
+    `${DECLINED}: to dismiss what was asked is to refuse it`,
+    built(asking("failed", [null])),
+  );
+  transcriptCase(
+    "scenario/refused-then-allowed",
+    `${DECLINED}: of several answers, the last one says so`,
+    [
+      ...built(asking("failed", ["reject"], ["allow"])),
+      ...built(asking("failed", ["reject"], ["allow", "auto"])),
+      ...built(asking("failed", ["reject"], [null, "turn"])),
+      ...built(asking("failed", ["allow"], ["reject"])),
+      ...built(asking("failed", ["allow"])),
+    ],
+  );
+  transcriptCase(
+    "scenario/refused-by-others",
+    `${DECLINED}, not where the policy did, the agent withdrew it, its turn ended or no such answer was offered`,
+    [
+      ...built(asking("failed", ["reject", "auto"])),
+      ...built(asking("failed", [null, "auto"])),
+      ...built(asking("failed", [null, "agent"])),
+      ...built(asking("failed", [null, "turn"])),
+      ...built(asking("failed", ["reject", "system"])),
+      ...built(asking("failed", ["not offered"])),
+    ],
+  );
+  transcriptCase(
+    "scenario/refused-and-done",
+    `${DECLINED}, not of one that was done without it or never ended`,
+    [...built(asking("completed", ["reject"])), ...built(asking("in_progress", ["reject"]))],
+  );
+  // The call it was asked for, in the same turn: another's, nobody's and an earlier turn's are not
+  // meant, and two ids are one by their characters only. A request that still waits says nothing.
+  const asked = (request: string, call: string | null) => ({
+    ...ev.permission(request),
+    tool_call_id: call,
+  });
+  transcriptCase("scenario/refused-another-call", `${DECLINED}, and of no other call`, [
+    ...built(
+      numbered(
+        [
+          ev.turnStarted("t1"),
+          ev.toolCall("caf\u00e9", { kind: "execute", title: "Run a", status: "failed" }),
+          ev.toolCall("cafe\u0301", { kind: "execute", title: "Run b", status: "failed" }),
+          ev.toolCall("late", { kind: "edit", title: "Edit a.ts", locations: at("a.ts") }),
+          asked("a", "cafe\u0301"),
+          ev.permissionResolved("a", "reject"),
+          asked("b", null),
+          ev.permissionResolved("b", "reject"),
+          asked("c", "cafe\u0301"),
+          asked("d", "late"),
+          ev.turnEnded("t1"),
+          ev.turnStarted("t2"),
+          ev.permissionResolved("d", "reject"),
+          asked("e", "caf\u00e9"),
+          ev.permissionResolved("e", null),
+          ev.toolCall("next", { kind: "edit", title: "Edit b.ts", status: "failed" }),
+        ].map((event) => [null, event]),
+      ),
+    ),
+    // Its call fails after the turn has ended, and is declined there.
+    { op: "apply", entries: numbered([[null, ev.toolUpdate("late", { status: "failed" })]], 16) },
+    { op: "check", compact: true },
+  ]);
+
   transcriptCase(
     "scenario/ignores-live-header-state",
     "transcript.test.ts: ignores live header state, which history never holds",
@@ -2485,10 +2575,27 @@ function transcriptCalls(): void {
       }
     }
   }
+  // What became of a request: by who closed it and the kind of the answer, whatever it is called.
+  const offered = [
+    ...["allow_once", "allow_always", "reject_once", "reject_always", "other", "allow_later"].map(
+      (kind) => ({ option_id: `it-${kind}`, kind, label: "Go" }),
+    ),
+    // Two of one name: the first is meant. Two that only look alike are two.
+    { option_id: "it-allow_once", kind: "reject_once", label: "Go" },
+    { option_id: "caf\u00e9", kind: "allow_once", label: "Go" },
+    { option_id: "cafe\u0301", kind: "reject_once", label: "Go" },
+  ];
+  const card = { kind: "permission", key: "permission:r", request: ev.permission("r", offered) };
+  r.call("outcome", T.outcome, { ...card, resolution: null });
+  for (const by of ["user", "auto", "agent", "turn", "system", "other", "someone new"])
+    for (const option of [null, "not offered", ...new Set(offered.map((one) => one.option_id))]) {
+      const { decision } = ev.permissionResolved("r", option, by);
+      r.call("outcome", T.outcome, { ...card, resolution: { decision, by } });
+    }
   r.call("UNANNOUNCED_TOOL_TITLE", () => T.UNANNOUNCED_TOOL_TITLE);
   callsCase(
     "transcript",
-    "chat/transcript.ts: status marks, stop reasons, steering and thoughts (transcript.test.ts and more).",
+    "chat/transcript.ts: status marks, stop reasons, answers, steering and thoughts (transcript.test.ts and more).",
     r.calls,
   );
 }
@@ -2505,6 +2612,7 @@ function toolWordsCalls(): void {
     ["Search for useState", "search", "completed"],
     ["Search for useState", "search", "failed"],
     ["Search for useState", "search", "stopped"],
+    ["Search for useState", "search", "declined"],
     ["Write todo.md", "edit", "completed"],
     ["Find **/*.tsx", "search", "completed"],
     ["Search for foo bar", "search", "completed"],
@@ -2563,11 +2671,44 @@ function toolWordsCalls(): void {
   for (const title of extra) {
     for (const kind of ["search", "execute", "other"]) {
       if (kind !== "search") r.call("parseTitle", toolWords.parseTitle, title, kind);
-      for (const display of ["pending", "in_progress", "completed"]) {
+      for (const display of ["pending", "in_progress", "completed", "declined"]) {
         r.call("toolPhrase", toolWords.toolPhrase, title, kind, display);
       }
     }
   }
+  // What starts like a command is one, alone and after "Run"; what only looks like it stays words.
+  const commands = [
+    // One of PowerShell's, up to a space or the end.
+    ...["Get-ChildItem -Force", "Remove-Item", "Get-Ci\u00a0x", "G2_x-I2 a", "Get-I2_x a"],
+    ...["E-Mail the team", "Re-Run the tests", "GeT-Item a", "GET-Item a", "Sort-Object"],
+    ...["Get-C x", "Get-C", "Get-", "Get-item a", "Get-ChildItem; ls", "Get-Child-Item a"],
+    ...["Get-ChildItem\u0085x", "_Get-Item a", "\u00c9t-Item a", "Get-\u00c9t\u00e9 a"],
+    // A path between quotes.
+    ...['"C:\\x y\\z.exe" a', '"./my scripts/check.sh"', '"/"\tx'],
+    ...['"a/b"c d', '"a b" c/d', '"a/b', '"" a/b"', '"', '""', '"Save" stays pressed'],
+    // A drive.
+    ...["C:\\tools\\rg.exe TODO", "D:/x y", "C:/"],
+    ...["C:x y", "C: is full", "C:", "CD:\\x y", "_:\\x y"],
+    // What sets a variable, or starts with one.
+    ...["NODE_ENV=test pnpm t", "_x=1 y", "A=", "$env:X=1 cmd", "$", "& .\\build.ps1"],
+    ...["A = B", "A b=c", "A-B=c d", "1=2 y", "\u00c9=1 y", "Caf\u00e9=1 y", "_", "A"],
+    // Words.
+    ...["Type-check the app", "Test the sidebar", "Read src/index.css", "I'll look", "X-ray it"],
+    ...["'a/b' c", "-n a", "!x y", "(ls)", "1 and 2"],
+  ];
+  const spoken = random(80);
+  const some = (from: readonly string[]) => from[Math.floor(spoken() * from.length)];
+  for (let i = 0; i < 160; i += 1) {
+    const start = some(["A", "Get", "_x", '"', '"a b']);
+    const join = some(["-", "=", ":", "/", "\\", ""]);
+    const rest = some(["B", "Item", "x_1", "/a b", "\\", '"']);
+    commands.push(
+      `${start}${join}${rest}${some(["", " a", "\u00a0a", "\u0085a", ";", '"', '" a'])}`,
+    );
+  }
+  for (const command of commands)
+    for (const title of [command, `Run ${command}`])
+      r.call("toolPhrase", toolWords.toolPhrase, title, "execute", "completed");
   const groups = [
     tools(
       ["read", "completed"],
@@ -2584,6 +2725,13 @@ function toolWordsCalls(): void {
     tools(["read", "completed"], ["read", "failed"]),
     tools(["execute", "failed"]),
     tools(["execute", "stopped"], ["read", "stopped"]),
+    // Declined alone, twice, and beside one that was done, failed, was stopped or still runs.
+    tools(["execute", "declined"]),
+    tools(["execute", "declined"], ["edit", "declined"]),
+    ...["completed", "failed", "stopped", "in_progress", "pending"].flatMap((other) => [
+      tools(["execute", "declined"], ["read", other]),
+      tools(["read", other], ["execute", "declined"], ["edit", "declined"]),
+    ]),
     tools(["read", "in_progress"]),
     tools(["read", "completed"]),
     tools(["switch_mode", "in_progress"]),
@@ -2601,8 +2749,9 @@ function toolWordsCalls(): void {
       Array.from({ length: 1 + Math.floor(fuzz() * 6) }, () => ({
         toolKind: KINDS[Math.floor(fuzz() * KINDS.length)] ?? "other",
         display:
-          ["pending", "in_progress", "completed", "failed", "stopped"][Math.floor(fuzz() * 5)] ??
-          "completed",
+          ["pending", "in_progress", "completed", "failed", "stopped", "declined"][
+            Math.floor(fuzz() * 6)
+          ] ?? "completed",
       })),
     );
   }
@@ -2700,6 +2849,20 @@ function askedCalls(): void {
   }
   const raw = "echo \\`date\\`";
   read(ask(`Run \`${raw}\``, { command: raw }));
+  // A command is a title up to 80 characters, as JavaScript counts them (this rocket is two), and in
+  // one line. A longer one stands in its row alone, or whole where the title says more than to run it.
+  for (const most of [
+    `echo ${"a".repeat(75)}`,
+    `echo \`date\`${"a".repeat(69)}`,
+    `echo a${"\u{1f680}".repeat(37)}`,
+  ])
+    for (const command of [most, `${most}a`, `${most.slice(0, 20)}\nls`]) {
+      const marked = command.replaceAll("`", "\\`");
+      for (const title of [command, `\`${marked}\``, `Run \`${marked}\``, `Stop \`${marked}\``])
+        for (const input of [{ command }, { command: `${command}b` }, null])
+          read(ask(title, input));
+      read(ask(`Run \`${marked}\``, { command: ` ${command}` }));
+    }
   read(ask("npm test \u2026", { command: "npm test\nrm -rf /" }));
   read(ask("npm run \u2026", { command: "npm test" }));
 
@@ -2721,6 +2884,8 @@ function askedCalls(): void {
     [],
     ["a", { b: null }],
     {},
+    // What is no text stands on one line up to 240 characters of JSON.
+    ...[80, 81, 240, 241].map((chars) => ({ list: ["x".repeat(chars - 4)] })),
     long(12),
     long(13),
     { ...long(13), command: "ls", 7: "seven", threadId: "t" },
@@ -3241,7 +3406,8 @@ function workFoldCalls(): void {
     id: key,
     toolKind,
     title: `${toolKind} ${path}`,
-    status: display,
+    // What its agent last said of a call that was declined, or stopped.
+    status: display === "declined" ? "failed" : display === "stopped" ? "in_progress" : display,
     locations: [{ path, line: null }],
     rawInput: null,
     toolName: null,
@@ -3325,6 +3491,8 @@ function workFoldCalls(): void {
       tool("e2", "edit", "src/chat.css"),
       tool("e3", "edit", "src/App.tsx"),
       tool("x", "edit", "src/broken.ts", "failed"),
+      tool("n", "edit", "src/refused.ts", "declined"),
+      tool("h", "edit", "src/half.ts", "stopped"),
       tool("d", "delete", "old.txt"),
       tool("m", "move", ""),
       tool("s", "execute", "run.sh"),

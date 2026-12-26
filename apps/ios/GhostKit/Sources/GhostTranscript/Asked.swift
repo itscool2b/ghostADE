@@ -38,8 +38,10 @@ public struct Asked: Sendable, Hashable, Codable {
 /// A longer text stands folded: at twelve lines, or at about as much in one line.
 private let foldLines = 12
 private let foldChars = 1000
-/// A title longer than this is no title: the row below it holds the command.
-private let titleChars = 240
+/// A command longer than about a line is no title: the row below it holds it.
+private let commandChars = 80
+/// A value that is no text stands on one line up to here, and set out over several beyond.
+private let lineChars = 240
 /// More inputs than this are set out as the one text they came in.
 private let maxRows = 12
 
@@ -188,19 +190,22 @@ private func marked(_ words: Units) -> [Units] {
 /// other title of something to be run keeps every one of them.
 public func titleParts(_ title: String, kind: ToolKind?, command: String? = nil) -> [TitlePart] {
     let words = JS.trim(title.units)
+    let below = [TitlePart("Run this command".units, code: false)]
+    func long(_ text: Units) -> Bool { text.contains(0x0A) || text.count > commandChars }
     if !words.isEmpty, let whole = command.map({ JS.trim($0.units) }) {
         // `words.replace(/\s*…$/, "")`
         let start = words.last == 0x2026 ? JS.trimEnd(JS.slice(words, 0, -1)) : words
         if JS.startsWith(whole, start) {
             // The command itself, or only its beginning: then the row below says all of it.
-            return words != whole || words.contains(0x0A) || words.count > titleChars
-                ? [TitlePart("Run this command".units, code: false)] : [TitlePart(words, code: true)]
+            return words != whole || long(words) ? below : [TitlePart(words, code: true)]
         }
     }
     let rest = leading(words).rest
     if let held = paired(rest), !JS.trim(held).isEmpty {
-        let code = TitlePart(held == command?.units ? held : unescaped(held), code: true)
+        let text = held == command?.units ? held : unescaped(held)
         let before = JS.slice(words, 0, words.count - rest.count)
+        if text == command?.units, long(text), [[], "Run".units].contains(JS.trim(before)) { return below }
+        let code = TitlePart(text, code: true)
         return before.isEmpty ? [code] : [TitlePart(before, code: false), code]
     }
     let names = command == nil && kind.map(namingKinds.contains) == true
@@ -310,7 +315,7 @@ private func unseenIn(_ held: JSObject, _ drawn: ExactSet, _ content: [ToolConte
 private func written(_ value: JSValue) -> Units {
     if case .string(let text) = value { return text.isEmpty ? "\"\"".units : text }
     let line = value.stringified()
-    return line.count > titleChars ? value.stringified(indent: 2) : line
+    return line.count > lineChars ? value.stringified(indent: 2) : line
 }
 
 /// An input too long to travel comes as its beginning, under three names of Ghost's own

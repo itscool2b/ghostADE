@@ -220,10 +220,13 @@ enum Script {
         npm test
         """
 
-    /// The turn a message starts: it reads, asks to run the tests, and finishes once answered. It asks
-    /// as Claude Code does, in its own words, with the command itself and how long it may take in what
-    /// it sends along, and offers the rule it would write.
-    static func turn(chat: String, number: Int, text: String) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
+    /// The turn a message starts: it thinks, reads, asks to run the tests, and finishes once answered.
+    /// It asks as Claude Code does, in its own words, with the command itself and how long it may take
+    /// in what it sends along, and offers the rule it would write. A refused run comes back as failed,
+    /// as an agent reports one.
+    static func turn(
+        chat: String, number: Int, text: String, refused: Bool = false
+    ) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
         let turn = "\(chat)-t\(number)"
         let words = "Test the email check and run the suite"
         let request = PermissionRequest(
@@ -241,15 +244,24 @@ enum Script {
         let before: [GhostEvent] = [
             .turnStarted(turnId: turn, promptId: nil),
             .userMessageDelta(messageId: "\(turn).u", text: text),
+            .thoughtDelta(thoughtId: "\(turn)-th", text: "The handler sends whatever the field holds. A test first, then the check."),
+            .thoughtCompleted(thoughtId: "\(turn)-th", durationMs: 1_600),
             .messageDelta(messageId: "\(turn)-m1", text: "Looking at the **login form** now."),
             .messageCompleted(messageId: "\(turn)-m1"),
             .toolCall(ToolCall(toolCallId: "\(turn)-read", kind: .read, title: "Read src/login.ts", status: .completed)),
+            .toolCall(ToolCall(toolCallId: "\(turn)-tests", kind: .read, title: "Read tests/setup.ts", status: .completed)),
             .toolCall(ToolCall(toolCallId: "\(turn)-run", kind: .execute, title: words, status: .pending)),
             .permissionRequested(request),
         ]
+        let ran: ToolUpdate = refused
+            ? ToolUpdate(toolCallId: "\(turn)-run", status: .failed)
+            : ToolUpdate(toolCallId: "\(turn)-run", status: .completed, content: [.terminal(output: "12 passed\n", exitCode: 0, truncated: nil)])
+        let said = refused
+            ? "I left the tests as they are. The form checks the email before it submits."
+            : "Done. The form now checks the email before it submits:\n\n```ts\nif (!email.includes(\"@\")) return;\n```\n\nTry it with `a@b`."
         let after: [GhostEvent] = [
-            .toolUpdate(ToolUpdate(toolCallId: "\(turn)-run", status: .completed, content: [.terminal(output: "12 passed\n", exitCode: 0, truncated: nil)])),
-            .messageDelta(messageId: "\(turn)-m2", text: "Done. The form now checks the email before it submits:\n\n```ts\nif (!email.includes(\"@\")) return;\n```\n\nTry it with `a@b`."),
+            .toolUpdate(ran),
+            .messageDelta(messageId: "\(turn)-m2", text: said),
             .messageCompleted(messageId: "\(turn)-m2"),
             .turnEnded(turnId: turn, stopReason: .endTurn, usage: nil, durationMs: 4_000, recovered: false),
         ]
