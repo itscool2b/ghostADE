@@ -86,9 +86,19 @@ final class FlowTests: XCTestCase {
         let box = app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"]
         box.tap()
         box.typeText("Add the check and run the tests")
+        let keyboard = app.keyboards.firstMatch.exists
         app.buttons["Send"].tap()
         XCTAssertTrue(app.staticTexts["Add the check and run the tests"].waitForExistence(timeout: 10))
         endsInView(app)
+        // The box and the keyboard are ready for the next message. Sent while the keyboard would still
+        // correct its last word, nothing of that one stays in the box either.
+        XCTAssertEqual(app.keyboards.firstMatch.exists, keyboard)
+        box.typeText("Then tell me about teh")
+        app.buttons["Queue"].tap()
+        let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Then tell me about'")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertTrue(["", "Add to the queue"].contains(box.value as? String ?? ""), "In the box: \(box.value ?? "")")
     }
 
     /// An agent asks in its own words: the command itself stands below them, a long one folded over

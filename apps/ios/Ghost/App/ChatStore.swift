@@ -290,7 +290,8 @@ final class ChatStore {
     /// Keep text and photos in the draft until the computer takes the message.
     func send() async -> Bool {
         guard ready, !draft.sending else { return false }
-        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = draft.text
+        let text = written.trimmingCharacters(in: .whitespacesAndNewlines)
         let photos = draft.photos
         guard !text.isEmpty || !photos.isEmpty else { return false }
         if let tooMany = PickedPhoto.overBudget(photos) {
@@ -309,10 +310,9 @@ final class ChatStore {
             ids = photos.isEmpty ? [] : try await computer.upload(photos)
             let op = RemoteOp.send(chatId, text: text, attachments: ids).identified(by: messageId)
             let ack = try await computer.connection.send(op, as: PromptAck.self, timeout: .act)
-            if draft.id == id {
-                draft.text = ""
-                draft.photos = []
-            }
+            // What came into the box while it went is the next message.
+            draft.text = remains(of: draft.text, after: written)
+            draft.photos.removeAll(where: photos.contains)
             var accepted = entry
             accepted.promptId = ack.promptId
             accepted.queued = ack.queued

@@ -13,6 +13,9 @@ struct Composer: View {
     let running: Bool
     let waiting: Bool
     let enabled: Bool
+    /// A message is on its way. The next one can be written meanwhile: a box that cannot be written in gives
+    /// the keyboard away, and it went down and came back with every message.
+    let sending: Bool
     /// The computer takes photos with a message.
     var offersPhotos = false
     /// "Opus 5.5 · High", when the computer lets the person choose.
@@ -50,7 +53,7 @@ struct Composer: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if !photos.isEmpty {
-                        PhotoStrip(photos: $photos)
+                        PhotoStrip(photos: $photos).disabled(sending)
                     }
                     HStack(alignment: .bottom, spacing: 8) {
                         if offersPhotos {
@@ -97,7 +100,7 @@ struct Composer: View {
                             .buttonStyle(.glassProminent)
                             .buttonBorderShape(.circle)
                             .tint(style.accentFill)
-                            .disabled(empty || !enabled)
+                            .disabled(empty || sending || !enabled)
                             .glassEffectID("send", in: glass)
                             .accessibilityLabel(running ? "Queue" : "Send")
                             .padding(.trailing, 5)

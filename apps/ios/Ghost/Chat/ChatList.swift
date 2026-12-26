@@ -45,8 +45,11 @@ final class ChatList {
     /// Nearer than this is at the end. SwiftUI leaves a list that follows its end up to three points
     /// short of it, and nothing that opens is this small.
     private static let there: CGFloat = 8
+    /// So often SwiftUI moves a list that changed without anybody's doing: to its new end, back to where
+    /// it stood, and only then on its way there.
+    private static let own = 3
 
-    var position = ScrollPosition(edge: .bottom)
+    private(set) var position = ScrollPosition(edge: .bottom)
     /// The end is in view or close by, or was as something began to open: "Latest" waits until that has
     /// come to rest.
     private(set) var atEnd = true
@@ -60,11 +63,16 @@ final class ChatList {
     /// The agent is at work, and writes on at the end.
     @ObservationIgnored var working = false
     /// A finger scrolls the list, or what it set going does.
-    @ObservationIgnored fileprivate var byHand = false
+    @ObservationIgnored private var byHand = false
+    /// How the list goes along with words, and whether some came while a finger had it.
+    @ObservationIgnored private var glide: Animation?
+    @ObservationIgnored private var missed = false
     /// How long the chat is: the list is no shorter than what is seen of it.
     @ObservationIgnored fileprivate var length: CGFloat = 0
 
     @ObservationIgnored private var window: Window?
+    /// How often the list has moved since it changed, or since it was sent to its end.
+    @ObservationIgnored private var moves = 0
     @ObservationIgnored private var turning: Turning?
     /// As much of `gone` as the list has come so far.
     @ObservationIgnored private var went: CGFloat = 0
@@ -92,34 +100,71 @@ final class ChatList {
 
     func toEnd() {
         settle()
+        moves = 0
         holds = false
         follows = true
         position.scrollTo(edge: .bottom)
     }
 
+    /// Something came at the chat's end. Whoever follows it goes along, but not from under a finger.
+    func grew(_ animation: Animation?) {
+        glide = animation
+        missed = byHand
+        if follows, !byHand { withAnimation(animation) { toEnd() } }
+    }
+
+    /// A finger took the list, or let go of it.
+    fileprivate func touched(_ now: ScrollPhase) {
+        let had = byHand
+        byHand = now == .interacting || now == .decelerating
+        guard let window, had != byHand else { return }
+        if byHand {
+            // What was opening goes on, and no longer takes the list along.
+            guard let turning else { return }
+            holds = turning.stayed
+            settle()
+            withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+        } else if missed {
+            missed = false
+            if follows { withAnimation(glide) { toEnd() } }
+        }
+    }
+
+    /// SwiftUI says where the list is each time it has gone there. Whether a person moved it is all that is
+    /// news in that: taken for a change, the rest made SwiftUI ask and say again, on iOS 26 now and then
+    /// without end, and the app stood still.
+    fileprivate func told(_ position: ScrollPosition) {
+        if position.isPositionedByUser != self.position.isPositionedByUser { self.position = position }
+    }
+
     /// The list was scrolled, changed its length, or something came to stand over its foot.
     func moved(from before: Window, to now: Window) {
         window = now
+        let still = (before.height, before.total, before.covered) == (now.height, now.total, now.covered)
+        moves = still ? moves + 1 : 0
         if let turning {
             if now.total > before.total { goAlong(with: turning, to: now.total) }
             return
         }
         // The end's anchor follows the list's length and the screen's size, not what stands over its
         // foot. As that grows (a longer message, photos, the keyboard), an end in view stays in view.
-        if follows, now.covered > before.covered { return toEnd() }
+        if follows, now.covered > before.covered {
+            if !byHand { return toEnd() }
+            missed = true
+        }
         // Words that arrive, rows that come to their real height and the keyboard take nobody from the
-        // end, though SwiftUI sends the list back and forth on its way there. A finger does: it moves the
-        // list and changes nothing else.
-        let still = (before.height, before.total, before.covered) == (now.height, now.total, now.covered)
-        let scrolled = byHand && still && now.top != before.top
-        if scrolled { holds = false }
-        look(at: now, leaving: scrolled && now.top < before.top)
+        // end. Whoever scrolls up from it leaves it: with a finger, with VoiceOver, or by a tap on the clock.
+        let leaves = still && now.top < before.top && now.left > Self.near && (byHand || moves > Self.own)
+        if leaves || still && byHand && now.top != before.top { holds = false }
+        look(at: now, leaving: leaves)
     }
 
     /// Reads off what is seen whether its reader is at the end.
     private func look(at window: Window, leaving: Bool = false) {
         if leaving {
-            if window.left > Self.near { follows = false }
+            follows = false
+            // The end it was last sent to is not asked for any more: SwiftUI knows that of a finger alone.
+            if !position.isPositionedByUser { position.isPositionedByUser = true }
         } else if window.left <= (holds ? Self.there : Self.near) {
             follows = true
             holds = false
@@ -241,16 +286,16 @@ extension View {
 }
 
 private struct ChatScroll: ViewModifier {
-    @Bindable var list: ChatList
+    let list: ChatList
 
     func body(content: Content) -> some View {
         content
             .environment(list)
-            .scrollPosition($list.position)
+            .scrollPosition(Binding(get: { list.position }, set: { list.told($0) }))
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             .defaultScrollAnchor(list.holds ? nil : .bottom, for: .sizeChanges)
-            .onScrollPhaseChange { list.byHand = $1 == .interacting || $1 == .decelerating }
+            .onScrollPhaseChange { list.touched($1) }
             .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { list.moved(from: $0, to: $1) }
             .modifier(GoingAlong(far: list.gone, go: list.go))
     }
