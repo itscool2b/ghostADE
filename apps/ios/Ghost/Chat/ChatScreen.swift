@@ -361,8 +361,7 @@ private struct ChatContent: View {
                     .transition(.scale.combined(with: .opacity))
                 }
             }
-            // It alone. As it went while a message came, the chat's rows took on its animation, and the
-            // chat showed its beginning on the way to its end.
+            // It alone: how the chat's rows go to their end as a message comes is not the pill's to say.
             .animation(reduceMotion ? nil : .snappy, value: list.atEnd)
         }
     }

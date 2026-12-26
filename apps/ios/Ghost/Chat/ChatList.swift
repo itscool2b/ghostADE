@@ -130,11 +130,11 @@ final class ChatList {
         }
     }
 
-    /// SwiftUI says where the list is each time it has gone there. Whether a person moved it is all that is
+    /// SwiftUI says where the list is each time it has gone there. That a person moved it is all that is
     /// news in that: taken for a change, the rest made SwiftUI ask and say again, on iOS 26 now and then
     /// without end, and the app stood still.
     fileprivate func told(_ position: ScrollPosition) {
-        if position.isPositionedByUser != self.position.isPositionedByUser { self.position = position }
+        if position.isPositionedByUser, !self.position.isPositionedByUser { self.position = position }
     }
 
     /// The list was scrolled, changed its length, or something came to stand over its foot.
@@ -267,7 +267,8 @@ extension View {
 
     /// What a chat's list holds. It begins at the top of what is seen and fills it, however short it is:
     /// so nothing in it moves while there is room under it, and the list's end is where it always is as
-    /// the first long answer comes.
+    /// the first long answer comes. (On iOS 26 it does not grow as the tab bar goes away, and is that
+    /// much shorter than what is seen.)
     func listed(in list: ChatList) -> some View {
         ZStack(alignment: .top) {
             Color.clear.containerRelativeFrame(.vertical)
@@ -293,7 +294,7 @@ private struct ChatScroll: ViewModifier {
             .environment(list)
             .scrollPosition(Binding(get: { list.position }, set: { list.told($0) }))
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(.top, for: .alignment)
             .defaultScrollAnchor(list.holds ? nil : .bottom, for: .sizeChanges)
             .onScrollPhaseChange { list.touched($1) }
             .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { list.moved(from: $0, to: $1) }

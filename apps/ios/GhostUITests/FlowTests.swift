@@ -368,6 +368,8 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(
             app.staticTexts.containing(NSPredicate(format: "label CONTAINS '[auracode project event]'")).firstMatch.exists)
         keep(app, "A worker's assignment, folded")
+        // A chat shorter than the screen begins right under the bar.
+        XCTAssertLessThan(sent.frame.minY - app.navigationBars.firstMatch.frame.maxY, 30)
         let place = sent.frame.minY
         sent.tap()
         let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Make the history page load faster.'")).firstMatch
@@ -379,7 +381,11 @@ final class FlowTests: XCTestCase {
         sent.tap()
         XCTAssertTrue(body.waitForExistence(timeout: 5))
         body.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 5))
+        // The first menu of a simulator that has just started now and then does not come (iOS 26, seen
+        // in a film: the press leaves nothing on the screen). The second one does.
+        let copy = app.buttons["Copy"].firstMatch
+        if !copy.waitForExistence(timeout: 5) { body.press(forDuration: 1.2) }
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
     }
 
     /// A finished turn's work folds to one row; it opens, a thought in it opens and closes, and the
