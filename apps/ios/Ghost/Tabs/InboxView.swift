@@ -283,7 +283,7 @@ struct RequestCard: View {
     }
 
     private func choices(_ ask: InboxSnapshot.Request, _ options: [PermissionOption], fit: Bool) -> some View {
-        ForEach(options.prefix(4)) { option in
+        ForEach(options) { option in
             Button {
                 Task { await answer(ask, option.optionId) }
             } label: {

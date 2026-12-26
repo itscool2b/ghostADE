@@ -183,7 +183,11 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         }
     }
     let title = flat(&seen(&request.title));
-    for place in &request.locations {
+    for place in request
+        .locations
+        .iter()
+        .filter(|place| !place.path.is_empty())
+    {
         let path = seen(&place.path);
         let said = |text: &str| names_path(text, &path);
         let named = said(&title)
@@ -700,6 +704,7 @@ pub(crate) mod tests {
             assert!(!held.iter().any(|row| row.starts_with("path: ")), "{title}");
         }
         assert!(at("Read C:/w/a.txt", json!({}), "C:\\w\\a.txt", None).is_empty());
+        assert!(at("Clean up", json!({}), "", Some(5)).is_empty());
         let hosts = json!({ "path": "hosts" });
         assert_eq!(
             at("Read `hosts`", hosts, "/etc/hosts", None),
