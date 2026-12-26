@@ -18,7 +18,7 @@ struct WaitingLine: View {
 }
 
 /// What an agent asks before a tool runs. Waiting: one raised card, "Waiting on you", all it would act
-/// on, and the agent's own choices. Answered: one line.
+/// on, and the agent's own choices. Closed: one line that says what became of it, then what it was for.
 struct PermissionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
@@ -28,12 +28,7 @@ struct PermissionCard: View {
 
     var body: some View {
         if let resolution = card.resolution {
-            let ask = card.request
-            let title = titleParts(ask.title, kind: ask.kind, command: ask.rawInput?["command"]?.string)
-            Text(titled(title) { $0.font = GhostFont.mono(12) } + AttributedString(": \(words(resolution))"))
-                .ghostFont(.meta)
-                .foregroundStyle(style.fg3)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ClosedRequest(card: card, words: permissionResolutionLabel(resolution, options: card.request.options))
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 WaitingLine()
@@ -83,18 +78,83 @@ struct PermissionCard: View {
         .disabled(answering != nil || !chat.ready)
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
     }
+}
 
-    private func words(_ resolution: PermissionResolution) -> String {
-        switch resolution.decision {
-        case .selected(let id, _):
-            seen(card.request.options.first { $0.optionId == id }?.label ?? "answered")
-        case .cancelled:
-            "declined"
+/// What no longer waits for an answer, as one line among the steps around it: a symbol where a step has
+/// its own, what became of it, then what was asked.
+private struct ClosedLine: View {
+    @Environment(\.style) private var style
+    @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 14
+    let symbol: String
+    let words: AttributedString
+    /// Whether it is open; nil where there is nothing more to it.
+    var open: Bool?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.footnote)
+                .frame(width: mark)
+                .accessibilityHidden(true)
+            Text(words)
+                .ghostFont(.meta)
+                .multilineTextAlignment(.leading)
+            if let open { Chevron(open: open) }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(style.fg3)
+        .frame(minHeight: 44)
+    }
+}
+
+/// A request that no longer waits. It opens to all that was asked, unless its title says that.
+private struct ClosedRequest: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let card: PermissionItem
+    /// What became of it: the choice made, or who closed it.
+    let words: String
+    @Unfolds private var open
+
+    var body: some View {
+        let all = asked(card.request)
+        let rows = AskedRows(card.request, all)
+        // The code in the title names its own font, which redraws when the text size changes.
+        let _ = dynamicTypeSize
+        let line = ClosedLine(
+            symbol: shield,
+            words: AttributedString("\(words) · ") + titled(all.title) { $0.font = GhostFont.mono(12) },
+            open: rows.isEmpty ? nil : open)
+        VStack(alignment: .leading, spacing: 10) {
+            if rows.isEmpty {
+                line
+            } else {
+                Button {
+                    $open.toggle()
+                } label: {
+                    line.contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Hides what was asked" : "Shows what was asked")
+                if open {
+                    VStack(alignment: .leading, spacing: 10) { rows }.transition(.opacity)
+                }
+            }
+        }
+        .unfolds($open)
+    }
+
+    /// What became of it, where a step has its symbol.
+    private var shield: String {
+        switch outcome(card) {
+        case .allowed: "checkmark.shield"
+        case .refused: "xmark.shield"
+        case .closed: "shield"
         }
     }
 }
 
-/// A question an agent or a tool asks: yes or no, one of several, words, or a set of questions.
+/// A question an agent or a tool asks: yes or no, one of several, words, or a set of questions. Closed,
+/// it is a line as an answered request is: the answer, or what became of it without one, and the question.
 struct QuestionCard: View {
     @Environment(\.style) private var style
     let card: QuestionItem
@@ -107,8 +167,9 @@ struct QuestionCard: View {
         let prompt = askedPrompt(card.request.prompt)
         if case .notify(let message) = prompt {
             Text(message).ghostFont(.meta).foregroundStyle(style.fg3)
-        } else if card.resolution != nil {
-            Text(verbatim: "\(prompt.message): answered").ghostFont(.meta).foregroundStyle(style.fg3)
+        } else if let resolution = card.resolution {
+            let became = seen(questionResolutionLabel(resolution, prompt: card.request.prompt))
+            ClosedLine(symbol: "questionmark.bubble", words: AttributedString("\(became) · \(prompt.message)"))
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 WaitingLine()

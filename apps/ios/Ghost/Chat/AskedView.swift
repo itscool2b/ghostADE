@@ -3,12 +3,6 @@ import GhostTranscript
 import GhostWire
 import SwiftUI
 
-extension EnvironmentValues {
-    /// Called as a long text opens. Whoever opens it reads on where they stopped, so a view that holds
-    /// its end in sight lets go of it.
-    @Entry var readsOn: () -> Void = {}
-}
-
 /// What a request says and all it would act on, to the last character: its title in its agent's own
 /// words, then each thing it holds under the agent's name for it. A person allows what they read, so
 /// nothing here is cut without saying how much there is, and what never came says where it is.
@@ -23,7 +17,6 @@ struct AskedView: View {
 
     var body: some View {
         let all = asked(request)
-        let rows = (all.rows + askedContent(request)).filter { !$0.said } + rest
         // The code in the title names its own font, which redraws when the text size changes.
         let _ = dynamicTypeSize
         VStack(alignment: .leading, spacing: 10) {
@@ -34,15 +27,31 @@ struct AskedView: View {
             })
             .ghostFont(.prose)
             .foregroundStyle(style.fg1)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in AskedText(row: row) }
-            if missing != nil || all.cut != nil || request.truncated != nil {
-                let cut = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
-                let place = missing == nil ? "Read the rest on your computer." : "Open the chat to read the rest."
-                Text("\(cut ?? missing ?? "This is not all of it.") \(place)")
-                    .ghostFont(.meta)
-                    .foregroundStyle(style.fg2)
-            }
+            AskedRows(request, all, rest: rest, missing: missing)
         }
+    }
+}
+
+/// What a request holds beside its title, one thing under the other.
+struct AskedRows: View {
+    @Environment(\.style) private var style
+    private let rows: [AskedRow]
+    /// Said where that is not all of it.
+    private let note: String?
+
+    init(_ request: PermissionRequest, _ all: Asked, rest: [AskedRow] = [], missing: String? = nil) {
+        rows = (all.rows + askedContent(request)).filter { !$0.said } + rest
+        let whole = missing == nil && all.cut == nil && request.truncated == nil
+        let cut = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
+        let place = missing == nil ? "Read the rest on your computer." : "Open the chat to read the rest."
+        note = whole ? nil : "\(cut ?? missing ?? "This is not all of it.") \(place)"
+    }
+
+    var isEmpty: Bool { rows.isEmpty && note == nil }
+
+    var body: some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in AskedText(row: row) }
+        if let note { Text(note).ghostFont(.meta).foregroundStyle(style.fg2) }
     }
 }
 
@@ -58,10 +67,8 @@ func titled(_ parts: [TitlePart], set: (inout AttributedString) -> Void) -> Attr
 /// One thing a request holds, set as code. A long one stands folded over the button that opens it.
 private struct AskedText: View {
     @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.readsOn) private var readsOn
     let row: AskedRow
-    @State private var open = false
+    @Unfolds private var open
 
     var body: some View {
         let folded = row.more != nil && !open
@@ -82,8 +89,7 @@ private struct AskedText: View {
             .copyMenu(row.text)
             if let more = row.more {
                 Button {
-                    if !open { readsOn() }
-                    withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
+                    $open.toggle(from: .bottom)
                 } label: {
                     Text(open ? "Show less" : more)
                         .ghostFont(.small)
@@ -96,6 +102,7 @@ private struct AskedText: View {
                 .padding(.vertical, -10)
             }
         }
+        .unfolds($open)
     }
 }
 

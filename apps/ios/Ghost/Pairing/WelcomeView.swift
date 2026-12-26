@@ -75,7 +75,6 @@ struct WelcomeView: View {
                         .foregroundStyle(style.fg3)
                     PasteLinkButton()
                 }
-                .padding(.vertical, 4)
                 if model.backend.mock != nil {
                     QuietButton(title: "Use the demo computer", systemImage: "desktopcomputer") {
                         Task { await model.pairDemo() }
@@ -155,15 +154,22 @@ private struct PasteControl: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Holder, context: Context) -> CGSize? {
-        let size = uiView.control.intrinsicContentSize
-        return size.width > 0 && size.height > 0 ? size : nil
+        uiView.intrinsicContentSize
     }
 
     /// Holds the control and takes what it pastes: the first piece of text, or a link copied as
     /// an address alone, a pairing link or not.
+    ///
+    /// The control is measured and drawn outside the app, and has no size until that is done, some
+    /// time after it is made. SwiftUI asks once and hears nothing of it: the button had no size and
+    /// was not there. So it has room from the start, stands in the middle of it at its own width and
+    /// no less than a finger needs, and says so when its own size comes or changes.
     final class Holder: UIView {
+        /// The least a finger needs, both ways.
+        private static let finger: CGFloat = 44
         let control: UIPasteControl
         var onPaste: (String) -> Void = { _ in }
+        private var measured = CGSize.zero
 
         init(control: UIPasteControl) {
             self.control = control
@@ -172,11 +178,27 @@ private struct PasteControl: UIViewRepresentable {
             control.translatesAutoresizingMaskIntoConstraints = false
             addSubview(control)
             NSLayoutConstraint.activate([
-                control.leadingAnchor.constraint(equalTo: leadingAnchor),
-                control.trailingAnchor.constraint(equalTo: trailingAnchor),
-                control.topAnchor.constraint(equalTo: topAnchor),
-                control.bottomAnchor.constraint(equalTo: bottomAnchor),
+                control.centerXAnchor.constraint(equalTo: centerXAnchor),
+                control.centerYAnchor.constraint(equalTo: centerYAnchor),
+                control.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.finger),
+                control.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.finger),
             ])
+        }
+
+        override var intrinsicContentSize: CGSize {
+            let size = control.intrinsicContentSize
+            // About what the control measures at this text size, until it says so itself.
+            let text = UIFontMetrics(forTextStyle: .body)
+            let width = size.width > 0 ? size.width : text.scaledValue(for: 88, compatibleWith: traitCollection)
+            return CGSize(width: max(Self.finger, width), height: max(Self.finger, size.height))
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let size = control.intrinsicContentSize
+            guard size != measured else { return }
+            measured = size
+            invalidateIntrinsicContentSize()
         }
 
         @available(*, unavailable)

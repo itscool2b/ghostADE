@@ -51,6 +51,19 @@ func inline(_ text: String, code: Color) -> AttributedString {
     return parsed
 }
 
+/// Beside the words of a line that opens something: up while it is open.
+struct Chevron: View {
+    @Environment(\.style) private var style
+    let open: Bool
+
+    var body: some View {
+        Image(systemName: open ? "chevron.up" : "chevron.down")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(style.fg4)
+            .accessibilityHidden(true)
+    }
+}
+
 /// "now", "4m", "3h", "2d", or a date a month back.
 struct Ago: View {
     let millis: Int64
