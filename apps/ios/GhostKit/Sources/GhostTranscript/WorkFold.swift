@@ -58,9 +58,9 @@ public func changedFiles(_ segment: RenderedSegment) -> [String] {
         guard case .tool(let tool, let display) = item.content, display != .failed, display != .declined,
             [.edit, .delete, .move].contains(tool.toolKind)
         else { continue }
-        for location in tool.locations where !location.path.isEmpty && !seen.contains(location.path) {
-            seen.insert(location.path)
-            files.append(location.path)
+        for path in tool.locations.map(\.path) where !path.isEmpty && !seen.contains(path) && !isPlanFile(path) {
+            seen.insert(path)
+            files.append(path)
         }
     }
     return files

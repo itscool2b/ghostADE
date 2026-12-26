@@ -141,8 +141,73 @@ private struct ClosedRequest: View {
     }
 }
 
-/// A question an agent or a tool asks: yes or no, one of several, words, or a set of questions. Closed,
-/// it is a line as an answered request is: the answer, or what became of it without one, and the question.
+/// A question that no longer waits: its answer, or what became of it without one, then what was asked.
+/// It opens to each part with the answer it got.
+private struct ClosedQuestion: View {
+    @Environment(\.style) private var style
+    let settled: SettledQuestion
+    @Unfolds private var open
+
+    var body: some View {
+        let line = ClosedLine(
+            symbol: "questionmark.bubble",
+            words: AttributedString("\(settled.words) · \(settled.title)"),
+            open: isEmpty ? nil : open)
+        VStack(alignment: .leading, spacing: 10) {
+            if isEmpty {
+                line
+            } else {
+                Button {
+                    $open.toggle()
+                } label: {
+                    // An answer may be as long as a person typed it: it is read whole in what opens.
+                    line.lineLimit(3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? "Hides what was asked" : "Shows what was asked")
+                if open {
+                    HStack(alignment: .top, spacing: 8) {
+                        // The line's own gutter, so what opens begins under its words.
+                        WorkMark { EmptyView() }
+                        VStack(alignment: .leading, spacing: 10) { parts }
+                    }
+                    .transition(.opacity)
+                }
+            }
+        }
+        .unfolds($open)
+    }
+
+    private var isEmpty: Bool {
+        settled.over == nil && settled.source == nil && settled.address == nil && settled.rows.isEmpty
+    }
+
+    @ViewBuilder private var parts: some View {
+        if let over = settled.over { asked(over) }
+        if let source = settled.source {
+            Text("From the \(source) MCP server.").ghostFont(.meta).foregroundStyle(style.fg3)
+        }
+        if let address = settled.address {
+            Text(address).ghostFont(.mono(12)).foregroundStyle(style.fg2).copyMenu(address)
+        }
+        ForEach(Array(settled.rows.enumerated()), id: \.offset) { _, row in
+            VStack(alignment: .leading, spacing: 2) {
+                asked(row.asked)
+                Text(row.answer ?? "No answer")
+                    .ghostFont(.ui(14))
+                    .foregroundStyle(row.answer == nil ? style.fg3 : style.fg2)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func asked(_ words: String) -> some View {
+        Text(words).ghostFont(.ui(14, weight: .medium)).foregroundStyle(style.fg1)
+    }
+}
+
+/// A question an agent or a tool asks: yes or no, one of several, words, or a set of questions. One that
+/// only informs has nothing to answer.
 struct QuestionCard: View {
     @Environment(\.style) private var style
     let card: QuestionItem
@@ -156,8 +221,7 @@ struct QuestionCard: View {
         if case .notify(let message) = prompt {
             Text(message).ghostFont(.meta).foregroundStyle(style.fg3)
         } else if let resolution = card.resolution {
-            let became = seen(questionResolutionLabel(resolution, prompt: card.request.prompt))
-            ClosedLine(symbol: "questionmark.bubble", words: AttributedString("\(became) · \(prompt.message)"))
+            ClosedQuestion(settled: settledQuestion(card.request.prompt, resolution))
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 WaitingLine()
@@ -171,6 +235,7 @@ struct QuestionCard: View {
             }
             .padding(14)
             .askingCard()
+            .disabled(!chat.ready)
         }
     }
 

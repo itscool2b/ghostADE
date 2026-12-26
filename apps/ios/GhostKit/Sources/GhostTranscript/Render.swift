@@ -67,6 +67,27 @@ private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
     return calls
 }
 
+/// Claude asks its questions and hands in its plan with these: each gets a card of its own.
+private let carded = ExactSet(["AskUserQuestion", "ExitPlanMode"])
+
+/// The calls among a turn's items whose card stands beside them: the question, or the plan and what
+/// became of it. A line for the call as well would say it twice, once by the tool's own name.
+private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
+    var calls = ExactSet()
+    var asking: [String] = []
+    for item in items {
+        switch item {
+        case .tool(let tool) where tool.toolName?.same(as: "AskUserQuestion") == true: asking.append(tool.id)
+        case .question:
+            if let call = asking.popLast() { calls.insert(call) }
+        case .permission(let card):
+            if let call = card.request.toolCallId { calls.insert(call) }
+        default: break
+        }
+    }
+    return calls
+}
+
 /// Why a turn ended, as its footer says it.
 public func stopReasonLabel(_ end: TurnEnd) -> String {
     switch end.stopReason {
@@ -271,22 +292,28 @@ extension Transcript {
         let segment = segments[index]
         let shown = shownItems(segment, live: live)
         let refused = refusedCalls(shown.lazy.map { $0.0 })
-        let rendered = shown.map { item, revision in
-            let content: RenderedItem.Content =
-                switch item {
-                case .user(let item): .user(item)
-                case .message(let item): .message(item)
-                case .thought(let thought):
-                    .thought(thought, thinking: thinkingNow(thought, end: segment.end, live: live))
-                case .tool(let tool) where tool.status == .failed && refused.contains(tool.id):
-                    .tool(tool, display: .declined)
-                case .tool(let tool): .tool(tool, display: toolDisplayStatus(tool, end: segment.end, live: live))
-                case .permission(let item): .permission(item)
-                case .question(let item): .question(item)
-                case .notice(let item): .notice(item)
-                case .error(let item): .error(item)
-                case .gap(let item): .gap(item)
-                }
+        let cards = cardedCalls(shown.lazy.map { $0.0 })
+        let rendered = shown.compactMap { item, revision -> RenderedItem? in
+            let content: RenderedItem.Content
+            switch item {
+            case .user(let item): content = .user(item)
+            case .message(let item): content = .message(item)
+            case .thought(let thought):
+                content = .thought(thought, thinking: thinkingNow(thought, end: segment.end, live: live))
+            case .tool(let tool):
+                let display: ToolDisplayStatus =
+                    tool.status == .failed && refused.contains(tool.id)
+                    ? .declined : toolDisplayStatus(tool, end: segment.end, live: live)
+                // While such a call runs its card is on its way, and the working line is there.
+                let running = display == .pending || display == .inProgress
+                if carded.contains(tool.toolName ?? ""), running || cards.contains(tool.id) { return nil }
+                content = .tool(tool, display: display)
+            case .permission(let item): content = .permission(item)
+            case .question(let item): content = .question(item)
+            case .notice(let item): content = .notice(item)
+            case .error(let item): content = .error(item)
+            case .gap(let item): content = .gap(item)
+            }
             return RenderedItem(content, revision: revision)
         }
         return RenderedSegment(

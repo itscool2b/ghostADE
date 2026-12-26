@@ -57,69 +57,110 @@ public func permissionResolutionLabel(_ resolution: PermissionResolution, option
     return closed.map { "\($0): \(label)" } ?? "You chose: \(label)"
 }
 
-/// The answer a question got, in words: its choices as they were read, the person's own as typed. An
-/// answer of a kind this copy does not know reads as nothing (the desktop gives `undefined`).
-public func answerLabel(_ answer: UiAnswer, prompt sent: UiPrompt) -> String {
-    let prompt = askedPrompt(sent)
-    switch answer {
-    case .confirm(let yes):
-        if case .link = prompt { return yes ? "Opened in the browser" : "Declined" }
-        return yes ? "Yes" : "No"
-    case .form(let accept, let values):
-        if !accept { return "Declined" }
-        let fields: [UiField] = if case .form(_, _, let fields) = prompt { UiField.fields(fields) } else { [] }
-        guard case .array(let items) = values else { return "Submitted" }
-        let shown = items.map { item -> String in
-            let id = item["id"]?.string ?? ""
-            let field = fields.first { $0.id.same(as: id) }
-            let value = item["value"].flatMap(UiValue.init(json:))
-            let text: String
-            switch value {
-            case .text(let words): text = words
-            case .number(let number): text = number.map(JS.numberString) ?? "null"
-            case .boolean(let flag): text = flag ? "Yes" : "No"
-            case .choices(let selected):
-                text = selected.map { index in
-                    if case .choice(let options, _, _, _, _) = field?.kind, options.indices.contains(index) {
-                        return options[index]
-                    }
-                    return "Choice \(index + 1)"
-                }.joined(separator: ", ")
-            case nil: text = ""
-            }
-            return "\(field?.label ?? id): \(text)"
-        }
-        return shown.isEmpty ? "Submitted" : shown.joined(separator: "; ")
-    case .select(let index):
-        if case .select(_, let options) = prompt, options.indices.contains(index) { return options[index] }
-        return "Choice \(index + 1)"
-    case .input(let text):
-        return text
-    case .questions(let answers):
-        return answers.map { item in
-            var question: UiQuestion?
-            if case .questions(_, let questions) = prompt {
-                question = questions.first { $0.id.same(as: item.questionId) }
-            }
-            var values = item.selected.map { index in
-                question.flatMap { $0.options.indices.contains(index) ? $0.options[index].label : nil }
-                    ?? "Choice \(index + 1)"
-            }
-            if let text = item.text { values.append(text) }
-            let name = [question?.question, question?.header].compactMap { $0 }.first { !$0.isEmpty } ?? item.questionId
-            return "\(name): \(values.joined(separator: ", "))"
-        }.joined(separator: "; ")
-    case .unknown:
-        return ""
+/// One thing that was asked, and the answer it got; nil where it got none.
+public struct Answered: Sendable, Hashable, Codable {
+    public var asked: String
+    public var answer: String?
+}
+
+/// A question that no longer waits, as it is read.
+public struct SettledQuestion: Sendable, Hashable, Codable {
+    /// What became of it: "You answered: Green", "Dismissed", "Withdrawn by the agent".
+    public var words: String
+    /// What it was about.
+    public var title: String
+    /// What stands over the parts, where they do not say it: a form's or a link's own words.
+    public var over: String?
+    /// The MCP server whose form or link it was.
+    public var source: String?
+    /// The address a link asked to open.
+    public var address: String?
+    /// Each thing that was asked, with its answer.
+    public var rows: [Answered]
+}
+
+/// `options[index] ?? "Choice 3"`
+private func choice(_ index: Int, of options: [String]) -> String {
+    options.indices.contains(index) ? options[index] : "Choice \(index + 1)"
+}
+
+/// What a form's field was given, where the form was sent.
+private func given(_ field: UiField, in answer: UiAnswer?) -> String? {
+    guard case .form(true, .array(let values))? = answer,
+        let value = values.first(where: { $0["id"]?.string?.same(as: field.id) == true })?["value"]
+    else { return nil }
+    switch UiValue(json: value) {
+    case .text(let text): return text
+    case .number(let number): return number.map(JS.numberString) ?? "null"
+    case .boolean(let flag): return flag ? "Yes" : "No"
+    case .choices(let selected):
+        var options: [String] = []
+        if case .choice(let offered, _, _, _, _) = field.kind { options = offered }
+        return selected.map { choice($0, of: options) }.joined(separator: ", ")
+    case nil: return nil
     }
 }
 
-public func questionResolutionLabel(_ resolution: QuestionResolution, prompt: UiPrompt) -> String {
-    if resolution.by == .user {
-        return resolution.answer.map { "You answered: \(answerLabel($0, prompt: prompt))" } ?? "Dismissed"
+/// What was asked, part by part: the agent's choices as they were read, the person's own as typed.
+private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?) -> [Answered] {
+    switch prompt {
+    case .notify, .link, .unknown: return []
+    case .form(_, _, let fields):
+        return UiField.fields(fields).map { Answered(asked: $0.label, answer: given($0, in: answer)) }
+    case .questions(_, let questions):
+        var answers: [UiQuestionAnswer] = []
+        if case .questions(let all)? = answer { answers = all }
+        return questions.map { question in
+            let given = answers.first { $0.questionId.same(as: question.id) }
+            let labels = question.options.map(\.label)
+            var values = given?.selected.map { choice($0, of: labels) }
+            if let text = given?.text, !text.isEmpty { values?.append(text) }
+            return Answered(
+                asked: question.question.isEmpty ? question.header : question.question,
+                answer: values?.joined(separator: ", "))
+        }
+    case .confirm, .select, .input:
+        return [Answered(asked: prompt.message, answer: answer.flatMap { plainAnswer(prompt, $0) })]
     }
-    if let answer = resolution.answer { return answerLabel(answer, prompt: prompt) }
-    return closedBy(resolution.by) ?? "Closed"
+}
+
+private func plainAnswer(_ prompt: UiPrompt, _ answer: UiAnswer) -> String? {
+    switch answer {
+    case .confirm(let yes): return yes ? "Yes" : "No"
+    case .select(let index):
+        var options: [String] = []
+        if case .select(_, let offered) = prompt { options = offered }
+        return choice(index, of: options)
+    case .input(let text): return text
+    case .questions, .form, .unknown: return nil
+    }
+}
+
+private func questionOutcome(_ prompt: UiPrompt, _ resolution: QuestionResolution?, _ rows: [Answered]) -> String {
+    guard let resolution else { return "No longer waiting for an answer" }
+    guard let answer = resolution.answer else { return closedBy(resolution.by) ?? "Dismissed" }
+    if case .link = prompt, case .confirm(let yes) = answer { return yes ? "Opened in the browser" : "You declined" }
+    if case .form(false, _) = answer { return "You declined" }
+    let given = rows.compactMap(\.answer)
+    let told = resolution.by == .user ? "You answered" : "Answered"
+    return given.isEmpty ? told : "\(told): \(given.joined(separator: " · "))"
+}
+
+/// A question once it is answered, or closed without an answer (nil where nobody knows how it went):
+/// the line it leaves in the chat, and what that opens to.
+public func settledQuestion(_ sent: UiPrompt, _ resolution: QuestionResolution?) -> SettledQuestion {
+    let prompt = askedPrompt(sent)
+    let rows = answered(prompt, resolution?.answer)
+    var title = "", over: String?, from: String?, address: String?
+    switch prompt {
+    case .questions: title = rows.map(\.asked).joined(separator: " ")
+    case .form(let message, let source, _): (over, from) = (message, source)
+    case .link(let message, let source, let url): (over, from, address) = (message, source, url)
+    default: break
+    }
+    return SettledQuestion(
+        words: questionOutcome(prompt, resolution, rows), title: title.isEmpty ? prompt.message : title,
+        over: over, source: from, address: address, rows: rows)
 }
 
 /// The buttons an error card offers.

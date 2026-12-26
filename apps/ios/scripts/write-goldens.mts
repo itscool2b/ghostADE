@@ -980,6 +980,60 @@ function transcriptTestCases(): void {
     { op: "check", compact: true },
   ]);
 
+  // A call that has a card of its own is no step: while it runs, and once its card stands beside it.
+  const CARDED = "transcript.test.ts: draws no step for a call that has a card of its own";
+  const asks = (id: string) => ev.toolCall(id, { tool_name: "AskUserQuestion", title: "Ask" });
+  const plans = (id: string) => ev.toolCall(id, { tool_name: "ExitPlanMode", title: "Plan" });
+  const done = (id: string) => ev.toolUpdate(id, { status: "completed" });
+  const steps = (...events: GhostEvent[]) =>
+    built(numbered([ev.turnStarted("t1"), ...events].map((event) => ["t1", event])));
+  transcriptCase("scenario/carded-question", `${CARDED}: on its way, there, and answered`, [
+    ...steps(asks("a")),
+    ...steps(asks("a"), ev.question("q")),
+    ...steps(asks("a"), ev.question("q"), done("a")),
+    ...steps(asks("a"), ev.question("q"), done("a"), ev.message("m", "Fine."), ev.turnEnded("t1")),
+    ...steps(asks("a"), ev.question("q"), ev.turnEnded("t1", "cancelled")),
+  ]);
+  transcriptCase("scenario/carded-plan", `${CARDED}: a plan by the call its request names`, [
+    ...steps(plans("p")),
+    ...steps(plans("p"), asked("ask", "p"), done("p")),
+    ...steps(
+      plans("p"),
+      asked("ask", "p"),
+      ev.permissionResolved("ask", "reject"),
+      ev.toolUpdate("p", { status: "failed" }),
+    ),
+    ...steps(plans("p"), asked("ask", "another"), done("p")),
+    // What it did for itself before: the tool looked up, the plan written.
+    ...steps(
+      ev.toolCall("s", { kind: "search", tool_name: "ToolSearch", status: "completed" }),
+      ev.toolCall("w", {
+        kind: "edit",
+        tool_name: "Write",
+        status: "completed",
+        locations: at("/Users/me/.claude/plans/a-quiet-owl.md"),
+      }),
+      plans("p"),
+      asked("ask", "p"),
+    ),
+    ...steps(plans("cafe\u0301"), asked("ask", "caf\u00e9"), done("cafe\u0301")),
+  ]);
+  transcriptCase(
+    "scenario/carded-in-order",
+    `${CARDED}: each question has the latest call before it, and one that ended without a card is a step`,
+    [
+      ...steps(asks("a"), asks("b"), ev.question("q1"), ev.question("q2"), done("a"), done("b")),
+      ...steps(asks("a"), asks("b"), ev.question("q1"), done("a"), done("b")),
+      ...steps(asks("a"), done("a")),
+      ...steps(asks("a"), done("a"), asks("b"), ev.question("q"), done("b")),
+      ...steps(ev.question("q"), asks("a"), done("a")),
+      ...steps(plans("p"), done("p")),
+      ...steps(plans("p"), ev.question("q"), done("p")),
+      ...steps(ev.toolCall("run"), asked("ask", "run"), done("run")),
+      ...steps(ev.toolCall("run", { tool_name: "askuserquestion" }), ev.question("q"), done("run")),
+    ],
+  );
+
   transcriptCase(
     "scenario/ignores-live-header-state",
     "transcript.test.ts: ignores live header state, which history never holds",
@@ -2615,6 +2669,8 @@ function toolWordsCalls(): void {
     ["Search for useState", "search", "declined"],
     ["Write todo.md", "edit", "completed"],
     ["Find **/*.tsx", "search", "completed"],
+    ["Ask 2 questions", "other", "completed"],
+    ["Ask 2 questions", "other", "in_progress"],
     ["Search for foo bar", "search", "completed"],
     ["Search the web for tauri effects", "fetch", "completed"],
     ["List the project files", "execute", "completed"],
@@ -2709,7 +2765,26 @@ function toolWordsCalls(): void {
   for (const command of commands)
     for (const title of [command, `Run ${command}`])
       r.call("toolPhrase", toolWords.toolPhrase, title, "execute", "completed");
+  // What Claude Code does for itself counts as what it is: its tools looked up, its plan written.
+  const plan = "/Users/me/.claude/plans/a-quiet-owl.md";
+  const own = (toolKind: string, toolName: string | null, ...paths: string[]) => ({
+    toolKind,
+    display: "completed",
+    toolName,
+    locations: paths.map((path) => ({ path, line: null })),
+  });
+  const search = own("search", "ToolSearch");
+  const planned = own("edit", "Write", plan);
+  const work = [own("edit", "Edit", "src/a.ts"), own("search", "Grep")];
   const groups = [
+    [planned, search],
+    [search, planned, ...work, search],
+    [own("edit", "MultiEdit", plan, "src/a.ts"), search],
+    [own("edit", "Write"), own("read", "Read", plan)],
+    [planned, { ...search, display: "pending" }],
+    [planned, own("edit", null, plan, "C:\\x\\.claude\\plans\\b.md"), own("edit", "Edit", "a.md")],
+    [own("delete", "Delete", plan), own("move", "Move", plan), own("other", "ToolSearch")],
+    [own("search", "toolsearch"), own("search", null), own("read", "ToolSearch", "a.ts")],
     tools(
       ["read", "completed"],
       ["search", "completed"],
@@ -3498,6 +3573,22 @@ function workFoldCalls(): void {
       tool("s", "execute", "run.sh"),
       message("a"),
     ]),
+    // Claude Code's own plans are no changed files, and what only looks like one is.
+    segment(
+      [
+        ...["/Users/me/.claude/plans/a-quiet-owl.md", "C:\\Users\\me\\.claude\\plans\\owl.md"],
+        ...["/.claude/plans/a.md", "a/.claude\\plans/a b.md", "x/.claude/plans/\n.md"],
+        ...["docs/plans/owl.md", ".claude/plans.md", ".claude/plans/owl/notes.md"],
+        ...[".claude/plans/a.md", "x.claude/plans/a.md", "/.claude/plans/.md", "/.claude/plans/md"],
+        ...[
+          "/.claude/plans/a.MD",
+          "/.claude/plans/a.md\n",
+          "/.claude/plan/a.md",
+          "/.Claude/plans/a.md",
+        ],
+        ...["/.claude//plans/a.md", "/.claude/plans/a.md/", "/.claude/plans/a.txt"],
+      ].map((path, at) => tool(`p${at}`, "edit", path)),
+    ),
   ];
   for (const item of segments) {
     r.call("workFold", workFold.workFold, item);
@@ -3581,6 +3672,14 @@ function presentCalls(): void {
   const hidden = { ...select, options: ["Red", "Gre\u202een"] };
   const confirm = { type: "confirm", message: "Sure?" };
   const link = { type: "link", message: "Sign in", source: null, url: "https://example.com" };
+  const theirLink = {
+    ...link,
+    message: "Sign\u202e in",
+    source: "shi\u200bps",
+    url: "https://a\u200b.b",
+  };
+  const input = { type: "input", message: "Your name\u2066?", placeholder: "Ada" };
+  const notify = { type: "notify", message: "Heads up" };
   const questionsPrompt = {
     type: "questions",
     message: "Q",
@@ -3656,6 +3755,8 @@ function presentCalls(): void {
       },
     ],
   };
+  // Without a part of its own: what it says is all there is.
+  const bare = { type: "questions", message: "Claude needs\u2066 your input", questions: [] };
   const answers = [
     { type: "confirm", yes: true },
     { type: "confirm", yes: false },
@@ -3688,17 +3789,28 @@ function presentCalls(): void {
         { id: "other", value: { type: "choices", selected: [0] } },
       ],
     },
+    {
+      type: "form",
+      accept: true,
+      values: [
+        { id: "count", value: { type: "number", number: null } },
+        { id: "ok", value: { type: "boolean", value: false } },
+        { id: "tags", value: { type: "choices", selected: [] } },
+      ],
+    },
+    { type: "form", accept: false, values: [{ id: "name", value: { type: "text", text: "Ada" } }] },
   ];
-  for (const answer of answers) {
-    for (const prompt of [select, hidden, confirm, link, questionsPrompt, formPrompt]) {
-      r.call("answerLabel", present.answerLabel, answer, prompt);
-    }
+  const plain = [select, hidden, confirm, input, notify];
+  for (const prompt of [...plain, link, theirLink, questionsPrompt, bare, formPrompt]) {
+    r.call("settledQuestion", present.settledQuestion, prompt, null);
+    for (const by of ["user", "agent"])
+      r.call("settledQuestion", present.settledQuestion, prompt, { answer: null, by });
+    for (const answer of answers)
+      r.call("settledQuestion", present.settledQuestion, prompt, { answer, by: "user" });
   }
-  for (const by of ["user", "agent", "system", "turn", "auto", "other"]) {
-    for (const answer of [null, { type: "select", index: 1 }]) {
-      r.call("questionResolutionLabel", present.questionResolutionLabel, { answer, by }, select);
-    }
-  }
+  for (const by of ["system", "turn", "auto", "other"])
+    for (const answer of [null, { type: "select", index: 1 }])
+      r.call("settledQuestion", present.settledQuestion, select, { answer, by });
   const kinds = [
     "agent_unavailable",
     "folder_missing",

@@ -43,7 +43,7 @@ struct ItemView: View {
         case .permission(let card):
             PermissionCard(card: card, chat: chat)
         case .question(let card):
-            QuestionCard(card: card, chat: chat).disabled(!chat.ready)
+            QuestionCard(card: card, chat: chat)
         case .notice(let notice):
             Text(notice.message)
                 .ghostFont(.meta)
@@ -369,7 +369,7 @@ struct StepsGroup: View {
     private var grouped: [GroupedTool] {
         tools.compactMap { item in
             guard case .tool(let tool, let display) = item.content else { return nil }
-            return GroupedTool(toolKind: tool.toolKind, display: display)
+            return GroupedTool(tool, display: display)
         }
     }
 

@@ -173,9 +173,8 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "permissionResolutionLabel":
         return .string(
             permissionResolutionLabel(try a[0].arg(PermissionResolution.self), options: try a[1].arg([PermissionOption].self)))
-    case "answerLabel": return .string(answerLabel(try a[0].arg(UiAnswer.self), prompt: try a[1].arg(UiPrompt.self)))
-    case "questionResolutionLabel":
-        return .string(questionResolutionLabel(try a[0].arg(QuestionResolution.self), prompt: try a[1].arg(UiPrompt.self)))
+    case "settledQuestion":
+        return try .golden(settledQuestion(try a[0].arg(UiPrompt.self), try a[1].optional(QuestionResolution.self)))
     case "isStartFailure": return .bool(isStartFailure(try a[0].arg(ErrorKind.self)))
     case "errorActions":
         let context = a[1]

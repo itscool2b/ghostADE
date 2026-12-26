@@ -10,7 +10,7 @@ public import GhostWire
 /// A verb's past and progressive forms, by its base form.
 private let forms: [String: (past: String, progressive: String)] = [
     "add": ("added", "adding"), "analyze": ("analyzed", "analyzing"),
-    "apply": ("applied", "applying"), "build": ("built", "building"),
+    "apply": ("applied", "applying"), "ask": ("asked", "asking"), "build": ("built", "building"),
     "call": ("called", "calling"), "check": ("checked", "checking"),
     "clean": ("cleaned", "cleaning"), "clone": ("cloned", "cloning"),
     "commit": ("committed", "committing"), "compare": ("compared", "comparing"),
@@ -210,20 +210,54 @@ public func toolPhrase(_ title: String, kind: ToolKind, display: ToolDisplayStat
     return ToolPhrase(verb: phrase, object: parsed.object, literal: literal)
 }
 
-/// What a stretch of calls did, by kind, as count phrases: past, progressive, noun, nouns.
-private func kindPhrase(_ kind: ToolKind) -> (past: String, progressive: String, one: String, many: String) {
-    switch kind {
-    case .read: ("read", "reading", "file", "files")
-    case .edit: ("edited", "editing", "file", "files")
-    case .delete: ("deleted", "deleting", "file", "files")
-    case .move: ("moved", "moving", "file", "files")
-    case .search: ("searched for", "searching for", "pattern", "patterns")
-    case .execute: ("ran", "running", "command", "commands")
-    case .think: ("worked through", "working through", "step", "steps")
-    case .fetch: ("browsed", "browsing", "page", "pages")
-    case .switchMode: ("changed mode", "changing mode", "", "")
-    case .other: ("used", "using", "tool", "tools")
+/// What calls did, as a count phrase: past, progressive, noun, nouns.
+private struct CountPhrase: Equatable {
+    let past, progressive, one, many: String
+
+    init(_ past: String, _ progressive: String, _ one: String = "", _ many: String = "") {
+        (self.past, self.progressive, self.one, self.many) = (past, progressive, one, many)
     }
+
+    /// What a stretch of calls did, by kind.
+    init(_ kind: ToolKind) {
+        switch kind {
+        case .read: self.init("read", "reading", "file", "files")
+        case .edit: self.init("edited", "editing", "file", "files")
+        case .delete: self.init("deleted", "deleting", "file", "files")
+        case .move: self.init("moved", "moving", "file", "files")
+        case .search: self.init("searched for", "searching for", "pattern", "patterns")
+        case .execute: self.init("ran", "running", "command", "commands")
+        case .think: self.init("worked through", "working through", "step", "steps")
+        case .fetch: self.init("browsed", "browsing", "page", "pages")
+        case .switchMode: self.init("changed mode", "changing mode")
+        case .other: self.init("used", "using", "tool", "tools")
+        }
+    }
+
+    /// What Claude Code does for itself: it looks for one of its own tools, and it writes its plan.
+    static let lookedUp = CountPhrase("looked up tools", "looking up tools")
+    static let planned = CountPhrase("wrote the plan", "writing the plan")
+
+    /// What a call counts as: its kind, but for what is no pattern sought and no file edited.
+    init(_ tool: GroupedTool) {
+        let places = tool.locations ?? []
+        if tool.toolName?.same(as: "ToolSearch") == true {
+            self = .lookedUp
+        } else if tool.toolKind == .edit, !places.isEmpty, places.allSatisfy({ isPlanFile($0.path) }) {
+            self = .planned
+        } else {
+            self.init(tool.toolKind)
+        }
+    }
+}
+
+/// `/[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/`: whether a file is a plan Claude Code keeps, its own
+/// notes and not a change to anybody's files.
+func isPlanFile(_ path: String) -> Bool {
+    let parts = path.units.split(omittingEmptySubsequences: false) { $0 == 0x2F || $0 == 0x5C }.map { Array($0) }
+    guard parts.count > 3, let name = parts.last else { return false }
+    return parts[parts.count - 3] == ".claude".units && parts[parts.count - 2] == "plans".units
+        && name.count > 3 && JS.endsWith(name, ".md".units)
 }
 
 /// "A", "A and B", "A, B and C".
@@ -236,10 +270,14 @@ private func sentence(_ parts: [String]) -> String {
 public struct GroupedTool: Sendable, Hashable, Codable {
     public var toolKind: ToolKind
     public var display: ToolDisplayStatus
+    public var toolName: String?
+    public var locations: [ToolLocation]?
 
-    public init(toolKind: ToolKind, display: ToolDisplayStatus) {
-        self.toolKind = toolKind
+    public init(_ tool: ToolItem, display: ToolDisplayStatus) {
+        toolKind = tool.toolKind
         self.display = display
+        toolName = tool.toolName
+        locations = tool.locations
     }
 }
 
@@ -251,16 +289,15 @@ private func running(_ tool: GroupedTool) -> Bool {
 /// in the progressive while any call still runs. Kinds keep the order they first appeared in.
 public func toolsSummary(_ tools: [GroupedTool]) -> String {
     let live = tools.contains(where: running)
-    var counts: [(ToolKind, Int)] = []
-    for tool in tools {
-        if let at = counts.firstIndex(where: { $0.0 == tool.toolKind }) {
+    var counts: [(CountPhrase, Int)] = []
+    for phrase in tools.map(CountPhrase.init) {
+        if let at = counts.firstIndex(where: { $0.0 == phrase }) {
             counts[at].1 += 1
         } else {
-            counts.append((tool.toolKind, 1))
+            counts.append((phrase, 1))
         }
     }
-    let parts = counts.map { kind, count in
-        let phrase = kindPhrase(kind)
+    let parts = counts.map { phrase, count in
         let verb = live ? phrase.progressive : phrase.past
         if phrase.one.isEmpty { return count == 1 ? verb : "\(verb) \(count) times" }
         return "\(verb) \(count) \(count == 1 ? phrase.one : phrase.many)"
