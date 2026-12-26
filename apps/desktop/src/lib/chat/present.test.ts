@@ -243,6 +243,11 @@ describe("a question that no longer waits", () => {
     const declined = by(form, { type: "form", accept: false, values });
     expect(declined.words).toBe("You declined");
     expect(declined.rows[0]?.answer).toBeNull();
+    // A choice this copy does not know goes by its place.
+    const far = [{ id: "places", value: { type: "choices" as const, selected: [0, 6] } }];
+    expect(by(form, { type: "form", accept: true, values: far }).words).toBe(
+      "You answered: Home, Choice 7",
+    );
   });
 
   it("says that a link was opened, and which", () => {

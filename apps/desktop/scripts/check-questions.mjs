@@ -380,11 +380,25 @@ async function requestsAnswered(page, url, out, engine, theme) {
   await rule.locator(".chat-tool-well").waitFor({ state: "hidden" });
   assert.ok((await room()) > 20);
 
-  // A question opens to each of its parts and the answer it got.
+  // A question opens to each of its parts and the answer it got. Its line stays one, also where
+  // the chat is too narrow for all that was answered.
+  await page.setViewportSize({ width: 560, height: 640 });
   const question = await line(0);
   assert.equal(await page.getByText(/ask(ed|ing)? 2 questions/i).count(), 0, "said twice");
-  await question.getByTestId("question-toggle").press("Enter");
+  const itself = question.getByTestId("question-toggle");
+  const tall = () => itself.evaluate((node) => node.getBoundingClientRect().height);
+  const folded = await tall();
+  await itself.press("Enter");
   await question.locator(".chat-tool-well").waitFor();
+  await settled(page);
+  assert.equal(await tall(), folded, "an answered question's line takes more room once it is open");
+  assert.ok(
+    await question
+      .getByTestId("question-resolution")
+      .evaluate((words) => words.scrollWidth > words.clientWidth),
+    "the pane is wide enough for the whole answer: this proves nothing",
+  );
+  await page.setViewportSize({ width: 960, height: 640 });
   await settled(page);
   assert.deepEqual(
     await question
@@ -689,6 +703,11 @@ async function questionsIn(theme, browser, url, out, engine) {
     );
     await became.getByTestId("question-toggle").click();
     await became.getByText("From the deploy MCP server.").waitFor();
+    assert.equal(
+      await became.locator(".chat-tool-well .chat-block-title").textContent(),
+      await became.getByTestId("question-title").textContent(),
+      "a form opens without its own words",
+    );
     assert.deepEqual(await became.locator("dt, dd").allTextContents(), [
       ...["Project name", "aura-web", "Region", "Virginia", "Replicas", "2"],
       ...["Email me when it is live", "Yes", "Email", "ops@example.com"],

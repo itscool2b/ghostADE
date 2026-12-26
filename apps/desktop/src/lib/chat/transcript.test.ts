@@ -610,6 +610,8 @@ describe("what a tool's status mark shows", () => {
 
     // Its card is on its way, then stands there, then says how it went.
     expect(steps(true, asks("a"))).toEqual([]);
+    const waits = ev.toolCall("a", { tool_name: "AskUserQuestion", status: "pending" });
+    expect(steps(true, waits)).toEqual([]);
     expect(steps(true, asks("a"), ev.question("q"))).toEqual(["question"]);
     expect(steps(true, asks("a"), ev.question("q"), done("a"))).toEqual(["question"]);
     expect(steps(true, plans("p"))).toEqual([]);

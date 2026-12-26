@@ -772,11 +772,13 @@ async function headerHasRoom(context, engine) {
   if (engine === "chromium") await withoutCache(page);
   await page.setViewportSize({ width: 1600, height: 700 });
   const starting = { status: "starting", detail: "Starting Claude Code" };
+  const long = "Continuation saved. The next prompt includes its visible handoff.";
   for (const [preview, session] of [
     ["working-long"],
     ["permission"],
     ["settled"],
     ["settled", starting],
+    ["settled", { status: "stopped", detail: long }],
   ]) {
     await page.goto(`${url}/?preview=${preview}`);
     await page.locator('[data-test-phase="live"]').waitFor();
@@ -802,6 +804,12 @@ async function headerHasRoom(context, engine) {
       const quiet = status.hasAttribute("data-quiet");
       const pill = Number.parseFloat(getComputedStyle(status).marginLeft);
       const cut = (part) => part.scrollWidth > part.clientWidth + 1;
+      // A reason may end in dots. What the chat is doing may not.
+      const [word, reason] = status.querySelectorAll(".chat-status-word, .chat-status-detail");
+      const cutStatus = () =>
+        reason
+          ? word.getBoundingClientRect().right > status.getBoundingClientRect().right + 0.6
+          : cut(status);
       const wrong = [];
       for (const words of ["Fix it", "Make the sidebar easier to scan", "A long title. ".repeat(9)])
         for (const name of ["api", "auracode", "auracode \u00b7 a-worktree-with-a-long-name"]) {
@@ -816,12 +824,15 @@ async function headerHasRoom(context, engine) {
             );
             const read = f.top < t.bottom - 4;
             const titleCut = cut(title) && t.width < 419.5;
+            const own = range.getBoundingClientRect().width;
             const says = [
-              read && f.width < Math.min(40, range.getBoundingClientRect().width) - 0.6 && "sliver",
+              read && f.width < Math.min(40, own) - 0.6 && "sliver",
+              read && f.width > own + 0.6 && "a folder wider than its name",
+              !read && f.top < w.bottom && "the folder under its line",
               read && titleCut && "title cut beside its folder",
               read && Math.abs(f.left - t.right - 8) > 0.6 && "folder off its title",
               !quiet && Math.abs(s.left - (read ? f : t).right - 8 - pill) > 0.6 && "status off",
-              !quiet && (cut(status) || s.right > w.right + 0.6) && w.width > 280 && "status cut",
+              !quiet && (cutStatus() || s.right > w.right + 0.6) && w.width > 280 && "status cut",
               t.width < Math.min(60, w.width / 4) - 0.6 && words.length > 9 && "no title",
             ].filter(Boolean);
             if (says.length) wrong.push(`${words.slice(0, 9)}, ${name} at ${width}: ${says}`);

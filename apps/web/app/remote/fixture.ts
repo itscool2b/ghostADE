@@ -21,6 +21,7 @@ import type {
   ResolvedBy,
   SessionStatus,
   UiAnswer,
+  UiPrompt,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
 import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
@@ -227,19 +228,56 @@ function openChat(empty: boolean): OpenChat {
   };
 }
 
-/** The same chat, waiting on a question with choices instead, after three that wait no longer. */
+/** The same chat, waiting on a question with choices instead, after five that wait no longer. */
 function questionsChat(): OpenChat {
   const summary = CHATS[0]?.chat as ChatSummary;
-  const asked = (id: string, message: string, ...end: [UiAnswer | null, ResolvedBy]) => [
-    { type: "ui_request", request_id: id, prompt: { type: "confirm", message } } as GhostEvent,
-    ev.questionResolved(id, ...end),
-  ];
+  const asked = (id: string, what: string | UiPrompt, ...end: [UiAnswer | null, ResolvedBy]) => {
+    const prompt = typeof what === "string" ? { type: "confirm", message: what } : what;
+    return [
+      { type: "ui_request", request_id: id, prompt } as GhostEvent,
+      ev.questionResolved(id, ...end),
+    ];
+  };
+  const form: UiPrompt = {
+    type: "form",
+    message: "Where should the preview go?",
+    source: "deploy",
+    fields: [
+      {
+        id: "name",
+        label: "Project name",
+        description: null,
+        required: true,
+        kind: { type: "text", format: null, min_length: null, max_length: null, default: null },
+      },
+      {
+        id: "mail",
+        label: "Email me when it is live",
+        description: null,
+        required: false,
+        kind: { type: "boolean", default: null },
+      },
+    ],
+  };
+  const link: UiPrompt = {
+    type: "link",
+    message: "Sign in to publish the preview.",
+    source: "deploy",
+    url: "https://example.com/login/device",
+  };
+  const filled: UiAnswer = {
+    type: "form",
+    accept: true,
+    values: [{ id: "name", value: { type: "text", text: "orbit" } }],
+  };
   const events: GhostEvent[] = [
     ev.turnStarted("t1"),
     ev.user("u1", prompt),
     ...asked("tests", "Run the frame tests after the fix?", { type: "confirm", yes: true }, "user"),
     ...asked("bar", "Change the scroll bar as well?", null, "user"),
     ...asked("pace", "Keep the old pacer beside it?", null, "agent"),
+    ...asked("form", form, filled, "user"),
+    ...asked("link", link, { type: "confirm", yes: false }, "user"),
     {
       type: "ui_request",
       request_id: "q1",

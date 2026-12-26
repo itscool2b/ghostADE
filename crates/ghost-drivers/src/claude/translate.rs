@@ -1664,6 +1664,11 @@ mod tests {
                 "Read notes.txt",
             ),
             (
+                "Read",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.json"}),
+                "Read a-quiet-owl.json",
+            ),
+            (
                 "AskUserQuestion",
                 json!({"questions":[{"question":"Which color?"}]}),
                 "Ask a question",

@@ -519,7 +519,9 @@ async function asksWhole(browser, name) {
     const answered = page.locator('details.remote-settled:not([data-kind="question"])').first();
     await answered.locator("summary").click();
     assert.deepEqual(await rows(answered), windows);
+    // So does a question, to each of its parts. The tool it was asked with is no step beside it.
     const question = page.locator('.remote-settled[data-kind="question"]');
+    assert.equal(await page.getByText(/ask(ed|ing)? 2 questions/i).count(), 0, "said twice");
     await question.locator("summary").click();
     assert.deepEqual(await question.locator("dt, dd").allTextContents(), [
       which.question,
@@ -527,6 +529,16 @@ async function asksWhole(browser, name) {
       where.question,
       "Chromium, WebKit",
     ]);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const small = await question.locator("summary > span").evaluate((line) => ({
+      shown: Math.round(line.clientHeight / Number.parseFloat(getComputedStyle(line).lineHeight)),
+      cut: line.scrollHeight > line.clientHeight,
+    }));
+    assert.deepEqual(
+      small,
+      { shown: 3, cut: true },
+      "an answered question's line on a small phone",
+    );
 
     // A question that waits no longer says the same of itself: not each of them was answered.
     await page.goto(`${base}remote?fixture&view=chat-questions`, { timeout: 45_000 });
@@ -535,6 +547,22 @@ async function asksWhole(browser, name) {
       "You answered: Yes · Run the frame tests after the fix?",
       "Dismissed · Change the scroll bar as well?",
       "Withdrawn by the agent · Keep the old pacer beside it?",
+      "You answered: orbit · Where should the preview go?",
+      "You declined · Sign in to publish the preview.",
+    ]);
+    // A form and a link open to whose they were, and to what was filled in or where it led.
+    const inside = async (at) => {
+      const one = page.locator(".remote-settled").nth(at);
+      await one.locator("summary").click();
+      return one.locator("p, dt, dd").allTextContents();
+    };
+    assert.deepEqual(await inside(3), [
+      ...["Where should the preview go?", "From the deploy MCP server."],
+      ...["Project name", "orbit", "Email me when it is live", "No answer"],
+    ]);
+    assert.deepEqual(await inside(4), [
+      ...["Sign in to publish the preview.", "From the deploy MCP server."],
+      "https://example.com/login/device",
     ]);
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });

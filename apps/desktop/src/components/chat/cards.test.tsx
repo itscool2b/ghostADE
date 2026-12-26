@@ -388,6 +388,11 @@ describe("the question card", () => {
     const gone = questionCard(item, { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
     expect(gone).toContain("No longer waiting for an answer");
+    // What only informs stays the notice it was: nobody owed it an answer.
+    const told = question({ type: "notify", message: "FYI" });
+    const closed = questionCard({ ...told, resolution: { answer: null, by: "turn" } });
+    expect(closed).toContain('data-testid="question-prompt">FYI<');
+    expect(closed).not.toContain("question-resolution");
   });
 
   it("writes out what nobody sees in every kind of question, and in the answer it got", () => {

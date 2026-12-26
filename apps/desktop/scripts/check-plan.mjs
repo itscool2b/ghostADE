@@ -150,6 +150,11 @@ async function inspect(engine, launcher) {
       ])
         assert.ok(!text.includes(gone), what(`no "${gone}"`));
       assert.equal(
+        await page.getByText(/exit(ing|ed)? ?plan ?mode/i).count(),
+        0,
+        what("the tool a plan is handed in with is a step beside it"),
+      );
+      assert.equal(
         await waiting.evaluate((node) => node.classList.contains("chat-block")),
         false,
         what("it is not a tool block"),
