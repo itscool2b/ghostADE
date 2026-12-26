@@ -53,6 +53,78 @@ test("every desktop acceptance script runs directly or through a checked aggrega
   );
 });
 
+/** A script's own list as it writes it: the keys of `{ a: …, b: … }`, or else its words. */
+function listed(file, pattern) {
+  const list = pattern.exec(read(file))?.[1];
+  assert.ok(list, `${file} has no list like ${pattern}`);
+  return list.match(list.includes(":") ? /\w+(?=:)/gu : /\w+/gu);
+}
+
+// A suite too long for one step runs in parts, and each engine in a step of its own. A step that is
+// not there checks nothing and says nothing, so the suites' own lists say which there must be.
+test("every part of a suite runs, in every engine the suite knows", () => {
+  const runs = new Set(
+    [...ci.matchAll(/^ *(?:run: )?pnpm --filter @ghost\/(\S+ .+)$/gmu)].map(([, run]) => run),
+  );
+  const steps = [];
+
+  assert.deepEqual(
+    readdirSync(resolve(root, scripts)).filter(
+      (file) =>
+        /^check-.*\.mjs$/u.test(file) &&
+        /\bpart: \{ type: "string" \}/u.test(read(`${scripts}/${file}`)),
+    ),
+    ["check-chat.mjs", "check-fixture-suite.mjs", "check-settings.mjs"],
+    "A suite in parts is not looked at here",
+  );
+  for (const suite of ["chat", "settings"]) {
+    const file = `${scripts}/check-${suite}.mjs`;
+    for (const engine of listed(file, /engines: \{ type: "string", default: "(.+?)"/u))
+      for (const part of listed(file, /!\[(.+?)\]\.includes\(values\.part\)/u))
+        steps.push(`desktop check:${suite} --engines ${engine} --part ${part}`);
+  }
+  const fixtures = `${scripts}/check-fixture-suite.mjs`;
+  for (const part of listed(fixtures, /^const PARTS = \{(.+)\};$/mu))
+    steps.push(`desktop exec node scripts/check-fixture-suite.mjs --part ${part}`);
+
+  // An engine's website checks run in halves, or both in one step that names none.
+  const website = "apps/web/tests/browser.mjs";
+  for (const engine of listed(website, /^const ENGINES = \{(.+)\};$/mu)) {
+    const both = `web test:browser ${engine}`;
+    if (runs.has(both)) continue;
+    for (const half of listed(website, /^const HALVES = \{([\s\S]+?)^\};$/mu))
+      steps.push(`${both} ${half}`);
+  }
+  // The remote page's run in the engines the Macs have, unless a step names others.
+  const page = "apps/web/tests/remote-ui.mjs";
+  const macs = listed(page, /process\.argv\.slice\(2\) : \[(.+)\];$/mu);
+  steps.push("web exec node tests/remote-ui.mjs");
+  for (const engine of listed(page, /^const engines = \{(.+)\};$/mu))
+    if (!macs.includes(engine)) steps.push(`web exec node tests/remote-ui.mjs ${engine}`);
+
+  assert.deepEqual(
+    steps.filter((step) => !runs.has(step)),
+    [],
+    "Parts missing from final CI",
+  );
+
+  // Together the parts are the suite's whole list of checks: each begins where one ends.
+  const ranges = [...read(fixtures).matchAll(/\d: \[(\d+), (\d+|Infinity)\]/gu)];
+  assert.deepEqual(
+    [...ranges.map(([, from]) => from), "Infinity"],
+    ["0", ...ranges.map(([, , to]) => to)],
+    "A check is in no part of the fixture suite",
+  );
+});
+
+// A step waits for its group by name, so one that no machine has would never run.
+test("every group of browser checks has its machine", () => {
+  const body = /\n {2}browser:\n([\s\S]*?)(?=\n {2}[\w-]+:\n)/u.exec(ci)?.[1] ?? "";
+  const list = /\n {8}group:\n((?: {10}- [\w-]+\n)+)/u.exec(body)?.[1] ?? "";
+  const waited = [...body.matchAll(/matrix\.group == '([\w-]+)'/gu)].map(([, group]) => group);
+  assert.deepEqual([...new Set(waited)].sort(), (list.match(/[\w-]{2,}/gu) ?? []).sort());
+});
+
 test("browser gates have explicit deadlines and retain standalone evidence", () => {
   for (const step of ci.split(/\n {6}- name:/u).slice(1)) {
     // Match individual command lines: a step can include the next job's metadata,
