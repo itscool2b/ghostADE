@@ -45,6 +45,7 @@ import { getThemePreference, returnToLook, setLook } from "../../lib/appearance"
 import { realAgents } from "../../lib/chat/agentLineup";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { inTauri } from "../../lib/ipc";
 import { acceptLegal, PRIVACY_URL, TERMS_URL, usePublishedLegal } from "../../lib/legal";
@@ -523,7 +524,7 @@ export function Onboarding({
     const next = (event: KeyboardEvent) => {
       if (
         event.key !== "Enter" ||
-        event.isComposing ||
+        composing(event) ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey

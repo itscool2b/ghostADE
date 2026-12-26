@@ -37,6 +37,7 @@ import { chosenMatch, projectSourceFolder } from "../../lib/chat/newChatContext"
 import { WorktreeChoice } from "../../lib/chat/worktreeChoice";
 import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { type StagingTransport, stagingApi } from "../../lib/composer";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { fitsItself, fitTextarea } from "../../lib/fitTextarea";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
@@ -756,7 +757,7 @@ export function NewChat({
             }}
             onKeyDown={(event) => {
               // Enter sends, as in a chat; Shift+Enter starts a new line.
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}

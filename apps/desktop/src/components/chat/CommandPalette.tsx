@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FileMention, SearchResults } from "../../bindings";
 import type { Transport } from "../../lib/chat/transport";
 import { composerDraft } from "../../lib/composerDraft";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { holdsWords } from "../../lib/typed";
 import { Modal } from "./Modal";
@@ -213,7 +214,7 @@ export function CommandPalette({
             setActive(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (composing(event.nativeEvent)) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               if (results.length)

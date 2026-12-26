@@ -25,6 +25,7 @@ import type {
   WorkspaceSnapshot,
 } from "../../bindings";
 import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
+import { composing } from "../../lib/composing";
 import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
 import { deletionDate } from "../../lib/workspace";
@@ -73,7 +74,7 @@ export function chatShortcutIndex(event: {
   readonly altKey: boolean;
   readonly isComposing: boolean;
 }): number | null {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return null;
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || composing(event)) return null;
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1] ?? /^[1-9]$/.exec(event.key)?.[0];
   return digit === undefined ? null : Number(digit) - 1;
 }

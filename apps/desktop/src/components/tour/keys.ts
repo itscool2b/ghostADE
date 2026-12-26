@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef } from "react";
 import { TurnEscape } from "../../lib/chat/turnEscape";
+import { composing } from "../../lib/composing";
 
 export interface TourKeys {
   readonly leave: () => void;
@@ -38,8 +39,7 @@ export function useTourKeys(keys: TourKeys): void {
         leave();
         return;
       }
-      if (event.defaultPrevented || event.isComposing || (!ours && target !== document.body))
-        return;
+      if (event.defaultPrevented || composing(event) || (!ours && target !== document.body)) return;
       // The card's own radios keep their arrows, and Enter on a button is the button's.
       if (document.querySelector("dialog[open]") || target?.closest("input")) return;
       let go: (() => void) | undefined;

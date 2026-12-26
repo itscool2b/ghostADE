@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { composing } from "../../lib/composing";
 import { type CloneApi, cloneApi } from "../../lib/setup-actions/api";
 import {
   type CloneController,
@@ -103,7 +104,7 @@ export function CloneBody({
   useEffect(() => {
     if (view.phase !== "running" && view.phase !== "failed") return;
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || composing(event)) return;
       if (event.target instanceof Element && event.target.closest("button, a, input")) return;
       if (view.phase === "running" && event.key === "Escape" && layout === "inline")
         controller.cancel();

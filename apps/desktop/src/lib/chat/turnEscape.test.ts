@@ -11,6 +11,7 @@ function press(
 ): boolean {
   const down: Press = {
     key: "Escape",
+    keyCode: 27,
     repeat: false,
     isComposing: false,
     defaultPrevented: false,
@@ -33,6 +34,12 @@ describe("Escape and the agent's turn", () => {
   it("leaves the turn alone when something else answered", () => {
     expect(press(new TurnEscape(), 0, { taken: "prevented" })).toBe(false);
     expect(press(new TurnEscape(), 0, { taken: "stopped" })).toBe(false);
+  });
+
+  it("leaves the turn alone when it dropped an input method's word", () => {
+    expect(press(new TurnEscape(), 0, { isComposing: true })).toBe(false);
+    // As a Mac tells of it, once the word is gone.
+    expect(press(new TurnEscape(), 0, { keyCode: 229 })).toBe(false);
   });
 
   it.each(["prevented", "stopped"] as const)(

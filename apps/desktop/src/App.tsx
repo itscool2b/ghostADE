@@ -13,6 +13,7 @@ import { Onboarding } from "./components/setup/Onboarding";
 import { WhatsNewCard } from "./components/whatsNew/WhatsNew";
 import type { AppStore } from "./lib/chat/appStore";
 import type { Transport } from "./lib/chat/transport";
+import { composing } from "./lib/composing";
 import { errorMessage } from "./lib/errors";
 import { installFocusReturn, restoreFocusSoon } from "./lib/focusReturn";
 import { useStream } from "./lib/hooks";
@@ -113,7 +114,7 @@ export function App({
         (event.metaKey || event.ctrlKey) &&
         event.key === "," &&
         !event.altKey &&
-        !event.isComposing &&
+        !composing(event) &&
         !event.defaultPrevented &&
         !document.querySelector('dialog[open], [role="dialog"]')
       ) {

@@ -3,6 +3,7 @@ import { Fragment, type KeyboardEvent, useEffect, useId, useMemo, useRef, useSta
 import type { LineHunk } from "../../bindings";
 import { changedLine, seen } from "../../lib/chat/asked";
 import { type DiffComment, excerptOf } from "../../lib/chat/review";
+import { composing } from "../../lib/composing";
 import {
   changeParts,
   type DiffPart,
@@ -92,7 +93,7 @@ function CommentEditor({
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (composing(event.nativeEvent)) return;
           if (event.key === "Escape") {
             // Esc only closes the editor; it never reaches the panel, which it would close.
             event.preventDefault();

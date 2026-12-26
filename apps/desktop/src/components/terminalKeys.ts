@@ -1,3 +1,5 @@
+import { composing } from "../lib/composing";
+
 /**
  * Keys in a terminal. While its program runs, a key the terminal sends to the program is the
  * program's alone: no app shortcut sees it, and the browser does not act on it as well (Shift+Tab
@@ -49,7 +51,7 @@ export function cancelsDefault(
 export function typesText(
   event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "isComposing">,
 ): boolean {
-  if (event.isComposing || event.key === "Dead" || event.key === "Process") return true;
+  if (composing(event) || event.key === "Dead" || event.key === "Process") return true;
   return [...event.key].length === 1 && !event.metaKey && (!event.ctrlKey || event.altKey);
 }
 

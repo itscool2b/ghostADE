@@ -10,8 +10,6 @@
  * focus to whatever opened them themselves.
  */
 
-import { typingOwed } from "./typing";
-
 const HISTORY = 8;
 /** A focus loss this soon after a press is the press's doing. */
 const PRESS_MS = 400;
@@ -45,8 +43,7 @@ export function createFocusReturn(doc: Document = document, win: Window = window
   };
 
   const restore = (): boolean => {
-    // Whoever was writing in the chat that made way goes on in the next: its box is on its way.
-    if (disposed || typingOwed() || !empty()) return false;
+    if (disposed || !empty()) return false;
     // A dialog returns focus to its opener itself.
     if (doc.querySelector("dialog[open]")) return false;
     for (const element of recent) {

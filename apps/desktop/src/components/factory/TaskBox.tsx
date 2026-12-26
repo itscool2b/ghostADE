@@ -1,6 +1,7 @@
 import { ArrowUp } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CoordinatorSnapshot, FactoryMode, ProjectSummary } from "../../bindings";
+import { composing } from "../../lib/composing";
 import type { ProjectCoordination } from "../../lib/coordinator";
 import { bytesOf, FACTORY_MODES, MODE_DETAILS, MODE_LABELS } from "../../lib/factory";
 import { fitTextarea } from "../../lib/fitTextarea";
@@ -76,7 +77,7 @@ export function TaskBox({
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
     event.preventDefault();
     void send();
   };

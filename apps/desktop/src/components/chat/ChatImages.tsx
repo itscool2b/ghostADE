@@ -24,6 +24,7 @@ import {
 import type { ChatImage, ChatImageContext, ChatImageSource, MessageMedia } from "../../bindings";
 import type { MessageCard } from "../../lib/chat/messageMedia";
 import { type ChatImagesApi, ImagePreviews } from "../../lib/chatImages";
+import { composing } from "../../lib/composing";
 import { formatBytes } from "../../lib/dataCleanup";
 import { errorMessage } from "../../lib/errors";
 import { Last } from "../../lib/last";
@@ -552,7 +553,7 @@ export function AnnotationCard({
                 if (
                   (event.metaKey || event.ctrlKey) &&
                   event.key === "Enter" &&
-                  !event.nativeEvent.isComposing
+                  !composing(event.nativeEvent)
                 ) {
                   event.preventDefault();
                   save();

@@ -738,7 +738,7 @@ export function ChatView({
       focused !== document.body &&
       !(
         focused instanceof HTMLElement &&
-        focused.closest(".chat-compose-slot, .chat-permission-dock")
+        focused.closest(".chat-compose-slot, .chat-permission-dock, [data-typing-ahead]")
       )
     )
       return;
@@ -1501,6 +1501,7 @@ export function ChatView({
               {state.attachError}
             </p>
             <TypingAgain
+              chat={chatId}
               className="g-button"
               data-testid="chat-reattach"
               onClick={() => void store.reattach()}

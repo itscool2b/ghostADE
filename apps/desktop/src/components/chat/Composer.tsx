@@ -4,12 +4,13 @@ import type { FileMention, SessionStatus, SlashCommand } from "../../bindings";
 import { matchingCommands, slashQuery } from "../../lib/chat/present";
 import { composerPlaceholder } from "../../lib/chat/queueWait";
 import type { ComposerContext, ComposerTransport } from "../../lib/composer";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
 import { holdsWords } from "../../lib/typed";
-import { takeTyping } from "../../lib/typing";
+import { type Pasted, takeTyping } from "../../lib/typing";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -165,10 +166,20 @@ ${value}`
     if (variableWasOpen.current && !variableOpen) input.current?.focus();
     variableWasOpen.current = variableOpen;
   }, [variableOpen]);
+  const offerVariable = (pasted: string) => {
+    const shape = variables ? secretShape(pasted) : null;
+    if (shape) setPastedKey({ shape, pasted });
+  };
   // Whoever was writing in the chat that made way for this one goes on writing here.
+  const takePaste = useRef<(paste: Pasted) => void>(null);
+  takePaste.current = ({ text, files }) => {
+    offerVariable(text);
+    context.addFiles(files);
+  };
   useLayoutEffect(() => {
-    if (context.ready && input.current) takeTyping(input.current);
-  }, [context.ready]);
+    if (context.ready && chatId && input.current)
+      return takeTyping(chatId, input.current, (paste) => takePaste.current?.(paste));
+  }, [context.ready, chatId]);
   const [mentionsFound, setMentionsFound] = useState<{
     readonly chat: string;
     readonly query: string;
@@ -352,11 +363,7 @@ ${value}`
           title="Enter sends, Shift+Enter adds a line, / lists commands, @ mentions a file"
           aria-controls={mentionOpen ? mentionId : menuOpen ? menuId : undefined}
           onPaste={(event) => {
-            if (variables) {
-              const pasted = event.clipboardData?.getData("text/plain") ?? "";
-              const shape = secretShape(pasted);
-              if (shape) setPastedKey({ shape, pasted });
-            }
+            offerVariable(event.clipboardData?.getData("text/plain") ?? "");
             context.onPaste(event);
           }}
           onChange={(event) => {
@@ -366,7 +373,7 @@ ${value}`
             setActive(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (composing(event.nativeEvent)) return;
             // While dictating, the draft is the dictation's: Enter finishes it, as on its button.
             if (dictating) {
               if (event.key === "Enter" && !event.shiftKey) {
@@ -418,7 +425,7 @@ ${value}`
                 return;
               }
             }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();
             }
@@ -483,6 +490,7 @@ ${value}`
       ) : null}
       {context.saveError && !context.ready ? (
         <TypingAgain
+          chat={chatId}
           className="g-button g-button-28 chat-composer-retry"
           onClick={() => void context.retrySave()}
         >

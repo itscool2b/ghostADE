@@ -4193,6 +4193,22 @@ ul.chat-user-memory-changed {
   animation: none;
 }
 
+/*
+ * The field the keyboard waits in between two message boxes (TypingAhead.tsx). It lies where the next
+ * one will: an input method opens its list of words there.
+ */
+.chat-typing-ahead {
+  inset: auto auto 72px 50%;
+  /* A space stays one: WebKit writes another character where spaces would close up. */
+  white-space: pre-wrap;
+}
+
+/* What Enter presses from there. */
+.chat-typing-ahead:focus ~ .chat-main [data-typing-again]:first-of-type {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
+}
+
 .chat-composer .g-textarea {
   width: 100%;
   min-height: 56px;

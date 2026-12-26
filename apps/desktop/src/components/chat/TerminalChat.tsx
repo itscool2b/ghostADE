@@ -112,12 +112,18 @@ export function TerminalChat({
         <div className="terminal-chat-ended" data-testid="terminal-chat-ended">
           <p role={state.state === "failed" ? "alert" : "status"}>{endedText}</p>
           <TypingAgain
+            chat={chatId}
+            terminal
             className="g-button g-button-primary g-button-28"
             onClick={() => void runtime.restart()}
           >
             Start again
           </TypingAgain>
-          <TypingAgain className="g-button g-button-ghost g-button-28" onClick={onChat}>
+          <TypingAgain
+            chat={chatId}
+            className="g-button g-button-ghost g-button-28"
+            onClick={onChat}
+          >
             Back to Chat
           </TypingAgain>
         </div>

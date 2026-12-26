@@ -22,7 +22,7 @@ export class ComposerDraftStore {
     error: null,
   };
   readonly #listeners = new Set<() => void>();
-  /** The keys pressed before the draft was there. */
+  /** What was written before the draft was there. */
   readonly #typed: ((text: string) => string)[] = [];
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +72,7 @@ export class ComposerDraftStore {
   async #read(api: ComposerTransport, chatId: string): Promise<void> {
     try {
       const draft = await api.draft(chatId);
-      const text = this.#typed.splice(0).reduce((text, key) => key(text), draft.input.text);
+      const text = this.#typed.splice(0).reduce((text, next) => next(text), draft.input.text);
       if (text !== draft.input.text) this.#save();
       this.#emit({
         text,
@@ -102,13 +102,13 @@ export class ComposerDraftStore {
     }, 200);
   }
   /**
-   * A key pressed for this chat while it has no message box to press it in (useOpenChat.ts): `key`
-   * makes the text that one would hold then.
+   * What was written for this chat while it had no message box (TypingAhead.tsx): `next` makes the
+   * text that one would hold then.
    */
-  type(key: (text: string) => string) {
-    if (!this.#state.ready) this.#typed.push(key);
-    else if (key(this.#state.text) !== this.#state.text)
-      this.update({ text: key(this.#state.text) });
+  type(next: (text: string) => string) {
+    if (!this.#state.ready) this.#typed.push(next);
+    else if (next(this.#state.text) !== this.#state.text)
+      this.update({ text: next(this.#state.text) });
   }
   addAnnotation(note: ComposerAnnotation) {
     const current = this.#state;

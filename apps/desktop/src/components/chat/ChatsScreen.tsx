@@ -80,6 +80,7 @@ import { type NoticeItem, Notifications } from "./Notifications";
 import { ProjectDialog } from "./ProjectDialog";
 import { RemoteLight, type RemoteLightApi } from "./RemoteLight";
 import { SidebarFooter } from "./SidebarFooter";
+import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
 import { useOpenChat } from "./useOpenChat";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
@@ -755,6 +756,7 @@ export function ChatsScreen({
           }
         />
       </aside>
+      <TypingAhead api={transport.composer} />
       <main
         className="chat-main"
         // Not as it is captured: what the tour then draws would put a field back to what it held

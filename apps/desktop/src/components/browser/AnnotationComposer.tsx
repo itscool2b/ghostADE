@@ -13,6 +13,7 @@ import {
   friendlyElement,
   selectionLabel,
 } from "../../lib/annotation";
+import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
 import { AnnotationDetails } from "./AnnotationDetails";
 
@@ -202,7 +203,7 @@ export function AnnotationComposer({
         readOnly={sending}
         onChange={(event) => setNote(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !event.shiftKey && !composing(event.nativeEvent)) {
             event.preventDefault();
             if (!empty && !sending) onSend(note);
           }

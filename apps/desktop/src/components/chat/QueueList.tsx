@@ -9,6 +9,7 @@ import {
 } from "../../lib/chat/messageMedia";
 import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
+import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
 import { MakeRoom } from "../MakeRoom";
 import { ChatImageTile, useMessageMedia } from "./ChatImages";
@@ -431,7 +432,7 @@ export function QueueEditor({
         readOnly={saving}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (composing(event.nativeEvent)) return;
           if (event.key === "Escape") {
             // Esc here only closes the editor; it never reaches the chat, where it stops a turn.
             event.preventDefault();

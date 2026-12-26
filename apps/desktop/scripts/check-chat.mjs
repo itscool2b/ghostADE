@@ -477,6 +477,19 @@ async function keysGoAhead(context, engine) {
   await page.waitForTimeout(200);
   assert.equal((await acts()).stopped, 0, what("Escape stopped the other chat's turn"));
 
+  // An input method's Enter takes its word and its Escape drops it. A Mac tells of both once the word
+  // is over, and only their number says whose they were.
+  await page.keyboard.press("ControlOrMeta+1");
+  await there("tour-checkout");
+  for (const key of ["Enter", "Escape"])
+    await composer.evaluate((field, key) => {
+      const press = { key, keyCode: 229, bubbles: true, cancelable: true };
+      field.dispatchEvent(new KeyboardEvent("keydown", press));
+    }, key);
+  await page.waitForTimeout(200);
+  const { sent, stopped } = await acts();
+  assert.deepEqual([sent, stopped], [0, 0], what("an input method's keys sent or stopped"));
+
   // Asked for back in time, the first chat goes on as if nothing had been.
   await onItsWay("", async () => {
     await page.keyboard.press("x");
@@ -560,9 +573,11 @@ async function keysGoAhead(context, engine) {
 
 /**
  * A chat that is slow to answer has its view long before its message box, and one that cannot be
- * opened has none. What is typed is in the draft of the chat it was typed for, wherever the pane has
- * gone since, and the keyboard is in the message box when that comes, or on what asks for it again
- * (TypingAgain.tsx). Until 25 December 2026 what was typed for a chat that took over 300 ms was lost.
+ * opened has none. The keyboard waits in a field nobody sees meanwhile (TypingAhead.tsx), where a
+ * whole sentence is written as anywhere else. It is in the draft of the chat it was written for,
+ * wherever the pane has gone since, and the keyboard is in the message box when that comes. Until
+ * 25 December 2026 what was typed for a chat that took over 300 ms was lost, and then an accent, a
+ * second line and a paste were, and the first space of a sentence pressed Retry.
  */
 async function wordsWaitForTheirChat(context, engine) {
   const page = await context.newPage();
@@ -572,13 +587,7 @@ async function wordsWaitForTheirChat(context, engine) {
   const pane = () =>
     page.evaluate(() => {
       const view = document.querySelector('[data-testid="chat-view"]');
-      const keyboard = document.activeElement;
-      return {
-        chat: view?.dataset.testChatId,
-        phase: view?.dataset.testPhase,
-        keyboard:
-          keyboard === document.body ? null : keyboard?.textContent || keyboard?.dataset.testid,
-      };
+      return { phase: view?.dataset.testPhase, keyboard: document.activeElement?.dataset.testid };
     });
   /** The chat's message box has the keyboard, behind `text`. */
   const written = async (chat, text, words) => {
@@ -600,20 +609,27 @@ async function wordsWaitForTheirChat(context, engine) {
     await box.click();
     await page.keyboard.type("First");
   };
+  /** `type` in the second chat's view, which has no message box yet. */
+  const early = async (type) => {
+    for (let go = 0; ; go += 1) {
+      assert.ok(go < 8, what("it had one before anything could be typed"));
+      await first();
+      await page.keyboard.press("ControlOrMeta+2");
+      await page.keyboard.type("one");
+      const slow = '[data-test-chat-id="tour-search"][data-test-phase="attaching"]';
+      await page.locator(slow).waitFor();
+      await type();
+      const { phase, keyboard } = await pane();
+      if (phase !== "attaching") continue;
+      assert.equal(keyboard, "typing-ahead", what("the keyboard waits"));
+      return;
+    }
+  };
 
-  for (let go = 0; ; go += 1) {
-    assert.ok(go < 8, what("it had one before anything could be typed"));
-    await first();
-    await page.keyboard.press("ControlOrMeta+2");
-    await page.keyboard.type("one");
-    await page.locator('[data-test-chat-id="tour-search"][data-test-phase="attaching"]').waitFor();
+  await early(async () => {
     await page.keyboard.type(" twos");
     await page.keyboard.press("Backspace");
-    const { phase, keyboard } = await pane();
-    if (phase !== "attaching") continue;
-    assert.equal(keyboard, null, what("the keyboard waits"));
-    break;
-  }
+  });
   await written("tour-search", "one two", "what was typed on the way and in its empty view");
   await page.keyboard.type("!");
   await page.keyboard.press("ControlOrMeta+3");
@@ -625,28 +641,99 @@ async function wordsWaitForTheirChat(context, engine) {
   await page.keyboard.press("ControlOrMeta+2");
   await written("tour-search", "one two!", "the slow one again");
 
-  // One that cannot be opened. The keyboard goes from its Retry to the message box, of this chat or
-  // of the next.
+  // Everything a text field knows: a letter that is no key, a second line, a word taken back, and a
+  // paste, whose file the message box takes up.
+  await early(async () => {
+    await page.keyboard.insertText("é");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("two tree");
+    await page.keyboard.press(
+      process.platform === "darwin" ? "Alt+Backspace" : "Control+Backspace",
+    );
+    await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([new Uint8Array(4)], "screen.png", { type: "image/png" }));
+      const paste = { bubbles: true, cancelable: true, clipboardData };
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", paste));
+    });
+    await page.keyboard.type("three");
+  });
+  await written("tour-search", "oneé\ntwo three", "an accent, a second line, a word taken back");
+  await page.getByRole("button", { name: /^View / }).waitFor();
+
+  // Search, opened and closed again while the chat comes, gives the keyboard back to it.
+  await early(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator("dialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+  });
+  await page.keyboard.type(" two");
+  await written("tour-search", "one two", "Search closed over it");
+
+  // A word that an input method still composes is not torn from it when the message box comes.
+  if (engine === "chromium") {
+    const system = await context.newCDPSession(page);
+    const compose = (text) =>
+      system.send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+    await early(() => compose("か"));
+    await page.locator('[data-test-chat-id="tour-search"][data-test-phase="live"]').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal((await pane()).keyboard, "typing-ahead", what("a word half composed"));
+    await compose("かん");
+    await system.send("Input.insertText", { text: "漢" });
+    await written("tour-search", "one漢", "a composed word");
+    await system.detach();
+  }
+
+  // One that cannot be opened. The sentence goes on, spaces and all, and Enter presses Retry, which
+  // wears the ring. From there the keyboard goes to the message box, of this chat or of the next.
   const refused = async (query, words) => {
     await first(query);
     await page.keyboard.press("ControlOrMeta+2");
     await page.keyboard.type("kept");
     await page.locator('[data-test-chat-id="tour-search"]').getByText(words).waitFor();
-    assert.equal((await pane()).keyboard, "Retry", what(`the keyboard after "${words}"`));
+    await page.keyboard.type(" as it is");
+    await ringed(`after "${words}"`);
+  };
+  const ringed = async (words) => {
+    assert.equal((await pane()).keyboard, "typing-ahead", what(`the keyboard ${words}`));
+    const { outlineStyle, outlineWidth } = await page
+      .locator("[data-typing-again]", { hasText: "Retry" })
+      .evaluate((button) => {
+        const { outlineStyle, outlineWidth } = getComputedStyle(button);
+        return { outlineStyle, outlineWidth };
+      });
+    assert.deepEqual([outlineStyle, outlineWidth], ["solid", "2px"], what(`Retry's ring ${words}`));
   };
   await refused("&closed=tour-search", "This chat could not be read.");
   await page.keyboard.press("Enter");
-  await written("tour-search", "kept", "after Retry");
+  await written("tour-search", "kept as it is", "after Retry");
   await refused("&closed=tour-search", "This chat could not be read.");
   await page.keyboard.press("ControlOrMeta+1");
   await written("tour-checkout", "First", "from Retry to another chat");
-  // Its draft is refused twice: Retry keeps the keyboard, and Enter presses it once more.
+  // Before the first word a space presses it, as on any button, and Tab goes to it.
+  await first("&closed=tour-search");
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.getByTestId("chat-reattach").waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal((await pane()).keyboard, "chat-reattach", what("Tab to Retry"));
+  await first("&closed=tour-search");
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.getByTestId("chat-reattach").waitFor();
+  await page.keyboard.press("Space");
+  await written("tour-search", "", "a space on Retry");
+  // Its draft is refused twice: Retry keeps the ring, and Enter presses it once more.
   await refused("&unread=tour-search", "Could not open the saved draft. The file is in use.");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  assert.equal((await pane()).keyboard, "Retry", what("Retry after it did not help"));
+  await ringed("after a Retry that did not help");
   await page.keyboard.press("Enter");
-  await written("tour-search", "kept", "after Retry for the draft");
+  await written("tour-search", "kept as it is", "after Retry for the draft");
 
   // In a terminal a letter can be the answer to what stands there, which nobody has seen yet: none
   // is kept for it. Its way back to the chat ends in the message box.

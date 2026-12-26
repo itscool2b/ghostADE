@@ -186,6 +186,10 @@ export function useComposerContext(
       event.preventDefault();
       void addFiles(Array.from(event.clipboardData.files));
     },
+    /** Files pasted for this chat before it had a message box. */
+    addFiles(files: readonly File[]) {
+      if (available && files.length > 0) void addFiles(files);
+    },
     failed,
     dismiss,
     retry: (item: FailedImport) => {
