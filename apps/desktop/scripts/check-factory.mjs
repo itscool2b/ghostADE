@@ -26,6 +26,7 @@ import { chromium, webkit } from "playwright";
 import { goesAlong } from "./along.mjs";
 import { choose, chosen } from "./choose.mjs";
 import { endsApart } from "./edges.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
@@ -121,6 +122,7 @@ try {
           colorScheme: scheme,
         });
         const page = await context.newPage();
+        patience(page);
         const errors = [];
         uncaught(page, errors);
         await page.route("**/*", (route) =>

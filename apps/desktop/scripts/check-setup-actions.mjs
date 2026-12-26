@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { insideWell } from "./edges.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whole } from "./whole.mjs";
 
@@ -59,6 +60,7 @@ try {
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       await page.goto(url);

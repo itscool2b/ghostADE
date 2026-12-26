@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
@@ -83,6 +84,7 @@ async function inspect(engine, launcher) {
       route.request().url().startsWith(url) ? route.continue() : route.abort(),
     );
     const page = await context.newPage();
+    patience(page);
     uncaught(page, errors);
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme });

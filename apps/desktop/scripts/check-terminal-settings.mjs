@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, chosen, labels } from "./choose.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /** What agents can do with the terminal, as the page says it, in its order. */
@@ -41,6 +42,7 @@ export async function checkTerminalSettings(browser, url, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const audit = async (label) => {

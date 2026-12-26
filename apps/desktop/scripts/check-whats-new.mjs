@@ -177,6 +177,7 @@ async function reduced(browser, engine) {
     reducedMotion: "reduce",
   });
   const page = await still.newPage();
+  patience(page);
   await page.goto(`${origin}/?preview=settled&theme=dark&palette=aura&whats-new=look`);
   const card = page.getByRole("dialog", { name: "What's new in Ghost 0.30.0" });
   await card.waitFor();
@@ -291,6 +292,7 @@ try {
           colorScheme: scheme,
         });
         const page = await context.newPage();
+        patience(page);
         const errors = [];
         uncaught(page, errors);
         await page.route("**/*", (route) =>

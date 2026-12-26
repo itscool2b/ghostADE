@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { insideWell } from "./edges.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /**
@@ -94,6 +95,7 @@ export async function checkTerminalChat(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const view = page.getByTestId("terminal-chat");

@@ -10,9 +10,11 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { patience } from "./patience.mjs";
 
 export async function checkComposerFollow(browser, url, engine) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  patience(page);
   try {
     await page.goto(`${url}/?preview=streaming`);
     const field = page.getByRole("textbox", { name: "Message" });

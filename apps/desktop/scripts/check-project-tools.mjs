@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { aside } from "./aside.mjs";
+import { patience } from "./patience.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -107,6 +108,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         reducedMotion: "reduce",
       });
       const page = await context.newPage();
+      patience(page);
       await checkProjectTools(page, process.env.CHECK_URL ?? "http://127.0.0.1:1438", out, engine);
       console.log(`${engine}: reviewed project terminals and editor dispatch passed`);
     } finally {

@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
@@ -89,6 +90,7 @@ try {
           colorScheme: scheme,
         });
         const page = await context.newPage();
+        patience(page);
         const errors = [];
         uncaught(page, errors);
         await page.route("**/*", (route) =>

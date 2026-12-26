@@ -8,6 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label) {
@@ -31,6 +32,7 @@ export async function checkCanvas(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       await page.goto(`${url}/?preview=canvas&theme=${theme}`);

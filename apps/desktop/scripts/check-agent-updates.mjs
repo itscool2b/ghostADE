@@ -7,6 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /** Updates started from now on run until `letGo`, so a check sees them running however slow it is. */
@@ -30,6 +31,7 @@ export async function checkAgentUpdates(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const notice = (agent) =>
@@ -270,6 +272,7 @@ export async function checkAgentRows(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       // The agent open beside the list: its head, what its actions said and its details.

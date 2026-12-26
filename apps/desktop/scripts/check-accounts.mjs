@@ -18,6 +18,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -89,6 +90,7 @@ try {
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
+        patience(page);
         await page.route("**/*", (route) =>
           new URL(route.request().url()).hostname === "127.0.0.1"
             ? route.continue()

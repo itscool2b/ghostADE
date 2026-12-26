@@ -13,6 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /** What Settings lists, in order: the saved name, then the name a person reads. */
@@ -62,6 +63,7 @@ export async function checkThemes(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const palette = async (on = page) =>
@@ -210,6 +212,7 @@ export async function checkThemes(browser, url, out, engine) {
       await page.close();
       for (const [id] of THEMES) {
         const themed = await context.newPage();
+        patience(themed);
         uncaught(themed, errors);
         try {
           for (const [view, ready] of Object.entries(VIEWS)) {
@@ -334,6 +337,7 @@ async function checkContrast(browser, url, out) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const label = `${colorScheme}, the app ${theme}`;
       const missing = [];
       const look = async (name, asks) => {

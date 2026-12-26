@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { aside } from "./aside.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label, scope = "aside[aria-label=Browser]") {
@@ -44,6 +45,7 @@ async function until(fn, label, ms = 5000) {
 // Exercise the script used by the native picker as well as the simulated panel.
 async function checkPicker(browser) {
   const page = await browser.newPage();
+  patience(page);
   try {
     await page.setContent(
       '<form style="padding:32px"><input type="hidden" value="hidden-data"><textarea>field-data</textarea><button>Continue</button></form>',
@@ -80,6 +82,7 @@ async function checkPicker(browser) {
 /** The picker's keys, and what of them the page itself gets to hear: nothing. */
 async function checkPickerKeys(browser) {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  patience(page);
   try {
     await page.setContent(
       `<main style="padding:220px 0 0 340px"><section style="width:120px;height:120px;padding:20px"><p style="margin:0;height:80px">Middle</p></section></main><div style="height:3000px"></div><form><input value="typed"></form>`,
@@ -162,6 +165,7 @@ async function checkAnnotateKeys(browser, url, engine) {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
+  patience(page);
   try {
     await page.goto(`${url}/?preview=browser&running=1`);
     await until(() => frameShown(page), "The browser is ready for Annotate");
@@ -435,6 +439,7 @@ async function checkAnnotateKeys(browser, url, engine) {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
+  patience(wide);
   try {
     await wide.goto(`${url}/?preview=browser&full=1`);
     await until(() => frameShown(wide), "The browser fills the window");
@@ -454,6 +459,7 @@ async function checkAnnotateMode(browser, url) {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "no-preference",
   });
+  patience(page);
   try {
     await page.goto(`${url}/?preview=browser`);
     await until(() => frameShown(page), "The browser is ready for Annotate");
@@ -511,6 +517,7 @@ export async function checkBrowser(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       await page.goto(`${url}/?preview=browser&theme=${theme}`);
@@ -863,6 +870,7 @@ export async function checkBrowser(browser, url, out, engine) {
     viewport: { width: 960, height: 640 },
     reducedMotion: "reduce",
   });
+  patience(plain);
   try {
     await plain.goto(`${url}/?preview=browser&textOnly`);
     const annotate = plain.getByTestId("browser-annotate");
@@ -914,6 +922,7 @@ export async function checkBrowserMedia(browser, url, out, engine) {
   });
   try {
     const page = await context.newPage();
+    patience(page);
     const errors = [];
     uncaught(page, errors);
     await page.goto(`${url}/?preview=browser&media=off`);
@@ -982,6 +991,7 @@ export async function checkBrowserMedia(browser, url, out, engine) {
   const playing = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await playing.newPage();
+    patience(page);
     await page.goto(`${url}/?preview=browser`);
     await page.getByTestId("browser-panel").waitFor();
     await until(() => frameShown(page), `${engine}: the page shows`);

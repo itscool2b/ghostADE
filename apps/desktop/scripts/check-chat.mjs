@@ -2614,6 +2614,8 @@ async function inspect(engine, launcher) {
   const results = [];
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    // The first page from a new server compiles the app, which took a slow Mac over half a minute.
+    context.setDefaultNavigationTimeout(60000);
     context.on("page", retryStrandedNavigation);
     await context.addInitScript(() => {
       window.__chatFrames = 0;

@@ -14,6 +14,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const CHAT = "game-fixture-chat";
@@ -66,6 +67,7 @@ async function checkGameEscape(browser, url, engine) {
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
   });
+  patience(page);
   try {
     await page.goto(`${url}/?preview=game&state=running&working=1`);
     const panel = page.getByTestId("game-panel");
@@ -127,6 +129,7 @@ export async function checkGame(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const open = async (state, extra = "") => {

@@ -14,6 +14,7 @@ import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { choose } from "./choose.mjs";
 import { endsApart } from "./edges.mjs";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const settled = (page) =>
@@ -62,6 +63,7 @@ export async function checkRemote(browser, url, out, engine) {
       permissions: engine === "chromium" ? ["clipboard-read", "clipboard-write"] : [],
     });
     const page = await context.newPage();
+    patience(page);
     const errors = [];
     uncaught(page, errors);
     const calls = () => page.evaluate(() => window.remoteFixture.calls());

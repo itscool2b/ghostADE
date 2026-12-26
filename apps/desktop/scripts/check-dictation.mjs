@@ -9,6 +9,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /** Pixels that differ between two PNG screenshots, counted by the page's own canvas. */
@@ -49,6 +50,7 @@ export async function checkDictation(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
       uncaught(page, errors);
       const input = page.getByTestId("composer-input");
@@ -231,6 +233,7 @@ export async function checkDictation(browser, url, out, engine) {
   });
   try {
     const page = await context.newPage();
+    patience(page);
     const errors = [];
     uncaught(page, errors);
     const input = page.getByTestId("composer-input");

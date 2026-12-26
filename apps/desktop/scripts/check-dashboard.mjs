@@ -8,6 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
+import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 export async function checkDashboard(browser, url, out, engine) {
@@ -23,6 +24,7 @@ export async function checkDashboard(browser, url, out, engine) {
       });
       try {
         const page = await context.newPage();
+        patience(page);
         const errors = [];
         uncaught(page, errors);
         const audit = async (name) => {
@@ -304,6 +306,7 @@ async function checkMoves(browser, url, engine) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   try {
     const page = await context.newPage();
+    patience(page);
     const errors = [];
     uncaught(page, errors);
     await page.goto(`${url}/?preview=dashboard&case=live`);

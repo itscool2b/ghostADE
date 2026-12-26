@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { goesAlong } from "./along.mjs";
+import { patience } from "./patience.mjs";
 import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -521,6 +522,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     try {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
+      patience(page);
       await checkGitReview(page, process.env.CHECK_URL ?? "http://localhost:1426", out, engine);
       console.log(
         `${engine}: reviewed Git workspace, pull request, worktree recreation (from the dialog and a start error) and merge conflict flows passed`,
