@@ -52,6 +52,11 @@ const CODEX_BOOKKEEPING: ReadonlySet<string> = new Set([
   "changes",
   "server",
   "tool",
+  "source",
+  "startedAtMs",
+  "completedAtMs",
+  "pluginId",
+  "scriptPath",
 ]);
 
 /** A Codex item given as a call's input, with its type. */

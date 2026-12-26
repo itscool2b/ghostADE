@@ -128,6 +128,11 @@ describe("a Codex item as a call", () => {
         cwd: "/work",
         aggregatedOutput: "ok",
         exitCode: 0,
+        source: "unifiedExecStartup",
+        startedAtMs: 1_798_000_000_000,
+        completedAtMs: 1_798_000_004_000,
+        pluginId: null,
+        scriptPath: null,
       },
     });
     expect(callArguments(command)).toEqual({ command: "cargo test", cwd: "/work" });

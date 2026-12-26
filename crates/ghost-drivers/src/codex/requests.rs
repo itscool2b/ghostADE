@@ -166,6 +166,15 @@ const FILED: [&str; 9] = [
     "proposedNetworkPolicyAmendments",
 ];
 
+/// What Codex says of every request alike: that a command is one, as its title does, and that it
+/// would run on this computer. Any other value is shown.
+fn plain(field: &str, value: &Value) -> bool {
+    matches!(
+        (field, value.as_str()),
+        ("kind", Some("command" | "writeStdin")) | ("environmentId", Some("local"))
+    )
+}
+
 pub(super) fn approval(
     method: &str,
     params: &Value,
@@ -173,21 +182,18 @@ pub(super) fn approval(
 ) -> Option<(Callback, PermissionRequest)> {
     let (title, kind, permissions) = match method {
         "item/commandExecution/requestApproval" => (
-            params["command"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    if params["networkApprovalContext"].is_object() {
-                        format!(
-                            "Allow network access to {}",
-                            params["networkApprovalContext"]["host"]
-                                .as_str()
-                                .unwrap_or("this host")
-                        )
-                    } else {
-                        "Allow command execution".into()
-                    }
-                }),
+            match params["command"].as_str() {
+                // Words for a program that runs already: the command says which and what.
+                _ if params["kind"] == "writeStdin" => "Type into a running command".into(),
+                Some(command) => command.into(),
+                None if params["networkApprovalContext"].is_object() => format!(
+                    "Allow network access to {}",
+                    params["networkApprovalContext"]["host"]
+                        .as_str()
+                        .unwrap_or("this host")
+                ),
+                None => "Allow command execution".into(),
+            },
             ToolKind::Execute,
             None,
         ),
@@ -243,7 +249,7 @@ pub(super) fn approval(
         .collect();
     let mut asked = params.clone();
     if let Some(held) = asked.as_object_mut() {
-        held.retain(|field, _| !FILED.contains(&field.as_str()));
+        held.retain(|field, value| !FILED.contains(&field.as_str()) && !plain(field, value));
     }
     let content = ["reason", "grantRoot"]
         .into_iter()
@@ -357,6 +363,29 @@ mod tests {
         let (_, request) =
             approval("item/commandExecution/requestApproval", &params, "r".into()).unwrap();
         assert_eq!(request.raw_input, Some(asked));
+
+        // That a command is one and that it runs here goes without saying; all else is said.
+        for (kind, place, title, shown) in [
+            ("command", "local", "deploy", json!({"command":"deploy"})),
+            (
+                "writeStdin",
+                "local",
+                "Type into a running command",
+                json!({"command":"deploy"}),
+            ),
+            (
+                "humanCommand",
+                "prod",
+                "deploy",
+                json!({"command":"deploy","kind":"humanCommand","environmentId":"prod"}),
+            ),
+        ] {
+            let params = json!({"command":"deploy","kind":kind,"environmentId":place});
+            let (_, request) =
+                approval("item/commandExecution/requestApproval", &params, "r".into()).unwrap();
+            assert_eq!(request.title, title);
+            assert_eq!(request.raw_input, Some(shown));
+        }
 
         params["permissions"] = json!({"network":{"enabled":true}});
         let (_, request) =

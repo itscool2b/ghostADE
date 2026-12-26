@@ -83,8 +83,12 @@ const FORMS: Readonly<Record<string, readonly [past: string, progressive: string
 /** Words a verb carries along before its object ("Search for x", "Search the web for x"). */
 const PARTICLES = ["the web for", "tools for", "for", "up"] as const;
 
-/** A shell command as agents title one: it starts like a program or a path, never a sentence. */
-const COMMAND = /^[a-z./~][^\s]*(?:\s|$)/;
+/**
+ * A shell command as agents title one: it starts like a program, a path, a variable or one of
+ * PowerShell's commands (`Get-ChildItem`), never a sentence.
+ */
+const COMMAND =
+  /^(?:[a-z./~$&]\S*|"[^"]*[\\/][^"]*"|[A-Z]:[\\/]\S*|[A-Z_]\w*=\S*|[A-Z]\w*-[A-Z]\w+)(?:\s|$)/;
 
 /** "Run the layout checks" names its work in words; "Run cargo test" names a command. */
 const PROSE = /^(?:the|a|an|all|any|each|every|my|our|some|this|that|these|those)\s/i;
@@ -213,18 +217,22 @@ export function toolsSummary(tools: readonly GroupedTool[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** What a stretch's header says at its end: failures and stops show; the rest is for readers. */
+/** What a stretch's header says at its end: what did not get done shows; the rest is for readers. */
 export interface GroupResult {
   readonly text: string;
-  readonly tone: "failed" | "stopped" | "quiet";
+  readonly tone: "failed" | "declined" | "stopped" | "quiet";
 }
 
 export function groupResult(tools: readonly GroupedTool[]): GroupResult {
-  const failed = tools.filter((tool) => tool.display === "failed").length;
-  const stopped = tools.filter((tool) => tool.display === "stopped").length;
   const single = tools.length === 1;
-  if (failed > 0) return { text: single ? "Failed" : `${failed} failed`, tone: "failed" };
-  if (stopped > 0) return { text: single ? "Stopped" : `${stopped} stopped`, tone: "stopped" };
+  for (const tone of ["failed", "declined", "stopped"] as const) {
+    const count = tools.filter((tool) => tool.display === tone).length;
+    if (count > 0)
+      return {
+        text: single ? tone.charAt(0).toUpperCase() + tone.slice(1) : `${count} ${tone}`,
+        tone,
+      };
+  }
   if (tools.some(running)) return { text: "Running", tone: "quiet" };
   return { text: "Done", tone: "quiet" };
 }

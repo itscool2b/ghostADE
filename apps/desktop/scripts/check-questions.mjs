@@ -97,6 +97,19 @@ async function requestsWhole(page, url, out, engine, theme) {
 
   // Forty lines behind six plain words of the agent's own.
   await open("script");
+  // What is asked for stands under it on one line, however long the message was.
+  const scope = page.locator(".chat-request-scope");
+  await scope.locator(".chat-request-prompt").evaluate((prompt) => {
+    prompt.textContent = "Clear the old snapshots, then run the sidebar tests again. ".repeat(6);
+  });
+  assert.deepEqual(
+    await scope.evaluate((line) => [
+      line.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(line).lineHeight),
+      line.scrollWidth - line.clientWidth,
+    ]),
+    [1, 0],
+    "the line under a request breaks, or runs out of it",
+  );
   assert.equal(await title.textContent(), REQUESTS.script.title);
   assert.deepEqual(await rows(), [["command", command("script")]]);
   const hidden = () =>
@@ -246,6 +259,122 @@ async function requestsWhole(page, url, out, engine, theme) {
   await card.getByRole("button", { name: "Show all 2,008 characters", exact: true }).press("Enter");
   assert.equal(await hidden(), 0);
   assert.equal((await rows())[0][1], command("line"));
+}
+
+/**
+ * Requests that no longer wait, among the steps they were for (`?preview=outcomes`): one line each,
+ * which says what became of it and then what it was for, and opens to all that was asked. A step the
+ * person refused was declined; nothing failed. In the smallest window.
+ */
+async function requestsAnswered(page, url, out, engine, theme) {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto(`${url}/?preview=outcomes`);
+  await page.getByTestId("worked-for").last().click();
+  const transcript = page.getByTestId("transcript");
+  const lines = page.locator(".chat-settled");
+  await lines.first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+  const always = REQUESTS.rule.options[1].label;
+  const expected = [
+    ["You chose: Allow once", "Run this command", true],
+    [`You chose: ${always}`, "Test the sidebar in WebKit", true],
+    ["You chose: Reject", "Edit src/index.css", true],
+    ["Auto-approved: Allow once", `Run ${REQUESTS.terminal.raw_input.command}`, true],
+    ["Withdrawn by the agent", "Edit src/components/Sidebar.tsx", true],
+    ["You chose: Allow once", "Open fonts.example.com", false],
+  ];
+  /** The list draws only what is near: each line is brought into view, and read there. */
+  const line = async (at) => {
+    const one = page.locator(`.chat-settled:has-text("${expected[at][1].slice(0, 20)}")`);
+    for (let down = 0; (await one.count()) === 0 && down < 12; down += 1)
+      await transcript.evaluate(async (node, step) => {
+        node.scrollTop = step * 160;
+        for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      }, down);
+    await one.scrollIntoViewIfNeeded();
+    return one;
+  };
+  for (const [at, [words, title, opens]] of expected.entries()) {
+    const one = await line(at);
+    assert.equal(await one.getByTestId("permission-resolution").textContent(), words);
+    assert.equal(await one.getByTestId("permission-title").first().textContent(), title);
+    assert.equal(await one.getByTestId("permission-toggle").count(), opens ? 1 : 0, words);
+    const { height, wide } = await one.evaluate((node) => ({
+      height: node.getBoundingClientRect().height,
+      wide: node.scrollWidth - node.clientWidth,
+    }));
+    assert.ok(height <= 28.5, `${words}: ${height}px high for one line`);
+    assert.equal(wide, 0, `${words}: wider than its place`);
+    // Beside the step it was for, whose name and whose words begin where its own do.
+    const starts = await one.evaluate((node) => {
+      const left = (part) => part.getBoundingClientRect().left;
+      const row = [...document.querySelectorAll(".chat-tool-group-toggle")].at(-1);
+      return [
+        left(node.querySelector(".chat-settled-icon")) -
+          left(row.querySelector(".chat-tool-group-kinds svg")),
+        left(node.querySelector(".chat-settled-words")) -
+          left(row.querySelector(".chat-tool-label")),
+      ];
+    });
+    assert.ok(
+      starts.every((off) => Math.abs(off) < 0.6),
+      `${words}: ${starts}px off its step`,
+    );
+  }
+
+  // The step that was refused, and the one that really failed.
+  const result = (title) =>
+    page
+      .locator(".chat-tool-group")
+      .filter({ hasText: title })
+      .locator(".chat-tool-group-result")
+      .evaluate((end) => [end.textContent, end.dataset.tone, getComputedStyle(end).color]);
+  await line(2);
+  const [declined, declinedTone, quiet] = await result("src/index.css");
+  assert.deepEqual([declined, declinedTone], ["Declined", "declined"]);
+  await line(4);
+  const [failed, failedTone, red] = await result("src/components/Sidebar.tsx");
+  assert.deepEqual([failed, failedTone], ["Failed", "failed"]);
+  assert.notEqual(quiet, red, "a declined step is as red as a failed one");
+  await page.screenshot({ path: resolve(out, `${engine}-${theme}-answered.png`) });
+
+  // Opened from the keyboard: an answer that was cut with a rule in it is read whole, and all that
+  // was asked stands under it, once.
+  const rule = await line(1);
+  const toggle = rule.getByTestId("permission-toggle");
+  const room = () =>
+    rule
+      .getByTestId("permission-resolution")
+      .evaluate((words) => words.scrollWidth - words.clientWidth);
+  assert.ok((await room()) > 20, "a long answer is not cut, so nothing is proven");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await rule.locator(".chat-tool-well").waitFor();
+  await settled(page);
+  assert.equal(await room(), 0, "an answer is still cut once it is open");
+  assert.equal(
+    await rule.getByTestId("permission-title").evaluate((title) => getComputedStyle(title).opacity),
+    "0",
+    "what it was for is said twice",
+  );
+  assert.equal(await rule.locator(".chat-block-title").textContent(), REQUESTS.rule.title);
+  assert.deepEqual(
+    await rule
+      .getByTestId("permission-input")
+      .locator("> div")
+      .evaluateAll((all) => all.map((row) => row.textContent)),
+    [`command${REQUESTS.rule.raw_input.command}`],
+  );
+  assert.deepEqual(
+    (await new AxeBuilder({ page }).include('[data-testid="transcript"]').analyze()).violations,
+    [],
+    `${theme} answered requests accessibility`,
+  );
+  await page.screenshot({ path: resolve(out, `${engine}-${theme}-answered-open.png`) });
+  await page.keyboard.press("Enter");
+  await rule.locator(".chat-tool-well").waitFor({ state: "hidden" });
+  assert.ok((await room()) > 20);
 }
 
 export async function checkQuestions(browser, url, out, engine) {
@@ -564,6 +693,7 @@ export async function checkQuestions(browser, url, out, engine) {
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-question-dock.png`) });
 
       await requestsWhole(page, url, out, engine, theme);
+      await requestsAnswered(page, url, out, engine, theme);
     }
     assert.deepEqual(errors, []);
   } finally {

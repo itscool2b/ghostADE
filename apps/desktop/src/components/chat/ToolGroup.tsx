@@ -1,4 +1,4 @@
-import { ChevronRight, CircleAlert, CircleStop, Image } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleSlash, CircleStop, Image } from "lucide-react";
 import { diagnosticText, failureReason } from "../../lib/chat/stepText";
 import { imageToolTitle, isImageTool } from "../../lib/chat/toolViews";
 import { groupResult, toolsSummary } from "../../lib/chat/toolWords";
@@ -17,8 +17,8 @@ const KINDS_SHOWN = 2;
  * as one sentence of counts ("Read 3 files and searched for 2 patterns"), in the progressive with
  * a sheen passing over it while any still runs (owner, 19 November 2026). Opened, the calls
  * follow as separate virtual rows on a spine, even for a thousand-call run; a single call shows
- * its output directly. Failures and stops show at the end; otherwise the end speaks only to
- * screen readers.
+ * its output directly. What failed, was declined or stopped shows at the end; otherwise the end
+ * speaks only to screen readers.
  */
 export function ToolGroup({
   tools,
@@ -79,6 +79,8 @@ export function ToolGroup({
           {reason ? <span className="chat-tool-reason">{reason}</span> : null}
           {result.tone === "failed" ? (
             <CircleAlert size={14} aria-hidden="true" />
+          ) : result.tone === "declined" ? (
+            <CircleSlash size={14} aria-hidden="true" />
           ) : result.tone === "stopped" ? (
             <CircleStop size={14} aria-hidden="true" />
           ) : null}

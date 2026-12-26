@@ -1,11 +1,13 @@
-import { useEffect, useMemo } from "react";
+import { ChevronRight, Shield, ShieldCheck, ShieldX } from "lucide-react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import type { PermissionDecision } from "../../bindings";
 import { asked, repeated, seen } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { permissionResolutionLabel } from "../../lib/chat/present";
-import type { PermissionItem } from "../../lib/chat/transcript";
+import { outcome, type PermissionItem } from "../../lib/chat/transcript";
 import { AskedRows } from "./AskedRows";
 import { longPlanBlob, type PlanApproval, PlanCard, planApproval, withStored } from "./PlanCard";
+import { useReveal } from "./useReveal";
 
 /** Handing an accepted plan to the chat's Build with (lib/roles.ts). */
 export interface PlanBuild {
@@ -21,10 +23,76 @@ export function decisionMark(decision: PermissionDecision): string {
   return decision.type === "cancelled" ? "cancelled" : decision.option_id;
 }
 
+const OUTCOME_ICON = { allowed: ShieldCheck, refused: ShieldX, closed: Shield } as const;
+
+/**
+ * A request that no longer waits, as one line among the steps around it: what became of it, then
+ * what it was for. It opens to all that was asked.
+ */
+function Settled({
+  id,
+  as,
+  words,
+  title,
+  children,
+}: {
+  readonly id: string;
+  readonly as: keyof typeof OUTCOME_ICON;
+  /** What became of it: the choice made, or who closed it. */
+  readonly words: string;
+  readonly title: ReactNode;
+  /** What was asked; `null` where its title says all of it. */
+  readonly children: ReactNode;
+}) {
+  const { details, summary, reveal } = useReveal(`permission:${id}`, "settled");
+  const Icon = OUTCOME_ICON[as];
+  const line = (
+    <>
+      <span className="chat-gutter">
+        {children ? (
+          <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
+        ) : null}
+      </span>
+      <Icon className="chat-settled-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
+      <span className="chat-settled-words" data-testid="permission-resolution">
+        {words}
+      </span>
+      <span className="chat-settled-title" data-testid="permission-title">
+        {title}
+      </span>
+    </>
+  );
+  if (!children)
+    return (
+      <div className="chat-tool-head chat-settled-head" data-static="">
+        {line}
+      </div>
+    );
+  return (
+    <details {...details}>
+      <summary
+        className="chat-tool-head chat-settled-head"
+        data-testid="permission-toggle"
+        {...summary}
+      >
+        {line}
+      </summary>
+      <div className="chat-reveal" {...reveal}>
+        <div className="chat-reveal-clip">
+          <div className="chat-tool-well">
+            <p className="chat-block-title">{title}</p>
+            {children}
+          </div>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 /**
  * The agent asks before it acts: title, input, content, one button per option, or Dismiss when
- * it offers none. Buttons disable while the answer is on its way; a resolved card says who closed
- * it (or the choice), and one the agent no longer waits for closes without a resolution.
+ * it offers none. Buttons disable while the answer is on its way. Once it is answered, or the agent
+ * no longer waits for it, it is one line that says so.
  */
 export function PermissionCard({
   item,
@@ -126,26 +194,22 @@ export function PermissionCard({
   const again = repeated(ask);
   const closed = resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
-  return (
-    <div
-      className="chat-block"
-      data-kind="permission"
-      data-resolved={closed}
-      data-testid="item"
-      data-test-kind="permission"
-      data-test-request-id={ask.request_id}
-      data-test-resolved-by={resolution?.by ?? ""}
-      data-test-decision={resolution === null ? "" : decisionMark(resolution.decision)}
-      data-test-gone={String(request?.gone === true)}
-    >
-      <div className="chat-block-head">
-        <span className="chat-block-title" data-testid="permission-title">
-          {title.map(({ text, code }, at) =>
-            // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
-            code ? <code key={at}>{text}</code> : text,
-          )}
-        </span>
-      </div>
+  const words = title.map(({ text, code }, at) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
+    code ? <code key={at}>{text}</code> : text,
+  );
+  const marks = {
+    "data-kind": "permission",
+    "data-resolved": closed,
+    "data-testid": "item",
+    "data-test-kind": "permission",
+    "data-test-request-id": ask.request_id,
+    "data-test-resolved-by": resolution?.by ?? "",
+    "data-test-decision": resolution === null ? "" : decisionMark(resolution.decision),
+    "data-test-gone": String(request?.gone === true),
+  };
+  const held = (
+    <>
       <AskedRows rows={shown} id={`permission:${ask.request_id}:in`} />
       {cut !== null ? (
         <p className="chat-resolution">
@@ -169,48 +233,72 @@ export function PermissionCard({
       {ask.truncated ? (
         <EventDetails asked truncation={ask.truncated} blobs={blobs} onLoadBlob={onLoadBlob} />
       ) : null}
-      {resolution !== null ? (
-        <p className="chat-resolution" data-testid="permission-resolution">
-          {permissionResolutionLabel(resolution, ask.options)}
-        </p>
-      ) : request?.gone ? (
-        <p className="chat-resolution" data-testid="permission-resolution">
-          This request is no longer waiting for an answer.
-        </p>
-      ) : (
-        <div className="ui-row chat-answers">
-          {request?.error ? (
-            <span role="alert" className="ui-error" data-testid="permission-error">
-              {request.error}
-            </span>
-          ) : null}
-          {ask.options.map((option) => (
-            <button
-              key={option.option_id}
-              type="button"
-              className={option.kind === "allow_once" ? "g-button g-button-primary" : "g-button"}
-              data-testid="permission-option"
-              data-test-option-id={option.option_id}
-              data-test-option-kind={option.kind}
-              disabled={busy}
-              onClick={() => onRespond(option.option_id)}
-            >
-              {seen(option.label)}
-            </button>
-          ))}
-          {ask.options.length === 0 ? (
-            <button
-              type="button"
-              className="g-button"
-              data-testid="permission-dismiss"
-              disabled={busy}
-              onClick={() => onRespond(null)}
-            >
-              Dismiss
-            </button>
-          ) : null}
-        </div>
-      )}
+    </>
+  );
+  if (closed) {
+    const more =
+      shown.length > 0 ||
+      cut !== null ||
+      ask.truncated !== null ||
+      ask.locations.length > 0 ||
+      ask.content.some((content) => !again(content));
+    return (
+      <div className="chat-settled" {...marks}>
+        <Settled
+          id={ask.request_id}
+          as={outcome(item)}
+          words={
+            resolution === null
+              ? "This request is no longer waiting for an answer."
+              : permissionResolutionLabel(resolution, ask.options)
+          }
+          title={words}
+        >
+          {more ? held : null}
+        </Settled>
+      </div>
+    );
+  }
+  return (
+    <div className="chat-block" {...marks}>
+      <div className="chat-block-head">
+        <span className="chat-block-title" data-testid="permission-title">
+          {words}
+        </span>
+      </div>
+      {held}
+      <div className="ui-row chat-answers">
+        {request?.error ? (
+          <span role="alert" className="ui-error" data-testid="permission-error">
+            {request.error}
+          </span>
+        ) : null}
+        {ask.options.map((option) => (
+          <button
+            key={option.option_id}
+            type="button"
+            className={option.kind === "allow_once" ? "g-button g-button-primary" : "g-button"}
+            data-testid="permission-option"
+            data-test-option-id={option.option_id}
+            data-test-option-kind={option.kind}
+            disabled={busy}
+            onClick={() => onRespond(option.option_id)}
+          >
+            {seen(option.label)}
+          </button>
+        ))}
+        {ask.options.length === 0 ? (
+          <button
+            type="button"
+            className="g-button"
+            data-testid="permission-dismiss"
+            disabled={busy}
+            onClick={() => onRespond(null)}
+          >
+            Dismiss
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -599,10 +599,7 @@ async fn session_new_reply_rows() {
             _ => None,
         })
         .expect("AuthRequired");
-    assert_eq!(
-        auth.message,
-        "Hermes needs you to sign in. Run the command below in a terminal, then press Retry."
-    );
+    assert_eq!(auth.message, "Hermes needs you to sign in.");
     assert_eq!(auth.commands.len(), 1);
     assert_eq!(auth.commands[0].argv, ["/opt/bin/agent", "acp", "--setup"]);
     assert!(matches!(

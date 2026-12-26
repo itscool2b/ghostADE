@@ -265,7 +265,7 @@ export const SEGMENTS = {
     "message",
   ]),
   reject: turn(PROMPTS.reject, "end_turn", [
-    "tool:execute:failed",
+    "tool:execute:declined",
     "permission:user:reject",
     "message",
   ]),

@@ -743,7 +743,7 @@ pub(super) fn builtin_title(name: &str, input: Option<&Value>) -> Option<String>
         "WebFetch" => format!("Fetch {}", host(field("url")?)?),
         "WebSearch" => format!("Search the web for {}", subject(field("query")?)),
         "ToolSearch" => format!("Search tools for {}", subject(field("query")?)),
-        "Bash" | "PowerShell" => command_line(field("command")?),
+        "Bash" | "PowerShell" => crate::shell::first_line(field("command")?),
         "TodoWrite" => "Update the to-do list".to_owned(),
         "EnterPlanMode" => "Enter plan mode".to_owned(),
         "ExitPlanMode" => "Exit plan mode".to_owned(),
@@ -769,20 +769,6 @@ fn subject(text: &str) -> String {
         format!("{cut}…")
     } else {
         cut
-    }
-}
-
-/// A command's first line, with an ellipsis when more lines follow (a script, a heredoc).
-fn command_line(command: &str) -> String {
-    let mut lines = command
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty());
-    let first = lines.next().unwrap_or_default();
-    if lines.next().is_some() {
-        format!("{first} …")
-    } else {
-        first.to_owned()
     }
 }
 

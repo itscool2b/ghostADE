@@ -68,6 +68,30 @@ describe("a call's line", () => {
     expect(toolPhrase("`echo \\`date\\``", "execute", "completed").object).toBe("echo `date`");
   });
 
+  it("knows a command by how it starts, PowerShell's too", () => {
+    const ran = (title: string) => toolPhrase(title, "execute", "completed");
+    for (const command of [
+      "Get-ChildItem -Recurse -Filter *.snap |",
+      "Get-Date",
+      "$env:CI = 1",
+      "& .\\build.ps1",
+      "FOO=bar make",
+      "C:\\tools\\rg.exe TODO",
+      '"C:\\Program Files\\Git\\bin\\git.exe" status',
+      '"./my scripts/check.sh"',
+    ])
+      expect(ran(command)).toEqual({ verb: "Ran", object: command, literal: true });
+    for (const words of [
+      "Type-check the app",
+      "Sidebar tests",
+      '"Save" stays pressed',
+      "C: is full",
+      "I'll look",
+      "A = B",
+    ])
+      expect(ran(words)).toEqual({ verb: null, object: words, literal: false });
+  });
+
   it("keeps a title without a verb as it is", () => {
     expect(toolPhrase("Tool", "other", "in_progress")).toEqual({
       verb: null,
@@ -141,5 +165,20 @@ describe("a stretch of calls", () => {
       tone: "quiet",
     });
     expect(groupResult(tools(["read", "completed"]))).toEqual({ text: "Done", tone: "quiet" });
+  });
+
+  it("says what the person declined, after what failed and before what was stopped", () => {
+    expect(groupResult(tools(["edit", "declined"]))).toEqual({
+      text: "Declined",
+      tone: "declined",
+    });
+    expect(groupResult(tools(["edit", "declined"], ["read", "stopped"]))).toEqual({
+      text: "1 declined",
+      tone: "declined",
+    });
+    expect(groupResult(tools(["edit", "declined"], ["read", "failed"]))).toEqual({
+      text: "1 failed",
+      tone: "failed",
+    });
   });
 });

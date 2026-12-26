@@ -81,6 +81,23 @@ describe("a request's title", () => {
     expect(title("npm run …", "execute", { command: "npm test" })).toBe("npm run …");
   });
 
+  it("leaves a command longer than a line to its row, and says it once", () => {
+    const most = `echo ${"a".repeat(75)}`;
+    expect(title(most, "execute", { command: most })).toBe(`<${most}>`);
+    expect(title(`Run \`${most}\``, "execute", { command: most })).toBe(`Run <${most}>`);
+    const more = `${most}a`;
+    for (const sent of [more, `Run \`${more}\``, `\`${more}\``])
+      expect(asked(ask(sent, { command: more }))).toEqual({
+        title: [{ text: "Run this command", code: false }],
+        rows: [{ key: "command", text: more, more: null, said: false, change: false }],
+        cut: null,
+      });
+    // Where nothing below holds it, or the title says more than to run it, it stays in the title.
+    expect(title(`Run \`${more}\``)).toBe(`Run <${more}>`);
+    expect(title(`Run \`${more}\``, "execute", { command: `${more}b` })).toBe(`Run <${more}>`);
+    expect(title(`Stop \`${more}\``, "execute", { command: more })).toBe(`Stop <${more}>`);
+  });
+
   it("sets what a sentence names as code, and leaves it whole where a mark could mean more", () => {
     expect(title("Let the watcher write `cache/index.json`?", "edit")).toBe(
       "Let the watcher write <cache/index.json>?",

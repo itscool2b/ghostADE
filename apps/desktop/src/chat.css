@@ -1497,6 +1497,77 @@ ul.chat-user-memory-changed {
   transform: rotate(90deg);
 }
 
+/*
+ * A request once it is answered: a line among the steps, a step quieter than they are. What became
+ * of it comes first, then what it was for, which gives way as the line opens to all that was asked.
+ */
+.chat-settled summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-settled-head[data-static] {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .chat-settled-head[data-static]:hover {
+    background-color: transparent;
+  }
+}
+
+.chat-settled-icon {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
+.chat-settled-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-settled-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--g-fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity var(--g-dur-fast) var(--g-ease);
+}
+
+.chat-settled-title code {
+  font-family: var(--g-mono);
+  font-size: var(--g-text-code);
+  font-variant-ligatures: none;
+}
+
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-disclosure {
+  transform: rotate(90deg);
+}
+
+/* An answer may name a rule of many words: opened, it is read whole. */
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-words {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-title {
+  opacity: 0;
+}
+
+.chat-settled .chat-block-title {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* The well closes what was asked: no line of its own under the last of it. */
+.chat-settled .chat-kv:last-child {
+  padding-bottom: 0;
+  box-shadow: inset 0 1px var(--g-line);
+}
+
 /* The mark: three dots, the middle one raised, rippling in turn while the agent thinks. */
 .chat-thought-mark {
   flex: none;
@@ -2912,13 +2983,13 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  white-space: nowrap;
 }
 
 .chat-request-prompt {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-request-prompt::before {

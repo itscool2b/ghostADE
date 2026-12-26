@@ -1057,7 +1057,7 @@ impl TurnTask {
             }
             TurnPlan::Auth => {
                 let prompt = AuthPrompt {
-                    message: "The demo agent needs you to sign in. Run the command below in a terminal, then press Retry.".into(),
+                    message: "The demo agent needs you to sign in.".into(),
                     commands: vec![AuthCommand {
                         label: "Sign in to the demo agent".into(),
                         argv: vec!["demo-agent".into(), "login".into()],

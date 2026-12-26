@@ -20,7 +20,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import type {
-  PermissionRequest,
   SessionStatus,
   UiAnswer,
   UiPrompt,
@@ -33,10 +32,13 @@ import {
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
 import { type AskedRow, asked, askedContent, seen } from "../../../desktop/src/lib/chat/asked";
+import { permissionResolutionLabel } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
+  outcome,
+  type PermissionItem,
   type RenderedItem,
   type RenderedSegment,
   renderCache,
@@ -1489,14 +1491,7 @@ const Turn = memo(function Turn(props: TurnProps) {
             item.kind === "permission" ? (
               <PermissionCard
                 key={item.key}
-                request={item.request}
-                chosen={
-                  item.resolution === null
-                    ? undefined
-                    : item.resolution.decision.type === "selected"
-                      ? item.resolution.decision.option_id
-                      : null
-                }
+                item={item}
                 disabled={disabled}
                 onChoose={(option) => onPermission(request, option)}
               />
@@ -1726,33 +1721,33 @@ function AskedText({ row }: { readonly row: AskedRow }) {
   );
 }
 
+/** What an agent asks before it acts, and once that is answered, one line that says what became of it. */
 function PermissionCard({
-  request,
-  chosen,
+  item,
   disabled,
   onChoose,
 }: {
-  readonly request: PermissionRequest;
-  /** `undefined` while it waits; the chosen option, or `null` when it was declined. */
-  readonly chosen: string | null | undefined;
+  readonly item: PermissionItem;
   /** No answer can leave now; what is asked can still be read to its end. */
   readonly disabled: boolean;
   readonly onChoose: (optionId: string | null) => void;
 }) {
+  const { request, resolution } = item;
   const { options } = request;
   const { title, rows, cut } = asked(request);
   const words = title.map(({ text, code }, at) =>
     // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
     code ? <code key={at}>{text}</code> : text,
   );
-  if (chosen !== undefined) {
-    const option = options.find((entry) => entry.option_id === chosen);
+  if (resolution !== null)
     return (
-      <p className="remote-notice">
-        {words}: {option ? seen(option.label) : "declined"}
+      <p className="remote-notice remote-settled">
+        <Shield as={outcome(item)} />
+        <span>
+          {permissionResolutionLabel(resolution, options)} · {words}
+        </span>
       </p>
     );
-  }
   // Its title is often the agent's own words for it: what would really be done stands below.
   const held = [...rows, ...askedContent(request)].filter((row) => !row.said);
   return (
@@ -2198,6 +2193,23 @@ function Plus() {
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/** What became of a request, in the place of a step's chevron: allowed, refused, or closed unanswered. */
+function Shield({ as }: { readonly as: ReturnType<typeof outcome> }) {
+  const mark = { allowed: "M5.9 8l1.5 1.5 2.7-3", refused: "M6.4 6.4l3.2 3.2m0-3.2-3.2 3.2" };
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d={`M8 14.2c3-1 5-2.8 5-6V4.1C11.2 4 9.5 3 8 1.8 6.5 3 4.8 4 3 4.1v4.1c0 3.2 2 5 5 6Z${as === "closed" ? "" : mark[as]}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );

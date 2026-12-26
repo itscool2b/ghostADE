@@ -43,8 +43,10 @@ type Held = { readonly [key in string]?: Value };
 /** A longer text stands folded: at twelve lines, or at about as much in one line. */
 const LINES = 12;
 const CHARS = 1000;
-/** A title longer than this is no title: the row below it holds the command. */
-const TITLE_CHARS = 240;
+/** A command longer than about a line is no title: the row below it holds it. */
+const COMMAND_CHARS = 80;
+/** A value that is no text stands on one line up to here, and set out over several beyond. */
+const LINE_CHARS = 240;
 /** More inputs than this are set out as the one text they came in. */
 const ROWS = 12;
 
@@ -129,16 +131,18 @@ function naming(words: string): TitlePart[] | null {
 function titleParts({ title, kind }: Asks, command: string | null): readonly TitlePart[] {
   const words = title.trim();
   const whole = command?.trim();
+  const below = [{ text: "Run this command", code: false }];
+  const long = (text: string) => text.includes("\n") || text.length > COMMAND_CHARS;
   if (words !== "" && whole?.startsWith(words.replace(/\s*…$/, "")))
     // The command itself, or only its beginning: then the row below says all of it.
-    return words !== whole || words.includes("\n") || words.length > TITLE_CHARS
-      ? [{ text: "Run this command", code: false }]
-      : [{ text: seen(words), code: true }];
+    return words !== whole || long(words) ? below : [{ text: seen(words), code: true }];
   const { rest } = leading(words);
   const held = PAIR.exec(rest)?.[1];
   if (held?.trim()) {
-    const code = { text: seen(held === command ? held : unescaped(held)), code: true };
+    const text = held === command ? held : unescaped(held);
     const before = words.slice(0, words.length - rest.length);
+    if (text === command && long(text) && ["", "Run"].includes(before.trim())) return below;
+    const code = { text: seen(text), code: true };
     return before === "" ? [code] : [{ text: seen(before), code: false }, code];
   }
   const named = command === null && kind !== null && NAMING.has(kind) ? naming(words) : null;
@@ -267,7 +271,7 @@ function unseenIn(
 const written = (value: Value): string => {
   if (typeof value === "string") return value === "" ? '""' : value;
   const line = JSON.stringify(value);
-  return line.length > TITLE_CHARS ? JSON.stringify(value, null, 2) : line;
+  return line.length > LINE_CHARS ? JSON.stringify(value, null, 2) : line;
 };
 
 /**

@@ -287,6 +287,51 @@ describe("the permission card", () => {
     expect(failed).toContain('role="alert"');
   });
 
+  it("is one line once it is answered, which opens to all that was asked", () => {
+    const answered = (
+      option_id: string,
+      by: "user" | "auto" = "user",
+      more: Partial<PermissionItem["request"]> = {},
+    ) =>
+      permissionCard({
+        ...permission(more),
+        resolution: { decision: { type: "selected", option_id }, by },
+      });
+    /** Its line, as it reads. */
+    const line = (html: string) =>
+      (/<summary[^>]*>(.*?)<\/summary>/.exec(html)?.[1] ?? "").replace(/<[^>]+>/g, "|");
+    const allowed = answered("allow");
+    expect(allowed).not.toContain("chat-block-head");
+    expect(line(allowed)).toMatch(/\|You chose: Allow once\|+Run npm test\|/);
+    expect(allowed).not.toMatch(/<details[^>]* open/);
+    // Behind it, everything the card held: its title, its input, what it is about.
+    const well = allowed.slice(allowed.indexOf("</summary>"));
+    expect(well).toContain('<p class="chat-block-title">Run npm test</p>');
+    expect(well).toContain('<dt>command</dt><dd class="ui-mono">npm test</dd>');
+    expect(well).toContain("<strong>package.json</strong>");
+
+    // A shield says at a glance what became of it.
+    const shield = (html: string) => /lucide-(shield[a-z-]*)/.exec(html)?.[1];
+    expect(shield(allowed)).toBe("shield-check");
+    expect(shield(answered("reject"))).toBe("shield-x");
+    expect(shield(answered("allow", "auto"))).toBe("shield-check");
+    expect(shield(permissionCard(permission(), { busy: false, gone: true, error: null }))).toBe(
+      "shield",
+    );
+
+    // With nothing more to say, nothing opens.
+    const whole = answered("allow", "user", {
+      title: "Open fonts.example.com",
+      raw_input: null,
+      locations: [],
+    });
+    expect(whole).not.toContain("<details");
+    expect(whole).toContain('data-static=""');
+    expect(whole.replace(/<[^>]+>/g, "|")).toMatch(
+      /\|You chose: Allow once\|+Open fonts\.example\.com\|/,
+    );
+  });
+
   it("permission_without_options: a card with no options offers Dismiss", () => {
     expect(buttons(permissionCard(permission({ options: [] })))).toEqual([
       { label: "Dismiss", disabled: false },

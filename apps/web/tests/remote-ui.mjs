@@ -444,6 +444,61 @@ async function asksWhole(browser, name) {
     await card.getByRole("button", { name: "Show all 2,008 characters" }).press("Enter");
     assert.equal(await hidden(), 0);
     assert.equal((await rows())[0][1], command("line"));
+
+    // Once it no longer waits, each is a line among the steps: what became of it, and whose doing
+    // that was, then what it was for. A step the person refused was declined; it did not fail.
+    await page.goto(`${base}remote?fixture&view=chat-outcomes`, { timeout: 45_000 });
+    await page.locator(".remote-work > summary").last().click();
+    const settled = page.locator(".remote-settled");
+    await settled.last().waitFor();
+    assert.deepEqual(await settled.allTextContents(), [
+      "You chose: Allow once · Run this command",
+      `You chose: ${REQUESTS.rule.options[1].label} · ${REQUESTS.rule.title}`,
+      "You chose: Reject · Edit src/index.css",
+      `Auto-approved: Allow once · Run ${command("terminal")}`,
+      "Withdrawn by the agent · Edit src/components/Sidebar.tsx",
+      "You chose: Allow once · Open fonts.example.com",
+    ]);
+    const steps = await page
+      .locator(".remote-work-list")
+      .last()
+      .evaluate((list) => {
+        const left = (part) => part.getBoundingClientRect().left;
+        return {
+          wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          names: [...list.querySelectorAll(".remote-step-list li")].map((step) => [
+            step.dataset.state,
+            step.querySelector("summary, .remote-step-label").lastElementChild.textContent,
+            getComputedStyle(step).color,
+          ]),
+          // Its words begin where the steps' do.
+          off: [...list.querySelectorAll(".remote-settled > span")].map((words) =>
+            Math.abs(left(words) - left(list.querySelector(".remote-step-label > span"))),
+          ),
+        };
+      });
+    assert.equal(steps.wide, 0, `${name}: an answered request is wider than the page`);
+    assert.ok(
+      steps.off.every((off) => off < 0.6),
+      `${name}: answered requests stand ${steps.off}px off the steps`,
+    );
+    assert.deepEqual(
+      steps.names.map(([state, says]) => [state, says]),
+      [
+        ["completed", "Done"],
+        ["completed", "Done"],
+        ["declined", "Declined"],
+        ["completed", "Done"],
+        ["failed", "Failed"],
+        ["completed", "Done"],
+      ],
+    );
+    assert.equal(
+      steps.names[2][2],
+      steps.names[0][2],
+      "a declined step is not as quiet as the rest",
+    );
+    assert.notEqual(steps.names[2][2], steps.names[4][2]);
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;

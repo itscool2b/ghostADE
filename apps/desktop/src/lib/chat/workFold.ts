@@ -55,12 +55,13 @@ const CHANGES: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
 
 /**
  * The files the turn's tool calls changed, in the order they were first changed: what the card
- * under the final answer lists. Calls that failed changed nothing and are left out.
+ * under the final answer lists. Calls that failed or were declined changed nothing and are left out.
  */
 export function changedFiles(segment: RenderedSegment): readonly string[] {
   const seen = new Set<string>();
   for (const item of segment.items) {
-    if (item.kind !== "tool" || !CHANGES.has(item.toolKind) || item.display === "failed") continue;
+    if (item.kind !== "tool" || !CHANGES.has(item.toolKind)) continue;
+    if (item.display === "failed" || item.display === "declined") continue;
     for (const location of item.locations) if (location.path) seen.add(location.path);
   }
   return [...seen];

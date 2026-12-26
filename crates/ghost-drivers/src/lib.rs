@@ -32,6 +32,7 @@ pub mod model_discovery;
 pub mod pi;
 #[cfg(feature = "replay")]
 pub mod replay;
+mod shell;
 pub mod terminal;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

@@ -686,6 +686,23 @@ body:has(.remote) {
   justify-self: start;
 }
 
+/* What became of a request: a line among the steps, its shield where they have their chevron. */
+.remote-settled {
+  display: flex;
+  gap: 7px;
+  padding: 6px 10px 6px 7px;
+}
+
+.remote-settled svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.remote-settled span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A failure reads in red, said once on its line, as the desktop's (.ui-error). */
 .remote-error {
   margin: 0;

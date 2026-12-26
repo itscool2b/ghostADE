@@ -1,13 +1,7 @@
-import { prefersReducedMotion } from "@ghost/ui";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
 import type { ThoughtItem } from "../../lib/chat/transcript";
 import { Answer } from "../Markdown";
-import { useDisclosure } from "./DisclosureMemory";
-
-/** Each a little longer than its glide, as a call's well (--g-dur-glide 240ms, --g-dur-panel 180ms). */
-const OPEN_MS = 300;
-const CLOSE_MS = 240;
+import { useReveal } from "./useReveal";
 
 /** What the live preview keeps of the reasoning: its last few lines are all it shows. */
 const PREVIEW_CHARS = 640;
@@ -28,23 +22,12 @@ export function ThoughtRow({
   readonly thinking: boolean;
 }) {
   const words = thought.text.trim();
-  const [expanded, setExpanded] = useDisclosure(thought.key, "thought", false);
-  const [moving, setMoving] = useState<"open" | "close" | null>(null);
-  useEffect(() => {
-    if (moving === null) return;
-    const timer = setTimeout(() => setMoving(null), moving === "open" ? OPEN_MS : CLOSE_MS);
-    return () => clearTimeout(timer);
-  }, [moving]);
-  const open = words !== "" && (expanded || moving === "close");
+  const { open, details, summary, reveal } = useReveal(thought.key, "thought");
   const label = thinking
     ? "Thinking"
     : thought.durationMs !== null && thought.durationMs >= 1000
       ? `Thought for ${thoughtTime(thought.durationMs)}`
       : "Thought";
-  const toggle = () => {
-    setExpanded(!expanded);
-    if (!prefersReducedMotion()) setMoving(expanded ? "close" : "open");
-  };
   const head = (
     <>
       <span className="chat-gutter">
@@ -65,32 +48,15 @@ export function ThoughtRow({
       data-thinking={thinking ? "" : undefined}
     >
       {words ? (
-        <details
-          data-reveal={moving ?? undefined}
-          open={open}
-          onToggle={(event) => {
-            // The page itself may open a closed thought (find in page); follow it.
-            if (moving === null && event.currentTarget.open !== open)
-              setExpanded(event.currentTarget.open);
-          }}
-        >
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details element's own button (Enter and Space click it); the click is taken over only so the reasoning can glide shut before the details close. */}
+        <details {...details}>
           <summary
             className="chat-tool-head chat-thought-head"
             data-testid="thought-toggle"
-            onClick={(event) => {
-              event.preventDefault();
-              toggle();
-            }}
+            {...summary}
           >
             {head}
           </summary>
-          <div
-            className="chat-reveal"
-            onAnimationEnd={(event) => {
-              if (event.target === event.currentTarget) setMoving(null);
-            }}
-          >
+          <div className="chat-reveal" {...reveal}>
             <div className="chat-reveal-clip">
               <div className="chat-thought-body" data-testid="thought-body">
                 <Answer text={words} />

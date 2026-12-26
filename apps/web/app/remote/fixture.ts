@@ -6,7 +6,8 @@
  * waits on a permission), `chat-questions` (one that waits on two questions), `chat-idle`,
  * `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
  * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer;
- * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts).
+ * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts), and
+ * `chat-outcomes` (one whose agent asked before each step, with what became of every request).
  * Nothing connects anywhere, nothing is stored, and every action that would reach a computer is
  * refused. Only a chat of the list opens and closes again, made up here, so the way in and the way
  * back can be looked at.
@@ -20,7 +21,7 @@ import type {
   SessionStatus,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
-import { layoutTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
+import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
 import { ev, numbered, snapshot } from "../../../desktop/src/lib/chat/testing";
 import { applyEntries, emptyTranscript } from "../../../desktop/src/lib/chat/transcript";
 import type { OpenChat, Phase, RemoteClient, State } from "./client";
@@ -132,7 +133,7 @@ function factoryChat(): OpenChat {
 }
 
 /** The chat the desktop's preview opens on, which the website shows on both screens at once. */
-function sidebarChat(answered: boolean, ask: string | null): OpenChat {
+function sidebarChat(answered: boolean, next: readonly GhostEvent[]): OpenChat {
   const { chat: summary } = chat(
     "sidebar",
     "Make the sidebar easier to scan",
@@ -141,7 +142,7 @@ function sidebarChat(answered: boolean, ask: string | null): OpenChat {
     1,
     !answered,
   );
-  const events = [...sidebarTurn(), ...layoutTurn(answered, ask)];
+  const events = [...sidebarTurn(), ...next];
   return {
     id: summary.id,
     snapshot: snapshot(summary.id, { chat: summary, open_turn_id: answered ? null : "next" }),
@@ -431,10 +432,15 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
         : view === "chat-questions"
           ? questionsChat()
           : view === "chat-asking" || view === "chat-answered"
-            ? sidebarChat(view === "chat-answered", search.get("ask"))
-            : view?.startsWith("chat-")
-              ? activity(view)
-              : null;
+            ? sidebarChat(
+                view === "chat-answered",
+                layoutTurn(view === "chat-answered", search.get("ask")),
+              )
+            : view === "chat-outcomes"
+              ? sidebarChat(true, outcomesTurn())
+              : view?.startsWith("chat-")
+                ? activity(view)
+                : null;
   if (open && view === "chat-empty") {
     open.snapshot.chat = { ...open.snapshot.chat, status: "ready", needs_attention: false };
   }

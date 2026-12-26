@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { GhostEvent } from "../../bindings";
+import type { GhostEvent, PermissionOption, ResolvedBy } from "../../bindings";
 import { compactHistory, ev, numbered } from "./testing";
 import {
   applyEntries,
@@ -9,6 +9,7 @@ import {
   emptyTranscript,
   hasProcess,
   lastErrorKey,
+  outcome,
   reduce,
   renderCache,
   renderTranscript,
@@ -553,6 +554,77 @@ describe("what a tool's status mark shows", () => {
     );
     expect(toolDisplayStatus({ ...running, status: "completed" }, null, false)).toBe("completed");
     expect(toolDisplayStatus({ ...running, status: "failed" }, end("error"), true)).toBe("failed");
+  });
+
+  it("says that a call was declined where the person refused it", () => {
+    const turn = (
+      status: ToolItem["status"],
+      ...answers: (readonly [option: string | null, by?: ResolvedBy])[]
+    ) => {
+      const events = [
+        ev.turnStarted("t"),
+        ev.toolCall("edit", { kind: "edit", title: "Edit a.ts" }),
+        ...answers.flatMap(([option, by], at) => [
+          { ...ev.permission(`ask-${at}`), tool_call_id: "edit" } as GhostEvent,
+          ev.permissionResolved(`ask-${at}`, option, by),
+        ]),
+        ev.toolUpdate("edit", { status }),
+        ev.turnEnded("t"),
+      ];
+      const [segment] = renderTranscript(
+        build(numbered(events.map((event) => ["t", event] as const))),
+        true,
+      );
+      const call = segment?.items.find((item) => item.kind === "tool");
+      return call?.kind === "tool" ? call.display : null;
+    };
+    expect(turn("failed", ["reject"])).toBe("declined");
+    // Dismissed is refused too; what the policy, the agent or the turn's end closed is not.
+    expect(turn("failed", [null])).toBe("declined");
+    expect(turn("failed", ["reject", "auto"])).toBe("failed");
+    expect(turn("failed", [null, "agent"])).toBe("failed");
+    expect(turn("failed", [null, "turn"])).toBe("failed");
+    // The last answer is what became of it.
+    expect(turn("failed", ["reject"], ["allow"])).toBe("failed");
+    expect(turn("failed", ["allow"], ["reject"])).toBe("declined");
+    expect(turn("failed", ["allow"])).toBe("failed");
+    // An agent that went on without what it was refused did its step.
+    expect(turn("completed", ["reject"])).toBe("completed");
+  });
+
+  it("knows what became of a request by the kind of the answer, whatever it is called", () => {
+    const kinds: PermissionOption["kind"][] = [
+      "allow_once",
+      "allow_always",
+      "reject_once",
+      "reject_always",
+    ];
+    const became = (option: string | null, by: ResolvedBy) => {
+      const model = build(
+        numbered(
+          [
+            ev.permission(
+              "r",
+              kinds.map((kind) => ({ option_id: `it-${kind}`, kind, label: "Go" })),
+            ),
+            ev.permissionResolved("r", option, by),
+          ].map((event) => [null, event] as const),
+        ),
+      );
+      const item = [...model.items.values()].find(({ kind }) => kind === "permission");
+      return item?.kind === "permission" ? outcome(item) : null;
+    };
+    expect(kinds.map((kind) => became(`it-${kind}`, "user"))).toEqual([
+      "allowed",
+      "allowed",
+      "refused",
+      "refused",
+    ]);
+    expect(became("it-allow_once", "auto")).toBe("allowed");
+    expect(became(null, "user")).toBe("refused");
+    expect(became("not offered", "user")).toBe("closed");
+    for (const by of ["auto", "agent", "turn", "system", "other"] as const)
+      expect(became(null, by)).toBe("closed");
   });
 
   it("knows which statuses have a process", () => {

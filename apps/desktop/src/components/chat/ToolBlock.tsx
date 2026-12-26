@@ -114,6 +114,7 @@ const STATUS_LABEL: Record<ToolDisplayStatus, string> = {
   in_progress: "Running",
   completed: "Done",
   failed: "Failed",
+  declined: "Declined",
   stopped: "Stopped",
 };
 
@@ -315,7 +316,7 @@ export function ToolBlock({
           <span className="chat-gutter">
             {display === "failed" ? (
               <StatusDot tone="red" />
-            ) : display === "stopped" ? (
+            ) : display === "stopped" || display === "declined" ? (
               <StatusDot tone="neutral" />
             ) : (
               <Icon className="chat-tool-icon" size={14} strokeWidth={1.5} aria-hidden="true" />

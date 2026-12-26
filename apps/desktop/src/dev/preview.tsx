@@ -53,7 +53,7 @@ import { withPreviewContext } from "./previewContext";
 import { QUEUED_NOTES, queuedNotesImages } from "./queuedNotesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { CUT_REQUEST } from "./requests";
-import { LAYOUT_REQUEST, layoutTurn, sidebarTurn } from "./sidebarChat";
+import { LAYOUT_REQUEST, layoutTurn, outcomesTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
 import { agentTerminalFixture, runFixture, terminalPanelFixture } from "./terminalPanelFixture";
@@ -1029,6 +1029,7 @@ function synthetic(mode: string): GhostEvent[] {
       ...events,
       ...layoutTurn(mode === "answered", new URLSearchParams(location.search).get("ask")),
     ];
+  if (mode === "outcomes") return [...events, ...outcomesTurn()];
   events.push(ev.turnStarted("next"), ev.user("u2", LAYOUT_REQUEST));
   if (mode === "streaming") return events;
   if (mode === "plan")
@@ -1264,6 +1265,7 @@ function Preview() {
     "thinking",
     "permission",
     "answered",
+    "outcomes",
     "plan",
     "error",
     "new",

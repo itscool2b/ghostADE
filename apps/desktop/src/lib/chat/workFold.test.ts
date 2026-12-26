@@ -13,7 +13,7 @@ const tool = (
   key: string,
   toolKind: "read" | "edit" | "delete" | "move" | "execute" = "read",
   path = "src/App.tsx",
-  display: "completed" | "failed" = "completed",
+  display: "completed" | "failed" | "declined" = "completed",
 ): RenderedItem =>
   ({
     kind: "tool",
@@ -21,7 +21,7 @@ const tool = (
     id: key,
     toolKind,
     title: `${toolKind} ${path}`,
-    status: display,
+    status: display === "declined" ? "failed" : display,
     locations: [{ path, line: null }],
     rawInput: null,
     toolName: null,
@@ -133,7 +133,7 @@ describe("the Worked for fold", () => {
     expect(workFold(segment([user("u"), tool("t"), message("a", "  ")]))).toBeNull();
   });
 
-  it("lists the files the turn changed, once each, without failed calls or reads", () => {
+  it("lists the files the turn changed, once each, without failed or declined calls or reads", () => {
     const turn = segment([
       user("u"),
       tool("r", "read", "README.md"),
@@ -141,6 +141,7 @@ describe("the Worked for fold", () => {
       tool("e2", "edit", "src/chat.css"),
       tool("e3", "edit", "src/App.tsx"),
       tool("x", "edit", "src/broken.ts", "failed"),
+      tool("n", "edit", "src/refused.ts", "declined"),
       tool("d", "delete", "old.txt"),
       message("a"),
     ]);

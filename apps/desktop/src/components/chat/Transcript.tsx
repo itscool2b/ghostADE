@@ -101,6 +101,8 @@ function estimateOf(item: RenderedItem, grouped: boolean): number {
     case "thought":
       return grouped ? 24 : 28;
     case "permission":
+      // An answered one is a line; a plan stays the card it was.
+      return item.resolution === null || item.request.kind === "switch_mode" ? 124 : 28;
     case "question":
       return 124;
     case "error":

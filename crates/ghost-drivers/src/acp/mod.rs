@@ -1684,10 +1684,7 @@ impl Session {
             commands = self.dialect.fallback_auth_commands(launch, env);
         }
         AuthPrompt {
-            message: format!(
-                "{} needs you to sign in. Run the command below in a terminal, then press Retry.",
-                self.agent_label()
-            ),
+            message: format!("{} needs you to sign in.", self.agent_label()),
             commands,
         }
     }

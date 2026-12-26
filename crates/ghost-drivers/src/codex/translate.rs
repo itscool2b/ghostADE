@@ -412,7 +412,12 @@ fn tool_identity(item: &Value) -> (ToolKind, String) {
     match item["type"].as_str() {
         Some("commandExecution") => (
             ToolKind::Execute,
-            item["command"].as_str().unwrap_or("Command").into(),
+            item["command"]
+                .as_str()
+                .map_or("Command".into(), |command| {
+                    let script = crate::shell::script(command);
+                    crate::shell::first_line(script.as_deref().unwrap_or(command))
+                }),
         ),
         Some("fileChange") => (ToolKind::Edit, "File changes".into()),
         Some("webSearch") => (ToolKind::Search, "Web search".into()),

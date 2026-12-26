@@ -1996,17 +1996,23 @@ impl Session {
 /// What a request is called: Claude's own title for it, a command by what Claude says it is for or
 /// by itself, and any other tool as its call reads in the transcript ("Write a.txt") or by its name.
 /// Claude's words for such a tool may be a file's name and no more, and nobody could tell from them
-/// what would be done with it.
+/// what would be done with it. What a command is for stands in its input too, and for PowerShell
+/// nowhere else.
 fn called(request: &Value) -> String {
-    let said = |key: &str| {
-        let text = request[key].as_str()?.trim();
-        (!text.is_empty()).then_some(text)
-    };
+    fn words_of(value: &Value) -> Option<&str> {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+    let said = |key: &str| words_of(&request[key]);
     let (tool, words) = (said("tool_name").unwrap_or_default(), said("description"));
     if let Some(title) = said("title") {
         return title.into();
     }
-    if let ("Bash" | "PowerShell", Some(command)) = (tool, request["input"]["command"].as_str()) {
+    let input = &request["input"];
+    if let ("Bash" | "PowerShell", Some(command)) = (tool, input["command"].as_str()) {
+        let words = words.or_else(|| words_of(&input["description"]));
         return words.unwrap_or(command).into();
     }
     if let Some(title) = translate::builtin_title(tool, request.get("input")) {
@@ -2386,6 +2392,10 @@ mod tests {
             (
                 ask("Bash", "Bash", " ", &command),
                 "touch a.txt\ntouch b.txt",
+            ),
+            (
+                json!({"tool_name":"PowerShell","display_name":"PowerShell","input":{"command":"ni a.txt","description":" Create a file "}}),
+                "Create a file",
             ),
             (
                 ask("Bash", "Bash", "Nothing to run", &json!({})),

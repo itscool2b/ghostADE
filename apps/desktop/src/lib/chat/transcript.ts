@@ -723,8 +723,11 @@ export function hasProcess(status: SessionStatus): boolean {
   }
 }
 
-/** What a tool's status mark shows: its own status, or `stopped` when nothing will finish it. */
-export type ToolDisplayStatus = ToolStatus | "stopped";
+/**
+ * What a tool's status mark shows: its own status, `stopped` when nothing will finish it, or
+ * `declined` when the person refused it.
+ */
+export type ToolDisplayStatus = ToolStatus | "stopped" | "declined";
 
 /**
  * A tool still pending or running shows as stopped when its turn ended cancelled, interrupted or
@@ -746,6 +749,32 @@ export function toolDisplayStatus(
     default:
       return tool.status;
   }
+}
+
+/** What became of a closed request: the agent may go on, it was refused, or neither. */
+export function outcome({ request, resolution }: PermissionItem): "allowed" | "refused" | "closed" {
+  if (resolution === null || !["user", "auto"].includes(resolution.by)) return "closed";
+  const { decision } = resolution;
+  if (decision.type === "cancelled") return resolution.by === "user" ? "refused" : "closed";
+  const chosen = request.options.find(({ option_id }) => option_id === decision.option_id)?.kind;
+  if (chosen === "allow_once" || chosen === "allow_always") return "allowed";
+  return chosen === "reject_once" || chosen === "reject_always" ? "refused" : "closed";
+}
+
+/**
+ * The calls among a turn's items that the person refused. Their agents report them as failed, and
+ * nothing failed. A call may ask more than once: its last answer is what became of it.
+ */
+function refusedCalls(items: readonly Item[]): ReadonlySet<string> {
+  const calls = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "permission" || item.resolution === null) continue;
+    const call = item.request.tool_call_id;
+    if (call === null) continue;
+    if (item.resolution.by === "user" && outcome(item) === "refused") calls.add(call);
+    else calls.delete(call);
+  }
+  return calls;
 }
 
 /** Why a turn ended, as its footer says it. */
@@ -830,6 +859,7 @@ function itemsOf(model: Transcript, segment: Segment, live: boolean): Item[] {
 }
 
 function renderSegment(segment: Segment, items: readonly Item[], live: boolean): RenderedSegment {
+  const refused = refusedCalls(items);
   return {
     key: segment.key,
     turnId: segment.turnId,
@@ -840,7 +870,13 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
     items: items.map(
       (item): RenderedItem =>
         item.kind === "tool"
-          ? { ...item, display: toolDisplayStatus(item, segment.end, live) }
+          ? {
+              ...item,
+              display:
+                item.status === "failed" && refused.has(item.id)
+                  ? "declined"
+                  : toolDisplayStatus(item, segment.end, live),
+            }
           : item.kind === "thought"
             ? { ...item, thinking: thinkingNow(item, segment.end, live) }
             : item,
