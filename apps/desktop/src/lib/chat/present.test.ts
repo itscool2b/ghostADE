@@ -229,6 +229,11 @@ describe("a question that no longer waits", () => {
     const some = by(form, { type: "form", accept: true, values });
     expect(some.words).toBe("You answered: orbit");
     expect(some.rows.at(-1)).toEqual({ asked: "The places", answer: null });
+    const blank = [{ id: "name", value: { type: "text" as const, text: "" } }];
+    expect(by(form, { type: "form", accept: true, values: blank })).toMatchObject({
+      words: "You left it empty",
+      rows: [{ answer: null }, { answer: null }, { answer: null }, { answer: null }],
+    });
     const answers = [
       { question_id: "q0", selected: [0], text: " " },
       { question_id: "q1", selected: [], text: "" },
@@ -318,6 +323,9 @@ describe("a question that no longer waits", () => {
     });
     const input: UiPrompt = { type: "input", message: "Name?", placeholder: null };
     expect(by(input, { type: "input", text: "\u200fblue" }).words).toBe("You answered: \u200fblue");
+    expect(by(input, { type: "input", text: " two\n lines " }).rows[0]?.answer).toBe(
+      " two\n lines ",
+    );
   });
 });
 

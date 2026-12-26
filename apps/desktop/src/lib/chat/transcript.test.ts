@@ -646,6 +646,11 @@ describe("what a tool's status mark shows", () => {
       "question",
       "question",
     ]);
+    const same = [asks("a", "Which?"), asks("b", "Which?"), card("q1", "Which?")];
+    expect(steps(true, ...same, card("q2", "Which?"), done("a"), done("b"))).toEqual([
+      "question",
+      "question",
+    ]);
     // One that ended without a card is a step like any other: Claude asks again in the same words.
     const failed = ev.toolUpdate("a", { status: "failed" });
     expect(steps(true, asks("a", "Which?"), failed)).toEqual(["a"]);

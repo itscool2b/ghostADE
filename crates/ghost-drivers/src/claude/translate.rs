@@ -1801,33 +1801,42 @@ mod tests {
 
     #[test]
     fn a_streamed_call_is_retitled_once_its_input_commits() {
-        let mut translator = Translator::new();
-        let mut events = Vec::new();
-        for frame in [
-            stream(
-                "m",
-                json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"g","name":"Grep","input":{}}}),
-            ),
-            stream(
-                "m",
-                json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"pattern\":\"useState\"}"}}),
-            ),
-            committed(
-                "m",
-                json!([{"type":"tool_use","id":"g","name":"Grep","input":{"pattern":"useState"}}]),
+        for (name, input, title) in [
+            ("Grep", json!({"pattern":"useState"}), "Search for useState"),
+            (
+                "Write",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md"}),
+                "Write the plan",
             ),
         ] {
-            events.extend(translator.ingest(&frame));
+            let mut translator = Translator::new().with_config_dir(Some("/home/me/.claude".into()));
+            let mut events = Vec::new();
+            for frame in [
+                stream(
+                    "m",
+                    json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"g","name":name,"input":{}}}),
+                ),
+                stream(
+                    "m",
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":input.to_string()}}),
+                ),
+                committed(
+                    "m",
+                    json!([{"type":"tool_use","id":"g","name":name,"input":input}]),
+                ),
+            ] {
+                events.extend(translator.ingest(&frame));
+            }
+            let titles = events
+                .iter()
+                .filter_map(|event| match event {
+                    GhostEvent::ToolCall(call) => Some(call.title.as_str()),
+                    GhostEvent::ToolUpdate(update) => update.title.as_deref(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(titles, [name, title]);
         }
-        let titles = events
-            .iter()
-            .filter_map(|event| match event {
-                GhostEvent::ToolCall(call) => Some(call.title.as_str()),
-                GhostEvent::ToolUpdate(update) => update.title.as_deref(),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(titles, ["Grep", "Search for useState"]);
     }
 
     #[test]
