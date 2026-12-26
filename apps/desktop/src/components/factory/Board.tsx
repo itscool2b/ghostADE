@@ -158,8 +158,8 @@ export function Board({
                         {task.worker || task.tags.length > 0 || task.link ? (
                           <p className="factory-card-meta">
                             {task.tags.map((tag) => (
-                              <span key={tag} className="g-chip">
-                                {tag}
+                              <span key={tag} className="g-chip" title={tag}>
+                                <span>{tag}</span>
                               </span>
                             ))}
                             {task.worker ? (

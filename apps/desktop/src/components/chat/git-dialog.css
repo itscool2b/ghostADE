@@ -24,6 +24,14 @@
   font-weight: var(--g-weight-medium);
 }
 
+.git-branch strong {
+  overflow-wrap: anywhere;
+}
+
+.git-branch :is(svg, code) {
+  flex: none;
+}
+
 .git-branch code {
   margin-left: auto;
   color: var(--g-fg-3);

@@ -291,12 +291,19 @@ async function requestsAnswered(page, url, out, engine, theme) {
   /** The list draws only what is near: each line is brought into view, and read there. */
   const line = async (at) => {
     const one = page.locator(`.chat-settled:has-text("${expected[at][1].slice(0, 20)}")`);
-    for (let down = 0; (await one.count()) === 0 && down < 12; down += 1)
+    // Not Playwright's own way there: it waits for a row that stands still, and a list that has just
+    // changed its size may let go of that row meanwhile.
+    const near = () =>
+      one.evaluateAll(async ([node]) => {
+        node?.scrollIntoView({ block: "nearest" });
+        for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+        return node?.isConnected ?? false;
+      });
+    for (let down = 0; !(await near()) && down < 24; down += 1)
       await transcript.evaluate(async (node, step) => {
         node.scrollTop = step * 160;
         for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
-      }, down);
-    await one.scrollIntoViewIfNeeded();
+      }, down % 12);
     return one;
   };
   for (const [at, [words, title, opens, kind = "permission"]] of expected.entries()) {

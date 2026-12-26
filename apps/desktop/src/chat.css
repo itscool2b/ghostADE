@@ -846,7 +846,7 @@ ul.chat-user-memory-changed {
 
 .chat-tool-input > div {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
   align-items: baseline;
   column-gap: var(--g-space-12);
   min-width: 0;
@@ -862,6 +862,7 @@ ul.chat-user-memory-changed {
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
 }
 
 .chat-tool-input dd {
@@ -935,8 +936,11 @@ ul.chat-user-memory-changed {
   list-style: none;
 }
 
+/* The title and its site share the line: each is whole as long as the other leaves it the room, and
+   gives way down to half. */
 .chat-tool-links li {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content);
   align-items: center;
   gap: var(--g-space-8);
   min-width: 0;
@@ -965,10 +969,12 @@ ul.chat-user-memory-changed {
 }
 
 .chat-tool-links span {
-  flex: none;
+  overflow: hidden;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* An edit's line counts in its row, as the diff's own head shows them. */
@@ -1838,7 +1844,9 @@ ul.chat-user-memory-changed {
   overflow: hidden;
 }
 
+/* The folder gives way to the name, all of it, before the name gives a pixel. */
 .chat-diff-directory {
+  flex-shrink: 1000000;
   overflow: hidden;
   color: var(--g-fg-3);
   text-overflow: ellipsis;
@@ -1846,9 +1854,11 @@ ul.chat-user-memory-changed {
 }
 
 .chat-diff-path strong {
-  flex: none;
+  overflow: hidden;
   color: var(--g-fg-1);
   font-weight: var(--g-weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-diff-totals {
@@ -2684,6 +2694,7 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8);
   margin: 0;
   color: var(--g-fg-2);
+  overflow-wrap: anywhere;
 }
 
 .chat-limit-note {
@@ -2697,7 +2708,7 @@ ul.chat-user-memory-changed {
 .chat-block:not(.chat-permission-dock *) .ui-row .g-button {
   --g-button-h: var(--g-control);
   gap: var(--g-space-4);
-  padding: 0 var(--g-space-12);
+  padding-inline: var(--g-space-12);
 }
 
 /* Beside a field the actions take its height (32px), so the row shares one top and one bottom. */
@@ -2868,8 +2879,9 @@ ul.chat-user-memory-changed {
   font-family: var(--g-sans);
 }
 
-/* An answer is its agent's words too: a long one breaks over its lines and is read whole. */
-.chat-answers > .g-button {
+/* An answer is its agent's words too: a long one breaks over its lines and is read whole. So does
+   the name a person gave an account. */
+:is(.chat-answers, .chat-limit-actions) > .g-button {
   height: auto;
   min-height: var(--g-button-h);
   max-width: 100%;

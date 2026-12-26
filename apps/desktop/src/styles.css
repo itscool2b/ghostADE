@@ -200,6 +200,9 @@
     -webkit-user-select: none;
     user-select: none;
     cursor: default;
+    /* A word longer than its line (a branch, a folder, a server) goes on below, never out of its box.
+       What stands on one line ends in dots instead, and says so itself. */
+    overflow-wrap: break-word;
     /* Its ground never eases: it would come in over the window's glass with the first content. */
   }
 
@@ -893,6 +896,7 @@
     color: var(--g-fg-1);
     font-size: var(--g-text-code);
     line-height: var(--g-leading-code);
+    overflow-wrap: anywhere;
     -webkit-user-select: text;
     user-select: text;
   }

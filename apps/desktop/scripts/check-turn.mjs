@@ -227,7 +227,7 @@ async function inspect(engine, launcher) {
     /** The looks the window was told of. That a light page covers it is said as often as it does. */
     const coming = (page) =>
       page.evaluate(() => window.told.filter((said) => said !== "look_settled"));
-    await disk({ "settings-slow-save": "3000", "settings-fail-save": "yes" });
+    await disk({ "settings-slow-save": "held", "settings-fail-save": "yes" });
     await press(kept, kept.getByRole("radio", { name: "Compact", exact: true }));
     await press(kept, dark);
     await kept.waitForFunction(() => document.documentElement.dataset.theme === "dark");
@@ -236,6 +236,7 @@ async function inspect(engine, launcher) {
       ["look_coming dark aura"],
       `${engine}: the window goes dark before the page`,
     );
+    await disk({ "settings-slow-save": "" });
     await kept.getByRole("alert").waitFor();
     await kept.waitForFunction(
       () =>

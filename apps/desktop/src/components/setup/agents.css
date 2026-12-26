@@ -536,6 +536,11 @@
   line-height: var(--g-leading-meta);
 }
 
+/* An account is named by the person, or by an address: a long one goes on below. */
+.agent-pane-title p > span {
+  overflow-wrap: anywhere;
+}
+
 .agent-pane-head > .agent-row-actions {
   width: auto;
 }

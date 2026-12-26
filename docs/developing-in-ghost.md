@@ -319,7 +319,10 @@ Before a change that people can see is merged:
 3. **Put the blue where it says something, and nowhere else**: Send, what is chosen, what is on,
    what is going on, the focus ring, a link. The button that acts is ink. On white the ghost's
    `#8cc3ff` is a fill with ink on it; words and thin lines take `--g-volt` and `--g-accent-line`.
-4. **Design every state**: empty, loading, error, off, busy, done, long text.
+4. **Design every state**: empty, loading, error, off, busy, done, long text. Text breaks a word that
+   is longer than its line by itself; in a flex row or a grid without columns of its own it needs
+   `overflow-wrap: anywhere` or `minmax(0, 1fr)`. A new place for a name (a project, a branch, a
+   tag, an address) joins the list in `scripts/check-long-names.mjs`.
 5. **Nothing is big** (owner, 24 December 2026: "zoom out"). In the app nothing is set over the
    large statement, 30px; on the website the opening is 64px at most and any other heading 44, on a
    phone 44 and 32, all at weight 500, and the site's tests hold that. Never set something larger to

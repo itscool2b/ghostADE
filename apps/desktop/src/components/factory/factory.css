@@ -194,6 +194,16 @@
   line-height: var(--g-leading-meta);
 }
 
+/* A tag stays on one line: one longer than its card ends in dots. */
+.factory-card-meta > .g-chip {
+  max-width: 100%;
+}
+
+.factory-card-meta > .g-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .factory-card-meta > .g-chip + .g-chip {
   margin-left: calc(var(--g-space-6) * -1);
 }
@@ -204,6 +214,11 @@
   align-items: center;
   gap: var(--g-space-6);
   min-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.factory-card-meta svg {
+  flex: none;
 }
 
 /* Above the card's cover: it opens the page it names, not the task. */
@@ -320,6 +335,7 @@
 
 .factory-files {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
 

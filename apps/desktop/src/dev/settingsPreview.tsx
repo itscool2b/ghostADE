@@ -91,9 +91,12 @@ const setup: SetupApi = {
   snapshot: async () => structuredClone(preferences),
   apply: async (revision, action) => {
     calls.push("save");
-    // A slow disk: lets a check choose again while a save is still in flight.
+    // A slow disk: lets a check choose again while a save is still in flight. "held" is one that
+    // answers only when the check lets it: no machine is too slow for what stands meanwhile.
     const slow = sessionStorage.getItem("settings-slow-save");
     if (slow) await new Promise((done) => setTimeout(done, Number(slow) || 400));
+    while (sessionStorage.getItem("settings-slow-save") === "held")
+      await new Promise((done) => setTimeout(done, 20));
     if (sessionStorage.getItem("settings-fail-save"))
       throw new Error("Preferences could not be saved. Your previous setting is unchanged.");
     if (revision !== preferences.preferences.revision)

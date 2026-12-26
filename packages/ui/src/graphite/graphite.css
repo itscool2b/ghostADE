@@ -1146,6 +1146,7 @@
   line-height: var(--g-leading-heading);
   font-weight: var(--g-weight-medium);
   letter-spacing: var(--g-tracking-heading);
+  overflow-wrap: anywhere;
 }
 
 /* Soft "Cancel" first, the one primary (or the red pill) last, right-aligned. */
