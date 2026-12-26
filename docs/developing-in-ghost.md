@@ -341,6 +341,10 @@ Before a change that people can see is merged:
    from the first frame: the preferences it read last (`setupApi.last`), how the account stood,
    whether answers can be read aloud. What is opened again starts from what it showed and is read
    again behind that (`lib/last.ts`: a chat's repository, a project's board, a message's pictures).
+   A chat's header asks nothing by itself: whether there is a browser, a device and a game is asked
+   as the window opens (`ChatsScreen.tsx`), and what this chat's folder can run while the chat is on
+   its way (`lib/chat/ahead.ts`). A button that comes later moves the others along (`headerIsWhole`
+   in `check-chat.mjs`).
    The rest is waited for, not made room for: a page of Settings, a dialog and a surface over the
    window are laid out at once and drawn when their parts have their first answers, a frame or two
    later and never more than 150 ms after the first frame they could be drawn in, which a slow
