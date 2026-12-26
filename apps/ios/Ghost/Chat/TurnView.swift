@@ -29,11 +29,8 @@ struct TurnView: View {
                         Button {
                             $unfolded.toggle(from: .bottom)
                         } label: {
-                            Label("Fold the work", systemImage: "chevron.up")
-                                .ghostFont(.meta)
+                            WorkLine { Text("Fold the work") } mark: { Image(systemName: "chevron.up") }
                                 .foregroundStyle(style.fg2)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }
@@ -137,6 +134,7 @@ private struct RunView: View {
 /// it, and the next one folds it again.
 private struct WorkedRow: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let label: String
     let files: [String]
     let open: Bool
@@ -160,7 +158,8 @@ private struct WorkedRow: View {
                         + (files.count > 3 ? " and \(files.count - 3) more" : ""))
                         .ghostFont(.small)
                         .foregroundStyle(style.fg3)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .multilineTextAlignment(.leading)
                 }
             }
             .padding(.vertical, 9)

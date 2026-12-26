@@ -84,10 +84,8 @@ struct TaskSheet: View {
                     }
                     ForEach(Array(item.steps.enumerated()), id: \.offset) { _, step in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: step.kind == .tool ? icon(step.toolKind) : "text.alignleft")
-                                .font(.caption)
+                            WorkMark { Image(systemName: step.kind == .tool ? icon(step.toolKind) : "text.alignleft") }
                                 .foregroundStyle(style.fg3)
-                                .frame(width: 16)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(step.title).ghostFont(.chat).foregroundStyle(style.fg1)
                                 if let text = step.text, !text.isEmpty {

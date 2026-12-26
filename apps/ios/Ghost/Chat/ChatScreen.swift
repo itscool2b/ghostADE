@@ -49,6 +49,9 @@ private struct ChatContent: View {
     @State private var list = ChatList()
     @State private var workingSince = Date()
     @State private var sentCount = 0
+    /// The message on its way takes long enough to say so. Said of every one, the line above the box came
+    /// and went at once, and the whole chat moved up and down with it.
+    @State private var takesLong = false
     @State private var facts: ChatFacts?
     @State private var showingChanges: ChangeScope?
     @State private var showingScreen = false
@@ -64,7 +67,7 @@ private struct ChatContent: View {
             if !tasks.isEmpty {
                 TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
             }
-            if draft.sending {
+            if draft.sending, takesLong {
                 Text(draft.photos.isEmpty ? "Sending…" : "Sending photos…")
                     .ghostFont(.meta).foregroundStyle(style.fg3)
             } else if let failure = draft.problem {
@@ -73,7 +76,7 @@ private struct ChatContent: View {
             Composer(
                 text: $draft.text, photos: $draft.photos, picking: $picking, shooting: $shooting,
                 running: chat.running, waiting: chat.waiting,
-                enabled: chat.ready, offersPhotos: computer.offersPhotos,
+                enabled: chat.ready && !draft.sending, sending: draft.sending, offersPhotos: computer.offersPhotos,
                 chip: computer.offersPickers ? chip(chat) : nil,
                 onSend: {
                     guard !draft.sending else { return }
@@ -88,9 +91,14 @@ private struct ChatContent: View {
                 onChip: { pickers = true })
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
-                .disabled(draft.sending)
         }
         .photoSources($draft.photos, picking: $picking, shooting: $shooting)
+        .task(id: draft.sending) {
+            takesLong = false
+            guard draft.sending else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            takesLong = !Task.isCancelled
+        }
     }
 
     private var summary: ChatSummary? { computer.summary(chatId)?.chat ?? chat?.snapshot?.chat }
@@ -335,24 +343,28 @@ private struct ChatContent: View {
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: chat.segments.last?.revision) {
             // Pinned to the newest words while they arrive, unless the person reads elsewhere.
-            if list.follows { withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() } }
+            list.grew(reduceMotion ? nil : .smooth)
         }
         .onChange(of: chat.running, initial: true) { list.working = chat.running }
         .overlay(alignment: .bottomTrailing) {
-            if !list.atEnd {
-                Button {
-                    withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() }
-                } label: {
-                    Label("Latest", systemImage: "arrow.down")
-                        .ghostFont(.ui(13, weight: .medium))
-                        .padding(.horizontal, 4)
+            ZStack {
+                if !list.atEnd {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() }
+                    } label: {
+                        Label("Latest", systemImage: "arrow.down")
+                            .ghostFont(.ui(13, weight: .medium))
+                            .padding(.horizontal, 4)
+                    }
+                    .buttonStyle(.glass)
+                    .padding(16)
+                    .transition(.scale.combined(with: .opacity))
                 }
-                .buttonStyle(.glass)
-                .padding(16)
-                .transition(.scale.combined(with: .opacity))
             }
+            // It alone. As it went while a message came, the chat's rows took on its animation, and the
+            // chat showed its beginning on the way to its end.
+            .animation(reduceMotion ? nil : .snappy, value: list.atEnd)
         }
-        .animation(reduceMotion ? nil : .snappy, value: list.atEnd)
     }
 
     /// What the pill on the message box says: the model and how hard it thinks, and the agent

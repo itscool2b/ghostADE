@@ -282,6 +282,27 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
     }
 
+    func testFingerOnAGlide() {
+        for way in ["none", "stay", "drag", "none", "stay", "drag"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-GhostBackend", "mock", "-GhostMockPaired"]
+            app.launchEnvironment = ["WAY": way]
+            app.launch()
+            openLoginChat(app)
+            send(app, "Add the check and run the tests")
+            sleep(2)
+            let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.32))
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.42))
+            let latest = app.buttons["Latest"]
+            for turn in 1...6 {
+                if latest.waitForExistence(timeout: 2) { latest.tap() }
+                if turn % 2 == 1 { high.press(forDuration: 0.02, thenDragTo: low) } else { high.press(forDuration: 0.35, thenDragTo: low) }
+                sleep(1)
+            }
+            app.terminate()
+        }
+    }
+
     /// The chat about the login form, from the Inbox. The row stands under the strip above the tabs at
     /// first; the list scrolls it clear.
     private func openLoginChat(_ app: XCUIApplication, again: Bool = false) {

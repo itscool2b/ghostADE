@@ -84,26 +84,14 @@ struct PermissionCard: View {
 /// its own, what became of it, then what was asked.
 private struct ClosedLine: View {
     @Environment(\.style) private var style
-    @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 14
     let symbol: String
     let words: AttributedString
     /// Whether it is open; nil where there is nothing more to it.
     var open: Bool?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
-                .font(.footnote)
-                .frame(width: mark)
-                .accessibilityHidden(true)
-            Text(words)
-                .ghostFont(.meta)
-                .multilineTextAlignment(.leading)
-            if let open { Chevron(open: open) }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(style.fg3)
-        .frame(minHeight: 44)
+        WorkLine(open: open) { Text(words) } mark: { Image(systemName: symbol) }
+            .foregroundStyle(style.fg3)
     }
 }
 
@@ -131,7 +119,7 @@ private struct ClosedRequest: View {
                 Button {
                     $open.toggle()
                 } label: {
-                    line.contentShape(.rect)
+                    line
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(open ? "Hides what was asked" : "Shows what was asked")

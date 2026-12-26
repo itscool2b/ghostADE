@@ -64,6 +64,57 @@ struct Chevron: View {
     }
 }
 
+/// The mark of a line of a chat's work, in the gutter all of them share: at every text size as wide as
+/// the widest of their symbols, so the words beside them begin under one another.
+struct WorkMark<Mark: View>: View {
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "brain").hidden()
+            mark
+        }
+        .font(.footnote)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A line of a chat's work: a thought, a stretch of steps, an answered request, the way back up. Its mark
+/// stands in the gutter, its words take as many lines as they need, and the chevron of a line that opens
+/// comes right after them.
+struct WorkLine<Words: View, Mark: View>: View {
+    /// Whether it is open; nil where there is nothing to open.
+    var open: Bool?
+    @ViewBuilder var words: Words
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            WorkMark { mark }
+            words
+                .ghostFont(.meta)
+                .multilineTextAlignment(.leading)
+            if let open { Chevron(open: open) }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+    }
+}
+
+/// Things beside one another that stand under one another in large text, where they have no room.
+struct Beside<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout { content }
+    }
+}
+
 /// "now", "4m", "3h", "2d", or a date a month back.
 struct Ago: View {
     let millis: Int64
