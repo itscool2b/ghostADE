@@ -195,6 +195,216 @@ async function rowsMakeRoom(page) {
 }
 
 /**
+ * What is opened in a chat opens under the line that was pressed (lib/chat/opening.ts), read in
+ * every painted frame at the end of a chat. The line stays where it is while there is room under
+ * it. For something longer it goes up, one way and no further than a quarter of the pane. Closing
+ * brings back the same view, and the chat follows its end again. Until 26 December 2026 a chat that
+ * stood at its end stayed there, and the line went up and away.
+ */
+async function pressedLineStays(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 960, height: 640 });
+  const reading = () => {
+    window.__stands = [];
+    window.__pressed = null;
+    document.addEventListener(
+      "click",
+      ({ target }) => {
+        window.__pressed = target.closest("[data-row-key]");
+      },
+      true,
+    );
+    // By its row: "Show 26 more lines" goes down with the lines it shows.
+    return () => {
+      const log = document.querySelector('[data-testid="transcript"]');
+      if (!log?.clientHeight || !window.__pressed?.isConnected) return;
+      window.__stands.push({
+        line: window.__pressed.getBoundingClientRect().top,
+        below: log.scrollHeight - log.clientHeight - log.scrollTop,
+        latest: document.querySelector('[data-testid="jump-latest"]') !== null,
+      });
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  const log = page.getByTestId("transcript");
+  const end = async () => {
+    await log.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await rests(page);
+  };
+  const below = () =>
+    log.evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+  /** How deep in the pane a line stands: 0 is its top, 1 its foot. Its prompt's own line is in it. */
+  const depth = async ({ line }) => {
+    const pane = await page.locator(".chat-transcript-shell").boundingBox();
+    return (line - pane.y) / pane.height;
+  };
+  const film = async (line) => {
+    const box = await line.boundingBox();
+    const from = await line.evaluate(
+      (node) => node.closest("[data-row-key]").getBoundingClientRect().top,
+    );
+    await page.evaluate(() => {
+      window.__stands.length = 0;
+      window.__pressed = null;
+    });
+    await page.mouse.click(box.x + 24, box.y + box.height / 2);
+    await settled(page);
+    // It has come to rest by then, for the list as well (REST_MS in VirtualRows.tsx).
+    await page.waitForTimeout(600);
+    const stands = await page.evaluate(() => [...window.__stands]);
+    assert.ok(stands.length > 5, "the line that was pressed is gone");
+    return [{ line: from }, ...stands];
+  };
+  /** How far the line went, and how far against its way or in one frame. */
+  const way = (stands) => {
+    const steps = stands.slice(1).map(({ line }, at) => line - stands[at].line);
+    const went = stands.at(-1).line - stands[0].line;
+    return {
+      went: Math.round(went),
+      back: Math.round(
+        Math.max(
+          0,
+          ...steps.map((step) => (went === 0 ? Math.abs(step) : -Math.sign(went) * step)),
+        ),
+      ),
+    };
+  };
+  const writes = (turn) =>
+    page.evaluate(async (turn) => {
+      const { ev } = await import("/src/lib/chat/testing.ts");
+      const words = Array.from({ length: 12 }, () => "The agent goes on.").join("\n\n");
+      const detail = [
+        ev.turnStarted(turn),
+        ev.user(`${turn}-user`, "Go on."),
+        ev.message(`${turn}-answer`, words),
+        ev.turnEnded(turn),
+      ];
+      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+    }, turn);
+  const fold = page.getByTestId("worked-for").last();
+  const stretch = page.getByTestId("tool-group").last();
+  // Without motion the list goes along in one step, whatever is opened: one part and a long one.
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    const calm = reducedMotion === "reduce";
+    await page.emulateMedia({ colorScheme: "light", reducedMotion });
+    const what = (part) => `${engine}, motion ${reducedMotion}: ${part}`;
+
+    // A chat's last turn, part by part. All of it finds its place under the line.
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    const parts = [
+      ["a turn's work", fold],
+      ["a stretch of calls", stretch],
+      ["a call", page.locator('[data-test-kind="tool"] summary').last()],
+      ["a thought", page.getByTestId("thought-toggle").last()],
+    ];
+    for (const [part, line] of parts.slice(0, calm ? 1 : undefined)) {
+      await end();
+      const opens = await film(line);
+      assert.deepEqual(way(opens), { went: 0, back: 0 }, what(`${part} opens and moves its line`));
+      const closes = await film(line);
+      assert.deepEqual(
+        way(closes),
+        { went: 0, back: 0 },
+        what(`${part} closes and moves its line`),
+      );
+      const { below, latest } = closes.at(-1);
+      assert.deepEqual([Math.round(below), latest], [0, false], what(`${part} closes: its end`));
+      // What is inside is next.
+      if (line === fold || line === stretch) await line.click();
+      await settled(page);
+    }
+
+    // More than the pane holds: up to a quarter of it, and back.
+    const long = [
+      ["outcomes", "a long turn", fold, []],
+      [
+        "diff",
+        "a long change",
+        page.getByRole("button", { name: /^Show .* lines$/ }),
+        [fold, stretch],
+      ],
+    ];
+    for (const [mode, part, line, inside] of long.slice(0, calm ? 1 : undefined)) {
+      await page.goto(`${url}/?preview=${mode}`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      for (const over of inside) if (await over.count()) await over.click();
+      await settled(page);
+      await end();
+      const opens = await film(line);
+      const up = way(opens);
+      assert.ok(up.went < -40 && up.back <= 1, what(`${part} goes ${JSON.stringify(up)}`));
+      // Only once it has come to rest does the chat say that its end is elsewhere.
+      if (mode === "diff")
+        assert.ok(!opens.some(({ latest }) => latest), what(`${part} brings up Latest on its way`));
+      else {
+        const ends = await depth(opens.at(-1));
+        assert.ok(ends > 0.24, what(`${part} has its line at ${ends} of the pane`));
+      }
+      const down = way(await film(line));
+      assert.deepEqual(
+        [down.went, down.back <= 1],
+        [-up.went, true],
+        what(`${part} closes to another view: ${JSON.stringify(down)}`),
+      );
+    }
+    if (calm) continue;
+
+    // The agent writes on: whoever has something open reads that, whoever closed it follows again.
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    const reads = await film(fold);
+    await writes("later");
+    await rests(page);
+    const later = await page.evaluate(() => window.__stands.at(-1));
+    assert.equal(
+      Math.round(later.line - reads[0].line),
+      0,
+      what("new words carry an open part away"),
+    );
+    assert.equal(later.latest, true, what("new words under an open part have no way to them"));
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    await film(fold);
+    await film(fold);
+    await writes("later");
+    await rests(page);
+    assert.equal(
+      await below(),
+      0,
+      what("a part that was opened and closed leaves the chat's end behind"),
+    );
+
+    // Their own words take whoever has only opened something to the end with them.
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    await film(fold);
+    const box = page.getByTestId("composer-input");
+    await box.fill("One more thing.");
+    await box.press("Enter");
+    await page.getByText("No prompt was sent to an agent.", { exact: false }).waitFor();
+    await rests(page);
+    assert.equal(await below(), 0, what("a message sent under an open part is out of sight"));
+
+    // An agent at work, whose end is followed past the stretch it is in.
+    await page.goto(`${url}/?preview=working-long`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    const runs = await film(stretch);
+    const stays = await depth(runs.at(-1));
+    assert.ok(stays > 0.24, what(`a running stretch has its line at ${stays} of the pane`));
+    assert.equal(Math.round(runs.at(-1).below), 0, what("a running stretch leaves the end behind"));
+  }
+  await page.close();
+}
+
+/**
  * A long chat as it opens (`?preview=questions`, 272 rows): what every frame shows of it until it
  * has come to rest. It stands at its end from its first frame on, with that end drawn. The list
  * once took itself to stand at 0 and wrote that over the end: a blank frame here, and in the
@@ -2919,6 +3129,7 @@ async function inspect(engine, launcher) {
       await wordsWaitForTheirChat(context, engine);
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
+      await pressedLineStays(context, engine);
       await chatInView(context, engine);
       await ringIsWhole(context, engine);
       await readerGoesFirst(context, engine);

@@ -19,6 +19,8 @@ class FakeScroller implements Scroller {
   #top = 0;
   readonly #height: number;
   contentHeight: number;
+  /** By how much the browser's rounded heights say more than the view can scroll. */
+  rounded = 0;
   /** Not laid out: a browser then says 0 to everything, and puts it back where it stood after. */
   hidden = false;
 
@@ -41,7 +43,7 @@ class FakeScroller implements Scroller {
 
   set scrollTop(value: number) {
     if (this.hidden) return;
-    this.#top = Math.min(Math.max(0, value), this.scrollHeight - this.clientHeight);
+    this.#top = Math.min(Math.max(0, value), this.scrollHeight - this.rounded - this.clientHeight);
   }
 
   /** How far the view is from the bottom. */
@@ -240,6 +242,136 @@ describe("StickToBottom", () => {
     expect(scroller.distance).toBe(0);
   });
 
+  describe("while its reader opens something in it", () => {
+    let start: number;
+
+    /** What was pressed opens by `growth`, or closes by as much, and comes to rest. */
+    const opens = (growth: number) => {
+      stick.hold();
+      for (let frame = 0; frame < 10; frame += 1) {
+        scroller.shrinkTo(scroller.contentHeight + growth / 10);
+        stick.follow();
+      }
+      stick.rest();
+    };
+
+    beforeEach(() => {
+      start = scroller.scrollTop;
+    });
+
+    it("leaves the line they pressed where it is, and takes its end up once it is there again", () => {
+      opens(300);
+      expect(scroller.scrollTop).toBe(start);
+      expect(stick.pinned).toBe(false);
+      opens(-300);
+      expect(scroller.scrollTop).toBe(start);
+      expect(stick.pinned).toBe(true);
+      commit(scroller, stick);
+      expect(scroller.distance).toBe(0);
+    });
+
+    it("is not taken along by the agent while that is open", () => {
+      opens(300);
+      for (let frame = 0; frame < 10; frame += 1) commit(scroller, stick);
+      expect(scroller.scrollTop).toBe(start);
+      expect(stick.pinned).toBe(false);
+    });
+
+    it("does not take the end up before what closes has come to rest", () => {
+      opens(300);
+      stick.hold();
+      scroller.shrinkTo(scroller.contentHeight - 300); // it closes...
+      stick.follow();
+      expect(stick.pinned).toBe(false);
+      commit(scroller, stick, 8); // ...while the row under it still settles
+      expect(scroller.scrollTop).toBe(start);
+      scroller.shrinkTo(scroller.contentHeight - 8);
+      stick.rest();
+      expect(stick.pinned).toBe(true);
+    });
+
+    it("nor a pixel before it is there, which would show as a dip", () => {
+      opens(300);
+      scroller.shrinkTo(scroller.contentHeight - 298);
+      stick.follow();
+      expect(scroller.distance).toBe(2);
+      expect(stick.pinned).toBe(false);
+      scroller.shrinkTo(scroller.contentHeight - 2);
+      stick.follow();
+      expect(stick.pinned).toBe(true);
+    });
+
+    it("and knows its end where the browser's heights are rounded past it", () => {
+      scroller.rounded = 1.4; // Windows at 150 %
+      stick.pin();
+      opens(300);
+      expect(stick.pinned).toBe(false);
+      opens(-300);
+      expect(scroller.distance).toBeCloseTo(1.4);
+      expect(stick.pinned).toBe(true);
+    });
+
+    it("stays where it is in a log that was all in view, while it opens", () => {
+      scroller.shrinkTo(300);
+      stick.follow();
+      stick.hold();
+      commit(scroller, stick, 40); // still all in view: the end is not taken up yet
+      commit(scroller, stick, 300);
+      expect(scroller.scrollTop).toBe(0);
+      expect(stick.pinned).toBe(false);
+      stick.rest();
+      expect(scroller.scrollTop).toBe(0);
+    });
+
+    it("leaves the end to whoever scrolled away themselves", () => {
+      stick.release();
+      opens(300);
+      opens(-300);
+      expect(scroller.distance).toBe(0);
+      expect(stick.pinned).toBe(false);
+      // And one who scrolls while it opens has gone away as well.
+      stick.pin();
+      stick.hold();
+      stick.release();
+      expect(stick.held).toBe(false);
+      stick.rest();
+      commit(scroller, stick);
+      expect(stick.pinned).toBe(false);
+    });
+
+    it("goes to the end for whoever asks for it", () => {
+      expect(stick.held).toBe(false);
+      opens(300);
+      expect(stick.held).toBe(true);
+      stick.pin();
+      expect(stick.held).toBe(false);
+      expect(scroller.distance).toBe(0);
+      commit(scroller, stick);
+      expect(scroller.distance).toBe(0);
+    });
+
+    it("follows again once they scroll down to the end of it", () => {
+      opens(300);
+      scroller.scrollTop += 290;
+      stick.onScroll();
+      expect(stick.pinned).toBe(true);
+    });
+
+    it("remembers it through a visit to Settings", () => {
+      opens(300);
+      scroller.hidden = true;
+      stick.onScroll();
+      stick.rest();
+      stick.follow();
+      scroller.hidden = false;
+      stick.follow();
+      expect(stick.pinned).toBe(false);
+      expect(scroller.scrollTop).toBe(start);
+      opens(-300);
+      expect(stick.pinned).toBe(true);
+    });
+  });
+
   describe("tells what it shows", () => {
     let views: LogView[];
 
@@ -277,6 +409,30 @@ describe("StickToBottom", () => {
       commit(scroller, stick, 300);
       expect(views).toEqual(["all", "away"]);
       expect(scroller.scrollTop).toBe(0);
+    });
+
+    it("with no way back to offer for the step down something opened has made", () => {
+      stick.follow();
+      stick.hold();
+      commit(scroller, stick, 200); // the list goes along with it, and is not there yet
+      expect(views).toEqual(["all"]);
+      scroller.scrollTop += 200 - REPIN_DISTANCE;
+      stick.acknowledgeAdjustment();
+      stick.rest();
+      expect(views).toEqual(["all"]);
+      commit(scroller, stick, 1); // and there is one from there on
+      expect(views).toEqual(["all", "away"]);
+      scroller.shrinkTo(scroller.contentHeight - REPIN_DISTANCE - 1);
+      stick.follow();
+      expect(views).toEqual(["all", "away", "end"]);
+    });
+
+    it("and there is one once something long has come to rest", () => {
+      stick.follow();
+      stick.hold();
+      commit(scroller, stick, 200);
+      stick.rest();
+      expect(views).toEqual(["all", "away"]);
     });
 
     it("behind Settings as well, where nothing says how much there is to see", () => {

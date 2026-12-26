@@ -48,8 +48,9 @@ interface Reveal {
 const OPEN_MS = 300;
 const CLOSE_MS = 240;
 /**
- * So many calls of a stretch glide, about a tall window of them. They begin and end with no height,
- * so a thousand would all be in view, and drawn, at once; the rest are there or gone with the press.
+ * So many rows of a fold or a stretch glide, about a tall window of them. They begin and end with no
+ * height, so a thousand would all be in view, and drawn, at once; the rest are there or gone with
+ * the press.
  */
 const GLIDING_ROWS = 40;
 
@@ -147,6 +148,11 @@ export function Transcript({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const keepStepsOpen = useKeepStepsOpen();
   const [reveals, setReveals] = useState<ReadonlyMap<string, Reveal>>(() => new Map());
+  const glide = (key: string, kind: Reveal["kind"]) => {
+    if (prefersReducedMotion()) return;
+    const until = performance.now() + (kind === "open" ? OPEN_MS : CLOSE_MS);
+    setReveals((current) => new Map(current).set(key, { kind, until }));
+  };
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const segments = useMemo(() => render(state.transcript, live), [render, state.transcript, live]);
   // Find in chat: the query, the match shown, and a count of requests to bring it into view.
@@ -178,6 +184,13 @@ export function Transcript({
     },
     [followRef],
   );
+  // Their own words go in at the end. Whoever has only opened something above is there with them.
+  const said = useRef(state.said);
+  useLayoutEffect(() => {
+    if (said.current === state.said) return;
+    said.current = state.said;
+    if (stick.current?.held) moves.current?.goTo("end");
+  }, [state.said]);
   const first = segments[0];
   const last = segments.at(-1);
   const status = state.session?.status ?? state.chat?.status ?? "stopped";
@@ -185,6 +198,11 @@ export function Transcript({
   const chatAgentId = state.chat?.agent_id ?? "generic";
   const chatAgentName = state.session?.agent_name ?? state.chat?.agent_name ?? "Agent";
   const at = typeof performance === "undefined" ? 0 : performance.now();
+  /** Which way a disclosure glides just now. */
+  const gliding = (key: string): Reveal["kind"] | undefined => {
+    const reveal = reveals.get(key);
+    return reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
+  };
   // The turn still running at the end: its tail row shows the working line.
   const tailTurn =
     last !== undefined &&
@@ -265,6 +283,10 @@ export function Transcript({
       fold !== null &&
       ((folds.get(segment.key) ?? keepStepsOpen) ||
         (current?.folded === true && current.segmentKey === segment.key));
+    const foldKey = JSON.stringify([segment.key, "work"]);
+    const foldMoving = gliding(foldKey);
+    /** Where its rows begin while they glide. */
+    let folded = -1;
     const addItem = (
       index: number,
       item: RenderedItem,
@@ -303,7 +325,7 @@ export function Transcript({
       if (!item) continue;
       if (fold !== null && index === fold.from) {
         rows.push({
-          key: JSON.stringify([segment.key, "work"]),
+          key: foldKey,
           estimate: 32,
           prompt,
           content: (
@@ -311,14 +333,25 @@ export function Transcript({
               label={workedLabel(fold.steps, segment.end?.durationMs ?? null, formatDuration)}
               open={foldOpen}
               agentName={agentName}
-              onToggle={() => setFolds((current) => new Map(current).set(segment.key, !foldOpen))}
+              onToggle={() => {
+                setFolds((current) => new Map(current).set(segment.key, !foldOpen));
+                glide(foldKey, foldOpen ? "close" : "open");
+              }}
             />
           ),
         });
-        if (!foldOpen) {
+        // Closing, its rows stay a moment to glide their height away.
+        if (!foldOpen && foldMoving !== "close") {
           index = fold.to - 1;
           continue;
         }
+        folded = rows.length;
+      }
+      if (folded >= 0 && index === fold?.to) {
+        const inside = rows.splice(folded);
+        for (const [at, row] of inside.entries())
+          if (at < GLIDING_ROWS) rows.push(foldMoving ? { ...row, reveal: foldMoving } : row);
+          else if (foldOpen) rows.push(row);
       }
       if (
         (item.kind === "permission" || item.kind === "question") &&
@@ -388,8 +421,7 @@ export function Transcript({
       // A failing command can return pages of output. Its header shows the reason immediately.
       // Never move the remaining work off screen as a side effect of a status change.
       const expanded = ownsFocus || (choice?.open ?? (failed && keepStepsOpen));
-      const reveal = reveals.get(key);
-      const moving = reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
+      const moving = gliding(key);
       rows.push({
         key,
         estimate: 28,
@@ -405,10 +437,7 @@ export function Transcript({
             }
             onToggle={() => {
               setGroups((current) => new Map(current).set(key, { phase, open: !expanded }));
-              if (prefersReducedMotion()) return;
-              const kind = expanded ? "close" : "open";
-              const until = performance.now() + (expanded ? CLOSE_MS : OPEN_MS);
-              setReveals((current) => new Map(current).set(key, { kind, until }));
+              glide(key, expanded ? "close" : "open");
             }}
           />
         ),
@@ -670,6 +699,7 @@ export function Transcript({
             <DisclosureMemory.Provider value={disclosures}>
               <VirtualRows
                 promptHost={promptHost}
+                running={tailTurn !== null}
                 rows={rows}
                 leading={leading}
                 scroller={scroller}

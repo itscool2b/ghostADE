@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "@ghost/ui";
+import { bezierEase } from "@ghost/ui/graphite";
 import {
   defaultRangeExtractor,
   elementScroll,
@@ -21,6 +23,7 @@ import { createPortal, flushSync } from "react-dom";
 import type { ChatImageContext } from "../../bindings";
 import { askAgain } from "../../lib/askAgain";
 import { mayHaveAttachments, messageSummary } from "../../lib/chat/messageMedia";
+import { opener, type Pressed, windowEnd } from "../../lib/chat/opening";
 import {
   captureReadingAnchor,
   type ReadingAnchor,
@@ -69,6 +72,16 @@ function glidingHeight(row: HTMLDivElement): number | null {
   return row.offsetHeight - Math.round(ROW_GAP * (1 - shown));
 }
 
+/** What glides open just now, in a row or as rows of its own. */
+const GLIDES_OPEN = '[data-reveal="open"] > .chat-reveal';
+
+/** How it does (chat-reveal-open): --g-dur-glide and --g-ease. */
+const GLIDE_MS = 240;
+const glide = bezierEase(0.2, 0, 0, 1);
+
+/** What was pressed has come to rest so long after it. */
+const REST_MS = 450;
+
 /** How long a new row keeps its arrival mark: longer than its 240ms fade, so no render cuts it. */
 const ARRIVAL_MS = 400;
 
@@ -94,6 +107,7 @@ export function VirtualRows({
   focusedKey,
   onFocusKey,
   promptHost,
+  running,
   revealRow = null,
 }: {
   readonly rows: readonly TranscriptRow[];
@@ -108,6 +122,8 @@ export function VirtualRows({
   readonly focusedKey: string | null;
   readonly onFocusKey: (key: string | null) => void;
   readonly promptHost: HTMLDivElement | null;
+  /** The agent is at work, and writes on at the end. */
+  readonly running: boolean;
   /**
    * A row to bring into view and keep rendered (find in chat's current match). A new `nonce`
    * scrolls to it again, even for the same row.
@@ -122,6 +138,18 @@ export function VirtualRows({
   const readerScrolling = useRef(false);
   /** What the browser scrolls for the reader, and the jumps that wait for its end. */
   const [own] = useState(() => new OwnScroll(scroller));
+  /** What its reader has pressed to open, until that has come to rest. */
+  const opening = useRef<
+    | (Pressed & {
+        readonly key: string;
+        readonly loads: boolean;
+        since: number | null;
+        glides: boolean;
+      })
+    | null
+  >(null);
+  const openingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openingFrame = useRef(0);
   const [leadingHeight, setLeadingHeight] = useState(0);
   const leadingRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -426,9 +454,86 @@ export function VirtualRows({
     readerScrolling.current = false;
     scroller.current?.dispatchEvent(new Event("scroll"));
   }, [scroller]);
+  /** What was pressed is open, or its reader does something else. */
+  const opened = useCallback(() => {
+    if (openingTimer.current !== null) clearTimeout(openingTimer.current);
+    openingTimer.current = null;
+    cancelAnimationFrame(openingFrame.current);
+    if (opening.current === null) return;
+    opening.current = null;
+    stick.current?.rest();
+  }, [stick]);
+  /** Brings what was pressed into view as it opens (lib/chat/opening.ts). */
+  const goAlong = (frame?: number) => {
+    const pressed = opening.current;
+    const element = scroller.current;
+    const row = virtual.measurementsCache[rows.findIndex(({ key }) => key === pressed?.key)];
+    // More of an output comes where the button was: whoever asked for it reads on from there.
+    if (!pressed || pressed.loads || !row || !element || !laidOut(element)) return;
+    let rest = 0;
+    const gliding = element.querySelectorAll(GLIDES_OPEN);
+    for (const reveal of gliding) {
+      const clip = reveal.firstElementChild;
+      rest += clip ? clip.scrollHeight - reveal.clientHeight : 0;
+    }
+    if (gliding.length > 0) pressed.glides = true;
+    // From the first frame that shows it, which a long one keeps waiting, by the clock its glide
+    // has: a row that comes into view on the way begins later.
+    pressed.since ??= prefersReducedMotion() ? Number.NEGATIVE_INFINITY : (frame ?? null);
+    const now = Number(document.timeline.currentTime);
+    const time = pressed.since === null ? 0 : Math.max(0, now - pressed.since) / GLIDE_MS;
+    const end = windowEnd(pressed, {
+      row: row.start,
+      total: virtual.getTotalSize(),
+      window: element.clientHeight + (promptHost?.getBoundingClientRect().height ?? 0),
+      part: glide(time),
+      glides: pressed.glides,
+      rest,
+      running,
+    });
+    if (end - element.clientHeight > element.scrollTop + 0.5) {
+      virtual.scrollToOffset(end - element.clientHeight);
+      queueMicrotask(sayMoved);
+    }
+    cancelAnimationFrame(openingFrame.current);
+    if (time < 1) openingFrame.current = requestAnimationFrame(goAlong);
+  };
+  const press = (target: EventTarget) => {
+    const control = opener(target);
+    const element = scroller.current;
+    const node = control?.closest<HTMLElement>("[data-row-key]");
+    if (!control || !element || !node || !element.contains(node)) return;
+    opened();
+    // From the place that was asked for just before, should that still wait.
+    own.hurry();
+    const row = virtual.measurementsCache[Number(node.dataset.index)];
+    if (!row) return;
+    const box = control.getBoundingClientRect();
+    const head = box.top - node.getBoundingClientRect().top;
+    const foot = head + box.height;
+    opening.current = {
+      key: String(row.key),
+      loads: control.matches("[data-more]"),
+      head,
+      foot,
+      below: virtual.getTotalSize() - (row.start + foot),
+      room: element.scrollTop + element.clientHeight - (row.start + head),
+      followed: stick.current?.pinned === true,
+      since: null,
+      glides: false,
+    };
+    stick.current?.hold();
+    const look = () => {
+      const busy = control.isConnected && control.matches(":disabled");
+      if (busy || element.querySelector(GLIDES_OPEN)) openingTimer.current = setTimeout(look, 100);
+      else opened();
+    };
+    openingTimer.current = setTimeout(look, REST_MS);
+  };
   useLayoutEffect(() => {
     moves.current = {
       goTo: (place) => {
+        opened();
         // Let go of the end first, and with it rendered: the next row to grow would go back there.
         if (place !== "end") flushSync(() => stick.current?.release());
         own.jump(() => {
@@ -489,13 +594,14 @@ export function VirtualRows({
     return () => {
       moves.current = null;
     };
-  }, [moves, stick, virtual, scroller, sayMoved, settleRows, own]);
+  }, [moves, stick, virtual, scroller, sayMoved, settleRows, own, opened]);
   useEffect(
     () => () => {
       own.drop();
+      opened();
       if (comingTimer.current !== null) clearTimeout(comingTimer.current);
     },
-    [own],
+    [own, opened],
   );
   const revealNonce = revealRow?.nonce;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request; the row index is read as it is then.
@@ -503,6 +609,7 @@ export function VirtualRows({
     if (revealNonce === undefined || revealed < 0) return;
     // An End from just before gives way to it, and the row and its words are there in one frame.
     own.settle();
+    opened();
     const element = scroller.current;
     const key = rows[revealed]?.key;
     const row = element
@@ -581,6 +688,7 @@ export function VirtualRows({
     const gesture = (event: Event) => {
       if (!inLog(event.target)) return;
       cancel();
+      opened();
       // A press scrolls only on the scrollbar, which belongs to the container itself.
       if (event.type === "pointerdown" && event.target !== scroller.current) return;
       own.letGo();
@@ -611,7 +719,7 @@ export function VirtualRows({
       if (settleTimer.current !== null) clearTimeout(settleTimer.current);
       captureHistory.current = null;
     };
-  }, [captureHistory, scroller, virtual, own]);
+  }, [captureHistory, scroller, virtual, own, opened]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: measured height changes must follow the bottom only while the reader is pinned.
   useLayoutEffect(() => {
     stick.current?.follow();
@@ -621,6 +729,9 @@ export function VirtualRows({
     virtual.scrollOffset = end;
     follow();
   }, [total, stick]);
+  useLayoutEffect(() => {
+    if (opening.current !== null) goAlong();
+  });
   if (typeof window === "undefined") {
     return (
       <div className="chat-transcript-inner">
@@ -637,6 +748,7 @@ export function VirtualRows({
       style={{ height: total }}
       data-testid="virtual-transcript"
       data-row-count={rows.length}
+      onClickCapture={(event) => press(event.target)}
       onFocusCapture={(event) =>
         onFocusKey(
           (event.target as HTMLElement).closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ??
@@ -692,6 +804,7 @@ export function VirtualRows({
               aria-label={`Return to prompt: ${summary}`}
               onClick={() => {
                 scroller.current?.focus({ preventScroll: true });
+                opened();
                 stick.current?.release();
                 own.jump(() => {
                   returningToPrompt.current = prompt.key;

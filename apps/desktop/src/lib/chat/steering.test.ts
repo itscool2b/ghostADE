@@ -84,6 +84,7 @@ describe("explicit steering", () => {
       mentions: ["src/main.rs"],
     });
     expect(store.getSnapshot().steeringPending).toBe(false);
+    expect(store.getSnapshot().said).toBe(1);
     store.close();
   });
 
@@ -95,6 +96,7 @@ describe("explicit steering", () => {
       expect(store.getSnapshot().sendError).toContain(
         state === "rejected" ? "did not accept" : "unconfirmed",
       );
+      expect(store.getSnapshot().said).toBe(0);
       expect(steer).toHaveBeenCalledTimes(1);
       expect(fake.callsOf("send")).toEqual([]);
       expect(composer.send).not.toHaveBeenCalled();

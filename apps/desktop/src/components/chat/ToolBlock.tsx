@@ -981,6 +981,7 @@ export function FullOutput({
         type="button"
         className="g-button g-button-ghost g-button-28"
         data-testid="load-full-output"
+        data-more=""
         disabled={blob?.loading === true}
         onClick={() => onLoadBlob(sha)}
       >
@@ -1020,6 +1021,7 @@ export function EventDetails({
         type="button"
         className="g-button g-button-ghost g-button-28"
         data-testid="show-full-details"
+        data-more=""
         disabled={blob?.loading === true}
         onClick={() => onLoadBlob(sha)}
       >

@@ -1493,6 +1493,38 @@ describe("prompts and the session", () => {
     expect(store.getSnapshot().sendError).toBeNull();
   });
 
+  it("counts the words that went to the agent, not those that wait behind a turn", async () => {
+    let queued = false;
+    const fake = new FakeTransport({
+      send: async () => ({ prompt_id: "p", queued }),
+      sendNow: async (_chat, id) =>
+        id === "gone" ? Promise.reject(new CommandError("request_not_pending", "gone")) : [],
+    });
+    const store = await opened(fake);
+    const said = () => store.getSnapshot().said;
+    expect(said()).toBe(0);
+    await store.send("At once");
+    expect(said()).toBe(1);
+    // The agent starts for it: nothing goes before it.
+    queued = true;
+    await store.send("To an agent that has stopped");
+    expect(said()).toBe(2);
+    await store.send(" ");
+    expect(said()).toBe(2);
+    fake.lastAttach().onFrame(frame(CHAT, 0, [ev.turnStarted("t1")]));
+    await store.send("Behind the turn");
+    expect(said()).toBe(2);
+    await store.sendNow("p");
+    expect(said()).toBe(3);
+    await store.sendNow("gone");
+    expect(said()).toBe(3);
+    // Sent and let out of the queue in one step.
+    await store.send("Instead of the turn", undefined, "t1");
+    expect(said()).toBe(4);
+    await store.resumeQueue();
+    expect(said()).toBe(5);
+  });
+
   it("escape_twice: Esc interrupts a running turn, and the next Esc force-stops", async () => {
     const fake = new FakeTransport();
     const store = await opened(fake, historyPage(CHAT, []), 0, {

@@ -14,6 +14,9 @@
  * it only counts when it is too large to be the browser settling (a screen reader, a focus that
  * scrolls into view). Only a downward scroll that ends near the bottom pins again, and the scroll
  * event that echoes the controller's own write is recognised by its position and ignored.
+ *
+ * A reader who opens something in the log means to read that: its line stays where it was pressed,
+ * so the bottom is let go of (`hold`) and taken up again once the log stands there.
  */
 
 /** What the controller reads and writes on the scroll container (an `HTMLElement` in the app). */
@@ -25,7 +28,8 @@ export interface Scroller {
 
 /**
  * What a log shows its reader: its end, which it follows, or, once they have let go, a place away
- * from it. While all of the log is in view there is no way back to the end to offer.
+ * from it. While all of the log is in view there is no way back to the end to offer, nor where what
+ * they opened has only pushed it a step down.
  */
 export type LogView = "end" | "away" | "all";
 
@@ -51,6 +55,11 @@ export class StickToBottom {
   readonly #onView?: (view: LogView) => void;
   readonly #onFollowed?: () => void;
   #pinned = true;
+  /**
+   * Its reader was at the end and has opened something, which still opens or is open. They have
+   * gone nowhere: the end is taken up again wherever the log comes to stand there.
+   */
+  #held: "opening" | "open" | null = null;
   /** What was last told of it. */
   #view: LogView = "end";
   /** The position last written or seen: an echo of a write matches it, a reader's scroll does not. */
@@ -71,11 +80,17 @@ export class StickToBottom {
     return this.#pinned;
   }
 
+  /** Its reader has not left the end: they have something open there. */
+  get held(): boolean {
+    return this.#held !== null;
+  }
+
   /** Content or the container changed size (a commit, a resize): follow to the bottom if pinned. */
   follow(): void {
     const scroller = this.#scroller;
     if (this.#hidden) return;
-    if (this.#fits) {
+    if (this.#held !== null) this.#takeUp();
+    if (this.#fits && this.#held !== "opening") {
       // Nothing to scroll (a fresh turn, say): follow again from here.
       this.#setPinned(true);
       this.#lastTop = scroller.scrollTop;
@@ -109,6 +124,7 @@ export class StickToBottom {
     } else if (this.#distance() <= REPIN_DISTANCE) {
       this.#setPinned(true);
     }
+    this.#tell();
   }
 
   /**
@@ -119,6 +135,26 @@ export class StickToBottom {
     this.#setPinned(false);
   }
 
+  /**
+   * The reader opens something where they stand. Whoever follows the end lets go of it until that
+   * has come to rest: it would carry the line they pressed away.
+   */
+  hold(): void {
+    if (!this.#pinned && this.#held === null) return;
+    this.#pinned = false;
+    this.#held = "opening";
+    this.#tell();
+  }
+
+  /** What they opened has come to rest. */
+  rest(): void {
+    if (this.#held === null) return;
+    this.#held = "open";
+    if (this.#hidden) return;
+    this.#takeUp();
+    this.#tell();
+  }
+
   /** The reader explicitly asks to return to the latest output. */
   pin(): void {
     this.#lastTop = this.#scroller.scrollTop;
@@ -127,13 +163,35 @@ export class StickToBottom {
   }
 
   #setPinned(pinned: boolean): void {
-    if (this.#pinned === pinned) return;
     this.#pinned = pinned;
+    this.#held = null;
     this.#tell();
   }
 
+  /** Not a pixel before it is there: what closes would dip by it at its end. */
+  #takeUp(): void {
+    if (this.#held === "open" && this.#atBottom()) this.#setPinned(true);
+  }
+
+  /**
+   * Whether the view goes no further down. On a scaled display it may stand there and be a pixel
+   * away by the browser's numbers, which are rounded each for itself: only trying tells.
+   */
+  #atBottom(): boolean {
+    if (this.#distance() > CLAMP_SLACK) return false;
+    const scroller = this.#scroller;
+    const top = scroller.scrollTop;
+    scroller.scrollTop = scroller.scrollHeight;
+    if (scroller.scrollTop === top) return true;
+    scroller.scrollTop = top;
+    return false;
+  }
+
   #tell(): void {
-    const view = this.#pinned ? "end" : !this.#hidden && this.#fits ? "all" : "away";
+    // How far the end is shows once what they opened has come to rest: it may be on its way there.
+    const near =
+      this.#held === "opening" || (this.#held === "open" && this.#distance() <= REPIN_DISTANCE);
+    const view = this.#pinned ? "end" : !this.#hidden && (this.#fits || near) ? "all" : "away";
     if (this.#view === view) return;
     this.#view = view;
     this.#onView?.(view);

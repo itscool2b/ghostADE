@@ -291,8 +291,8 @@ async function asksWhole(browser, name) {
   page.setDefaultTimeout(30_000);
   const card = page.locator(".remote-card");
   const title = card.locator(".remote-card-title");
-  const rows = () =>
-    card
+  const rows = (over = card) =>
+    over
       .locator(".remote-asked > div")
       .evaluateAll((all) =>
         all.map((row) =>
@@ -347,14 +347,19 @@ async function asksWhole(browser, name) {
         .evaluate((text) => text.getBoundingClientRect().top);
     await more.focus();
     const before = await top();
+    const stopped = (await more.boundingBox()).y;
     await more.press("Enter");
     const less = card.getByRole("button", { name: "Show less" });
     assert.equal(await less.getAttribute("aria-expanded"), "true");
     assert.equal(await hidden(), 0);
-    // It opens downwards: whoever read its first lines reads on where they stopped.
-    await page.waitForTimeout(150);
+    // It opens downwards, and where they stopped reading stays in the view's upper half.
+    await page.waitForTimeout(400);
     const moved = Math.round((await top()) - before);
-    assert.equal(moved, 0, `${name}: a long command moved by ${moved}px as it opened`);
+    const pane = await page.locator(".remote-transcript").boundingBox();
+    assert.ok(
+      moved <= 0 && stopped + moved >= pane.y + pane.height / 4 - 1,
+      `${name}: a long command moved by ${moved}px as it opened`,
+    );
     const latest = page.getByRole("button", { name: "Latest" });
     await latest.waitFor();
     await less.evaluate((node) => node.click());
@@ -374,12 +379,13 @@ async function asksWhole(browser, name) {
     await open("windows");
     await answers("windows");
     assert.equal(await title.textContent(), "Run this command");
-    assert.deepEqual(await rows(), [
+    const windows = [
       ["command", command("windows")],
       ["cwd", REQUESTS.windows.raw_input.cwd],
       ["reason", REQUESTS.windows.raw_input.reason],
       ["additionalPermissions", JSON.stringify(REQUESTS.windows.raw_input.additionalPermissions)],
-    ]);
+    ];
+    assert.deepEqual(await rows(), windows);
 
     // An answer is read whole, however long the rule is that it names, and on a line of its own.
     await open("rule");
@@ -449,7 +455,7 @@ async function asksWhole(browser, name) {
     // that was, then what it was for. A step the person refused was declined; it did not fail.
     await page.goto(`${base}remote?fixture&view=chat-outcomes`, { timeout: 45_000 });
     await page.locator(".remote-work > summary").last().click();
-    const settled = page.locator(".remote-settled");
+    const settled = page.locator("p.remote-settled, .remote-settled > summary");
     await settled.last().waitFor();
     assert.deepEqual(await settled.allTextContents(), [
       "You chose: Allow once · Run this command",
@@ -472,7 +478,9 @@ async function asksWhole(browser, name) {
             getComputedStyle(step).color,
           ]),
           // Its words begin where the steps' do.
-          off: [...list.querySelectorAll(".remote-settled > span")].map((words) =>
+          off: [
+            ...list.querySelectorAll("p.remote-settled > span, .remote-settled > summary > span"),
+          ].map((words) =>
             Math.abs(left(words) - left(list.querySelector(".remote-step-label > span"))),
           ),
         };
@@ -499,6 +507,16 @@ async function asksWhole(browser, name) {
       "a declined step is not as quiet as the rest",
     );
     assert.notEqual(steps.names[2][2], steps.names[4][2]);
+
+    // It opens to all that was asked, as before the answer, unless its line says all of that.
+    assert.deepEqual(
+      await page.locator("p.remote-settled").allTextContents(),
+      ["You chose: Allow once · Open fonts.example.com"],
+      "what an answered request asked for cannot be read again",
+    );
+    const answered = page.locator("details.remote-settled").first();
+    await answered.locator("summary").click();
+    assert.deepEqual(await rows(answered), windows);
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;
@@ -510,7 +528,9 @@ async function asksWhole(browser, name) {
 /**
  * The newest words stay above a phone's keyboard, also right after a stretch of work was folded: the
  * browser then moves the view by itself, which was taken for the reader's own scrolling, and the end
- * went under the keyboard. A reader further up is left alone. The visible area plays the keyboard.
+ * went under the keyboard. A reader further up is left alone, and so is one who has opened something:
+ * the line they pressed stays, and closing it brings the end back. The visible area plays the
+ * keyboard.
  */
 async function keepsItsEnd(browser, name) {
   // Only with a touch screen does Chromium bring back the place a fold took away.
@@ -546,6 +566,23 @@ async function keepsItsEnd(browser, name) {
   };
   const work = page.locator(".remote-work > summary").last();
   const steps = page.locator(".remote-work-list").last();
+  /** Presses a line where it is, and says how far it went, frame by frame. */
+  const press = async (line) => {
+    await line.evaluate((node) => {
+      window.__way = [node.getBoundingClientRect().top];
+      const step = () => {
+        const now = node.getBoundingClientRect().top;
+        if (Math.abs(now - window.__way.at(-1)) > 0.5) window.__way.push(now);
+        window.__walk = requestAnimationFrame(step);
+      };
+      cancelAnimationFrame(window.__walk);
+      window.__walk = requestAnimationFrame(step);
+    });
+    const { x, y, width, height } = await line.boundingBox();
+    await page.touchscreen.tap(x + width / 3, y + height / 2);
+    await page.waitForTimeout(500);
+    return page.evaluate(() => window.__way.map(Math.round));
+  };
   try {
     for (const atOnce of [false, true]) {
       const how = atOnce
@@ -554,12 +591,17 @@ async function keepsItsEnd(browser, name) {
       await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
       await work.waitFor();
       await atItsEnd("as it opens");
-      await work.click();
+      const way = await press(work);
       await steps.waitFor();
-      await atItsEnd("work unfolds");
+      const pane = await page.locator(".remote-transcript").boundingBox();
+      assert.ok(
+        way.every((place, at) => at === 0 || place < way[at - 1]) &&
+          way.at(-1) >= pane.y + pane.height / 4 - 1,
+        `${name}: work unfolds and its line goes ${way}`,
+      );
       if (atOnce) await keyboard(true, true);
       else {
-        await work.click();
+        assert.equal((await press(work)).at(-1), way[0], `${name}: work folds to another view`);
         await steps.waitFor({ state: "hidden" });
         await atItsEnd("work folds");
         await keyboard(true);
@@ -569,7 +611,28 @@ async function keepsItsEnd(browser, name) {
       await atItsEnd("the keyboard goes");
     }
 
+    // What has room under its line does not move it, and what they say next takes them to it.
+    await page.goto(`${base}remote?fixture&view=chat-outcomes`, { timeout: 45_000 });
+    await work.waitFor();
+    await press(work);
+    const answered = page.locator(".remote-settled > summary").first();
+    await answered.waitFor();
+    const quiet = page.locator(".remote-output > summary").last();
+    await quiet.scrollIntoViewIfNeeded();
+    for (const what of ["opens", "closes"])
+      assert.equal((await press(quiet)).length, 1, `${name}: a step ${what} and its line moves`);
+    await page.goto(`${base}remote?fixture&view=chat-outcomes`, { timeout: 45_000 });
+    await work.waitFor();
+    await atItsEnd("as it opens");
+    await press(work);
+    assert.ok((await view()).left > 80, `${name}: what was opened is not in view`);
+    await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await atItsEnd("a message sent from under an open part");
+
     // Further up: the view stays, and "Latest" says that there is more, until a fold brings the end.
+    await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
+    await work.waitFor();
     await keyboard(true);
     await atItsEnd("the keyboard comes again");
     await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));

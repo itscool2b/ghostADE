@@ -1,5 +1,6 @@
 import {
   AgentMark,
+  bezierEase,
   Ghost,
   type GhostHandle,
   PixelLoader,
@@ -32,13 +33,18 @@ import {
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
 import { type AskedRow, asked, askedContent, seen } from "../../../desktop/src/lib/chat/asked";
-import { permissionResolutionLabel } from "../../../desktop/src/lib/chat/present";
+import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
+import {
+  permissionResolutionLabel,
+  questionResolutionLabel,
+} from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
   outcome,
   type PermissionItem,
+  type QuestionItem,
   type RenderedItem,
   type RenderedSegment,
   renderCache,
@@ -1028,6 +1034,8 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
   const running = summary ? ["running", "starting", "cancelling"].includes(summary.status) : false;
   const working = running && !summary?.needs_attention;
   const [error, setError] = useState("");
+  /** How often the person has sent something here. */
+  const [said, setSaid] = useState(0);
   const [picking, setPicking] = useState(false);
   const ready = state.phase.name === "ready" && !state.opening;
   const pickers = state.features.includes("pickers") && ready;
@@ -1110,6 +1118,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
         <ChatBody
           client={client}
           chat={chat}
+          said={said}
           working={working && ready}
           ready={ready}
           images={images}
@@ -1135,7 +1144,10 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           stopping={stopping || summary?.status === "cancelling"}
           draft={draftFor(client, state.deviceId ?? "", chat.id)}
           images={images}
-          onSend={(draft) => client.send(chat.id, draft.read(), draft.progress)}
+          onSend={(draft) => {
+            setSaid((times) => times + 1);
+            return client.send(chat.id, draft.read(), draft.progress);
+          }}
           onStop={() => void stop()}
         />
       ) : null}
@@ -1146,6 +1158,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
 function ChatBody({
   client,
   chat,
+  said,
   working,
   ready,
   images,
@@ -1154,6 +1167,8 @@ function ChatBody({
 }: {
   readonly client: RemoteClient;
   readonly chat: OpenChat;
+  /** How often the person has sent something here. */
+  readonly said: number;
   readonly working: boolean;
   readonly ready: boolean;
   readonly images: boolean;
@@ -1163,26 +1178,107 @@ function ChatBody({
   const scroller = useRef<HTMLDivElement>(null);
   /** Whether the reader is at the newest words: only then does new text pull the view down. */
   const pinned = useRef(true);
+  /**
+   * They were there, and have opened something above: its line stays where they pressed it. They
+   * are there again once it is closed, or once they send something.
+   */
+  const held = useRef(false);
+  /** The part whose line was pressed, while the view goes along to show what opens in it. */
+  const opening = useRef<(Pressed & { readonly part: Element; readonly since: number }) | null>(
+    null,
+  );
+  const along = useRef(0);
   /** While older messages load: how far from the bottom the reader is, to keep their place. */
   const anchor = useRef<number | null>(null);
   /**
    * The heights the view was last put right for. A scroll that comes with others is not the reader's:
    * as work folds and a keyboard comes, the browser moves the view by itself and says so first.
    */
-  const settled = useRef("");
+  const settled = useRef<{ readonly view: number; readonly content: number } | null>(null);
   const [below, setBelow] = useState(false);
-  /** Reads off the view whether the reader is at the newest words. */
-  const look = useCallback((node: HTMLElement) => {
-    if (anchor.current !== null) anchor.current = node.scrollHeight - node.scrollTop;
-    else pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-    setBelow(!pinned.current);
+  /** Whether there is a way back to the newest words to offer: it does not change on the way. */
+  const tell = useCallback((node: HTMLElement) => {
+    if (opening.current === null) setBelow(!pinned.current && toEnd(node) >= 80);
   }, []);
+  /** Reads off the view whether the reader is at the newest words. */
+  const look = useCallback(
+    (node: HTMLElement) => {
+      if (anchor.current !== null) anchor.current = node.scrollHeight - node.scrollTop;
+      else if (opening.current === null) {
+        pinned.current = toEnd(node) < (held.current ? AT_END : 80);
+        if (pinned.current) held.current = false;
+      }
+      tell(node);
+    },
+    [tell],
+  );
+  /** The reader does something else than what they opened, or it is open. */
+  const letBe = useCallback(() => {
+    cancelAnimationFrame(along.current);
+    opening.current = null;
+  }, []);
+  useEffect(() => letBe, [letBe]);
+  const goAlong = () => {
+    const node = scroller.current;
+    const pressed = opening.current;
+    if (!node || !pressed) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const time = still ? 1 : (performance.now() - pressed.since) / GLIDE_MS;
+    const end = windowEnd(pressed, {
+      row: placeOf(pressed.part, node),
+      total: node.scrollHeight,
+      window: node.clientHeight,
+      part: glide(Math.min(1, time)),
+      glides: false,
+      rest: 0,
+      running: working,
+    });
+    if (pressed.part.isConnected && end > node.scrollTop + node.clientHeight)
+      node.scrollTop = end - node.clientHeight;
+    if (time < 1) along.current = requestAnimationFrame(goAlong);
+    else {
+      letBe();
+      look(node);
+    }
+  };
+  const press = (target: EventTarget) => {
+    const node = scroller.current;
+    const line = opener(target);
+    if (!node || !line) return;
+    letBe();
+    // "Show all" goes down with what it opens: its part begins where it did.
+    const part = line.parentElement ?? line;
+    const { height } = line.getBoundingClientRect();
+    const place = placeOf(line, node);
+    const head = place - placeOf(part, node);
+    opening.current = {
+      part,
+      since: performance.now(),
+      head,
+      foot: head + height,
+      below: node.scrollHeight - place - height,
+      room: node.scrollTop + node.clientHeight - place,
+      followed: pinned.current,
+    };
+    held.current ||= pinned.current;
+    pinned.current = false;
+    along.current = requestAnimationFrame(goAlong);
+  };
   const replies = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const alive = chat.snapshot.chat.status !== "stopped" && chat.snapshot.chat.status !== "failed";
   // Each turn keeps its rendering until it changes, so a streamed word redraws one turn.
   const [cache] = useState(renderCache);
   const segments = useMemo(() => cache(chat.transcript, alive), [cache, chat.transcript, alive]);
+  const heard = useRef(said);
+  useLayoutEffect(() => {
+    if (heard.current === said) return;
+    heard.current = said;
+    if (!held.current) return;
+    letBe();
+    held.current = false;
+    pinned.current = true;
+  }, [said, letBe]);
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
@@ -1192,23 +1288,31 @@ function ChatBody({
       return;
     }
     if (pinned.current) node.scrollTop = node.scrollHeight;
-    else if (!chat.loadingEarlier)
-      setBelow(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
+    if (!chat.loadingEarlier) tell(node);
   });
   // The keyboard opening makes the transcript shorter: a reader at the newest words stays there.
   useEffect(() => {
     const node = scroller.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      settled.current = heights(node);
-      if (pinned.current) node.scrollTop = node.scrollHeight;
+      const covered = (settled.current?.view ?? 0) - node.clientHeight;
+      settled.current = { view: node.clientHeight, content: node.scrollHeight };
+      // What was opened is closed as the keyboard comes: the end is back where it was, under it.
+      if (held.current && opening.current === null && toEnd(node) - covered < AT_END) {
+        held.current = false;
+        pinned.current = true;
+      }
+      if (pinned.current) {
+        node.scrollTop = node.scrollHeight;
+        tell(node);
+      }
       // What was folded may have brought the end to the reader, with nothing that scrolled.
       else look(node);
     });
     watch.observe(node);
     if (node.firstElementChild) watch.observe(node.firstElementChild);
     return () => watch.disconnect();
-  }, [look]);
+  }, [look, tell]);
   const reply = useCallback(
     (request: string, act: () => Promise<void>) => {
       if (!ready || replies.current.has(request)) return;
@@ -1239,13 +1343,22 @@ function ChatBody({
       <div
         className="remote-transcript"
         ref={scroller}
-        onClickCapture={(event) => {
-          // Whoever opens a request's long text reads on where they stopped.
-          if ((event.target as Element).closest(".remote-asked-more")) pinned.current = false;
+        onClickCapture={(event) => press(event.target)}
+        onWheel={() => {
+          letBe();
+          held.current = false;
+        }}
+        onTouchMove={() => {
+          letBe();
+          held.current = false;
         }}
         onScroll={(event) => {
           const node = event.currentTarget;
-          if (settled.current === "" || settled.current === heights(node)) look(node);
+          const { view, content } = settled.current ?? {
+            view: node.clientHeight,
+            content: node.scrollHeight,
+          };
+          if (view === node.clientHeight && content === node.scrollHeight) look(node);
         }}
       >
         <div className="remote-column">
@@ -1257,6 +1370,7 @@ function ChatBody({
               onClick={() => {
                 const node = scroller.current;
                 pinned.current = false;
+                held.current = false;
                 anchor.current = node ? node.scrollHeight - node.scrollTop : null;
                 onError("");
                 client.loadEarlier().catch((failure) => {
@@ -1331,6 +1445,8 @@ function ChatBody({
           className="remote-latest"
           onClick={() => {
             const node = scroller.current;
+            letBe();
+            held.current = false;
             pinned.current = true;
             setBelow(false);
             node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
@@ -1344,8 +1460,19 @@ function ChatBody({
   );
 }
 
-/** How high a scroller stands, and what is in it. */
-const heights = (node: Element): string => `${node.clientHeight}/${node.scrollHeight}`;
+/** How far the end of a scroller lies below its view. */
+const toEnd = (node: Element): number => node.scrollHeight - node.scrollTop - node.clientHeight;
+
+/** Nearer than this is at the end: the heights a browser says are rounded each for itself. */
+const AT_END = 2.5;
+
+/** Where a part stands in what its scroller scrolls. */
+const placeOf = (part: Element, node: Element): number =>
+  part.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
+
+/** The view goes along as everything glides: --g-dur-glide and --g-ease. */
+const GLIDE_MS = 240;
+const glide = bezierEase(0.2, 0, 0, 1);
 
 type Step = Extract<RenderedItem, { kind: "tool" | "thought" }>;
 type Tool = Extract<Step, { kind: "tool" }>;
@@ -1499,7 +1626,7 @@ const Turn = memo(function Turn(props: TurnProps) {
               <fieldset key={item.key} className="remote-request" disabled={disabled}>
                 <QuestionCard
                   prompt={item.request.prompt}
-                  resolved={item.resolution !== null}
+                  resolution={item.resolution}
                   onAnswer={(answer) => onAnswer(request, answer)}
                 />
               </fieldset>
@@ -1721,7 +1848,10 @@ function AskedText({ row }: { readonly row: AskedRow }) {
   );
 }
 
-/** What an agent asks before it acts, and once that is answered, one line that says what became of it. */
+/**
+ * What an agent asks before it acts, and once that is answered, one line among the steps that says
+ * what became of it and opens to all it asked for.
+ */
 function PermissionCard({
   item,
   disabled,
@@ -1739,24 +1869,11 @@ function PermissionCard({
     // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
     code ? <code key={at}>{text}</code> : text,
   );
-  if (resolution !== null)
-    return (
-      <p className="remote-notice remote-settled">
-        <Shield as={outcome(item)} />
-        <span>
-          {permissionResolutionLabel(resolution, options)} · {words}
-        </span>
-      </p>
-    );
   // Its title is often the agent's own words for it: what would really be done stands below.
   const held = [...rows, ...askedContent(request)].filter((row) => !row.said);
-  return (
-    <section className="remote-card" aria-label="The agent asks for permission">
-      <p className="remote-card-head">
-        <StatusDot tone="volt" size={7} />
-        Waiting on you
-      </p>
-      <p className="remote-card-title">{words}</p>
+  const partly = cut !== null || request.truncated;
+  const whole = (
+    <>
       {held.length > 0 ? (
         <dl className="remote-asked">
           {held.map((row, at) => (
@@ -1765,7 +1882,7 @@ function PermissionCard({
           ))}
         </dl>
       ) : null}
-      {cut !== null || request.truncated ? (
+      {partly ? (
         <p className="remote-notice">
           {cut === null
             ? "This is not all of it."
@@ -1773,6 +1890,37 @@ function PermissionCard({
           Read the rest on your computer.
         </p>
       ) : null}
+    </>
+  );
+  if (resolution !== null) {
+    const line = (
+      <>
+        <span>
+          {permissionResolutionLabel(resolution, options)} · {words}
+        </span>
+        <Shield as={outcome(item)} />
+      </>
+    );
+    return held.length > 0 || partly ? (
+      <details className="remote-steps remote-settled">
+        <summary>
+          <Chevron />
+          {line}
+        </summary>
+        {whole}
+      </details>
+    ) : (
+      <p className="remote-steps remote-settled">{line}</p>
+    );
+  }
+  return (
+    <section className="remote-card" aria-label="The agent asks for permission">
+      <p className="remote-card-head">
+        <StatusDot tone="volt" size={7} />
+        Waiting on you
+      </p>
+      <p className="remote-card-title">{words}</p>
+      {whole}
       <fieldset className="remote-request remote-card-actions" disabled={disabled}>
         {options.map((option) => (
           <button
@@ -1805,17 +1953,22 @@ function PermissionCard({
 
 function QuestionCard({
   prompt,
-  resolved,
+  resolution,
   onAnswer,
 }: {
   readonly prompt: UiPrompt;
-  readonly resolved: boolean;
+  readonly resolution: QuestionItem["resolution"];
   readonly onAnswer: (answer: UiAnswer | null) => void;
 }) {
   const [text, setText] = useState("");
   const words = seen(prompt.message);
   if (prompt.type === "notify") return <p className="remote-notice">{words}</p>;
-  if (resolved) return <p className="remote-notice">{words}: answered</p>;
+  if (resolution !== null)
+    return (
+      <p className="remote-notice">
+        {seen(questionResolutionLabel(resolution, prompt))} · {words}
+      </p>
+    );
   const dismiss = (
     <button
       type="button"

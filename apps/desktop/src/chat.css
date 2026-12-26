@@ -1202,9 +1202,9 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * Disclosures glide (owner, 2 November 2026): an opened stretch's calls and an opened call's well
- * grow from nothing over 240ms and shrink away over 180ms while they fade, and the rows below
- * follow in the same frame. The height is the one layout property the transcript animates, only
+ * Disclosures glide (owner, 2 November 2026): a turn's work, an opened stretch's calls and an
+ * opened call's well grow from nothing over 240ms and shrink away over 180ms while they fade, and
+ * the rows below follow in the same frame. The height is the one layout property the transcript animates, only
  * at a reader's click, never while output streams. Every row sits in this wrapper always, so the
  * glide never remounts what it shows; it clips only while it moves.
  */

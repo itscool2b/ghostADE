@@ -127,6 +127,12 @@ export interface ChatState {
   readonly controlSaving: SessionControlChange | null;
   readonly requests: ReadonlyMap<string, RequestState>;
   readonly blobs: ReadonlyMap<string, BlobState>;
+  /**
+   * How often the person's words went to the agent from here: sent, steered, or let out of the
+   * queue. Not words that wait behind a turn. Whoever has only opened something in the chat is at
+   * its end again with each (Transcript.tsx).
+   */
+  readonly said: number;
   /** The last failed send, shown under the composer. */
   readonly sendError: string | null;
   /** The last failed header, queue or picker action. */
@@ -217,6 +223,7 @@ function initialState(chatId: string): ChatState {
     controlSaving: null,
     requests: new Map(),
     blobs: new Map(),
+    said: 0,
     sendError: null,
     actionError: null,
   };
@@ -1022,6 +1029,8 @@ export class ChatStore {
         this.#state.queue.every((row) => row.prompt_id === ack.prompt_id)
       ) {
         await this.sendNow(ack.prompt_id);
+      } else if (!ack.queued || this.#state.openTurnId === null) {
+        this.#said();
       }
       this.#set({ ...this.#state, sendError: null });
       return true;
@@ -1029,6 +1038,10 @@ export class ChatStore {
       this.#set({ ...this.#state, sendError: errorMessage(error) });
       return false;
     }
+  }
+
+  #said(): void {
+    this.#set({ ...this.#state, said: this.#state.said + 1 });
   }
 
   /** Steer only the turn the user saw. No fallback to sending or queuing a prompt. */
@@ -1065,6 +1078,7 @@ export class ChatStore {
         ...(context?.annotations?.length ? { annotations: context.annotations } : {}),
       });
       const accepted = answer.state === "accepted";
+      if (accepted) this.#said();
       this.#set({
         ...this.#state,
         sendError: accepted
@@ -1190,7 +1204,10 @@ export class ChatStore {
   }
 
   resumeQueue(): Promise<void> {
-    return this.#act(() => this.#transport.resumeQueue(this.chatId));
+    return this.#act(async () => {
+      await this.#transport.resumeQueue(this.chatId);
+      this.#said();
+    });
   }
 
   /**
@@ -1201,6 +1218,7 @@ export class ChatStore {
     const request = this.#queueRequest();
     try {
       this.#queueChanged(await this.#transport.sendNow(this.chatId, promptId), request);
+      this.#said();
     } catch (error) {
       this.#queueActionFailed(promptId, error, request);
     }
