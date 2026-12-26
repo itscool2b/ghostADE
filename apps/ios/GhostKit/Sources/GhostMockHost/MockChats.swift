@@ -221,14 +221,16 @@ enum Script {
         """
 
     /// The turn a message starts: it reads, asks to run the tests, and finishes once answered. It asks
-    /// as Claude Code does, in its own words, with the command itself in what it sends along, and offers
-    /// the rule it would write.
+    /// as Claude Code does, in its own words, with the command itself and how long it may take in what
+    /// it sends along, and offers the rule it would write.
     static func turn(chat: String, number: Int, text: String) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
         let turn = "\(chat)-t\(number)"
         let words = "Test the email check and run the suite"
         let request = PermissionRequest(
             requestId: "\(turn)-p", toolCallId: "\(turn)-run", title: words, kind: .execute,
-            rawInput: .object(["command": .string(command), "description": .string(words)]),
+            rawInput: .object([
+                "command": .string(command), "description": .string(words), "timeout": .number(120_000),
+            ]),
             options: [
                 PermissionOption(optionId: "allow", kind: .allowOnce, label: "Allow once"),
                 PermissionOption(

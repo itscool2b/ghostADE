@@ -244,7 +244,8 @@ struct RequestCard: View {
                     .ghostFont(.ui(13, weight: .medium))
                     .foregroundStyle(style.fg1)
                 if ask.kind == "permission" {
-                    AskedView(request: request(ask), partial: ask.partial == true)
+                    let rest = askedRest(ask)
+                    AskedView(request: request(ask), rest: rest.rows, partial: rest.partial)
                 } else {
                     // The chat has the rest of a long one, and its answers.
                     Text(seen(ask.title)).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)

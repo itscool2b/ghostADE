@@ -333,6 +333,14 @@ public struct InboxSnapshot: Codable, Hashable, Sendable {
         /// This is not all of it: the request holds more than its title says, or the computer
         /// shortened it. The chat has the rest.
         public var partial: Bool?
+        /// One thing a request holds, by the name its agent gives it.
+        public struct Named: Codable, Hashable, Sendable {
+            public var name: String
+            public var text: String
+        }
+        /// All that it holds beside its title and its command: then nothing is missing, whatever
+        /// `partial` says. Nil from a computer before 0.30, and where it is more than a card holds.
+        public var rest: [Named]?
         public var options: [PermissionOption]?
         public var prompt: UiPrompt?
     }

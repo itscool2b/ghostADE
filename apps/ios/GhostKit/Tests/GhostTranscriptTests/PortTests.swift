@@ -68,6 +68,31 @@ struct RevisionTests {
     }
 }
 
+@Suite("A request in the Inbox")
+struct InboxRequestTests {
+    private func ask(_ more: String) throws -> InboxSnapshot.Request {
+        let json = #"{"id":"p1","kind":"permission","title":"Install the packages"\#(more)}"#
+        return try JSONDecoder().decode(InboxSnapshot.Request.self, from: Data(json.utf8))
+    }
+
+    @Test func showsAllThatTheComputerSends() throws {
+        let lines = String(repeating: #"a\n"#, count: 13)
+        let rest = #"[{"name":"cwd","text":"/w\u202e"},{"name":"env","text":"\#(lines)"}]"#
+        let held = askedRest(try ask(#","partial":true,"rest":\#(rest)"#))
+        #expect(held.rows.map(\.key) == ["cwd", "env"])
+        #expect(held.rows.first?.text == "/w<U+202E>")
+        #expect(held.rows.map(\.more) == [nil, "Show all 13 lines"])
+        #expect(!held.rows.contains { $0.said || $0.change })
+        #expect(!held.partial)
+    }
+
+    @Test func saysThatTheChatHasWhatItWasNotSent() throws {
+        #expect(askedRest(try ask(#","partial":true"#)).partial)
+        #expect(askedRest(try ask(#","partial":true,"rest":[]"#)).partial)
+        #expect(!askedRest(try ask("")).partial)
+    }
+}
+
 @Suite("Value semantics")
 struct PurityTests {
     @Test func theModelGivenStaysAsItWas() {

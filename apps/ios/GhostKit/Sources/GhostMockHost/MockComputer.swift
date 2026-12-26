@@ -393,14 +393,22 @@ public actor MockComputer {
         var recent: [JSONValue] = []
         for chat in chats {
             if let request = chat.pending {
-                // Beside a title that does not hold it, as the computer sends it.
+                // Beside a title that does not hold it, as the computer sends it, and what else it holds.
                 let command = request.rawInput?["command"]?.string.flatMap { request.title.contains($0) ? nil : $0 }
+                var rest: [JSONValue] = []
+                if case .object(let input)? = request.rawInput {
+                    for (name, value) in input.sorted(by: { $0.key < $1.key })
+                    where name != "command" && value.string != request.title {
+                        rest.append(.object(["name": .string(name), "text": .string(value.string ?? Self.json(value))]))
+                    }
+                }
                 asking.append(
                     .object([
                         "chat_id": .string(chat.id),
                         "request": .object([
                             "id": .string(request.requestId), "kind": .string("permission"),
                             "title": .string(request.title), "command": command.map(JSONValue.string) ?? .null,
+                            "partial": rest.isEmpty ? .null : .bool(true), "rest": rest.isEmpty ? .null : .array(rest),
                             "options": (try? JSONValue.of(request.options)) ?? .array([]),
                         ]),
                     ]))

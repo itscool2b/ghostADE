@@ -85,7 +85,7 @@ final class FlowTests: XCTestCase {
 
     /// An agent asks in its own words: the command itself stands below them, a long one folded over
     /// the button that opens it to its end, with the answers still under it, each read whole. The
-    /// Inbox's card says as much. The pictures are kept.
+    /// Inbox's card says as much, to the last value beside the command. The pictures are kept.
     func testReadsAllOfALongCommandBeforeAnswering() {
         let app = launch(paired: true)
         let work = app.buttons["New work"].firstMatch
@@ -114,6 +114,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(pill.waitForNonExistence(timeout: 5))
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Allow once"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["timeout"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["This is not all of it. Open the chat to read the rest."].exists)
         keep(app, "A long command in the Inbox")
     }
 

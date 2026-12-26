@@ -4,9 +4,10 @@
 //! command". Nobody may allow what they were not shown, so the command stands beside every title
 //! that does not hold it word for word, and where it is cut, words say how much more there is.
 //! A request holds more than its command, too: where it runs, and without which guard. A bot reads
-//! all of that ([`rows`]), a notification as much as it has room for, and whoever is not shown it
-//! is told that there is more ([`partial`]): nothing goes unsaid because a command stands beside
-//! it. The window has the same rule in `apps/desktop/src/lib/chat/asked.ts`.
+//! all of that ([`rows`]), so does the Inbox where a card has room for it ([`rest`]), a
+//! notification as much as it has room for, and whoever is not shown it is told that there is more
+//! ([`partial`]): nothing goes unsaid because a command stands beside it. The window has the same
+//! rule in `apps/desktop/src/lib/chat/asked.ts`.
 
 use ghost_protocol::{PermissionRequest, TERMINAL_REQUEST, ToolContent};
 use serde_json::Value;
@@ -20,6 +21,10 @@ pub const RUN_THIS: &str = "Run this command";
 pub const PARTIAL: &str = "This is not all of it: the rest is on the computer.";
 /// A value longer than this is set out over several lines, as in the window.
 const LINE: usize = 240;
+/// The most values a card of the Inbox shows beside a command, as many as the window sets out by
+/// name, and the most characters of them all: forty cards have to fit one answer.
+const ROWS: usize = 12;
+const ROWS_CHARS: usize = 4_000;
 
 /// A command, or another text a request holds, as whoever answers reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,6 +247,26 @@ pub fn partial(request: &PermissionRequest) -> bool {
         || !rows(request).is_empty()
 }
 
+/// What a request holds beside its title and its command, as the Inbox shows it: all of it by its
+/// names, or none. None where some of it never came, where a change is among it, whose lines the
+/// chat shows in their colors, and where it is more than a card has room for: the chat has all of
+/// that, and [`partial`] says so.
+pub fn rest(request: &PermissionRequest) -> Option<Vec<(String, String)>> {
+    let rows = rows(request);
+    let came = request.truncated.is_none()
+        && Command::of(request).is_none_or(|command| command.missing == 0)
+        && rows.iter().all(|(_, value)| value.missing == 0);
+    let change = |entry: &ToolContent| matches!(entry, ToolContent::Diff { .. });
+    let changes = request.content.iter().any(change);
+    let held = rows.into_iter().map(|(name, value)| (name, value.text));
+    let held: Vec<(String, String)> = held.collect();
+    let chars = held
+        .iter()
+        .flat_map(|(name, text)| name.chars().chain(text.chars()));
+    let fits = (1..=ROWS).contains(&held.len()) && chars.count() <= ROWS_CHARS;
+    (came && !changes && fits).then_some(held)
+}
+
 /// What is asked as one text of at most `chars` characters: `title`, the command on the lines after
 /// it, then as many of the `rest` ([`rows`]) as fit, each whole and on a line of its own, and
 /// [`PARTIAL`] on the last line where that is not all, be it left out here or `cut` on its way.
@@ -350,10 +375,12 @@ fn runs(request: &PermissionRequest, input: &Value) -> &'static str {
 
 /// An input over the event budget travels as its beginning (`shrink_raw` in ghost-core's
 /// normalize.rs): that, and how many bytes never came. It has these three names alone: with
-/// another beside them it is its agent's own input, and nothing of it may hide behind them.
+/// another beside them, or another mark, it is its agent's own input, and nothing of it may hide
+/// behind them.
 fn start_of(raw: &Value) -> Option<(&str, usize)> {
     let raw = raw.as_object().filter(|raw| raw.len() == 3)?;
-    raw.get("_auracode_truncated")?;
+    raw.get("_auracode_truncated")
+        .filter(|mark| **mark == Value::Bool(true))?;
     let start = raw.get("preview")?.as_str()?;
     let bytes = usize::try_from(raw.get("bytes")?.as_u64()?).unwrap_or(usize::MAX);
     Some((start, bytes.saturating_sub(start.len())))
@@ -580,6 +607,73 @@ pub(crate) mod tests {
         typed.title = "Type into terminal t1 (npm run dev)".into();
         typed.request_id = "p1".into();
         assert_eq!(held(&typed), ["terminal: t1", "text: rs"]);
+    }
+
+    /// The Inbox shows all of it, or says that the chat has it: never a part that could pass for all.
+    #[test]
+    fn the_inbox_has_all_that_a_request_holds_or_none_of_it() {
+        let run = |more: Value| {
+            let mut input = json!({ "command": "npm ci" });
+            let more = more.as_object().expect("an object").clone();
+            input.as_object_mut().expect("an object").extend(more);
+            request("Install the packages", input)
+        };
+        // Codex says of every command where it runs.
+        let asked = run(json!({ "cwd": "/w", "why": "a\nb\u{200b}" }));
+        let held = [("cwd", "/w"), ("why", "a\nb<U+200B>")];
+        let held = held.map(|(name, text)| (name.to_owned(), text.to_owned()));
+        assert_eq!(rest(&asked), Some(held.to_vec()));
+        // An app from before has only this to go by.
+        assert!(partial(&asked));
+        assert_eq!(rest(&run(json!({}))), None);
+
+        // Some of it never came: of the request, of its command, of a value beside it.
+        let cut = Some(ghost_protocol::Truncation {
+            total_bytes: 9_000,
+            blob: None,
+        });
+        let mut short = asked.clone();
+        short.truncated = cut.clone();
+        let mut noted = asked.clone();
+        noted.content = vec![ToolContent::Text {
+            text: "It ".into(),
+            truncated: cut,
+        }];
+        let first = json!({ "cwd": "/etc", "command": "a".repeat(9_000) });
+        let last = json!({ "command": "npm ci", "env": "a".repeat(9_000) });
+        // A change is read in its colors, whatever else the request holds.
+        let mut changes = asked;
+        changes.content = vec![ToolContent::Diff {
+            path: "/w/a.txt".into(),
+            old_text: Some("a\n".into()),
+            new_text: "b\n".into(),
+            truncated: None,
+        }];
+        for (why, asked) in [
+            ("the request", short),
+            ("a note", noted),
+            ("a command", request("Run it", begins(&first, 512))),
+            ("a value", request("Run it", begins(&last, 512))),
+            ("a change", changes),
+        ] {
+            assert!(!rows(&asked).is_empty() && partial(&asked), "{why}");
+            assert_eq!(rest(&asked), None, "{why}");
+        }
+
+        // As much as a card has room for, as it is set out there: a list inside of sixty others
+        // comes in 800 characters and is read in 50,000.
+        let many = |count: usize| {
+            let values = (0..count).map(|at| (format!("v{at}"), json!(at)));
+            run(Value::Object(values.collect()))
+        };
+        assert_eq!(rest(&many(12)).map(|held| held.len()), Some(12));
+        assert_eq!(rest(&many(13)), None);
+        let long = |chars: usize| run(json!({ "env": "é".repeat(chars) }));
+        assert!(rest(&long(3_997)).is_some());
+        assert_eq!(rest(&long(3_998)), None);
+        let deep = (0..60).fold(json!(vec![1; 400]), |list, _| json!([list]));
+        assert!(deep.to_string().len() < 1_000);
+        assert_eq!(rest(&run(json!({ "deep": deep }))), None);
     }
 
     /// The places an agent names beside its input are where it would act: one that nothing says in
@@ -889,6 +983,18 @@ pub(crate) mod tests {
                 "bytes: 16",
                 "preview: {\"command\":\"ls\"}",
                 "path: /"
+            ]
+        );
+        let mut marked = input(json!({}));
+        assert_eq!(of(marked.clone()).as_deref(), Some("ls"));
+        marked["_auracode_truncated"] = json!("rm -rf ~");
+        assert_eq!(of(marked.clone()), None);
+        assert_eq!(
+            holds("List files", marked),
+            [
+                "_auracode_truncated: rm -rf ~",
+                "bytes: 16",
+                "preview: {\"command\":\"ls\"}"
             ]
         );
     }

@@ -929,12 +929,23 @@ pub struct Asked {
     /// title and its command say. The rest is in the chat. It can be answered all the same.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
+    /// All that it holds beside them, where a card has room for that ([`crate::command::rest`]).
+    /// Then this is all of it: `partial` stays for an app that does not read this yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rest: Option<Vec<Named>>,
     /// A permission's options.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<PermissionOption>>,
     /// A question's prompt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<UiPrompt>,
+}
+
+/// One thing a permission holds, by the name its agent gives it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -1545,6 +1556,10 @@ mod tests {
                         title: "Run the tests".into(),
                         command: Some("npm test".into()),
                         partial: true,
+                        rest: Some(vec![Named {
+                            name: "cwd".into(),
+                            text: "/w".into(),
+                        }]),
                         options: Some(vec![PermissionOption {
                             option_id: "allow".into(),
                             kind: PermissionOptionKind::AllowOnce,
@@ -1561,6 +1576,7 @@ mod tests {
                         title: "Deploy now?".into(),
                         command: None,
                         partial: false,
+                        rest: None,
                         options: None,
                         prompt: Some(UiPrompt::Confirm {
                             message: "Deploy now?".into(),
@@ -1610,7 +1626,7 @@ mod tests {
                 "asking": [
                     { "chat_id": "c1", "request": {
                         "id": "r1", "kind": "permission", "title": "Run the tests", "command": "npm test",
-                        "partial": true,
+                        "partial": true, "rest": [{ "name": "cwd", "text": "/w" }],
                         "options": [{ "option_id": "allow", "kind": "allow_once", "label": "Allow once" }],
                     } },
                     { "chat_id": "c2", "request": {

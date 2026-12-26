@@ -199,9 +199,11 @@ A bot pays for a link in tokens three ways, and the tools are shaped by all thre
    Below a request that is not all there, be it cut here or before (a request over 7 KiB, a long
    title or answer, `truncated` in its event), stands "This is not all of it: the rest is on the
    computer." It can be answered all the same: the person answers from the phone on purpose, and
-   only has to know. The call-back and the Inbox (`partial`) say so too, and no more than that, of
-   what a request holds beside its title and its command. A notification names as much of it as it
-   has room for, each value whole and on a line of its own, and says so of the rest.
+   only has to know. The call-back says so too, and no more than that, of what a request holds
+   beside its title and its command. The Inbox shows all of it by its names where a card has room
+   for all of it, and otherwise says so (`rest` and `partial` in "Other device requests"). A
+   notification names as much of it as it has room for, each value whole and on a line of its own,
+   and says so of the rest.
 
 What was missing is there too: `projects` prints the project ids `memory` takes (the first
 `list_projects` did not, so project memory could not be reached), `chats` filters and pages,
@@ -976,12 +978,15 @@ Additional handlers live in `crates/ghost-remote/src/host/app.rs`.
 
 - **`inbox`** is the app's Inbox in one call, read from the same chats as a bot's `inbox`
   (`render::sorted`): `asking`, one entry per request a chat waits on, `{ chat_id, request }`
-  with `request` as `{ id, kind: "permission", title, command, partial, options }` or
+  with `request` as `{ id, kind: "permission", title, command, partial, rest, options }` or
   `{ id, kind: "question", title, prompt }`, and `null` when the chat waits on something its
   newest history does not show yet (`command` is what a permission would run, left out when its
   title holds that word for word; `partial`, `true` or left out, says that this is not all of it:
   the request was cut to travel, or holds more than its title and its command say, which the chat
-  shows); `working`, `{ chat_id, line, since }`, its
+  shows; `rest`, `[{ name, text }]`, is all that it holds beside them, and where it stands nothing
+  is missing: it is left out where some of it never came, where a change is among it, and where it
+  is more than 12 values or 4,000 characters. An app from before `rest`, of 25 December 2026, goes
+  by `partial`, which stays `true` beside it); `working`, `{ chat_id, line, since }`, its
   latest step and when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line,
   files, added, removed, pull_request }`, each turn that ended in the last day, newest first, with
   the bot's one-line brief. `files` is how many files the turn's edits changed, as the window's

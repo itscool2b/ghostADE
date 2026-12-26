@@ -428,6 +428,13 @@ public func askedContent(_ request: PermissionRequest) -> [AskedRow] {
     return rows
 }
 
+/// What a request in the Inbox holds beside its title and its command, and whether only the chat has
+/// it: the computer sends all of it, or says that there is more.
+public func askedRest(_ ask: InboxSnapshot.Request) -> (rows: [AskedRow], partial: Bool) {
+    let rows = (ask.rest ?? []).map { row($0.name, $0.text.units) }
+    return (rows, rows.isEmpty && ask.partial == true)
+}
+
 /// A question as it is read, every character nobody would see written out. What its answer goes by
 /// (ids, positions, a field's limits and its first value) stays as it came.
 public func askedPrompt(_ prompt: UiPrompt) -> UiPrompt {

@@ -186,6 +186,8 @@ let endpoint = RelayEndpoint(site: URL(string: "https://onghost.dev")!)!
     #expect(ask.title == request.title)
     #expect(ask.command?.hasSuffix("EOF\nnpm test") == true)
     #expect(ask.command == request.rawInput?["command"]?.string)
+    // And what else the request holds, but not the words that are its title.
+    #expect(ask.rest?.map { "\($0.name): \($0.text)" } == ["timeout: 120000"])
     try await connection.perform(.permission("c1", request: request.requestId, option: "allow"), timeout: .act)
     _ = try await watcher.wait("turn end") {
         if case .frame(let batch) = $0 {

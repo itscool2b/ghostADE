@@ -460,11 +460,12 @@ fn owner(shared: &Shared, owner: &str, kind: Kind) -> Option<(String, PushTarget
     Some((registry.host_id().to_owned(), target))
 }
 
-/// What a chat waits on, in its agent's words: a permission's title, or a question.
+/// What a chat waits on, in its agent's words: a permission's title, or a question. A character
+/// nobody would see is written out ([`command::seen`]).
 fn asked(waiting: &Waiting) -> String {
     match waiting {
-        Waiting::Permission(request) => request.title.clone(),
-        Waiting::Question(request) => render::question(&request.prompt),
+        Waiting::Permission(request) => command::seen(&request.title),
+        Waiting::Question(request) => command::seen(&render::question(&request.prompt)),
     }
 }
 
@@ -515,7 +516,7 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                 UiPrompt::Link { .. } | UiPrompt::Notify { .. } => None,
             };
             (
-                command::told(&command::seen(&words), None, &[], false, LINE),
+                command::told(&words, None, &[], false, LINE),
                 kind.map(|kind| push::Request {
                     id: request.request_id.clone(),
                     kind,

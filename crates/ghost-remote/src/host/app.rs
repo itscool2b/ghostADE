@@ -11,7 +11,7 @@ use crate::{
     render::{self, Waiting},
     wire::{
         ArchivedChats, Asked, Asking, Brief, ChangedFile, ChangedFiles, Facts, FileDiff, Inbox,
-        MAX_INBOX, Night, PullRequestFacts, PullRequestNote, QueuedEntry, Recent,
+        MAX_INBOX, Named, Night, PullRequestFacts, PullRequestNote, QueuedEntry, Recent,
         RecentPullRequest, SearchHit, SearchHits, TaskEntry, TaskList, TaskStarted, Usage, Working,
     },
 };
@@ -154,6 +154,10 @@ fn asked(request: Waiting) -> Asked {
                 .1
                 .map(|command| command.cut(usize::MAX)),
             partial: command::partial(&request),
+            rest: command::rest(&request).map(|held| {
+                let named = held.into_iter().map(|(name, text)| Named { name, text });
+                named.collect()
+            }),
             id: request.request_id,
             kind: "permission",
             title: request.title,
@@ -166,6 +170,7 @@ fn asked(request: Waiting) -> Asked {
             title: render::question(&request.prompt),
             command: None,
             partial: false,
+            rest: None,
             options: None,
             prompt: Some(request.prompt),
         },

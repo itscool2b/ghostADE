@@ -27,12 +27,14 @@ import Testing
     let json = #"""
         {"asking":[
           {"chat_id":"a","request":{"id":"p1","kind":"permission","title":"Clear the cache",
-            "command":"rm -rf /tmp/`whoami`/cache","partial":true,"options":[]}},
+            "command":"rm -rf /tmp/`whoami`/cache","partial":true,"rest":[{"name":"cwd","text":"/w"}],
+            "options":[]}},
           {"chat_id":"b","request":{"id":"p2","kind":"permission","title":"Run `ls`","options":[]}}]}
         """#
     let asks = try JSONDecoder().decode(InboxSnapshot.self, from: Data(json.utf8)).asking.compactMap(\.request)
     #expect(asks.map(\.command) == ["rm -rf /tmp/`whoami`/cache", nil])
     #expect(asks.map(\.partial) == [true, nil])
+    #expect(asks.map { $0.rest?.map { "\($0.name): \($0.text)" } } == [["cwd: /w"], nil])
 }
 
 @Test func aPreviewUsesItsChatAndMessageAndRejectsActiveFormats() throws {

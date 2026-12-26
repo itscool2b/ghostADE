@@ -10,12 +10,14 @@ struct AskedView: View {
     @Environment(\.style) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: PermissionRequest
-    /// The Inbox, which has only the title and the command: the chat has the rest.
+    /// In the Inbox, which has only the title and the command as a request: what the computer sends
+    /// beside them, or that the chat has it.
+    var rest: [AskedRow] = []
     var partial = false
 
     var body: some View {
         let all = asked(request)
-        let rows = (all.rows + askedContent(request)).filter { !$0.said }
+        let rows = (all.rows + askedContent(request)).filter { !$0.said } + rest
         // The code in the title names its own font, which redraws when the text size changes.
         let _ = dynamicTypeSize
         VStack(alignment: .leading, spacing: 10) {
@@ -29,8 +31,8 @@ struct AskedView: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in AskedText(row: row) }
             if partial || all.cut != nil || request.truncated != nil {
                 let missing = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
-                let rest = partial ? "Open the chat to read the rest." : "Read the rest on your computer."
-                Text("\(missing ?? "This is not all of it.") \(rest)")
+                let place = partial ? "Open the chat to read the rest." : "Read the rest on your computer."
+                Text("\(missing ?? "This is not all of it.") \(place)")
                     .ghostFont(.meta)
                     .foregroundStyle(style.fg2)
             }

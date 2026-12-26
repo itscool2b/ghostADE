@@ -4930,8 +4930,8 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             blob: Some("b1".into()),
         });
     }
-    // One that holds more than its title says, one that does not, and a command that says where
-    // it runs.
+    // One that holds more than its title says, one that does not, a command that says where it
+    // runs, and one with more beside it than a card holds.
     let holding = |seq, id: &str, title: &str, input| {
         let mut asked = permission(seq, now - minute, id);
         if let GhostEvent::PermissionRequested(request) = &mut asked.event {
@@ -4945,6 +4945,8 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
     let whole = holding(4, "p6", reads, json!({ "file_path": "a.txt" }));
     let run = json!({ "command": "npm ci", "cwd": "/etc" });
     let placed = holding(5, "p7", "Install the packages", run);
+    let mails = json!({ "to": "a@example.com", "body": "a".repeat(4_000) });
+    let long = holding(6, "p8", "Send an email", mails);
     *rig.app.listed.lock().expect("listed") = vec![
         // Asking: a permission with its choices, then a question with its prompt.
         (
@@ -5003,7 +5005,14 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
         ),
         (
             listed("a4", SessionStatus::Running, true, now - minute),
-            Some(vec![started(1, now - minute), partial, more, whole, placed]),
+            Some(vec![
+                started(1, now - minute),
+                partial,
+                more,
+                whole,
+                placed,
+                long,
+            ]),
         ),
         // Gone between the overview and its history: left out.
         (listed("gone", SessionStatus::Running, true, now), None),
@@ -5106,6 +5115,10 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                 } },
                 { "chat_id": "a4", "request": {
                     "id": "p5", "kind": "permission", "title": "Read `a.txt`", "partial": true,
+                    "rest": [
+                        { "name": "file_path", "text": "a.txt" },
+                        { "name": "limit", "text": "5" },
+                    ],
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
@@ -5121,6 +5134,14 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                 { "chat_id": "a4", "request": {
                     "id": "p7", "kind": "permission", "title": "Install the packages",
                     "command": "npm ci", "partial": true,
+                    "rest": [{ "name": "cwd", "text": "/etc" }],
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p8", "kind": "permission", "title": "Send an email", "partial": true,
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
@@ -7465,12 +7486,16 @@ async fn a_live_activity_follows_the_computers_work() {
     assert_eq!(state["lead"], "Claude Code: Running cargo test");
     assert!(state["since"].as_i64().is_some(), "{state}");
     // It asks: at once, at Apple's high priority, in the request's own words: a mark in them may
-    // be a command's.
+    // be a command's, and a character that turns the others around is written out.
+    let mut asks = permission_asked(3, "p1");
+    if let GhostEvent::PermissionRequested(request) = &mut asks.event {
+        request.title.push_str(" \u{202e}txt");
+    }
     rig.app.stands(
         "a1",
         SessionStatus::Running,
         true,
-        Some(vec![turn_started(1), running, permission_asked(3, "p1")]),
+        Some(vec![turn_started(1), running, asks]),
     );
     let frame = next_push(&mut relay).await;
     assert_eq!(frame["priority"], 10, "{frame}");
@@ -7480,7 +7505,7 @@ async fn a_live_activity_follows_the_computers_work() {
         (
             &json!(1),
             &json!(0),
-            &json!("Fix the login form: Clear `a/**/b`")
+            &json!("Fix the login form: Clear `a/**/b` <U+202E>txt")
         )
     );
 }

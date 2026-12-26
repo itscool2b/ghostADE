@@ -1,4 +1,5 @@
 import GhostMarks
+import GhostTranscript
 import GhostWire
 import SwiftUI
 
@@ -221,10 +222,13 @@ struct WorkingAccessory: View {
         return parts.joined(separator: " · ")
     }
 
-    /// A request keeps every mark it was written with: one may belong to a command.
+    /// A request keeps every mark it was written with, since one may belong to a command, and hides
+    /// no character.
     private func detail(_ computer: ComputerStore?, _ chat: WorkspaceChat, _ waiting: Bool) -> AttributedString {
         let title = inline(chat.chat.title ?? "Untitled chat", code: .primary)
-        if waiting, let ask = computer?.asking(chat.chat.id)?.request { return title + AttributedString(": \(ask.title)") }
+        if waiting, let ask = computer?.asking(chat.chat.id)?.request {
+            return title + AttributedString(": \(seen(ask.title))")
+        }
         if let line = computer?.workingLine(chat.chat.id)?.line {
             return inline("\(chat.chat.agentName): \(line)", code: .primary)
         }
