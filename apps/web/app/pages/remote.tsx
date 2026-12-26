@@ -1203,7 +1203,8 @@ function ChatBody({
   const anchor = useRef<number | null>(null);
   /**
    * The heights the view was last put right for. A scroll that comes with others is not the reader's:
-   * as work folds and a keyboard comes, the browser moves the view by itself and says so first.
+   * as work folds and a keyboard comes, the browser moves the view by itself and says so first. Nor
+   * is one before there are any, which is how the page itself went to the newest words.
    */
   const settled = useRef<{ readonly view: number; readonly content: number } | null>(null);
   const [below, setBelow] = useState(false);
@@ -1303,7 +1304,7 @@ function ChatBody({
   // The keyboard opening makes the transcript shorter: a reader at the newest words stays there.
   useEffect(() => {
     const node = scroller.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    if (!node) return;
     const watch = new ResizeObserver(() => {
       const covered = (settled.current?.view ?? 0) - node.clientHeight;
       settled.current = { view: node.clientHeight, content: node.scrollHeight };
@@ -1364,11 +1365,8 @@ function ChatBody({
         }}
         onScroll={(event) => {
           const node = event.currentTarget;
-          const { view, content } = settled.current ?? {
-            view: node.clientHeight,
-            content: node.scrollHeight,
-          };
-          if (view === node.clientHeight && content === node.scrollHeight) look(node);
+          const at = settled.current;
+          if (at?.view === node.clientHeight && at.content === node.scrollHeight) look(node);
         }}
       >
         <div className="remote-column">

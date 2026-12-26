@@ -814,6 +814,21 @@ async function keepsItsEnd(browser, name) {
     await latest.waitFor();
     await fold();
     await latest.waitFor({ state: "detached" });
+
+    // The keyboard comes with the chat, before the page has heard how large either is.
+    await page.addInitScript(() => {
+      new MutationObserver((_, watch) => {
+        if (!document.querySelector(".remote-work")) return;
+        watch.disconnect();
+        const area = window.visualViewport;
+        const height = innerHeight - 320;
+        Object.defineProperty(area, "height", { configurable: true, get: () => height });
+        area.dispatchEvent(new Event("resize"));
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
+    await work.waitFor();
+    await atItsEnd("the keyboard comes as the chat opens");
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-keeps-its-end.png`) });
     throw error;
