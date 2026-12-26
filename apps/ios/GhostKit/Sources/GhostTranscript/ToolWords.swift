@@ -48,12 +48,38 @@ private let forms: [String: (past: String, progressive: String)] = [
 /// Words a verb carries along before its object ("Search for x", "Search the web for x").
 private let particles = ["the web for", "tools for", "for", "up"]
 
-/// `/^[a-z./~][^\s]*(?:\s|$)/`: a shell command as agents title one, starting like a program or a
-/// path, never a sentence. After the first character the rest always matches (a run of non-space
-/// ends at a space or at the end), so only the first character decides.
+/// `COMMAND`: a shell command as agents title one. It starts like a program, a path, a variable or one
+/// of PowerShell's commands (`Get-ChildItem`), never a sentence ("E-Mail the team"). A run of
+/// non-space ends at a space or at the end by itself, so where the expression has such a run, what
+/// stands before it decides.
 private func looksLikeCommand(_ text: Units) -> Bool {
     guard let first = text.first else { return false }
-    return JS.isAsciiLower(first) || first == 0x2E || first == 0x2F || first == 0x7E
+    // `[a-z./~$&]\S*`
+    if JS.isAsciiLower(first) || "./~$&".utf16.contains(first) { return true }
+    func isSlash(_ unit: UInt16) -> Bool { unit == 0x2F || unit == 0x5C }
+    // `(?:\s|$)`
+    func ends(at index: Int) -> Bool { index == text.count || JS.isSpace(text[index]) }
+    // `"[^"]*[\\/][^"]*"`
+    if first == 0x22 {
+        let close = JS.indexOf(text, [0x22], from: 1)
+        return close > 0 && text[..<close].contains(where: isSlash) && ends(at: close + 1)
+    }
+    let capital = JS.isAsciiUpper(first)
+    let name = text.prefix(while: JS.isWord).count
+    guard capital || first == 0x5F, name < text.count else { return false }
+    let next = name + 1 < text.count ? text[name + 1] : 0
+    switch text[name] {
+    // `[A-Z_]\w*=\S*`
+    case 0x3D: return true
+    // `[A-Z]:[\\/]\S*`
+    case 0x3A: return capital && name == 1 && isSlash(next)
+    // `[A-Z][a-z]{2,}-[A-Z]\w+`
+    case 0x2D:
+        let noun = text[(name + 1)...].prefix(while: JS.isWord).count
+        return capital && name > 2 && text[1..<name].allSatisfy(JS.isAsciiLower)
+            && JS.isAsciiUpper(next) && noun > 1 && ends(at: name + 1 + noun)
+    default: return false
+    }
 }
 
 /// `/^(?:the|a|an|all|any|each|every|my|our|some|this|that|these|those)\s/i`: "Run the layout
@@ -242,10 +268,10 @@ public func toolsSummary(_ tools: [GroupedTool]) -> String {
     return JS.capitalized(sentence(parts))
 }
 
-/// What a stretch's header says at its end: failures and stops show; the rest is for readers.
+/// What a stretch's header says at its end: what did not get done shows; the rest is for readers.
 public struct GroupResult: Sendable, Hashable, Codable {
     public enum Tone: String, Sendable, Hashable, Codable {
-        case failed, stopped, quiet
+        case failed, declined, stopped, quiet
     }
 
     public var text: String
@@ -253,11 +279,12 @@ public struct GroupResult: Sendable, Hashable, Codable {
 }
 
 public func groupResult(_ tools: [GroupedTool]) -> GroupResult {
-    let failed = tools.filter { $0.display == .failed }.count
-    let stopped = tools.filter { $0.display == .stopped }.count
-    let single = tools.count == 1
-    if failed > 0 { return GroupResult(text: single ? "Failed" : "\(failed) failed", tone: .failed) }
-    if stopped > 0 { return GroupResult(text: single ? "Stopped" : "\(stopped) stopped", tone: .stopped) }
+    for tone in [GroupResult.Tone.failed, .declined, .stopped] {
+        let count = tools.count { $0.display.rawValue == tone.rawValue }
+        if count == 0 { continue }
+        let text = tools.count == 1 ? JS.capitalized(tone.rawValue) : "\(count) \(tone.rawValue)"
+        return GroupResult(text: text, tone: tone)
+    }
     if tools.contains(where: running) { return GroupResult(text: "Running", tone: .quiet) }
     return GroupResult(text: "Done", tone: .quiet)
 }

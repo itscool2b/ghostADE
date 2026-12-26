@@ -85,10 +85,10 @@ const PARTICLES = ["the web for", "tools for", "for", "up"] as const;
 
 /**
  * A shell command as agents title one: it starts like a program, a path, a variable or one of
- * PowerShell's commands (`Get-ChildItem`), never a sentence.
+ * PowerShell's commands (`Get-ChildItem`), never a sentence ("E-Mail the team").
  */
 const COMMAND =
-  /^(?:[a-z./~$&]\S*|"[^"]*[\\/][^"]*"|[A-Z]:[\\/]\S*|[A-Z_]\w*=\S*|[A-Z]\w*-[A-Z]\w+)(?:\s|$)/;
+  /^(?:[a-z./~$&]\S*|"[^"]*[\\/][^"]*"|[A-Z]:[\\/]\S*|[A-Z_]\w*=\S*|[A-Z][a-z]{2,}-[A-Z]\w+)(?:\s|$)/;
 
 /** "Run the layout checks" names its work in words; "Run cargo test" names a command. */
 const PROSE = /^(?:the|a|an|all|any|each|every|my|our|some|this|that|these|those)\s/i;
