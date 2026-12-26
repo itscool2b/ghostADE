@@ -48,7 +48,7 @@ import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { focusTyping } from "../../lib/typing";
-import { runLabel } from "../../lib/worktreeRun";
+import { askRun, knownRun, runLabel } from "../../lib/worktreeRun";
 import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
@@ -299,20 +299,18 @@ export function ChatView({
   // The background task the right panel follows; it and the Changes panel share the panel's place.
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [gitOpen, setGitOpen] = useState(false);
-  // Run, for a worktree chat whose folder setup saved a command. Read again when the Git dialog,
-  // where setup is edited, closes.
-  const [run, setRun] = useState<WorktreeRun | null>(null);
+  // Run, for a worktree chat whose folder setup saved a command: asked for ahead of this view, so
+  // the header has its button from the first frame. Read again when the Git dialog, where setup is
+  // edited, closes.
+  const [run, setRun] = useState<WorktreeRun | null>(() =>
+    transport.run ? knownRun(transport.run, chatId) : null,
+  );
   useEffect(() => {
-    if (gitOpen) return;
+    if (gitOpen || !transport.run) return;
     let current = true;
-    transport.run?.info(chatId).then(
-      (value) => {
-        if (current) setRun(value);
-      },
-      () => {
-        if (current) setRun(null);
-      },
-    );
+    void askRun(transport.run, chatId).then((value) => {
+      if (current) setRun(value);
+    });
     return () => {
       current = false;
     };

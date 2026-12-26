@@ -8,8 +8,9 @@
  * so one opened by hand would start it; `&working` has the first chat's agent in the middle of a turn;
  * `&full` fills every chat with a long conversation, so there are words all round the controls;
  * `&run` gives every chat a worktree with a saved command, so the header has its Run button;
- * `&late` answers about chats, drafts, models and reading aloud as late as the app does (late.ts), and
- * with `&join=25` a chat itself is there after that many milliseconds, whatever the rest takes.
+ * `&late` answers about chats, drafts, models, reading aloud and what a chat's header offers as late
+ * as the app does (late.ts), and with `&join=25` a chat itself is there after that many
+ * milliseconds, whatever the rest takes.
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`; with `&starting` the agent of a chat you make starts
  * until its `tell` says that it is ready (`scripts/check-chat.mjs`).
@@ -518,12 +519,12 @@ export function TourWindow() {
           projects: [],
         }),
       },
-      browser: new BrowserStore(browser),
-      mobile: new MobileStore(mobile),
-      game: new GameStore(game),
+      browser: new BrowserStore(late(browser)),
+      mobile: new MobileStore(late(mobile)),
+      game: new GameStore(late(game)),
       // The chat's folder has its shells, as every chat in the app does: the header's Terminal.
       projectTools: terminalPanelFixture(),
-      ...(params.has("run") ? { run: runFixture() } : {}),
+      ...(params.has("run") ? { run: late(runFixture()) } : {}),
     });
     return {
       transport: whole,

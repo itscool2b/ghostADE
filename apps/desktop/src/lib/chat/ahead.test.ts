@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposerDraft } from "../../bindings";
+import { chatInterfaces } from "../chatInterface";
 import type { ComposerTransport } from "../composer";
 import { composerDraft } from "../composerDraft";
+import type { GameStore } from "../game";
+import { knownRun, type WorktreeRunApi } from "../worktreeRun";
 import { AHEAD_MS, MADE_MS, openAhead } from "./ahead";
 import { attachResult, FakeTransport, historyPage, OK_STORAGE } from "./testing";
 
@@ -62,6 +65,40 @@ describe("a chat opened ahead of its view", () => {
     // Closed and opened again (React's StrictMode does it to every view), it joins again.
     void store.open();
     expect(fake.attaches).toHaveLength(2);
+  });
+
+  it("has what its header offers asked for before the rest, and waits for none of it", async () => {
+    const asked: string[] = [];
+    const say = (what: string) => () => {
+      asked.push(what);
+      return new Promise<never>(() => {});
+    };
+    const fake = Object.assign(new FakeTransport(), {
+      game: { look: say("game") } as unknown as GameStore,
+      run: { info: say("run") } as unknown as WorktreeRunApi,
+      composer: { draft: say("draft") } as unknown as ComposerTransport,
+    });
+    const attach = fake.attach.bind(fake);
+    vi.spyOn(fake, "attach").mockImplementation((...given) => {
+      asked.push("join");
+      return attach(...given);
+    });
+    const { store, ready } = openAhead(CHAT, fake, null);
+    expect(asked).toEqual(["game", "run", "join", "draft"]);
+    fake.lastAttach().resolve(attachResult(CHAT, 0, historyPage(CHAT, [])));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getSnapshot().phase).toBe("live");
+    await vi.advanceTimersByTimeAsync(AHEAD_MS);
+    expect(await settled(ready)).toBe(true);
+    store.close();
+
+    // The view of an agent's own terminal has no Game, so nobody looks for one there.
+    asked.length = 0;
+    vi.spyOn(chatInterfaces, "of").mockReturnValue("terminal");
+    openAhead(CHAT, fake, null).store.close();
+    expect(asked).not.toContain("game");
+    vi.restoreAllMocks();
+    expect(knownRun(fake.run, CHAT)).toBeNull();
   });
 
   it("does not wait for a chat that takes long, which goes on opening", async () => {

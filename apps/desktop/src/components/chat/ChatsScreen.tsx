@@ -390,6 +390,16 @@ export function ChatsScreen({
   // biome-ignore lint/correctness/useExhaustiveDependencies: leaving the view is what ends it.
   useEffect(() => () => speechPlayer.stop(), [active]);
   useEffect(() => speechPlayer.ask(), []);
+  // What the header of a chat offers is asked for as the window opens, not by the first chat: its
+  // button came after the header was drawn and moved the others along to make room.
+  useEffect(() => {
+    const stops = [transport.browser, transport.mobile, transport.game].map((store) =>
+      store?.subscribe(() => {}),
+    );
+    return () => {
+      for (const stop of stops) stop?.();
+    };
+  }, [transport]);
   useEffect(() => {
     if (!active) return;
     let live = true;

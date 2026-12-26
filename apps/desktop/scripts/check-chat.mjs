@@ -405,6 +405,50 @@ async function chatsTakeTurns(context, engine) {
 }
 
 /**
+ * A chat's header is whole from its first frame: the browser, the device, the game in the chat's
+ * folder and Run are asked for before the chat is drawn (ahead.ts). Until 25 December 2026 the first
+ * chat of a session drew its header and then moved it along for Browser, and a worktree's chat did
+ * so for Run at every opening.
+ */
+async function headerIsWhole(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const reading = () => {
+    window.__header = [];
+    return () => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      const controls = view?.querySelector(".chat-header-controls");
+      if (!controls) return;
+      // The More menu's own are in it, not beside it.
+      const names = [...controls.querySelectorAll("button")]
+        .filter((button) => button.closest("details") === null)
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+      const frame = `${view.dataset.testChatId}: ${names.join(", ")}`;
+      if (window.__header.at(-1) !== frame) window.__header.push(frame);
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  await page.goto(`${url}/?preview=tour&run&late=100`);
+  const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
+  await row("tour-checkout").waitFor();
+  // The window has been there for a moment, as it has for whoever presses a chat.
+  await page.waitForTimeout(400);
+  const chats = ["tour-checkout", "tour-search", "tour-checkout"];
+  for (const chat of chats) {
+    await row(chat).click();
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForTimeout(400);
+  }
+  const names = "Chat, Terminal, Browser, Device, Game, Terminal panel, Run, Changes";
+  assert.deepEqual(
+    await page.evaluate(() => window.__header),
+    chats.map((chat) => `${chat}: ${names}`),
+    `${engine}: what a chat's header offers, from its first frame on`,
+  );
+  await page.close();
+}
+
+/**
  * What is pressed while a chat is on its way is for that chat (keysAhead.ts): the one still in the
  * pane sends nothing, stops nothing and is not written in any more, a shortcut is the next one's,
  * and what is typed stands in the message box that comes, behind what its draft held. Until 25
@@ -2866,6 +2910,7 @@ async function inspect(engine, launcher) {
     uncaught(page, errors);
     if (runs("1")) {
       await chatsTakeTurns(context, engine);
+      await headerIsWhole(context, engine);
       await keysGoAhead(context, engine);
       await wordsWaitForTheirChat(context, engine);
       await longChatOpens(context, engine);
