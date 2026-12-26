@@ -2272,22 +2272,34 @@ details.setup-install-review[open] > summary::before {
 }
 
 /*
- * Reached with the keyboard the folder is there to be seen, whole, also where it had gone: the
- * title gives way to it meanwhile.
+ * Reached with the keyboard the folder is there to be seen, whole, also where it had gone. The
+ * title gives way to it meanwhile, and all of it before the folder gives a point: one that is too
+ * narrow by the least of one ends in dots.
  */
-.chat-header-title:has(+ .chat-header-about > .chat-header-project:focus-visible) {
-  flex-shrink: 99;
+.chat-header-about:has(> .chat-header-project:focus-visible) {
+  flex-wrap: nowrap;
 }
 
-.chat-header-about:has(> .chat-header-project:focus-visible) {
-  flex-shrink: 1;
-  flex-wrap: nowrap;
-  min-width: 0;
+.chat-header-about:not([data-detail]):has(> .chat-header-project:focus-visible) {
+  max-width: calc(100% - var(--g-space-8));
 }
 
 .chat-header-about > .chat-header-project:focus-visible {
   flex: 0 1 auto;
   width: auto;
+}
+
+/*
+ * A reason is cut before the folder is, and never the word it came with: the longest ("Stopping the
+ * turn") has its 124px, and a folder 76 at least.
+ */
+.chat-header-about[data-detail]:has(> .chat-header-project:focus-visible) {
+  max-width: max(68%, 200px);
+}
+
+.chat-header-about[data-detail] > .chat-header-project:focus-visible {
+  flex-shrink: 0;
+  max-width: max(76px, 68cqi - 124px);
 }
 
 /* The project beside the title opens its page: quiet text that answers the hand. */
@@ -2416,6 +2428,21 @@ details.setup-install-review[open] > summary::before {
 
   .chat-status:not([data-quiet])::before {
     content: none;
+  }
+
+  /* Without its reason a status is a word again: whole, and the title gives way to it. */
+  .chat-header-about[data-detail],
+  .chat-header-about[data-detail]:has(> .chat-header-project:focus-visible) {
+    max-width: calc(100% - var(--g-space-8));
+  }
+
+  .chat-header-about[data-detail] > .chat-status:not([data-quiet]) {
+    flex: none;
+  }
+
+  .chat-header-about[data-detail] > .chat-header-project:focus-visible {
+    flex-shrink: 1;
+    max-width: none;
   }
 }
 

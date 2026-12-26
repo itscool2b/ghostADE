@@ -622,9 +622,13 @@ export function Transcript({
     paint();
     paintFind.current = paint;
     let pending = 0;
+    // A frame that was asked for stays: an answer whose words come with every frame would put it
+    // off for as long as it is written.
     const again = () => {
-      cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => void paint());
+      pending ||= requestAnimationFrame(() => {
+        pending = 0;
+        paint();
+      });
     };
     const observer = new MutationObserver(again);
     observer.observe(element, { childList: true, subtree: true, characterData: true });

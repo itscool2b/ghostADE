@@ -832,7 +832,7 @@ async function headerHasRoom(context, engine) {
               read && titleCut && "title cut beside its folder",
               read && Math.abs(f.left - t.right - 8) > 0.6 && "folder off its title",
               !quiet && Math.abs(s.left - (read ? f : t).right - 8 - pill) > 0.6 && "status off",
-              !quiet && (cutStatus() || s.right > w.right + 0.6) && w.width > 280 && "status cut",
+              !quiet && (cutStatus() || s.right > w.right + 0.6) && w.width > 110 && "status cut",
               t.width < Math.min(60, w.width / 4) - 0.6 && words.length > 9 && "no title",
             ].filter(Boolean);
             if (says.length) wrong.push(`${words.slice(0, 9)}, ${name} at ${width}: ${says}`);
@@ -879,7 +879,64 @@ async function headerHasRoom(context, engine) {
     { scrolled: 0, title: gone.title, folder: 0, cut: false },
     `${engine}: the folder that has the keyboard is out of sight`,
   );
-  await page.evaluate(() => document.activeElement.blur());
+  // Whole means every point of it, at every width: by the least of one too few it ends in dots. One
+  // too long for the line gives way to what the chat says it is doing.
+  const lacking = await page.evaluate(() => {
+    const part = (name) => document.querySelector(`.chat-${name}`);
+    const [header, who, title, about, folder, status] = [
+      "header",
+      "header-who",
+      "header-title",
+      "header-about",
+      "header-project",
+      "status",
+    ].map(part);
+    const range = document.createRange();
+    const place = (one) => one.getBoundingClientRect();
+    const short = folder.textContent;
+    const wrong = [];
+    for (const name of [short, "auracode \u00b7 a-worktree-with-a-rather-long-name-of-its-own"])
+      for (const reason of ["", " \u00b7 The next prompt includes its visible handoff."]) {
+        folder.textContent = name;
+        range.selectNodeContents(folder);
+        about.toggleAttribute("data-detail", reason !== "");
+        status.toggleAttribute("data-quiet", false);
+        status.innerHTML = `<span class="chat-status-word">Stopping the turn</span>${
+          reason && `<span class="chat-status-detail">${reason}</span>`
+        }`;
+        const word = status.firstElementChild;
+        for (let width = 1100; width >= 480; width -= 3) {
+          header.style.width = `${width}px`;
+          const own = place(range).width;
+          const has = place(folder).width;
+          const rest = place(title).width > 0.5 && name === short;
+          // No window and no pane leaves it less than 250.
+          if (place(who).width < 200) break;
+          const says = [
+            rest && has < own - 0.02 && `the folder has ${has} of ${own}`,
+            has < 39.4 && has < own - 0.02 && "a sliver of the folder",
+            Math.abs(place(folder).top - place(title).top) > 4 && "the folder on another line",
+            (place(word).right > place(status).right + 0.6 ||
+              place(status).right > place(who).right + 0.6) &&
+              "the status is cut",
+          ].filter(Boolean);
+          if (says.length)
+            wrong.push(`${name}${reason && ", with a reason,"} at ${width}: ${says}`);
+        }
+      }
+    folder.textContent = short;
+    about.toggleAttribute("data-detail", false);
+    status.toggleAttribute("data-quiet", true);
+    header.style.width = "700px";
+    return wrong;
+  });
+  assert.deepEqual(
+    lacking.slice(0, 5),
+    [],
+    `${engine}: ${lacking.length} headers with the keyboard`,
+  );
+  // On to the next control, as Tab does: what only loses the keyboard is given it back.
+  await page.evaluate(() => document.querySelector(".chat-header-controls button").focus());
   assert.deepEqual(await line(), gone, `${engine}: the header is another once the keyboard went`);
   await page.close();
 }
@@ -2754,13 +2811,41 @@ async function findWithoutHighlights(context, engine) {
   await page.locator(".answer pre").first().waitFor();
   await find("preventscroll", "1 of 1");
   const code = page.locator(".answer pre").first();
-  for (const left of [0, 60, 120, 400]) {
-    await code.evaluate((part, to) => {
-      part.scrollLeft = to;
-    }, left);
-    const { word, drawn: marks } = await seen(".answer pre", "preventScroll");
-    assert.deepEqual(marks, word ? [word] : [], `${engine}: a mark stays as its code scrolls`);
-  }
+  /** Its diagrams come late and make room for themselves, which moves the words and then the marks. */
+  const settles = () =>
+    page.waitForFunction(async () => {
+      const rows = document.querySelector(".chat-virtual-rows");
+      const height = rows.scrollHeight;
+      for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+      const diagrams = [...document.querySelectorAll(".mermaid-block")];
+      const come = (one) => one.querySelector(".mermaid-diagram svg, .mermaid-problem") !== null;
+      return diagrams.every(come) && rows.scrollHeight === height;
+    });
+  const scrolls = async (when) => {
+    await settles();
+    for (const left of [0, 60, 120, 400]) {
+      await code.evaluate((part, to) => {
+        part.scrollLeft = to;
+      }, left);
+      const { word, drawn: marks } = await seen(".answer pre", "preventScroll");
+      assert.deepEqual(marks, word ? [word] : [], `${engine}: a mark stays as its code ${when}`);
+    }
+  };
+  await scrolls("scrolls");
+  // The words of an answer that is written can come with every frame: the marks are drawn all the
+  // same (GitHub's Mac, 26 December 2026: each change put the frame that draws them off again).
+  await page
+    .locator(".answer")
+    .first()
+    .evaluate((answer) => {
+      const words = answer.appendChild(document.createElement("p"));
+      const more = (now) => {
+        words.textContent = `${Math.round(now)} ms`;
+        requestAnimationFrame(more);
+      };
+      requestAnimationFrame(more);
+    });
+  await scrolls("scrolls while words come in");
   await page.close();
 }
 
