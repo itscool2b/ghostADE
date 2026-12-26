@@ -7,9 +7,9 @@ import type { TourStop } from "../../lib/tour/stops";
 import type { Aim } from "./stage";
 import { drawn, PANES } from "./tries";
 
-/** The sidebar's own logo: where the ghost lives between flights. */
+/** The sidebar's own logo, in the rail too: where the ghost lives between flights. */
 const HOME = ".chat-sidebar-footer-logo";
-/** How wide it is there, for when it cannot be measured (the rail has no logo). */
+/** How wide it is there, for when it cannot be measured. */
 const HOME_SIZE = 24;
 /** The scene at a card's head as it is shown, in px (scenes.css). Without it a card is that much lower. */
 const SCENE = 135;

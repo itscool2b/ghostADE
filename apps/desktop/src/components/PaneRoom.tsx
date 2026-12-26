@@ -27,6 +27,7 @@ const MOVES = {
     ".new-chat",
     ".launch-art-ghost",
     ".chat-sidebar-toggle",
+    ".chat-sidebar-footer-logo",
     ":is(.chat-nav-create, .chat-nav-action) > svg",
   ],
   follows: [
@@ -44,7 +45,6 @@ const MOVES = {
     ".chat-sidebar-search",
     ".chat-nav-actions > .chat-keys",
     ":is(.chat-nav-create, .chat-nav-action) > span",
-    ".chat-sidebar-footer-logo",
   ],
 } as const;
 

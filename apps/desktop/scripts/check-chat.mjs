@@ -42,6 +42,35 @@ const typeAtOnce = (field, text, { key, ms, rows }) =>
   );
 
 /**
+ * Opens Search, types and presses Enter before it is drawn, and types on where there is more. False
+ * where it had been drawn by then.
+ */
+const enterAtOnce = (page, text, ...more) =>
+  page.evaluate(
+    async ([text, ...more]) => {
+      const press = (node, key, held) =>
+        node.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...held }),
+        );
+      press(document.activeElement ?? document.body, "k", { code: "KeyK", ctrlKey: true });
+      const field = () => document.querySelector('.command-palette [role="combobox"]');
+      while (!field()) await new Promise((done) => setTimeout(done));
+      const type = async (words) => {
+        const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+        set.call(field(), words);
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+      };
+      if (text) await type(text);
+      const waits = field().closest("[data-waits]") !== null;
+      press(field(), "Enter");
+      for (const words of more) await type(words);
+      return waits;
+    },
+    [text, ...more],
+  );
+
+/**
  * A reader's way to the top: their wheel, then the jump. Without the wheel a page of history that
  * is still settling (up to 200 ms, longer on a busy machine) puts its own reading position back.
  */
@@ -3027,6 +3056,11 @@ async function sidebarRail(page, engine, theme) {
     await middle(marks.first()),
     "the rail's button stands beside its column",
   );
+  assert.equal(
+    await middle(page.locator(".chat-sidebar-footer-logo")),
+    await middle(marks.first()),
+    "the ghost stands beside the rail's column",
+  );
   // Its tip is the title, out over the pane: nothing in the rail clips it.
   const tip = (mark) =>
     mark.evaluate((node) => {
@@ -3081,7 +3115,7 @@ async function sidebarRail(page, engine, theme) {
     () =>
       [...document.querySelectorAll(".chat-rail > li")].filter(
         (item) => getComputedStyle(item).display !== "none",
-      ).length === (document.documentElement.dataset.os === "macos" ? 3 : 4),
+      ).length === (document.documentElement.dataset.os === "macos" ? 2 : 3),
   );
   const fits = await page.evaluate(() => {
     const shown = [...document.querySelectorAll(".chat-rail > li")].filter(
@@ -4703,6 +4737,27 @@ async function inspect(engine, launcher) {
       key: "Enter",
     });
     await current.waitFor({ state: "detached" });
+    await page.keyboard.press("Control+1");
+    await current.waitFor();
+    // Faster than Search is drawn, words and Enter run what they find once it is found; until 26
+    // December 2026 that Enter was lost. Enter alone runs nothing: nobody has seen the list yet.
+    assert.equal(
+      await enterAtOnce(page, "new chat"),
+      true,
+      "Search was drawn before the test typed",
+    );
+    await current.waitFor({ state: "detached" });
+    await page.locator(".command-palette").waitFor({ state: "detached" });
+    const drawn = page.locator("dialog.command-palette[open]:not([data-waits])");
+    for (const typed of [[""], ["sidebar", "sidebars", "sidebar"]]) {
+      assert.equal(await enterAtOnce(page, ...typed), true, "Search was drawn before that");
+      await drawn.waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await drawn.count(), 1, "an Enter from before what is typed now ran something");
+      assert.equal(await current.count(), 0, "Enter in Search opened a chat nobody asked for");
+      await page.keyboard.press("Escape");
+      await drawn.waitFor({ state: "detached" });
+    }
     await page.keyboard.press("Control+1");
     await current.waitFor();
     // Ctrl+N opens New chat and Ctrl+1 to Ctrl+9 open the sidebar's chats in their order.

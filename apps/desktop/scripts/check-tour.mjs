@@ -1529,6 +1529,123 @@ async function small(browser, label) {
   await t.close();
 }
 
+/**
+ * The smallest window and its sidebar: the offer keeps inside it and is folded away with it, and in
+ * the rail the ghost has a home of its own. Until 26 December 2026 the offer lay over the first words
+ * of a message there, and in the rail the ghost stood on Settings.
+ */
+async function folded(browser, label) {
+  const t = await visit(browser, label, { look: { viewport: SMALL }, fixture: "&offer" });
+  const { page, what, offer, chooser } = t;
+  const box = async (part) => {
+    const { x, y, width, height } = await part.boundingBox();
+    return { left: x, top: y, right: x + width, bottom: y + height };
+  };
+  const [side, logo, ghost, bell, settings] = [
+    ".chat-sidebar",
+    ".chat-sidebar-footer-logo",
+    '[data-testid="tour-ghost"]',
+    ".chat-inbox > summary",
+    ".chat-sidebar-settings",
+  ].map((part) => page.locator(part));
+  const toggle = async (to) => {
+    await page.getByRole("button", { name: `${to} sidebar`, exact: true }).click();
+    // The glide begins with the first frame after it.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    await page.waitForFunction(() => {
+      const logo = document.querySelector(".chat-sidebar-footer-logo");
+      return logo.getAnimations().length === 0 && !document.querySelector("[data-gliding]");
+    });
+  };
+  const atHome = async (where) => {
+    const [on, at] = [await box(ghost), await box(logo)];
+    for (const edge of ["left", "top", "right"])
+      assert.ok(
+        Math.abs(on[edge] - at[edge]) <= 1,
+        what(`${where}: the ghost stands exactly on its logo (${edge})`),
+      );
+  };
+  const wholeOver = async (card, where) => {
+    assert.ok(
+      await card.evaluate((node) => node.scrollHeight - node.clientHeight <= 1),
+      what(`${where}: all of the card shows`),
+    );
+    const [over, under] = [await box(card), await box(ghost)];
+    assert.ok(over.top >= 0 && over.bottom <= under.top, what(`${where}: over the ghost`));
+  };
+
+  const offered = async (where) => {
+    await offer.waitFor();
+    await offer.evaluate((node) =>
+      Promise.all(node.getAnimations().map((animation) => animation.finished)),
+    );
+    const [card, around] = [await box(offer), await box(side)];
+    assert.ok(
+      card.left >= around.left && card.right <= around.right,
+      what(`${where}: the offer keeps inside the sidebar`),
+    );
+    const scene = await box(offer.locator(".scene"));
+    assert.ok(
+      Math.abs(scene.left - card.left) <= 1 && Math.abs(scene.right - card.right) <= 1,
+      what(`${where}: its scene is as wide as the offer`),
+    );
+    await wholeOver(offer, where);
+    await atHome(where);
+  };
+  await offered("offered");
+
+  await toggle("Collapse");
+  assert.equal(await t.tour.count(), 0, what("the offer is folded away with the sidebar"));
+  const [stands, over, under] = [await box(logo), await box(bell), await box(settings)];
+  assert.ok(
+    stands.bottom <= over.top && over.bottom <= under.top,
+    what("the ghost stands over the bell and Settings"),
+  );
+  assert.equal(
+    (stands.left + stands.right) / 2,
+    (under.left + under.right) / 2,
+    what("the ghost stands in the rail's column"),
+  );
+  await toggle("Expand");
+  assert.equal(await t.tour.count(), 0, what("the sidebar is left alone for a moment"));
+  await offered("offered again");
+
+  // The chapters, asked for in the rail, stand over the ghost there, and go along with the sidebar.
+  await toggle("Collapse");
+  await t.search("tour");
+  await chooser.waitFor();
+  await atHome("the chapters in the rail");
+  await wholeOver(chooser, "the chapters in the rail");
+  await toggle("Expand");
+  await atHome("the chapters beside the sidebar");
+  await toggle("Collapse");
+  await atHome("the chapters in the rail again");
+  await wholeOver(chooser, "the chapters in the rail again");
+  await t.done();
+  assert.ok(await logo.isVisible(), what("the ghost is home in the rail"));
+
+  // From setup the ghost comes flying in, once: it does not again with the sidebar.
+  await t.open("&offer&arrive");
+  await offered("offered after setup");
+  await toggle("Collapse");
+  await page.evaluate(() => {
+    window.__widest = 0;
+    const look = () => {
+      const ghost = document.querySelector('[data-testid="tour-ghost"]');
+      if (ghost) window.__widest = Math.max(window.__widest, ghost.getBoundingClientRect().width);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await toggle("Expand");
+  await offered("offered after setup, and again");
+  const widest = await page.evaluate(() => window.__widest);
+  assert.ok(widest > 0 && widest <= 25, what(`the ghost came in again, ${widest}px wide`));
+  await t.close();
+}
+
 /** Less motion: the ghost is simply beside each stop, the card there at once, a scene one picture. */
 async function still(browser, label) {
   const t = await visit(browser, label, { look: { reducedMotion: "reduce" } });
@@ -1702,6 +1819,7 @@ const PARTS = {
   trail,
   caps,
   small,
+  folded,
   chapters,
   still,
   again,

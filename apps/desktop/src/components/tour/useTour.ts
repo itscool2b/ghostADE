@@ -228,6 +228,21 @@ export function useTour(screen: TourScreen): Touring {
     );
     return () => clearTimeout(timer);
   }, [offers, active, state, seen, opening, hasChat, factory, occasion]);
+  // The offer stands in the sidebar: folded, that takes it along. Open again it is left alone for as
+  // long as at first, and by then the ghost has long come home.
+  const offered = state?.phase === "offer";
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => {
+    if (offered && collapsed) {
+      setTucked(true);
+      setState((now) => (now?.phase === "offer" ? { ...now, arrive: false } : now));
+      return;
+    }
+    if (!tucked) return;
+    const timer = setTimeout(() => setTucked(false), OFFER_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [offered, collapsed, tucked]);
+  const away = offered && (collapsed || tucked);
   // Leaving the chats does not ask twice, and puts back what an interrupted flight had moved.
   useEffect(() => {
     if (active) return;
@@ -246,7 +261,7 @@ export function useTour(screen: TourScreen): Touring {
 
   const flight = state?.phase === "flight" ? state : null;
   return {
-    out: state !== null && active,
+    out: state !== null && active && !away,
     showTopics: () => showTopics(),
     held,
     visiting,
@@ -293,7 +308,7 @@ export function useTour(screen: TourScreen): Touring {
       setHeld(true);
     },
     tour:
-      state && active
+      state && active && !away
         ? {
             state,
             available,

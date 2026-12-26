@@ -200,13 +200,20 @@ function useHome(stage: TourStage): Pose | null {
   return home;
 }
 
-/** A card over the ghost at the sidebar's foot. */
-const above = (home: Pose): CSSProperties => ({
-  left: Math.max(12, home.x - home.size / 2),
-  bottom: innerHeight - (home.y - (home.size * GHOST_RATIO) / 2) + 12,
-});
+/** A card over the ghost at the sidebar's foot, no higher than the window has room for there. */
+const above = (home: Pose): CSSProperties => {
+  const foot = home.y - (home.size * GHOST_RATIO) / 2 - 12;
+  return {
+    left: Math.max(12, home.x - home.size / 2),
+    bottom: innerHeight - foot,
+    maxHeight: foot - 12,
+  };
+};
 
-/** The invitation. It never takes the keyboard: nobody asked for it. */
+/**
+ * The invitation. It never takes the keyboard: nobody asked for it. Nor does it leave the sidebar,
+ * where it would lie over the message box of a small window, or of a chat with a pane beside it.
+ */
 function Offer({
   stage,
   ghost,
@@ -231,7 +238,7 @@ function Offer({
   const words = offerWords(offer);
   return (
     <section
-      className="tour-card tour-home"
+      className="tour-card tour-home tour-offer"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-body`}
       data-testid="tour-offer"

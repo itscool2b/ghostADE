@@ -62,6 +62,8 @@ export function CommandPalette({
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  /** Entered before anything was there to run: what it asks for runs with the answer to it. */
+  const entered = useRef<string | null>(null);
   const listId = useId();
   useEffect(() => {
     input.current?.focus();
@@ -186,6 +188,12 @@ export function CommandPalette({
   useEffect(() => {
     document.getElementById(rowId(current))?.scrollIntoView({ block: "nearest" });
   }, [current, results.length]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as the answer to it is there.
+  useEffect(() => {
+    if (busy || entered.current !== ask) return;
+    entered.current = null;
+    results[current]?.run();
+  }, [busy, ask]);
   const scopes: Scope[] = [
     "All",
     "Chats",
@@ -218,6 +226,7 @@ export function CommandPalette({
           maxLength={128}
           value={query}
           onChange={(event) => {
+            entered.current = null;
             setQuery(event.currentTarget.value);
             setActive(0);
           }}
@@ -232,8 +241,11 @@ export function CommandPalette({
                 );
             } else if (event.key === "Enter") {
               event.preventDefault();
-              // Nobody has seen yet what it would run.
-              if (!event.currentTarget.closest("[data-waits]")) results[current]?.run();
+              // What is seen runs. Before there is anything to see, the words say what is meant, and
+              // without a word nothing is.
+              const seen = !event.currentTarget.closest("[data-waits]") && results[current];
+              if (seen) seen.run();
+              else if (busy && query.trim()) entered.current = ask;
             }
           }}
         />

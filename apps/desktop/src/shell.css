@@ -2028,17 +2028,18 @@ details.setup-install-review[open] > summary::before {
     .chat-nav-shortcut > span,
     .chat-nav-action > span,
     .chat-project-scroll,
-    .chat-sidebar-search,
-    .chat-sidebar-footer-logo
+    .chat-sidebar-search
   ) {
   display: none;
 }
 
-/* The rail keeps the bell and Settings, stacked and centred under the toggle. */
+/* The rail keeps all of the foot, stacked and centred under the toggle: the ghost lives here too. */
 .chat-app[data-sidebar-collapsed="true"] .chat-sidebar-footer {
+  flex-direction: column;
+  gap: var(--g-space-8);
+  justify-content: center;
   height: auto;
   margin-top: auto;
-  justify-content: center;
   padding-left: 0;
 }
 
