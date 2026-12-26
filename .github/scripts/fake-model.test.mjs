@@ -145,6 +145,16 @@ test("a prompt can script its own calls, one after the other", () => {
     rule: "in-turn-no-tool",
     text: "ok",
   });
+  // With a shell it is a command there.
+  const bash = { function: { name: "bash", parameters: { properties: { command: {} } } } };
+  const shell = (...list) =>
+    decide({ messages: [user(`${IN_TURN}${JSON.stringify(list)}`)], tools: [ask, bash] }).tool;
+  assert.deepEqual(shell(["propose", "pacer"]), {
+    name: "bash",
+    args: { command: "propose pacer" },
+  });
+  assert.equal(shell(["propose", "it's a plan"]).args.command, "propose 'it'\\''s a plan'");
+  assert.equal(shell(["ask", "<form></form>"]).name, "ask");
   const cut = user(`A title for: ${textOf(prompt.content).slice(0, 60)}…`);
   assert.equal(decide({ messages: [cut], tools }).rule, "default");
 });

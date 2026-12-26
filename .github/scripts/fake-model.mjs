@@ -30,7 +30,8 @@
 //
 // The list is JSON on one line, a call by its tool's name and what goes into it, in the order its
 // schema names its arguments: `[["write", "notes.md", "# Notes"], ["ask", "<form>…</form>"]]`.
-// "write" is the file-writing tool, whatever it is called.
+// "write" is the file-writing tool, whatever it is called. What the request offers no tool for is
+// run in its shell, as an agent may offer it there: Oh My Pi's plan mode has `propose <plan>`.
 
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -95,6 +96,11 @@ export function offers(tools, name) {
 /** What a prompt begins that scripts its own calls (omp-contract.mjs). */
 export const IN_TURN = "Call these tools in turn: ";
 
+/** One word of a shell's command. */
+function quoted(word) {
+  return /^[\w./:-]+$/.test(word) ? word : `'${word.replaceAll("'", () => "'\\''")}'`;
+}
+
 /** A call of the script by the names of the request's own tools, or null when it has no such tool. */
 function callOf(tools, [name, ...values]) {
   if (name === "write") {
@@ -102,7 +108,10 @@ function callOf(tools, [name, ...values]) {
     if (!tool) return null;
     return { name: tool.name, args: { [tool.pathKey]: values[0], [tool.contentKey]: values[1] } };
   }
-  const tool = (Array.isArray(tools) ? tools : []).map(functionOf).find((fn) => fn?.name === name);
+  const offered = (Array.isArray(tools) ? tools : []).map(functionOf);
+  const tool = offered.find((fn) => fn?.name === name);
+  if (!tool && offered.some((fn) => fn?.name === "bash"))
+    return { name: "bash", args: { command: [name, ...values].map(quoted).join(" ") } };
   const names = Object.keys(tool?.parameters?.properties ?? {});
   if (names.length < values.length) return null;
   return { name, args: Object.fromEntries(values.map((value, at) => [names[at], value])) };

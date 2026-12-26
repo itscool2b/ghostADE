@@ -15,7 +15,7 @@
 //
 // It prints the facts. `--against` compares them with a committed contract: exit 0 when equal, 1
 // with "gone" and "new" lines when not. `--write` saves the contract, `--log` every message that
-// went either way. Exit 2: Oh My Pi did not open a session.
+// went either way and what the model was sent. Exit 2: Oh My Pi did not open a session.
 //
 // It runs with an agent folder of its own (PI_CODING_AGENT_DIR), so nothing of the person's is read
 // or written, and the only endpoint it is given is on this computer.
@@ -122,7 +122,8 @@ export function factsOf(record) {
 
 /** Runs Oh My Pi against the scripted model and answers the record `factsOf` reads. */
 export async function run({ command: [program, ...args], wait = 60_000 }) {
-  const server = await start({ port: 0 });
+  const records = [];
+  const server = await start({ log: (sent) => records.push({ d: "model", msg: sent }) });
   const agentDir = mkdtempSync(join(tmpdir(), "omp-contract-agent-"));
   const cwd = mkdtempSync(join(tmpdir(), "omp-contract-work-"));
   // A provider of its own: the scripted endpoint. The key is a placeholder made here.
@@ -141,7 +142,6 @@ export async function run({ command: [program, ...args], wait = 60_000 }) {
   });
   child.stderr.resume();
   child.stdin.on("error", () => {});
-  const records = [];
   const waiting = new Map();
   let gone = false;
   const ended = new Promise((done) => {
