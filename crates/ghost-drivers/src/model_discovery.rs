@@ -15,6 +15,19 @@ use serde_json::{Value, json};
 
 use crate::{claude, codex, jsonrpc, pi};
 
+/// How long the question after the list may take: which model the agent starts on. The list is worth
+/// having without it, and a version that does not know the question may never answer.
+const NAMES_MODEL: Duration = Duration::from_secs(2);
+
+/// What an agent offers, read without a conversation.
+#[derive(Debug)]
+pub struct Offered {
+    pub options: Vec<ConfigOption>,
+    /// Whether the agent said which model it starts on when Ghost chooses none. Its list alone does
+    /// not: the agent's own settings may choose another than the one marked there.
+    pub names_model: bool,
+}
+
 fn flags(kind: DriverKind) -> Option<&'static [&'static str]> {
     match kind {
         DriverKind::Claude => Some(&[
@@ -47,7 +60,7 @@ pub async fn read(
     env: Arc<ResolvedEnv>,
     spawner: &dyn ProcessSpawner,
     version: &str,
-) -> Option<Vec<ConfigOption>> {
+) -> Option<Offered> {
     launch
         .args
         .extend(flags(kind)?.iter().copied().map(std::ffi::OsString::from));
@@ -83,7 +96,30 @@ async fn line(stdout: &mut LineSource) -> Option<String> {
     }
 }
 
-async fn claude_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
+/// The model Claude would run, which it names in its answer about the context (as a live chat reads
+/// it, `claude::session`).
+async fn claude_starts_on(io: &mut AgentIo) -> Option<String> {
+    io.stdin
+        .send(
+            json!({
+                "type": "control_request", "request_id": "context",
+                "request": {"subtype":"get_context_usage","detail":"summary"}
+            })
+            .to_string(),
+        )
+        .ok()?;
+    loop {
+        match claude::wire::parse_line(&line(&mut io.stdout).await?) {
+            claude::wire::Incoming::Response { id, response } if id == "context" => {
+                let model = response["response"]["model"].as_str()?;
+                return (!model.is_empty()).then(|| model.to_owned());
+            }
+            _ => continue,
+        }
+    }
+}
+
+async fn claude_models(io: &mut AgentIo) -> Option<Offered> {
     io.stdin
         .send(
             json!({
@@ -101,7 +137,21 @@ async fn claude_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
             {
                 let init = &response["response"];
                 let models = init["models"].as_array()?;
-                let current = init["model"].as_str().unwrap_or("default");
+                if models.is_empty()
+                    || models
+                        .iter()
+                        .any(|m| m["value"].as_str().is_none_or(str::is_empty))
+                {
+                    return None;
+                }
+                let named = match init["model"].as_str() {
+                    Some(model) => Some(model.to_owned()),
+                    None => tokio::time::timeout(NAMES_MODEL, claude_starts_on(io))
+                        .await
+                        .ok()
+                        .flatten(),
+                };
+                let current = named.as_deref().unwrap_or("default");
                 let current = if models
                     .iter()
                     .any(|m| m["value"] == current || m["resolvedModel"] == current)
@@ -110,14 +160,10 @@ async fn claude_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
                 } else {
                     ""
                 };
-                if models.is_empty()
-                    || models
-                        .iter()
-                        .any(|m| m["value"].as_str().is_none_or(str::is_empty))
-                {
-                    return None;
-                }
-                return Some(claude::translate::options(init, current, None));
+                return Some(Offered {
+                    options: claude::translate::options(init, current, None),
+                    names_model: named.is_some(),
+                });
             }
             _ => return None,
         }
@@ -136,7 +182,19 @@ async fn response(stdout: &mut LineSource, request: i64) -> Option<Value> {
     }
 }
 
-async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Vec<ConfigOption>> {
+/// The model the person's own Codex configuration chooses: empty where it chooses none, and the one
+/// Codex marks in its list is what it starts on.
+async fn codex_starts_on(io: &mut AgentIo, rpc: &mut jsonrpc::RpcOut) -> Option<String> {
+    let id = rpc
+        .request("config/read", json!({"excludeOrigins":true}))
+        .ok()?;
+    let read = response(&mut io.stdout, id).await?;
+    let config = read["config"].as_object()?;
+    let model = config.get("model").and_then(Value::as_str);
+    Some(model.unwrap_or_default().to_owned())
+}
+
+async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Offered> {
     let mut rpc = jsonrpc::RpcOut::new(io.stdin.clone(), false);
     let init = rpc
         .request(
@@ -165,14 +223,27 @@ async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Vec<ConfigOptio
         };
         params["cursor"] = json!(next);
     }
-    let default = models
-        .iter()
-        .find(|model| model.is_default)
-        .map_or("", |model| model.model.as_str());
-    (!models.is_empty()).then(|| codex::options::options(&models, default, None))
+    if models.is_empty() {
+        return None;
+    }
+    let named = tokio::time::timeout(NAMES_MODEL, codex_starts_on(io, &mut rpc))
+        .await
+        .ok()
+        .flatten();
+    let current = named
+        .as_deref()
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            let marked = models.iter().find(|model| model.is_default);
+            marked.map(|model| model.model.as_str())
+        });
+    Some(Offered {
+        options: codex::options::options(&models, current.unwrap_or_default(), None),
+        names_model: named.is_some(),
+    })
 }
 
-async fn pi_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
+async fn pi_models(io: &mut AgentIo) -> Option<Offered> {
     let mut metadata = pi::metadata::Metadata::default();
     for query in [
         "get_state",
@@ -208,5 +279,154 @@ async fn pi_models(io: &mut AgentIo) -> Option<Vec<ConfigOption>> {
         }
     }
     metadata.model.as_ref()?;
-    Some(metadata.options())
+    Some(Offered {
+        options: metadata.options(),
+        names_model: true,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use ghost_process::testing::{FakeAgentEnd, FakeLine, FakeSpawner};
+    use ghost_process::{EnvMap, EnvSource, ProcessCwd};
+    use ghost_protocol::session::ConfigKind;
+
+    use super::*;
+
+    /// Reads what `kind` offers from a program that `answers` each line it is sent, or says nothing.
+    async fn offered(
+        kind: DriverKind,
+        answers: impl Fn(&Value) -> Option<Value> + Send + 'static,
+    ) -> Option<Offered> {
+        let (spawner, mut ends) = FakeSpawner::new();
+        let agent = tokio::spawn(async move {
+            let FakeAgentEnd {
+                mut from_client,
+                to_client,
+                exit: _open,
+                ..
+            } = ends.recv().await.expect("a program");
+            while let Some(line) = from_client.recv().await {
+                let asked = serde_json::from_str(&line).expect("JSON");
+                if let Some(answer) = answers(&asked) {
+                    let _ = to_client.send(FakeLine::Line(answer.to_string()));
+                }
+            }
+        });
+        let launch = LaunchSpec {
+            label: "fake".into(),
+            program: "/bin/fake".into(),
+            args: Vec::new(),
+            cwd: ProcessCwd::ChatFolder,
+            set_env: Vec::new(),
+            daemons: Vec::new(),
+            startup_timeout: Duration::from_secs(5),
+        };
+        let env = Arc::new(ResolvedEnv {
+            vars: EnvMap::new(),
+            source: EnvSource::Fallback {
+                reason: "test".into(),
+            },
+            warnings: Vec::new(),
+            resolved_at_ms: 0,
+        });
+        let begun = tokio::time::Instant::now();
+        let read = read(kind, launch, env, spawner.as_ref(), "1").await;
+        // All of it has ten seconds (`SessionManager::ensure_models`).
+        assert!(begun.elapsed() < Duration::from_secs(5));
+        agent.abort();
+        read
+    }
+
+    /// The model shown as current, and whether the agent named it.
+    fn starts_on(offered: Option<Offered>) -> (String, bool) {
+        let offered = offered.expect("a list");
+        let ConfigKind::Select { current, .. } = &offered.options[0].kind else {
+            panic!("{:?}", offered.options)
+        };
+        (current.clone(), offered.names_model)
+    }
+
+    fn claude(context: Option<Value>) -> impl Fn(&Value) -> Option<Value> + Send + 'static {
+        move |asked| {
+            let id = &asked["request_id"];
+            let answer = |response: Value| {
+                let mut response = response;
+                response["request_id"] = id.clone();
+                json!({"type":"control_response","response":response})
+            };
+            match asked["request"]["subtype"].as_str()? {
+                "initialize" => Some(answer(json!({"subtype":"success","response":{"models":[
+                    {"value":"default","displayName":"Default","resolvedModel":"claude-opus"},
+                    {"value":"opus","displayName":"Opus","resolvedModel":"claude-opus"},
+                    {"value":"claude-fable","displayName":"Fable","resolvedModel":"claude-fable"},
+                ]}}))),
+                "get_context_usage" => context.clone().map(answer),
+                other => panic!("{other}"),
+            }
+        }
+    }
+
+    /// Claude's list marks its own default. Which model it starts on, its settings may say.
+    #[tokio::test(start_paused = true)]
+    async fn claude_names_the_model_its_settings_choose() {
+        let names = |model: &str| json!({"subtype":"success","response":{"model":model}});
+        let refused = json!({"subtype":"error","error":"Unknown request"});
+        for (context, current, named) in [
+            (Some(names("claude-fable")), "claude-fable", true),
+            // The one the list's default stands for is that default.
+            (Some(names("claude-opus")), "default", true),
+            // Versions that do not know the question refuse it, answer without a model, or say
+            // nothing at all: the list is read all the same.
+            (Some(refused), "default", false),
+            (Some(names("")), "default", false),
+            (None, "default", false),
+        ] {
+            let read = offered(DriverKind::Claude, claude(context.clone())).await;
+            assert_eq!(starts_on(read), (current.into(), named), "{context:?}");
+        }
+    }
+
+    fn codex(config: Option<Value>) -> impl Fn(&Value) -> Option<Value> + Send + 'static {
+        move |asked| {
+            let id = &asked["id"];
+            let model = |model: &str, default: bool| {
+                json!({
+                    "id":model,"model":model,"displayName":model,"isDefault":default,
+                    "defaultReasoningEffort":"high","supportedReasoningEfforts":[]
+                })
+            };
+            match asked["method"].as_str()? {
+                "initialize" => Some(json!({"id":id,"result":{"userAgent":"codex"}})),
+                "initialized" => None,
+                "model/list" => Some(json!({"id":id,"result":{
+                    "data":[model("small", false), model("large", true)],"nextCursor":null
+                }})),
+                "config/read" => config.clone().map(|mut answer| {
+                    answer["id"] = id.clone();
+                    answer
+                }),
+                other => panic!("{other}"),
+            }
+        }
+    }
+
+    /// Codex marks its default in the list too, and its configuration may choose another.
+    #[tokio::test(start_paused = true)]
+    async fn codex_names_the_model_its_configuration_chooses() {
+        let chooses = |model: Value| json!({"result":{"config":{"model":model}}});
+        let refused = json!({"error":{"code":-32601,"message":"Unknown method"}});
+        for (config, current, named) in [
+            (Some(chooses(json!("small"))), "small", true),
+            // One that is not in the list runs all the same (another provider's).
+            (Some(chooses(json!("own"))), "own", true),
+            (Some(chooses(Value::Null)), "large", true),
+            (Some(refused), "large", false),
+            (Some(json!({"result":{}})), "large", false),
+            (None, "large", false),
+        ] {
+            let read = offered(DriverKind::Codex, codex(config.clone())).await;
+            assert_eq!(starts_on(read), (current.into(), named), "{config:?}");
+        }
+    }
 }
