@@ -92,7 +92,7 @@ async function agentControls(page, url) {
         .waitFor();
       assert.equal(await controls.getAttribute("data-test-effective"), target, connection);
     } else {
-      await mode.getByText("Plan mode is not available on this connection.").waitFor();
+      await mode.getByText("This agent offers no Plan mode in Ghost.").waitFor();
       assert.equal(await mode.getByRole("button", { name: /^Plan/ }).count(), 0, connection);
       await page.keyboard.press("Escape");
     }

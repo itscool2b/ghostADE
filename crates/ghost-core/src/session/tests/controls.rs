@@ -909,10 +909,7 @@ async fn a_first_chat_offers_no_access_choices_until_its_agent_reports_them() {
         Some("legacy:full_auto"),
         "the level it starts on, for the picker to name"
     );
-    assert_eq!(
-        lists.controls.workflow.note, None,
-        "only a running agent can say it has no Plan control"
-    );
+    assert_eq!(lists.controls.workflow.note, None);
     ready.add_permits(1);
     status(&rig, &chat.id, SessionStatus::Ready).await;
     let lists = rig.manager.lists(&chat.id).await.unwrap();

@@ -114,10 +114,13 @@ describe("native access and planning", () => {
   });
   it("reports unavailable native planning and offers no fabricated choices", () => {
     const html = render({ lists: lists(1, { capabilities: running }) });
-    expect(html).toContain("Plan mode is not available on this connection.");
+    expect(html).toContain("This agent offers no Plan mode in Ghost.");
+    expect(html).toContain("This agent offers no access controls in Ghost.");
     expect(html).toContain('aria-label="Mode unavailable. Working mode"');
     expect(html).not.toContain('aria-label="Execute. Working mode"');
     expect(html).not.toContain('data-testid="picker-access-choice"');
+    const busy = render({ lists: lists(1, { capabilities: running }), status: "running" });
+    expect(busy).not.toContain("Change mode after the current turn finishes.");
   });
   it("keeps advertised legacy access subject to the same idle admission", () => {
     const state = lists(1, {
@@ -171,14 +174,14 @@ describe("access before the agent runs", () => {
     expect(html).not.toContain("Access unavailable");
     expect(html).toContain('aria-label="Full access. Access level"');
     expect(html).toContain("Access controls load when the agent starts.");
-    expect(html).not.toContain("does not offer access controls");
+    expect(html).not.toContain("offers no access controls");
     expect(html).toContain('aria-label="Mode. Working mode"');
     expect(html).toContain("Modes load when the agent starts.");
   });
   it("still says a running agent offers no access control", () => {
     const html = render({ lists: lists(1, { capabilities: running }), status: "ready" });
     expect(html).toContain('aria-label="Access unavailable. Access level"');
-    expect(html).toContain("This connection does not offer access controls.");
+    expect(html).toContain("This agent offers no access controls in Ghost.");
   });
   it("does not judge a just-ready agent by the lists fetched while it started", () => {
     // Natively, 6 November 2026: the status turned ready 200 ms before the lists were fetched
@@ -186,7 +189,7 @@ describe("access before the agent runs", () => {
     const html = render({ lists: lists(1), status: "ready" });
     expect(html).not.toContain("Access unavailable");
     expect(html).toContain('aria-label="Full access. Access level"');
-    expect(html).not.toContain("does not offer access controls");
+    expect(html).not.toContain("offers no access controls");
     expect(html).toContain('aria-label="Mode. Working mode"');
   });
   it("offers a stopped chat's access for its next start", () => {
