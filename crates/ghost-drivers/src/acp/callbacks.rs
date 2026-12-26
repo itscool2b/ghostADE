@@ -1,5 +1,5 @@
-//! Deferred Cursor callbacks and OMP 18.12.6 form elicitation. These are user input, never
-//! permissions: Full auto cannot answer them. Unsupported schemas fail explicitly.
+//! Deferred Cursor callbacks and OMP's form elicitation (18.12.6 and later). These are user input,
+//! never permissions: Full auto cannot answer them. Unsupported schemas fail explicitly.
 
 use std::collections::HashSet;
 
@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::dialect::DialectReply;
+use crate::elicitation::Elicitation;
 use crate::jsonrpc::codes;
 
 const MAX_CALLBACK_BYTES: usize = 64 * 1024;
@@ -28,6 +29,11 @@ enum Response {
     CursorQuestions(Vec<(String, Vec<String>)>),
     CursorPlan,
     Form(Vec<Field>),
+    /// A form shown whole, and its groups of choices with their field for another answer.
+    Fields {
+        form: Elicitation,
+        others: Vec<(String, String)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +57,7 @@ enum FieldKind {
 impl UiCall {
     pub fn cancelled(&self) -> Value {
         match self.response {
-            Response::Form(_) => json!({"action": "cancel"}),
+            Response::Form(_) | Response::Fields { .. } => json!({"action": "cancel"}),
             _ => json!({"outcome": {"outcome": "cancelled"}}),
         }
     }
@@ -103,7 +109,11 @@ impl UiCall {
                         .find(|answer| answer.question_id == field.key)?;
                     let value = match &field.kind {
                         FieldKind::Text => Value::String(answer.text.clone()?),
-                        FieldKind::Boolean => Value::Bool(*answer.selected.first()? == 0),
+                        FieldKind::Boolean => match *answer.selected.first()? {
+                            0 => Value::Bool(true),
+                            1 => Value::Bool(false),
+                            _ => continue,
+                        },
                         FieldKind::Choices {
                             values,
                             multiple,
@@ -131,6 +141,15 @@ impl UiCall {
                     content.insert(field.key.clone(), value);
                 }
                 Some(json!({"action": "accept", "content": content}))
+            }
+            (Response::Fields { form, others }, _, answer) => {
+                let mut result = form.result(Some(answer))?;
+                if let Some(content) = result.get_mut("content").and_then(Value::as_object_mut) {
+                    for (group, other) in others {
+                        with_other(content, group, other);
+                    }
+                }
+                Some(result)
             }
             _ => None,
         }
@@ -163,13 +182,14 @@ fn valid_answers(questions: &[UiQuestion], answers: &[ghost_protocol::UiQuestion
 
 pub fn request(method: &str, params: &Value, cursor: bool) -> DialectReply {
     let parsed = if params.to_string().len() > MAX_CALLBACK_BYTES {
-        Err("This user input request exceeds Ghost's 64 KiB limit.")
+        Err("This user input request exceeds Ghost's 64 KiB limit.".into())
     } else if cursor {
         match method {
             "cursor/ask_question" => cursor_questions(params),
             "cursor/create_plan" => cursor_plan(params),
             _ => return DialectReply::NotMine,
         }
+        .map_err(str::to_owned)
     } else if method == "elicitation/create" {
         form(params)
     } else {
@@ -179,11 +199,11 @@ pub fn request(method: &str, params: &Value, cursor: bool) -> DialectReply {
         Ok(call) if fits_display(&call.prompt) => DialectReply::Deferred(Box::new(call)),
         Ok(_) => DialectReply::Error {
             code: codes::INVALID_PARAMS,
-            message: "This dialog exceeds the display limits; no answer was submitted.".into(),
+            message: TOO_LONG.into(),
         },
         Err(message) => DialectReply::Error {
             code: codes::INVALID_PARAMS,
-            message: message.into(),
+            message,
         },
     }
 }
@@ -212,6 +232,8 @@ fn fits_display(prompt: &UiPrompt) -> bool {
                             .all(|option| named(&option.label) && escaped_fits(&option.description))
                 })
         }
+        // The rest of a form is held to its size as it is read.
+        UiPrompt::Form { message, .. } => escaped_fits(message),
         _ => false,
     }
 }
@@ -368,22 +390,43 @@ fn append_plan_todos(context: &mut String, value: &Value) -> Result<(), &'static
     Ok(())
 }
 
-fn form(params: &Value) -> Result<UiCall, &'static str> {
+/// What OMP says over a form that has no words of its own.
+const NOTHING_SAID: &str = "Fill in the form";
+/// What its ask dialog calls the field for another answer.
+const OWN_ANSWER: &str = "Other (type your own)";
+/// Over questions that nothing else is said of.
+const UNTITLED: &str = "Oh My Pi needs your input";
+const TOO_LONG: &str = "This dialog exceeds the display limits; no answer was submitted.";
+
+/// How one of its requests is shown, under these words.
+type Card<'a> = &'a dyn Fn(&str) -> Result<UiCall, String>;
+
+/// OMP asks in three ways (`acp-agent.ts`): a dialog of an extension or a plan's approval is one
+/// field called `value` under its words; its ask dialog has a field for each question, and one for
+/// another answer; and the form its `ask` tool sends since 19.0 has one for every control.
+///
+/// What asks to be chosen goes one question at a time, as Claude's does. A form with fields of
+/// other kinds, or with some that may be left out, is shown whole.
+fn form(params: &Value) -> Result<UiCall, String> {
     if params
         .get("sessionId")
         .and_then(Value::as_str)
         .is_none_or(str::is_empty)
     {
-        return Err("Form session id is missing.");
+        return Err("Form session id is missing.".into());
     }
     if params.get("mode").and_then(Value::as_str) != Some("form") {
-        return Err("Only form elicitation is supported; URL elicitation is unavailable.");
+        return Err("Only form elicitation is supported; URL elicitation is unavailable.".into());
     }
     let message = params
         .get("message")
         .and_then(Value::as_str)
-        .ok_or("Form message is missing.")?
-        .to_owned();
+        .ok_or("Form message is missing.")?;
+    let message = if message.trim().is_empty() || message == NOTHING_SAID {
+        ""
+    } else {
+        message
+    };
     let schema = params
         .get("requestedSchema")
         .and_then(Value::as_object)
@@ -393,158 +436,371 @@ fn form(params: &Value) -> Result<UiCall, &'static str> {
             .keys()
             .any(|key| !["type", "properties", "required", "$schema"].contains(&key.as_str()))
     {
-        return Err("Unsupported form object schema.");
+        return Err("Unsupported form object schema.".into());
     }
     let properties = schema
         .get("properties")
         .and_then(Value::as_object)
         .ok_or("Form properties are missing.")?;
     if properties.is_empty() || properties.len() > MAX_QUESTIONS * 2 {
-        return Err("Unsupported form property count.");
+        return Err("Unsupported form property count.".into());
     }
-    if let Some(required) = schema.get("required") {
-        let required = required
+    let mut required = HashSet::new();
+    if let Some(names) = schema.get("required") {
+        for name in names
             .as_array()
-            .ok_or("Invalid required form properties.")?;
-        let mut unique = HashSet::new();
-        if required.iter().any(|key| {
-            key.as_str()
-                .is_none_or(|key| !properties.contains_key(key) || !unique.insert(key))
-        }) {
-            return Err("Invalid required form properties.");
-        }
-        if required.iter().filter_map(Value::as_str).any(|key| {
-            key.ends_with("__other") || properties.contains_key(&format!("{key}__other"))
-        }) {
-            return Err("Required paired choices and free text are unsupported.");
+            .ok_or("Invalid required form properties.")?
+        {
+            let name = name
+                .as_str()
+                .filter(|name| properties.contains_key(*name))
+                .ok_or("Invalid required form properties.")?;
+            if !required.insert(name) {
+                return Err("Invalid required form properties.".into());
+            }
         }
     }
-    let mut questions = Vec::new();
-    let mut fields = Vec::new();
-    // OMP askDialog's paired qN__other property becomes the same question's free text option.
-    let is_other = |key: &str| {
-        key.strip_suffix("__other")
-            .is_some_and(|base| properties.contains_key(base))
+    let asked = Asked {
+        properties,
+        others: others(properties, &required),
+        required,
     };
-    // OMP asks one thing as a message over one field, which has no title or that message for one.
-    // The message is the question then: what the field goes by ("value") is no word to read.
-    let alone =
-        !message.trim().is_empty() && properties.keys().filter(|key| !is_other(key)).count() == 1;
-    let mut said = message.trim().is_empty();
-    let mut placeholder = None;
-    for (key, value) in properties {
-        if is_other(key) {
-            continue;
-        }
-        if key.is_empty() || key.len() > 256 {
-            return Err("Invalid form property id.");
-        }
-        let property = value.as_object().ok_or("Invalid form property.")?;
-        let mut kind = property_kind(property)?;
-        if let Some(other) = properties.get(&format!("{key}__other")) {
-            if property_kind(other.as_object().ok_or("Invalid other-text property.")?)?
-                != FieldKind::Text
-            {
-                return Err("Unsupported other-text property.");
-            }
-            match &mut kind {
-                FieldKind::Choices { other_key, .. } => *other_key = Some(format!("{key}__other")),
-                _ => return Err("Other-text properties must accompany choices."),
-            }
-        }
-        let (options, multi_select, allow_free_text) = match &kind {
-            FieldKind::Text => (Vec::new(), false, true),
-            FieldKind::Boolean => (
-                vec![
-                    UiQuestionOption {
-                        label: "Yes".into(),
-                        description: String::new(),
-                    },
-                    UiQuestionOption {
-                        label: "No".into(),
-                        description: String::new(),
-                    },
-                ],
-                false,
-                false,
-            ),
-            FieldKind::Choices {
-                options,
-                multiple,
-                other_key,
-                ..
-            } => (options.clone(), *multiple, other_key.is_some()),
-        };
-        let words = |name: &str| {
-            property
-                .get(name)
-                .and_then(Value::as_str)
-                .filter(|words| !words.trim().is_empty())
-        };
-        // A dialog without choices is one field for "Other (type your own)", other than nothing.
-        let title =
-            words("title").filter(|title| !alone || (title != key && !key.ends_with("__other")));
-        let asked = title.unwrap_or(if alone { &message } else { key });
-        said |= alone && asked == message;
-        let short = |words: &str| words.chars().count() <= CHOICE_CHARS && !words.contains('\n');
-        let mut header = String::new();
-        let question = match words("description") {
-            None => asked.to_owned(),
-            // An ask dialog's short name for its question, where Claude's goes too.
-            Some(name) if !options.is_empty() && allow_free_text && short(name) => {
-                name.clone_into(&mut header);
-                asked.to_owned()
-            }
-            // An input's example: OMP has no other place for it.
-            Some(example) if alone && kind == FieldKind::Text && short(example) => {
-                placeholder = Some(example.to_owned());
-                asked.to_owned()
-            }
-            Some(more) => format!("{asked}\n\n{more}"),
-        };
-        questions.push(UiQuestion {
-            id: key.clone(),
-            header,
-            question,
-            options,
-            multi_select,
-            allow_free_text,
-        });
-        fields.push(Field {
-            key: key.clone(),
-            kind,
-        });
-    }
-    if questions.len() > MAX_QUESTIONS {
-        return Err("Too many form questions.");
-    }
-    let prompt = if fields.len() == 1 && fields[0].kind == FieldKind::Text {
-        let question = questions.remove(0).question;
-        UiPrompt::Input {
-            message: if said {
-                question
-            } else {
-                format!("{message}\n\n{question}")
-            },
-            placeholder,
-        }
+    let value = properties.len() == 1 && properties.contains_key("value");
+    // Words too long for a card are read in the chat, right above it. A dialog's first line is
+    // what it asks; a form's words lead up to its fields, which say themselves what they ask.
+    let aside = if value {
+        message
+            .split_once("\n\n")
+            .map(|(title, more)| (title, more.to_owned()))
     } else {
-        // Of several it says only how many they are.
-        let counted = message == format!("Answer {} questions", questions.len());
-        UiPrompt::Questions {
-            message: if said || counted {
-                "Oh My Pi needs your input".into()
-            } else {
-                message
-            },
-            questions,
-        }
+        (!message.is_empty()).then(|| ("", readable(message)))
     };
-    Ok(UiCall {
-        prompt,
-        context: None,
-        response: Response::Form(fields),
-    })
+    let questions = |over: &str| asked.questions(over).map_err(str::to_owned);
+    let fields = |over: &str| asked.fields(over, schema);
+    let cards: &[Card] = if asked.dialog() {
+        &[&questions]
+    } else if asked.one_by_one() {
+        &[&questions, &fields]
+    } else {
+        &[&fields]
+    };
+    let mut refused = TOO_LONG.to_owned();
+    for card in cards {
+        let whole = (message, None);
+        let above = aside.clone().map(|(over, context)| (over, Some(context)));
+        for (over, context) in std::iter::once(whole).chain(above) {
+            match card(over) {
+                Ok(call) if fits_display(&call.prompt) => return Ok(UiCall { context, ..call }),
+                Ok(_) => TOO_LONG.clone_into(&mut refused),
+                Err(error) => refused = error,
+            }
+        }
+    }
+    Err(refused)
+}
+
+/// The words over a form as a message of the chat. OMP writes them as plain text: a paragraph is
+/// a line, a list has its marks, and other blocks of several lines (a diff, a table, a draft) keep
+/// theirs.
+fn readable(message: &str) -> String {
+    let marked = |line: &str| {
+        let line = line.trim_start_matches(|first: char| first.is_ascii_digit());
+        line.starts_with("- ") || line.starts_with(". ")
+    };
+    message
+        .split("\n\n")
+        .map(|block| {
+            if block.lines().count() < 2 || block.lines().all(marked) {
+                return block.to_owned();
+            }
+            let mut fence = "```".to_owned();
+            while block.contains(&fence) {
+                fence.push('`');
+            }
+            format!("{fence}\n{block}\n{fence}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// The field for another answer that OMP puts after a group of choices: `<group>__other`, with more
+/// underscores where the form has a field of that name.
+fn others(properties: &Map<String, Value>, required: &HashSet<&str>) -> Vec<(String, String)> {
+    let next = properties.keys().skip(1);
+    properties
+        .iter()
+        .zip(next)
+        .filter(|((group, property), other)| {
+            chooses(property)
+                && !required.contains(other.as_str())
+                && other
+                    .strip_prefix(group.as_str())
+                    .and_then(|rest| rest.strip_prefix("__other"))
+                    .is_some_and(|rest| rest.bytes().all(|more| more == b'_'))
+        })
+        .map(|((group, _), other)| (group.clone(), other.clone()))
+        .collect()
+}
+
+/// Whether a field is one choice or several among some.
+fn chooses(property: &Value) -> bool {
+    ["enum", "oneOf", "items"]
+        .iter()
+        .any(|choices| property.get(choices).is_some())
+}
+
+/// What one of OMP's requests asks for.
+struct Asked<'a> {
+    properties: &'a Map<String, Value>,
+    required: HashSet<&'a str>,
+    /// Each group of choices with its field for another answer.
+    others: Vec<(String, String)>,
+}
+
+impl Asked<'_> {
+    fn is_other(&self, key: &str) -> bool {
+        self.others.iter().any(|(_, other)| other == key)
+    }
+
+    /// Its ask dialog, which only has questions.
+    fn dialog(&self) -> bool {
+        self.properties
+            .values()
+            .any(|property| property.get("title").and_then(Value::as_str) == Some(OWN_ANSWER))
+    }
+
+    fn single(&self) -> bool {
+        self.properties
+            .keys()
+            .filter(|key| !self.is_other(key))
+            .count()
+            == 1
+    }
+
+    /// Whether every field is a question that wants an answer. Several choices may all be left
+    /// alone unless one is required, a lone checkbox has its state, and of several texts each may
+    /// be left empty.
+    fn one_by_one(&self) -> bool {
+        let single = self.single();
+        self.properties
+            .iter()
+            .filter(|(key, _)| !self.is_other(key))
+            .all(
+                |(key, property)| match property.get("type").and_then(Value::as_str) {
+                    Some("array") => self.required.contains(key.as_str()),
+                    Some("string") if chooses(property) => true,
+                    _ => property.get("default").is_none() && (single || is_card(property)),
+                },
+            )
+    }
+
+    /// The questions one at a time, or the one field to write in.
+    fn questions(&self, message: &str) -> Result<UiCall, &'static str> {
+        let single = self.single();
+        // One thing is asked as a message over one field, which has no title or that message for
+        // one. The message is the question then: what the field goes by ("value") is no word to
+        // read.
+        let alone = single && !message.is_empty();
+        let mut said = message.is_empty();
+        let mut placeholder = None;
+        let mut questions = Vec::new();
+        let mut fields = Vec::new();
+        for (key, value) in self.properties {
+            if self.is_other(key) {
+                continue;
+            }
+            if key.is_empty() || key.len() > 256 {
+                return Err("Invalid form property id.");
+            }
+            let property = value.as_object().ok_or("Invalid form property.")?;
+            let mut kind = property_kind(property)?;
+            let (options, multi_select, allow_free_text) = match &mut kind {
+                FieldKind::Text => (Vec::new(), false, true),
+                FieldKind::Boolean => {
+                    let mut options = vec!["Yes", "No"];
+                    // A card of its deck may be left without an answer.
+                    if key != "value" && !self.required.contains(key.as_str()) {
+                        options.push("Skip");
+                    }
+                    let option = |label: &str| UiQuestionOption {
+                        label: label.into(),
+                        description: String::new(),
+                    };
+                    (options.into_iter().map(option).collect(), false, false)
+                }
+                FieldKind::Choices {
+                    values,
+                    options,
+                    multiple,
+                    other_key,
+                } => {
+                    *other_key = (self.others.iter())
+                        .find(|(group, _)| group == key)
+                        .map(|(_, other)| other.clone());
+                    recommend(property.get("default"), values, options);
+                    (options.clone(), *multiple, other_key.is_some())
+                }
+            };
+            let words = |name: &str| {
+                property
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .filter(|words| !words.trim().is_empty())
+            };
+            // A dialog without choices is one field for "Other (type your own)", other than nothing.
+            let title = words("title")
+                .filter(|title| !alone || (title != key && !key.ends_with("__other")));
+            let asked = title.unwrap_or(if alone { message } else { key });
+            said |= alone && asked == message;
+            let short =
+                |words: &str| words.chars().count() <= CHOICE_CHARS && !words.contains('\n');
+            let mut header = String::new();
+            let question = match words("description") {
+                None => asked.to_owned(),
+                // An ask dialog's short name for its question, where Claude's goes too.
+                Some(name) if !options.is_empty() && allow_free_text && short(name) => {
+                    name.clone_into(&mut header);
+                    asked.to_owned()
+                }
+                // An input's example: OMP has no other place for it.
+                Some(example) if single && kind == FieldKind::Text && short(example) => {
+                    placeholder = Some(example.to_owned());
+                    asked.to_owned()
+                }
+                Some(more) => format!("{asked}\n\n{more}"),
+            };
+            questions.push(UiQuestion {
+                id: key.clone(),
+                header,
+                question,
+                options,
+                multi_select,
+                allow_free_text,
+            });
+            fields.push(Field {
+                key: key.clone(),
+                kind,
+            });
+        }
+        if questions.len() > MAX_QUESTIONS {
+            return Err("Too many form questions.");
+        }
+        let prompt = if fields.len() == 1 && fields[0].kind == FieldKind::Text {
+            let question = questions.remove(0).question;
+            UiPrompt::Input {
+                message: if said {
+                    question
+                } else {
+                    format!("{message}\n\n{question}")
+                },
+                placeholder,
+            }
+        } else {
+            // Of several it says only how many they are.
+            let counted = message == format!("Answer {} questions", questions.len());
+            UiPrompt::Questions {
+                message: if said || counted { UNTITLED } else { message }.to_owned(),
+                questions,
+            }
+        };
+        Ok(UiCall {
+            prompt,
+            context: None,
+            response: Response::Form(fields),
+        })
+    }
+
+    /// The whole form at once, as an MCP server's is shown. A group with a field for another
+    /// answer gets one more choice, to say that the field has it.
+    fn fields(&self, message: &str, schema: &Map<String, Value>) -> Result<UiCall, String> {
+        let mut schema = schema.clone();
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            for (group, other) in &self.others {
+                let choices = properties
+                    .get_mut(group)
+                    .and_then(|group| {
+                        if group.get("items").is_some() {
+                            group["items"].get_mut("anyOf")
+                        } else {
+                            group.get_mut("oneOf")
+                        }
+                    })
+                    .and_then(Value::as_array_mut);
+                let Some(choices) = choices else { continue };
+                let named = |choice: &Value| {
+                    let title = choice.get("title").and_then(Value::as_str);
+                    title.is_some_and(|title| title.eq_ignore_ascii_case(OTHER))
+                };
+                if !choices.iter().any(named) {
+                    choices.push(json!({"const": other, "title": OTHER}));
+                }
+                properties[other]["title"] = json!("Other answer");
+            }
+            if let Some(value) = properties.get_mut("value").and_then(Value::as_object_mut) {
+                value.entry("title").or_insert_with(|| json!("Your answer"));
+            }
+        }
+        let message = if message.is_empty() {
+            UNTITLED
+        } else {
+            message
+        };
+        let (prompt, form) = crate::elicitation::form(message, None, &Value::Object(schema), None)?;
+        Ok(UiCall {
+            prompt,
+            context: None,
+            response: Response::Fields {
+                form,
+                others: self.others.clone(),
+            },
+        })
+    }
+}
+
+/// A card of its deck: a yes or no that may be skipped, with nothing chosen for it.
+fn is_card(property: &Value) -> bool {
+    property.get("type").and_then(Value::as_str) == Some("boolean")
+}
+
+const OTHER: &str = "Other";
+
+/// "Other" among the choices is Ghost's own. What is written beside it is the answer, and where
+/// nothing is, that word.
+fn with_other(content: &mut Map<String, Value>, group: &str, other: &str) {
+    let chosen = match content.get_mut(group) {
+        Some(Value::String(value)) if value == other => {
+            content.remove(group);
+            true
+        }
+        Some(Value::Array(values)) => {
+            let all = values.len();
+            values.retain(|value| value != other);
+            values.len() < all
+        }
+        _ => false,
+    };
+    if chosen {
+        content.entry(other).or_insert_with(|| json!(OTHER));
+    }
+}
+
+/// What the agent chose for a start is what it recommends, and says so as Claude's choices do.
+fn recommend(default: Option<&Value>, values: &[String], options: &mut [UiQuestionOption]) {
+    const MARK: &str = " (Recommended)";
+    let chosen = |value: &String| match default {
+        Some(Value::String(one)) => one == value,
+        Some(Value::Array(several)) => several.iter().any(|one| one == value),
+        _ => false,
+    };
+    for (value, option) in values.iter().zip(options) {
+        let label = &mut option.label;
+        if chosen(value)
+            && !label.to_lowercase().contains("(recommended)")
+            && label.chars().count() + MARK.len() <= CHOICE_CHARS
+        {
+            label.push_str(MARK);
+        }
+    }
 }
 
 fn property_kind(property: &Map<String, Value>) -> Result<FieldKind, &'static str> {

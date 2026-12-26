@@ -259,15 +259,28 @@ async fn opencode_major_lines_and_omp_form_baseline_are_qualified_separately() {
             Availability::Broken { .. }
         ));
     }
-    let machine = Machine::with_tools(&["omp"]);
-    machine.version("omp", "18.12.5");
-    assert!(matches!(
-        machine
+    // omp from its first version with forms on, whatever its major: the next one is not refused.
+    for (version, ready) in [
+        ("18.12.5", false),
+        ("18.12.6", true),
+        ("18.22.2", true),
+        ("19.0.0", true),
+        ("19.8.14", true),
+        ("20.1.0", true),
+    ] {
+        let machine = Machine::with_tools(&["omp"]);
+        machine.version("omp", version);
+        let found = machine
             .detector(machine.env(&[]))
             .detect(&spec("omp"))
-            .await,
-        Availability::Broken { .. }
-    ));
+            .await;
+        assert_eq!(
+            matches!(found, Availability::Ready { .. }),
+            ready,
+            "{version}: {found:?}"
+        );
+        assert_eq!(matches!(found, Availability::Broken { .. }), !ready);
+    }
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 use super::callbacks::*;
 use super::dialect::DialectReply;
+use ghost_protocol::forms::{UiField, UiFieldKind, UiFieldValue, UiValue};
 use ghost_protocol::{UiAnswer, UiPrompt, UiQuestionAnswer};
 use serde_json::{Value, json};
 
@@ -148,8 +149,9 @@ fn omp_ask_dialog_pairs_other_text_and_preserves_multi_select_values() {
         json!({"mode":"form","sessionId":"s","message":"Questions",
         "requestedSchema":{"type":"object","properties":{
             "q0":{"type":"array","items":{"anyOf":[{"const":"A","title":"A"},{"const":"B","title":"B"}]}},
-            "q0__other":{"type":"string","title":"Other"},
-            "q1":{"type":"string","oneOf":[{"const":"C"}]},"q1__other":{"type":"string"}
+            "q0__other":{"type":"string","title":"Other (type your own)"},
+            "q1":{"type":"string","oneOf":[{"const":"C"}]},
+            "q1__other":{"type":"string","title":"Other (type your own)"}
         }}}),
         false,
     );
@@ -236,9 +238,12 @@ fn one_thing_omp_asks_is_asked_in_its_message() {
         assert_eq!(asked(which, dialog(which, &name)), once(&all, ""));
     }
     // A field that says something else has its own words, under the form's.
-    let own = asked("Fill in the form", dialog("Where to?", ""));
-    assert_eq!(own.0, "Fill in the form");
+    let own = asked("Before I start", dialog("Where to?", ""));
+    assert_eq!(own.0, "Before I start");
     assert_eq!(own.1, [("Where to?".to_owned(), String::new())]);
+    // What it writes over a form without words of its own says nothing.
+    let bare = asked("Fill in the form", dialog("Where to?", ""));
+    assert_eq!(bare, once("Where to?", ""));
     // Nothing over it, and nothing but a key to go by.
     let nothing = asked(" ", json!({ "value": choice }));
     assert_eq!(nothing.0, UNTITLED);
@@ -267,17 +272,20 @@ fn several_questions_of_omp_are_not_titled_by_their_number() {
     ] {
         assert_eq!(asked(own, two.clone()), titled(own));
     }
-    // Fields of a form without a label go by their names, which is all there is.
-    let fields = json!({"name":{"type":"string","title":"name"},"value":{"type":"boolean"}});
+    // Fields without a label go by their names, which is all there is.
+    let fields = json!({"name":{"type":"string","title":"name","enum":["a"]},
+        "value":{"type":"boolean"}});
     let names = asked("Fill in the form", fields).1;
     assert_eq!(names[0].0, "name");
     assert_eq!(names[1].0, "value");
     // Nor has one of several an input of its own, which would show an example.
-    let fields = json!({"name":{"type":"string","title":"Your name","description":"Ada"},
-        "place":{"type":"string","title":"Where to?","description":"Home"}});
-    let (_, questions, example) = asked("Fill in the form", fields);
-    assert_eq!(questions[0].0, "Your name\n\nAda");
-    assert_eq!(questions[1].0, "Where to?\n\nHome");
+    let fields = json!({
+        "q0__other":{"type":"string","title":"Other (type your own)","description":"Ada"},
+        "q1__other":{"type":"string","title":"Other (type your own)"}
+    });
+    let (_, questions, example) = asked("Answer 2 questions", fields);
+    assert_eq!(questions[0].0, "Other (type your own)\n\nAda");
+    assert_eq!(questions[1].0, "Other (type your own)");
     assert_eq!(example, None);
 }
 
@@ -312,13 +320,15 @@ fn an_input_of_omp_shows_its_example() {
     }
     // A form's only field has a label of its own.
     let labelled = json!({"type":"string","title":"Your name","description":"Ada"});
-    assert_eq!(
-        input("Fill in the form", field(labelled)),
-        (
-            "Fill in the form\n\nYour name".to_owned(),
-            Some("Ada".to_owned())
-        )
-    );
+    for (over, asks) in [
+        ("Before I start", "Before I start\n\nYour name"),
+        ("Fill in the form", "Your name"),
+    ] {
+        assert_eq!(
+            input(over, field(labelled.clone())),
+            (asks.to_owned(), Some("Ada".to_owned()))
+        );
+    }
     // A dialog without choices has only the field for another answer: another than what?
     let other = json!({"q0__other":{"type":"string","title":"Other (type your own)"}});
     assert_eq!(
@@ -382,26 +392,595 @@ fn a_choice_is_whole_up_to_what_a_window_shows() {
 
 #[test]
 fn unsupported_forms_and_constraints_return_errors_without_a_dialog() {
+    let refused = |params: Value| match request("elicitation/create", &params, false) {
+        DialectReply::Error { message, .. } => message,
+        other => panic!("{params}: {other:?}"),
+    };
+    let form = |schema: Value| json!({"mode":"form","sessionId":"s","message":"Input","requestedSchema":schema});
+    let one = |property: Value| form(json!({"type":"object","properties":{"value":property}}));
     for property in [
-        json!({"type":"number"}),
         json!({"type":"object"}),
-        json!({"type":"string","minLength":3}),
-        json!({"type":"string","format":"email"}),
-        json!({"type":"array","items":{"anyOf":[{"const":"A","not":{}}]}}),
+        json!({"type":"array"}),
+        json!({"type":"array","items":{"anyOf":[{"title":"A"}]}}),
         json!({"type":"string","enum":["A","A"]}),
+        json!({"type":"number","minimum":"one"}),
+        json!("text"),
     ] {
-        assert!(matches!(
-            request(
-                "elicitation/create",
-                &json!({"mode":"form","sessionId":"s","message":"Input",
-            "requestedSchema":{"type":"object","properties":{"value":property}}}),
-                false
-            ),
-            DialectReply::Error { .. }
-        ));
+        refused(one(property));
     }
+    for schema in [
+        json!({"type":"array","properties":{"a":{"type":"string"}}}),
+        json!({"type":"object","properties":{}}),
+        json!({"type":"object","properties":{"a":{"type":"string"}},"if":{}}),
+        json!({"type":"object","properties":{"a":{"type":"string"}},"required":["b"]}),
+        json!({"type":"object","properties":{"a":{"type":"string"}},"required":["a","a"]}),
+        json!({"type":"object","properties":{"a":{"type":"string"}},"required":"a"}),
+    ] {
+        refused(form(schema));
+    }
+    refused(json!({"mode":"url"}));
+    refused(json!({"mode":"form","message":"Input"}));
+    // More than a card holds, wherever its words went: the model hears that, and asks for less.
+    let long = "é".repeat(1100);
+    let wide = json!({"a":{"type":"number","title":long},"b":{"type":"number","title":long},
+        "c":{"type":"number","title":long}});
+    assert_eq!(
+        refused(form(json!({"type":"object","properties":wide}))),
+        "The form is larger than Ghost shows."
+    );
+}
+
+/// A form of OMP 19's `ask` tool, as the real 19.8.14 sent it.
+fn omp_form(message: &str, properties: Value, required: Value) -> UiCall {
+    let mut schema = json!({"type":"object","properties":properties});
+    if !required.is_null() {
+        schema["required"] = required;
+    }
+    call(
+        "elicitation/create",
+        json!({"mode":"form","sessionId":"s","message":message,"requestedSchema":schema}),
+        false,
+    )
+}
+
+/// A question as the card shows it: its words, its choices, whether it takes several of them, and
+/// whether it takes another answer.
+type Shown = (String, Vec<String>, bool, bool);
+
+/// What a card says, and its questions.
+fn shown(call: &UiCall) -> (String, Vec<Shown>) {
+    let UiPrompt::Questions { message, questions } = &call.prompt else {
+        panic!("{:?}", call.prompt)
+    };
+    let questions = questions.iter().map(|one| {
+        let labels = one.options.iter().map(|option| option.label.clone());
+        (
+            one.question.clone(),
+            labels.collect(),
+            one.multi_select,
+            one.allow_free_text,
+        )
+    });
+    (message.clone(), questions.collect())
+}
+
+/// One answer to each question: the choices, or words of one's own.
+fn pick(answers: &[(&str, &[u32], Option<&str>)]) -> UiAnswer {
+    UiAnswer::Questions {
+        answers: answers
+            .iter()
+            .map(|(id, selected, text)| UiQuestionAnswer {
+                question_id: (*id).into(),
+                selected: selected.to_vec(),
+                text: text.map(str::to_owned),
+            })
+            .collect(),
+    }
+}
+
+fn accepted(content: Value) -> Option<Value> {
+    Some(json!({"action":"accept","content":content}))
+}
+
+fn database() -> Value {
+    json!({
+        "db":{"type":"string","title":"Which database?","oneOf":[
+            {"const":"pg","title":"Postgres"},{"const":"my","title":"MySQL"}],"default":"pg"},
+        "db__other":{"type":"string","title":"Which database? — Other",
+            "description":"Your own answer instead"}
+    })
+}
+
+/// Its usual form, one question with a recommendation and a field for another answer: asked as
+/// Claude's are.
+#[test]
+fn a_form_of_omp_that_only_asks_to_choose_goes_one_question_at_a_time() {
+    let words = "I need one thing before I start.";
+    let question = |over: &str| {
+        let labels = vec!["Postgres (Recommended)".to_owned(), "MySQL".to_owned()];
+        (
+            over.to_owned(),
+            vec![("Which database?".to_owned(), labels, false, true)],
+        )
+    };
+    let form = omp_form(words, database(), json!(["db"]));
+    assert_eq!(shown(&form), question(words));
+    let bare = omp_form("Fill in the form", database(), json!(null));
+    assert_eq!(shown(&bare), question(UNTITLED));
+    for form in [form, bare] {
+        assert_eq!(form.context, None);
+        let answer = |selected: &[u32], text| form.answer(&pick(&[("db", selected, text)]));
+        assert_eq!(answer(&[1], None), accepted(json!({"db":"my"})));
+        // Its own text is the answer, also to a question that is required.
+        assert_eq!(
+            answer(&[], Some("SQLite")),
+            accepted(json!({"db__other":"SQLite"}))
+        );
+        assert_eq!(answer(&[], None), None);
+        assert_eq!(answer(&[0], Some("SQLite")), None);
+        assert_eq!(form.cancelled(), json!({"action":"cancel"}));
+    }
+
+    // A list to choose from has no field for another answer, and several choices only have to be
+    // made where one is required.
+    let places = json!({
+        "region":{"type":"string","title":"Region","oneOf":[{"const":"eu","title":"Ireland"}]},
+        "places":{"type":"array","title":"Which places?","items":{"anyOf":[
+            {"const":"home","title":"Home"},{"const":"shop","title":"Shop"},
+            {"const":"yard","title":"Yard"}]},"default":["home","yard"]},
+        "places__other":{"type":"string","title":"Which places? — Other",
+            "description":"Another answer, added to those checked"}
+    });
+    let form = omp_form("Two things", places.clone(), json!(["places"]));
+    let labels = |labels: &[&str]| labels.iter().map(|label| (*label).to_owned()).collect();
+    assert_eq!(
+        shown(&form).1,
+        [
+            ("Region".to_owned(), labels(&["Ireland"]), false, false),
+            (
+                "Which places?".to_owned(),
+                labels(&["Home (Recommended)", "Shop", "Yard (Recommended)"]),
+                true,
+                true
+            )
+        ]
+    );
+    assert_eq!(
+        form.answer(&pick(&[
+            ("region", &[0], None),
+            ("places", &[1], Some("Garage"))
+        ])),
+        accepted(json!({"region":"eu","places":["shop"],"places__other":"Garage"}))
+    );
+    let may_be_none = omp_form("Two things", places, json!(["region"]));
+    assert!(matches!(may_be_none.prompt, UiPrompt::Form { .. }));
+}
+
+/// Its deck of cards: yes, no, or no answer, one card after the other.
+#[test]
+fn a_deck_of_omp_is_yes_no_or_skip_for_each_card() {
+    let deck = json!({
+        "keep":{"type":"boolean","title":"Keep the old table?","description":"It has 12 rows."},
+        "ship":{"type":"boolean","title":"Ship on Friday?"},
+        "tell":{"type":"boolean","title":"Tell everybody?"}
+    });
+    let form = omp_form("Fill in the form", deck.clone(), json!(null));
+    let sides = || vec!["Yes".to_owned(), "No".to_owned(), "Skip".to_owned()];
+    let card = |words: &str| (words.to_owned(), sides(), false, false);
+    assert_eq!(
+        shown(&form),
+        (
+            UNTITLED.to_owned(),
+            vec![
+                card("Keep the old table?\n\nIt has 12 rows."),
+                card("Ship on Friday?"),
+                card("Tell everybody?")
+            ]
+        )
+    );
+    let answers = |keep, ship, tell| {
+        form.answer(&pick(&[
+            ("keep", &[keep], None),
+            ("ship", &[ship], None),
+            ("tell", &[tell], None),
+        ]))
+    };
+    assert_eq!(
+        answers(0, 1, 2),
+        accepted(json!({"keep":true,"ship":false}))
+    );
+    assert_eq!(answers(2, 2, 2), accepted(json!({})));
+    assert_eq!(answers(3, 0, 0), None);
+    // One that has to be answered, and an extension's yes or no, have nothing to skip to.
+    let one = omp_form("Before I start", deck, json!(["keep"]));
+    assert_eq!(shown(&one).1[0].1, ["Yes", "No"]);
+    assert_eq!(shown(&one).1[1].1, sides());
+    for required in [json!(["value"]), json!(null)] {
+        let confirm = omp_form("Go on?", json!({"value":{"type":"boolean"}}), required);
+        assert_eq!(shown(&confirm).1[0].1, ["Yes", "No"]);
+    }
+}
+
+fn whole(call: &UiCall) -> (&str, &[UiField]) {
+    let UiPrompt::Form {
+        message,
+        source,
+        fields,
+    } = &call.prompt
+    else {
+        panic!("{:?}", call.prompt)
+    };
+    // It is nobody's server that asks.
+    assert_eq!(*source, None);
+    (message, fields)
+}
+
+fn filled(values: Vec<(&str, UiValue)>) -> UiAnswer {
+    UiAnswer::Form {
+        accept: true,
+        values: (values.into_iter())
+            .map(|(id, value)| UiFieldValue {
+                id: id.into(),
+                value,
+            })
+            .collect(),
+    }
+}
+
+/// Numbers with their bounds, texts, a checkbox, and what may be left out: the whole form at once,
+/// with what the agent put in.
+#[test]
+fn a_mixed_form_of_omp_is_shown_whole_with_what_it_put_in() {
+    let properties = json!({
+        "name":{"type":"string","title":"Project name","description":"orbit","minLength":2,"maxLength":20},
+        "workers":{"type":"number","title":"How many workers?","minimum":1,"maximum":8,"default":2},
+        "places":{"type":"array","title":"Which places?","items":{"anyOf":[
+            {"const":"home","title":"Home"},{"const":"shop","title":"Shop"}]},"default":["home"]},
+        "places__other":{"type":"string","title":"Which places? — Other",
+            "description":"Another answer, added to those checked"},
+        "tests":{"type":"boolean","title":"Write tests too","default":false},
+        "region":{"type":"string","title":"Region","oneOf":[
+            {"const":"eu","title":"Ireland"},{"const":"us","title":"Virginia"}],"default":"us"},
+        "notes":{"type":"string","title":"Anything else?","default":"Keep it small.\nThanks."},
+        "when":{"type":"string","title":"When?"}
+    });
+    let form = omp_form(
+        "Set up the project\n\nA few things I cannot guess.",
+        properties,
+        json!(["name", "region"]),
+    );
+    let (message, fields) = whole(&form);
+    assert_eq!(
+        message,
+        "Set up the project\n\nA few things I cannot guess."
+    );
+    let field = |id: &str| fields.iter().find(|field| field.id == id).unwrap();
+    let labels: Vec<_> = (fields.iter())
+        .map(|one| (one.label.as_str(), one.required))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("Project name", true),
+            ("How many workers?", false),
+            ("Which places?", false),
+            ("Other answer", false),
+            ("Write tests too", false),
+            ("Region", true),
+            ("Anything else?", false),
+            ("When?", false)
+        ]
+    );
+    assert_eq!(field("name").description.as_deref(), Some("orbit"));
+    assert_eq!(
+        field("places__other").description.as_deref(),
+        Some("Another answer, added to those checked")
+    );
+    let choice = |id: &str| match &field(id).kind {
+        UiFieldKind::Choice {
+            options, default, ..
+        } => (options.clone(), default.clone()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        choice("places"),
+        (vec!["Home".into(), "Shop".into(), "Other".into()], vec![0])
+    );
+    // A list without a field for another answer has no such choice.
+    assert_eq!(
+        choice("region"),
+        (vec!["Ireland".into(), "Virginia".into()], vec![1])
+    );
     assert!(matches!(
-        request("elicitation/create", &json!({"mode":"url"}), false),
-        DialectReply::Error { .. }
+        &field("workers").kind,
+        UiFieldKind::Number { integer: false, minimum: Some(min), maximum: Some(max), default: Some(two) }
+            if (*min, *max, *two) == (1.0, 8.0, 2.0)
+    ));
+    assert!(matches!(
+        &field("notes").kind,
+        UiFieldKind::Text { default: Some(text), .. } if text == "Keep it small.\nThanks."
+    ));
+
+    let text = |text: &str| UiValue::Text { text: text.into() };
+    let chosen = |selected: &[u32]| UiValue::Choices {
+        selected: selected.to_vec(),
+    };
+    let answer = |places: Vec<(&str, UiValue)>| {
+        let mut values = vec![("name", text("orbit")), ("region", chosen(&[0]))];
+        values.extend(places);
+        let mut answer = form.answer(&filled(values))?;
+        let content = answer["content"].as_object_mut()?;
+        assert_eq!(content.remove("name"), Some(json!("orbit")));
+        assert_eq!(content.remove("region"), Some(json!("eu")));
+        Some(answer["content"].take())
+    };
+    assert_eq!(
+        answer(vec![
+            ("workers", UiValue::Number { number: 3.0 }),
+            ("tests", UiValue::Boolean { value: true }),
+            ("notes", text("Fine.")),
+        ]),
+        Some(json!({"workers":3.0,"tests":true,"notes":"Fine."}))
+    );
+    // "Other" is not one of its values: the words beside it are the answer, or the word itself.
+    let garage = json!({"places":["shop"],"places__other":"Garage"});
+    for selected in [&[1, 2][..], &[1]] {
+        let places = vec![
+            ("places", chosen(selected)),
+            ("places__other", text("Garage")),
+        ];
+        assert_eq!(answer(places), Some(garage.clone()));
+    }
+    assert_eq!(
+        answer(vec![("places", chosen(&[2]))]),
+        Some(json!({"places":[],"places__other":"Other"}))
+    );
+    assert_eq!(
+        answer(vec![("places", chosen(&[0]))]),
+        Some(json!({"places":["home"]}))
+    );
+    // What does not fit is not sent, and the form stays.
+    assert_eq!(
+        answer(vec![("workers", UiValue::Number { number: 9.0 })]),
+        None
+    );
+    assert_eq!(answer(vec![("places", chosen(&[3]))]), None);
+    let declined = UiAnswer::Form {
+        accept: false,
+        values: vec![],
+    };
+    assert_eq!(form.answer(&declined), Some(json!({"action":"decline"})));
+    assert_eq!(form.answer(&pick(&[("name", &[], Some("orbit"))])), None);
+    assert_eq!(form.cancelled(), json!({"action":"cancel"}));
+}
+
+/// Beside other fields a question with a required choice can still have an answer of one's own.
+#[test]
+fn a_required_choice_beside_other_fields_takes_another_answer() {
+    let mut properties = database();
+    properties["workers"] = json!({"type":"number","title":"How many workers?"});
+    let form = omp_form("Fill in the form", properties, json!(["db"]));
+    let (message, fields) = whole(&form);
+    assert_eq!(message, UNTITLED);
+    assert!(fields[0].required);
+    let own = |values: Vec<(&str, UiValue)>| form.answer(&filled(values));
+    let other = || ("db", UiValue::Choices { selected: vec![2] });
+    let words = || {
+        let text = "SQLite".into();
+        ("db__other", UiValue::Text { text })
+    };
+    assert_eq!(
+        own(vec![other(), words()]),
+        accepted(json!({"db__other":"SQLite"}))
+    );
+    assert_eq!(own(vec![other()]), accepted(json!({"db__other":"Other"})));
+    // Its field alone is no choice, which the form says before it is sent.
+    assert_eq!(own(vec![words()]), None);
+
+    // A choice the agent called so itself stands for the field, and there is no second one.
+    let mut properties = database();
+    properties["db"]["oneOf"] =
+        json!([{"const":"pg","title":"Postgres"},{"const":"else","title":"other"}]);
+    properties["workers"] = json!({"type":"number","title":"How many workers?"});
+    let form = omp_form("Fill in the form", properties, json!(["db"]));
+    let UiFieldKind::Choice { options, .. } = &whole(&form).1[0].kind else {
+        panic!("a choice")
+    };
+    assert_eq!(options, &["Postgres", "other"]);
+    let its_own = ("db", UiValue::Choices { selected: vec![1] });
+    assert_eq!(
+        form.answer(&filled(vec![its_own, words()])),
+        accepted(json!({"db":"else","db__other":"SQLite"}))
+    );
+}
+
+/// The field for another answer goes by its choices' name, with more underscores where the form
+/// has a field of that name. A field that only looks like one keeps its own words.
+#[test]
+fn only_the_field_after_its_choices_is_the_one_for_another_answer() {
+    let choices = json!({"type":"string","title":"Which?","oneOf":[{"const":"a","title":"A"}]});
+    let field = json!({"type":"string","title":"Which? — Other"});
+    let labels = |properties: Value, required: Value| {
+        let form = omp_form("Fill in the form", properties, required);
+        let fields = whole(&form).1.iter();
+        fields.map(|one| one.label.clone()).collect::<Vec<_>>()
+    };
+    let number = json!({"type":"number","title":"How many?"});
+    assert_eq!(
+        labels(
+            json!({"db":choices,"db__other_":field,"db__other":{"type":"string","title":"Its own"},"n":number}),
+            json!(null)
+        ),
+        ["Which?", "Other answer", "Its own", "How many?"]
+    );
+    for (properties, required) in [
+        // Another field between them, another name, a number of something, or one that is required.
+        (
+            json!({"db":choices,"n":number,"db__other":field}),
+            json!(null),
+        ),
+        (
+            json!({"db":choices,"db_other":field,"n":number}),
+            json!(null),
+        ),
+        (
+            json!({"db":choices,"db__others":field,"n":number}),
+            json!(null),
+        ),
+        (json!({"db":number,"db__other":field}), json!(null)),
+        (
+            json!({"db":choices,"db__other":field,"n":number}),
+            json!(["db__other"]),
+        ),
+    ] {
+        let labels = labels(properties.clone(), required);
+        assert!(
+            labels.contains(&"Which? — Other".to_owned()),
+            "{properties}: {labels:?}"
+        );
+    }
+    // Two groups have a field each.
+    let two = json!({"a":choices,"a__other":field,"b":choices,"b__other":field});
+    let questions = shown(&omp_form("Fill in the form", two, json!(null))).1;
+    assert_eq!(questions.len(), 2);
+    assert!(questions.iter().all(|(.., own_answer)| *own_answer));
+}
+
+/// An extension's editor opens with the text there is to change, and a field with a limit has it.
+#[test]
+fn an_editor_of_omp_starts_with_its_text() {
+    let draft = "Fix the login\n\nIt forgot who signed in.";
+    let editor = omp_form(
+        "Edit the message",
+        json!({"value":{"type":"string","default":draft}}),
+        json!(["value"]),
+    );
+    let (message, fields) = whole(&editor);
+    assert_eq!(message, "Edit the message");
+    assert_eq!(fields.len(), 1);
+    assert_eq!(
+        (&*fields[0].label, fields[0].required),
+        ("Your answer", true)
+    );
+    assert!(matches!(
+        &fields[0].kind,
+        UiFieldKind::Text { default: Some(text), .. } if text == draft
+    ));
+    let text = "Fix the login".to_owned();
+    assert_eq!(
+        editor.answer(&filled(vec![("value", UiValue::Text { text })])),
+        accepted(json!({"value":"Fix the login"}))
+    );
+    // An editor without a text, and a form's one field without a limit, are written in directly.
+    for (property, whole_form) in [
+        (json!({"type":"string","title":"Name"}), false),
+        (json!({"type":"string","title":"Name","maxLength":20}), true),
+        (
+            json!({"type":"string","title":"Name","default":"orbit"}),
+            true,
+        ),
+        (json!({"type":"number","title":"Name"}), true),
+    ] {
+        let form = omp_form("Fill in the form", json!({"name":property}), json!(null));
+        assert_eq!(
+            matches!(form.prompt, UiPrompt::Form { .. }),
+            whole_form,
+            "{property}"
+        );
+    }
+}
+
+/// What the agent recommends says so once, and never at the cost of the choice itself.
+#[test]
+fn a_recommended_choice_says_so_once() {
+    let long = "l".repeat(250);
+    let labels = |titles: &[&str], default: Value| {
+        let choices: Vec<_> = (titles.iter())
+            .map(|title| json!({"const":title,"title":title}))
+            .collect();
+        let properties =
+            json!({"q":{"type":"string","title":"Which?","oneOf":choices,"default":default}});
+        shown(&omp_form("Go", properties, json!(null))).1[0]
+            .1
+            .clone()
+    };
+    assert_eq!(labels(&["A", "B"], json!("B")), ["A", "B (Recommended)"]);
+    assert_eq!(labels(&["A", "B"], json!("C")), ["A", "B"]);
+    assert_eq!(labels(&["A", "B"], json!(null)), ["A", "B"]);
+    let said = "B (recommended)";
+    assert_eq!(labels(&["A", said], json!(said)), ["A", said]);
+    assert_eq!(
+        labels(&[long.as_str()], json!(long)),
+        std::slice::from_ref(&long)
+    );
+}
+
+/// Words that a card cannot hold are read in the chat, where there is room for them, and the card
+/// asks. A plan's first lines come under what is asked of it; a form's words lead up to it.
+#[test]
+fn long_words_over_a_question_of_omp_go_into_the_chat() {
+    let plan = "1. Move the sessions into their own table.\n".repeat(80);
+    let asks = "Approve plan \"Sessions\" and start implementation?";
+    let approval = omp_form(
+        &format!("{asks}\n\n{plan}"),
+        json!({"value":{"type":"string","enum":["Approve","Refine"]}}),
+        json!(["value"]),
+    );
+    assert_eq!(shown(&approval).1[0].0, asks);
+    assert_eq!(approval.context.as_deref(), Some(&*plan));
+    assert_eq!(
+        approval.answer(&pick(&[("value", &[0], None)])),
+        accepted(json!({"value":"Approve"}))
+    );
+
+    let story = "Two ways would work here. ".repeat(100);
+    let diff = "-old line\n+new line";
+    let list = "- One\n- Two";
+    let steps = "1. One\n2. Two";
+    let quoted = "It says ```\nand goes on";
+    let words = [&story, diff, list, steps, quoted, "Which?"].join("\n\n");
+    let form = omp_form(&words, database(), json!(["db"]));
+    assert_eq!(shown(&form).0, UNTITLED);
+    let read = [
+        &*story,
+        "```\n-old line\n+new line\n```",
+        list,
+        steps,
+        "````\nIt says ```\nand goes on\n````",
+        "Which?",
+    ]
+    .join("\n\n");
+    assert_eq!(form.context.as_deref(), Some(&*read));
+    // So is a whole form's.
+    let mut mixed = database();
+    mixed["workers"] = json!({"type":"number","title":"How many workers?"});
+    let mixed = omp_form(&words, mixed, json!(["db"]));
+    assert_eq!(whole(&mixed).0, UNTITLED);
+    assert_eq!(mixed.context.as_deref(), Some(&*read));
+    // What fits stays on the card.
+    let short = omp_form(&[diff, list].join("\n\n"), database(), json!(["db"]));
+    assert_eq!(shown(&short).0, [diff, list].join("\n\n"));
+    assert_eq!(short.context, None);
+}
+
+/// A choice too long for the question card is shown whole in the form's, which holds more. Its ask
+/// dialog has what each choice means, which a form has no place for: that one is not asked.
+#[test]
+fn a_choice_too_long_for_a_question_is_a_forms() {
+    let label = "é".repeat(300);
+    let choices = json!([{"const":"a","title":label,"description":"More"}]);
+    let html = json!({"way":{"type":"string","title":"Which way?","oneOf":choices}});
+    let form = omp_form("Fill in the form", html, json!(null));
+    let UiFieldKind::Choice { options, .. } = &whole(&form).1[0].kind else {
+        panic!("a choice")
+    };
+    assert_eq!(options, &[label]);
+    let dialog = json!({"q0":{"type":"string","title":"Which way?","oneOf":choices},
+        "q0__other":{"type":"string","title":"Other (type your own)"}});
+    let params = json!({"mode":"form","sessionId":"s","message":"Which way?",
+        "requestedSchema":{"type":"object","properties":dialog}});
+    assert!(matches!(
+        request("elicitation/create", &params, false),
+        DialectReply::Error { message, .. } if message.contains("exceeds the display limits")
     ));
 }

@@ -326,6 +326,8 @@ fn build_catalog() -> Vec<AgentSpec> {
             "1.0.70",
             Some(1),
         ),
+        // Without a line of its own: its majors come every month or two and keep to ACP, and a
+        // bound here shut out everybody who installed 19.0 or later.
         acp_binary(
             "omp",
             "oh-my-pi",
@@ -334,7 +336,7 @@ fn build_catalog() -> Vec<AgentSpec> {
             "omp",
             &["acp"],
             "18.12.6",
-            Some(18),
+            None,
         ),
         AgentSpec {
             connection: "OpenCode 1.x",
