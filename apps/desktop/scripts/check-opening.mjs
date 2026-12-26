@@ -436,10 +436,46 @@ async function listStandsUntilRead(browser, what) {
   await context.close();
 }
 
+/**
+ * Search asks for its chats as it opens, and only for what is typed does it wait until the keys
+ * pause. The page's clock stands meanwhile, so no slow computer has a say in it.
+ */
+async function searchAsksAtOnce(browser, what) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  patience(page, 12000);
+  await page.clock.install();
+  await page.goto(`${url}/?preview=settled`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.keyboard.press("ControlOrMeta+k");
+  const drawn = page.locator("dialog[open]:not([data-waits])");
+  await page.clock.runFor(40);
+  await drawn
+    .getByRole("option")
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => {});
+  assert.equal(await drawn.count(), 1, what("Search waits before it asks for its chats"));
+  const list = drawn.getByRole("listbox");
+  assert.equal(
+    await list.getAttribute("aria-busy"),
+    "false",
+    what("Search opens without an answer"),
+  );
+  await drawn.getByRole("combobox").fill("nothing is called this");
+  await page.clock.runFor(40);
+  assert.equal(await list.getAttribute("aria-busy"), "true", what("Search asks for every letter"));
+  await page.clock.runFor(200);
+  await drawn.locator('[aria-busy="false"]').waitFor();
+  await context.close();
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
   try {
     await dialogsHoldTheirPlace(browser, (text) => `${engine}: ${text}`);
+    await searchAsksAtOnce(browser, (text) => `${engine}: ${text}`);
     await tabsOpenWhole(browser, (text) => `${engine}: ${text}`);
     await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;
