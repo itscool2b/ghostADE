@@ -13,6 +13,8 @@
  * `window.tourFixture` reports what the profile has seen, which controls the tour names and what was
  * really done, for `scripts/check-tour.mjs`; with `&starting` the agent of a chat you make starts
  * until its `tell` says that it is ready (`scripts/check-chat.mjs`).
+ * `&closed=tour-search` refuses that chat the first time it is asked for, and `&unread=tour-search`
+ * its saved draft twice.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
  */
@@ -34,6 +36,7 @@ import {
   setAppearancePreference,
 } from "../lib/appearance";
 import { BrowserStore } from "../lib/browser";
+import { AHEAD_MS } from "../lib/chat/ahead";
 import { AppStore } from "../lib/chat/appStore";
 import {
   attachResult,
@@ -225,6 +228,9 @@ const told = params.has("full")
 const unavailable = async (): Promise<never> => {
   throw new Error("This fixture only shows the tour.");
 };
+/** The chat and the draft that are refused: the one until it has heard so, the other so many times. */
+let closed = params.get("closed");
+let unread = 2;
 
 const agent = (id: string, name: string, version: string): AgentEntry => ({
   id,
@@ -336,6 +342,7 @@ export function TourWindow() {
     mobile ??= new FakeMobile();
     // The tour's chat is a game's, so the header shows the Game button the tour stops at.
     game ??= Object.assign(new FakeGame(), { everyChat: true });
+    const join = Number(params.get("join")) || CORE_MS;
     const core = new FakeTransport({
       accounts: createAccountsFixture(["Work"]),
       pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
@@ -347,6 +354,13 @@ export function TourWindow() {
         {
           attach: async (id: string) => {
             joins.push(id);
+            if (id === closed) {
+              // Its view asks again as it comes (StrictMode), which is the same opening.
+              setTimeout(() => {
+                closed = null;
+              }, join + AHEAD_MS);
+              throw new Error("This chat could not be read.");
+            }
             const chat = chats.find((entry) => entry.id === id);
             if (!chat) throw new Error("Unknown fixture chat.");
             const busy = chat.status === "running";
@@ -363,7 +377,7 @@ export function TourWindow() {
             );
           },
         },
-        Number(params.get("join")) || CORE_MS,
+        join,
       ),
       agentsList: async () => agents,
       agentsRefresh: async () => agents,
@@ -480,8 +494,15 @@ export function TourWindow() {
       chip: { mode: "direct", starting_branch: null, branch: null, label: "This folder" },
     });
     worktreeRecoveryApi.list = async () => [];
+    const { composer } = transport;
     const whole = Object.assign(transport, {
-      composer: late(transport.composer),
+      composer: late({
+        ...composer,
+        draft: async (chat: string) => {
+          if (chat === params.get("unread") && unread-- > 0) throw new Error("The file is in use.");
+          return composer.draft(chat);
+        },
+      }),
       browser: new BrowserStore(browser),
       mobile: new MobileStore(mobile),
       game: new GameStore(game),

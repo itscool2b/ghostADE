@@ -69,9 +69,13 @@ export class ChatInterfaces {
   /** Changes whenever a choice does, for useSyncExternalStore. */
   readonly getVersion = (): number => this.#version;
 
-  /** The chat's view: Terminal only when it was chosen here and its agent has one. */
-  of(chatId: string, agentId: string): ChatInterface {
-    return this.#read(PREFIX + chatId) === "terminal" && terminalSupported(agentId)
+  /**
+   * The chat's view: Terminal only when it was chosen here and its agent has one, if it is known
+   * by now.
+   */
+  of(chatId: string, agentId?: string): ChatInterface {
+    return this.#read(PREFIX + chatId) === "terminal" &&
+      (agentId === undefined || terminalSupported(agentId))
       ? "terminal"
       : "chat";
   }

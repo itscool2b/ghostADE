@@ -23,6 +23,7 @@ import {
 import { movePickerFocus } from "./PickerChoices";
 import { closePopover, Popover } from "./Popover";
 import { SlashMenu } from "./SlashMenu";
+import { TypingAgain } from "./TypingAgain";
 
 /**
  * The message box: Enter sends, Shift+Enter starts a new line; Send, and Stop while a turn runs or
@@ -480,7 +481,14 @@ ${value}`
           {context.error ?? mentionError ?? error}
         </span>
       ) : null}
-      {context.saveError ? (
+      {context.saveError && !context.ready ? (
+        <TypingAgain
+          className="g-button g-button-28 chat-composer-retry"
+          onClick={() => void context.retrySave()}
+        >
+          Retry
+        </TypingAgain>
+      ) : context.saveError ? (
         <button
           type="button"
           className="g-button g-button-28 chat-composer-retry"

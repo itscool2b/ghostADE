@@ -4,7 +4,9 @@ import type { StorageStatus } from "../../bindings";
 import { openAhead } from "../../lib/chat/ahead";
 import type { ChatStore } from "../../lib/chat/chatStore";
 import type { Transport } from "../../lib/chat/transport";
-import { oweTyping, typing } from "../../lib/typing";
+import { chatInterfaces } from "../../lib/chatInterface";
+import { composerDraft } from "../../lib/composerDraft";
+import { oweTyping, typingOwed, writing } from "../../lib/typing";
 import { keyAhead, typedAhead } from "./keysAhead";
 
 /** What the pane shows: a chat, with its store if it was joined ahead of its view, or none. */
@@ -19,8 +21,6 @@ interface Ahead {
   readonly store: ChatStore;
   /** What else changes with it. */
   readonly also: (() => void)[];
-  /** What was typed for it meanwhile (keysAhead.ts). */
-  typed: string;
   /** Settles once it is in the pane, or was left. */
   readonly there: Promise<void>;
 }
@@ -70,7 +70,7 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
       // Its view closes it too, if it ever had one.
       now.current.store?.close();
       now.current = { id, store };
-      oweTyping();
+      oweTyping(id);
       setShown(now.current);
     },
     [leave],
@@ -85,9 +85,6 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
       for (const change of came.also) change();
       show(came.id, came.store);
     });
-    // Its message box has the keyboard by now, if somebody was writing (lib/typing.ts), and hears
-    // what was typed meanwhile as it hears any other key.
-    if (came.typed && typing()) document.execCommand("insertText", false, came.typed);
   }, [show]);
 
   const open = useCallback(
@@ -109,7 +106,6 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
         id,
         store,
         also: also ? [also] : [],
-        typed: "",
         there: ready.then(() => {
           if (ahead.current === asked) arrive();
         }),
@@ -122,17 +118,20 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
   );
 
   // What is pressed while a chat is on its way is for that chat, not for the one that still stands
-  // in the pane (keysAhead.ts).
+  // in the pane (keysAhead.ts), and so is what is typed until it has a message box.
   useEffect(() => {
     const pressed = (event: KeyboardEvent): void => {
-      const chat = ahead.current;
+      const owed = typingOwed();
+      const chat = ahead.current?.id ?? (owed ? now.current.id : null);
       if (chat === null || document.querySelector("dialog[open]")) return;
-      const what = keyAhead(event);
+      const what = keyAhead(event, owed);
       if (what === "brings") arrive();
       if (what !== "waits") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (typing()) chat.typed = typedAhead(chat.typed, event);
+      // In a terminal a letter can be the answer to what stands there, which nobody sees yet.
+      if (writing() && chatInterfaces.of(chat) === "chat")
+        composerDraft(chat, transport.composer).type((text) => typedAhead(text, event));
     };
     // One that nothing took would stop a turn: that of the chat in sight, which is not the one meant.
     const escaped = (event: KeyboardEvent): void => {
@@ -144,7 +143,7 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
       window.removeEventListener("keydown", pressed, true);
       document.removeEventListener("keydown", escaped);
     };
-  }, [arrive]);
+  }, [arrive, transport]);
 
   // A chat still on its way as the screen goes is not opened any more.
   useEffect(() => leave, [leave]);

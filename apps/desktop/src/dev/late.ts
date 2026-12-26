@@ -23,9 +23,10 @@ export function late<T extends object>(api: T, ms = CORE_MS): T {
       if (typeof value !== "function") return value;
       const answers = (...given: unknown[]) => {
         const answer: unknown = value.apply(target, given);
-        return answer instanceof Promise
-          ? new Promise((done) => setTimeout(() => done(answer), ms))
-          : answer;
+        if (!(answer instanceof Promise)) return answer;
+        // A refusal comes as late: until then nobody has it to hear, which is no error of the page.
+        answer.catch(() => {});
+        return new Promise((done) => setTimeout(() => done(answer), ms));
       };
       asked.set(name, answers);
       return answers;

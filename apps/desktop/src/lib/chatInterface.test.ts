@@ -24,8 +24,11 @@ describe("a chat's interface", () => {
       expect(interfaces.of("c1", agent)).toBe("terminal");
     }
     expect(interfaces.of("c1", "claude-acp")).toBe("terminal");
+    // A chat still on its way is known by its choice alone.
+    expect(interfaces.of("c1")).toBe("terminal");
     interfaces.set("c1", "chat");
     expect(interfaces.of("c1", "claude")).toBe("chat");
+    expect(interfaces.of("c1")).toBe("chat");
   });
 
   it("stores nothing for Chat, and tells its listeners of each change", () => {

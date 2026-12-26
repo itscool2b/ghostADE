@@ -27,7 +27,8 @@ export function withPreviewContext<T extends Transport>(
   conversation: ConversationTransport;
   files: FileLinkApi;
 } {
-  let input: ComposerInput = { text: "", attachments: [], mentions: [] };
+  /** Each chat's own, as in the app. */
+  const drafts = new Map<string, ComposerInput>();
   const attachment = {
     id: "preview-context",
     name: "interface-notes.md",
@@ -42,9 +43,12 @@ export function withPreviewContext<T extends Transport>(
       text: 'export function Sidebar() {\n  return <nav aria-label="Projects">Your projects</nav>;\n}\n',
       truncated: false,
     }),
-    draft: async () => ({ input, files: input.attachments.length ? [attachment] : [] }),
-    saveDraft: async (_chat, value) => {
-      input = value;
+    draft: async (chat) => {
+      const input = drafts.get(chat) ?? { text: "", attachments: [], mentions: [] };
+      return { input, files: input.attachments.length ? [attachment] : [] };
+    },
+    saveDraft: async (chat, value) => {
+      drafts.set(chat, value);
     },
     pick: async () => attachment,
     import: async () => attachment,

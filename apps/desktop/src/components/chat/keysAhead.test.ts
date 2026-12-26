@@ -49,6 +49,20 @@ describe("a key pressed while a chat is on its way", () => {
     expect(keyAhead(event)).toBe(what);
   });
 
+  it.each([
+    ["a letter", key("a"), "waits"],
+    ["a space", key(" "), "waits"],
+    ["Backspace", key("Backspace"), "waits"],
+    ["Enter, which sends nothing yet", key("Enter"), "passes"],
+    ["Tab, the way out", key("Tab"), "passes"],
+    ["PageDown", key("PageDown"), "passes"],
+    ["Escape", key("Escape"), "passes"],
+    ["Shift by itself", key("Shift"), "passes"],
+    ["Ctrl+V", key("v", ctrl), "brings"],
+  ] as const)("with the keyboard waiting for a box, on nothing: %s", (_, event, what) => {
+    expect(keyAhead({ ...event, target: null }, true)).toBe(what);
+  });
+
   it("is kept if it writes, as the box that comes would have it", () => {
     const keys = ["a", "b", "👻", "Backspace", "Enter", "ArrowLeft", "Shift", "C"];
     expect(keys.reduce((typed, name) => typedAhead(typed, key(name)), "")).toBe("abC");

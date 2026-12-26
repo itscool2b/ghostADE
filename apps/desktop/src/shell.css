@@ -298,6 +298,12 @@
   padding-top: var(--g-space-16);
 }
 
+/* A chat that could not be opened has the pane to itself, whose edge is edge enough. */
+.chat-refused {
+  margin: auto;
+  border: 0;
+}
+
 /* A terminal may leave less room than the drawing and its line take (267px): then the line is alone. */
 .chat-transcript[data-empty] {
   container: transcript / size;

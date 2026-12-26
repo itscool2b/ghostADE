@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { TypingAgain } from "./TypingAgain";
 import { type TerminalChats, terminalChats } from "./terminalChatRuntime";
 import "./terminal-chat.css";
 
@@ -110,16 +111,15 @@ export function TerminalChat({
       {ended ? (
         <div className="terminal-chat-ended" data-testid="terminal-chat-ended">
           <p role={state.state === "failed" ? "alert" : "status"}>{endedText}</p>
-          <button
-            type="button"
+          <TypingAgain
             className="g-button g-button-primary g-button-28"
             onClick={() => void runtime.restart()}
           >
             Start again
-          </button>
-          <button type="button" className="g-button g-button-ghost g-button-28" onClick={onChat}>
+          </TypingAgain>
+          <TypingAgain className="g-button g-button-ghost g-button-28" onClick={onChat}>
             Back to Chat
-          </button>
+          </TypingAgain>
         </div>
       ) : null}
       {bar ? <div className="terminal-chat-bar">{bar}</div> : null}

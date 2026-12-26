@@ -1290,6 +1290,8 @@ function Preview() {
     "tool-details",
     "rich-answer",
     "file-links",
+    // A chat that could not be opened. With `&unread`, a chat's saved draft could not.
+    "refused",
     ...Object.keys(NEW_CHAT_SCENARIOS),
     ...Object.keys(QUEUE_PREVIEWS),
   ].includes(requested)
@@ -1771,6 +1773,7 @@ function Preview() {
           return before;
         },
         attach: async (chatId, onFrame) => {
+          if (mode === "refused") throw new Error("Ghost's database is not available.");
           publishPreview.current = publish;
           receive = onFrame;
           attached.current = true;
@@ -1926,6 +1929,12 @@ function Preview() {
     if (mode === "terminal-panel" && new URLSearchParams(location.search).has("run"))
       Object.assign(context, { run: runFixture() });
     if (mode === "queue-notes") Object.assign(context, { images: queuedNotesImages() });
+    if (new URLSearchParams(location.search).has("unread"))
+      Object.assign(context.composer, {
+        draft: async () => {
+          throw new Error("The file is in use.");
+        },
+      });
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;

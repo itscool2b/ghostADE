@@ -150,6 +150,64 @@ describe("durable composer draft coordination", () => {
   });
 });
 
+describe("what is typed for a chat with no message box yet", () => {
+  const letter = (more: string) => (text: string) => text + more;
+  const back = (text: string) => text.slice(0, -1);
+  const texts = (api: ComposerTransport) =>
+    vi.mocked(api.saveDraft).mock.calls.map(([, input]) => input.text);
+
+  it("stands behind its draft, whether that was there already or not, and is saved", async () => {
+    const api = fake();
+    const store = new ComposerDraftStore("chat", api);
+    for (const key of [letter(" a"), letter("b"), back]) store.type(key);
+    expect(store.getSnapshot()).toMatchObject({ text: "", ready: false });
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ text: "saved a", ready: true });
+    store.type(letter("c"));
+    expect(store.input().text).toBe("saved ac");
+    await store.flush();
+    expect(texts(api)).toEqual(["saved ac"]);
+  });
+
+  it("saves nothing that leaves the draft as it was", async () => {
+    const api = fake();
+    const store = new ComposerDraftStore("chat", api);
+    for (const key of [letter("a"), back]) store.type(key);
+    await store.load();
+    store.type((text) => text);
+    await store.flush();
+    expect(store.input().text).toBe("saved");
+    expect(api.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it("comes under a first message that could not be sent", async () => {
+    const store = new ComposerDraftStore("chat", fake());
+    store.recoverFirst("first", []);
+    store.type(letter(" and"));
+    await store.load();
+    expect(store.input().text).toBe("first\n\nsaved and");
+    await store.flush();
+  });
+
+  it("waits for a draft that could not be read, however many others open meanwhile", async () => {
+    const api = fake();
+    const read = api.draft;
+    api.draft = vi.fn(async () => {
+      throw new Error("in use");
+    });
+    const store = composerDraft("slow", api);
+    store.type(letter("!"));
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ ready: false, text: "" });
+    api.draft = read;
+    for (let other = 0; other < 70; other += 1) await composerDraft(`other-${other}`, api).load();
+    expect(composerDraft("slow", api)).toBe(store);
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ ready: true, text: "saved!", error: null });
+    await store.flush();
+  });
+});
+
 it("keeps selections out of text and restores them across a draft reload", async () => {
   const api = fake();
   const store = new ComposerDraftStore("chat", api);

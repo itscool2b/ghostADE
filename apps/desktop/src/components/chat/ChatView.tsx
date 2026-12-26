@@ -49,6 +49,7 @@ import { speechPlayer } from "../../lib/speech";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { focusTyping } from "../../lib/typing";
 import { runLabel } from "../../lib/worktreeRun";
+import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
@@ -85,6 +86,7 @@ import { TerminalChat } from "./TerminalChat";
 import { TerminalPanel } from "./TerminalPanel";
 import { Transcript } from "./Transcript";
 import type { TurnActions } from "./TurnView";
+import { TypingAgain } from "./TypingAgain";
 import { type TaskLink, TaskLinkContext } from "./taskLinks";
 import { terminalChats } from "./terminalChatRuntime";
 import { isPanelToggle } from "./terminalRuntime";
@@ -1492,18 +1494,19 @@ export function ChatView({
         data-test-phase={state.phase}
       >
         {state.phase === "failed" ? (
-          <div className="chat-centered">
-            <p role="alert" className="ui-error" data-testid="chat-attach-error">
+          <div className="g-empty chat-refused" data-boil-host="">
+            <ChatDrawing />
+            <strong className="g-empty-title">This chat could not be opened</strong>
+            <p role="alert" data-testid="chat-attach-error">
               {state.attachError}
             </p>
-            <button
-              type="button"
+            <TypingAgain
               className="g-button"
               data-testid="chat-reattach"
               onClick={() => void store.reattach()}
             >
               Retry
-            </button>
+            </TypingAgain>
           </div>
         ) : (
           // Joined ahead and still without an answer, it has been waited for long enough to say so.

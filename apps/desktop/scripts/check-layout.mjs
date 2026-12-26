@@ -67,6 +67,9 @@ export const MODES = [
   // A plan waiting for review, with Accept plan and Add to the plan.
   "plan",
   "error",
+  // A chat that could not be opened, and one whose saved draft could not.
+  "refused",
+  "settled&unread",
   "new",
   // The start screen: its shortest piece, grown to fit, and its tallest, shrunk to fit.
   "launch&art=b-1b-lancer",

@@ -559,6 +559,109 @@ async function keysGoAhead(context, engine) {
 }
 
 /**
+ * A chat that is slow to answer has its view long before its message box, and one that cannot be
+ * opened has none. What is typed is in the draft of the chat it was typed for, wherever the pane has
+ * gone since, and the keyboard is in the message box when that comes, or on what asks for it again
+ * (TypingAgain.tsx). Until 25 December 2026 what was typed for a chat that took over 300 ms was lost.
+ */
+async function wordsWaitForTheirChat(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const box = page.getByTestId("composer-input");
+  const what = (words) => `${engine}, a chat with no message box yet: ${words}`;
+  const pane = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      const keyboard = document.activeElement;
+      return {
+        chat: view?.dataset.testChatId,
+        phase: view?.dataset.testPhase,
+        keyboard:
+          keyboard === document.body ? null : keyboard?.textContent || keyboard?.dataset.testid,
+      };
+    });
+  /** The chat's message box has the keyboard, behind `text`. */
+  const written = async (chat, text, words) => {
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForFunction(
+      () => document.activeElement?.matches('[data-testid="composer-input"]:enabled'),
+      undefined,
+    );
+    assert.deepEqual(
+      await box.evaluate((node) => [node.value, node.selectionStart]),
+      [text, text.length],
+      what(words),
+    );
+  };
+  /** The first chat, with a word in its message box. Each chat takes most of a second to answer. */
+  const first = async (query = "") => {
+    await page.goto(`${url}/?preview=tour&open&late&join=900${query}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await box.click();
+    await page.keyboard.type("First");
+  };
+
+  for (let go = 0; ; go += 1) {
+    assert.ok(go < 8, what("it had one before anything could be typed"));
+    await first();
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.keyboard.type("one");
+    await page.locator('[data-test-chat-id="tour-search"][data-test-phase="attaching"]').waitFor();
+    await page.keyboard.type(" twos");
+    await page.keyboard.press("Backspace");
+    const { phase, keyboard } = await pane();
+    if (phase !== "attaching") continue;
+    assert.equal(keyboard, null, what("the keyboard waits"));
+    break;
+  }
+  await written("tour-search", "one two", "what was typed on the way and in its empty view");
+  await page.keyboard.type("!");
+  await page.keyboard.press("ControlOrMeta+3");
+  await page.keyboard.type("later");
+  await page.keyboard.press("ControlOrMeta+1");
+  await written("tour-checkout", "First", "the one it began in");
+  await page.keyboard.press("ControlOrMeta+3");
+  await written("tour-guide", "later", "one that was passed by");
+  await page.keyboard.press("ControlOrMeta+2");
+  await written("tour-search", "one two!", "the slow one again");
+
+  // One that cannot be opened. The keyboard goes from its Retry to the message box, of this chat or
+  // of the next.
+  const refused = async (query, words) => {
+    await first(query);
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.keyboard.type("kept");
+    await page.locator('[data-test-chat-id="tour-search"]').getByText(words).waitFor();
+    assert.equal((await pane()).keyboard, "Retry", what(`the keyboard after "${words}"`));
+  };
+  await refused("&closed=tour-search", "This chat could not be read.");
+  await page.keyboard.press("Enter");
+  await written("tour-search", "kept", "after Retry");
+  await refused("&closed=tour-search", "This chat could not be read.");
+  await page.keyboard.press("ControlOrMeta+1");
+  await written("tour-checkout", "First", "from Retry to another chat");
+  // Its draft is refused twice: Retry keeps the keyboard, and Enter presses it once more.
+  await refused("&unread=tour-search", "Could not open the saved draft. The file is in use.");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  assert.equal((await pane()).keyboard, "Retry", what("Retry after it did not help"));
+  await page.keyboard.press("Enter");
+  await written("tour-search", "kept", "after Retry for the draft");
+
+  // In a terminal a letter can be the answer to what stands there, which nobody has seen yet: none
+  // is kept for it. Its way back to the chat ends in the message box.
+  const terminal = "auracode.chat-interface.tour-search";
+  await page.evaluate((name) => localStorage.setItem(name, "terminal"), terminal);
+  await first();
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.keyboard.type("yes");
+  await page.getByRole("button", { name: "Back to Chat" }).click();
+  await written("tour-search", "", "letters for a terminal");
+  await page.evaluate((name) => localStorage.removeItem(name), terminal);
+  await page.close();
+}
+
+/**
  * A reader's ways through a long chat (`?preview=history`, 500 turns): Home and End arrive after one
  * press, a page key goes a page, and no painted frame misses the rows of a part of the pane. Until
  * 25 December 2026 a key's smooth scroll ended where a row it passed was higher than had been
@@ -2664,6 +2767,7 @@ async function inspect(engine, launcher) {
     if (runs("1")) {
       await chatsTakeTurns(context, engine);
       await keysGoAhead(context, engine);
+      await wordsWaitForTheirChat(context, engine);
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);
       await chatInView(context, engine);

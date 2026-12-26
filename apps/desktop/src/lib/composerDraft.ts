@@ -22,6 +22,8 @@ export class ComposerDraftStore {
     error: null,
   };
   readonly #listeners = new Set<() => void>();
+  /** The keys pressed before the draft was there. */
+  readonly #typed: ((text: string) => string)[] = [];
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #saving: Promise<void> | null = null;
@@ -42,7 +44,13 @@ export class ComposerDraftStore {
   };
   readonly getSnapshot = () => this.#state;
   get disposable() {
-    return this.#listeners.size === 0 && !this.#dirty && !this.#saving && !this.#loading;
+    return (
+      this.#listeners.size === 0 &&
+      !this.#dirty &&
+      !this.#saving &&
+      !this.#loading &&
+      this.#typed.length === 0
+    );
   }
   get saved() {
     return !this.#dirty && !this.#saving;
@@ -64,8 +72,10 @@ export class ComposerDraftStore {
   async #read(api: ComposerTransport, chatId: string): Promise<void> {
     try {
       const draft = await api.draft(chatId);
+      const text = this.#typed.splice(0).reduce((text, key) => key(text), draft.input.text);
+      if (text !== draft.input.text) this.#save();
       this.#emit({
-        text: draft.input.text,
+        text,
         attachments: draft.files,
         mentions: draft.input.mentions,
         annotations: draft.input.annotations ?? [],
@@ -82,11 +92,23 @@ export class ComposerDraftStore {
   update(change: Partial<Pick<DraftState, "text" | "attachments" | "mentions" | "annotations">>) {
     if (!this.#state.ready) return;
     this.#emit({ ...this.#state, ...change });
+    this.#save();
+  }
+  #save() {
     this.#dirty = true;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       void this.flush();
     }, 200);
+  }
+  /**
+   * A key pressed for this chat while it has no message box to press it in (useOpenChat.ts): `key`
+   * makes the text that one would hold then.
+   */
+  type(key: (text: string) => string) {
+    if (!this.#state.ready) this.#typed.push(key);
+    else if (key(this.#state.text) !== this.#state.text)
+      this.update({ text: key(this.#state.text) });
   }
   addAnnotation(note: ComposerAnnotation) {
     const current = this.#state;

@@ -178,6 +178,11 @@ export async function checkTerminalChat(browser, url, out, engine) {
         "Start again",
         `${engine}/${theme}: Tab leaves an exited terminal`,
       );
+      // Whoever starts the agent again goes on in its terminal, without a click into it first.
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => document.activeElement?.closest(".terminal-chat-host") != null,
+      );
       await ended.getByRole("button", { name: "Back to Chat" }).click();
       assert.equal(await page.evaluate(() => "backToChat" in document.body.dataset), true);
       // The exit handed the chat's session back.
