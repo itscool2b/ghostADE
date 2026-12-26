@@ -318,8 +318,8 @@ jobs:
         id: browsers
         run: pnpm --filter @ghost/desktop exec playwright install --with-deps chromium webkit
 
-      # One part per step, so each fits its deadline: by 24 December 2026 the whole took 13 of its 15
-      # minutes in Chromium, before a long chat's jumps came to it.
+      # One part per step, so each fits its deadline: by 25 December 2026 the whole took over 17
+      # minutes in either engine, and GitHub's Macs differ by half in their speed.
       - name: Check how chats open, move and find in Chromium
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-chromium' }}
         timeout-minutes: 15
@@ -330,6 +330,11 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:chat --engines chromium --part 2
 
+      - name: Work through what is in a chat in Chromium
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-chromium' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:chat --engines chromium --part 3
+
       - name: Check how chats open, move and find in WebKit
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-webkit' }}
         timeout-minutes: 15
@@ -339,6 +344,11 @@ jobs:
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-webkit' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:chat --engines webkit --part 2
+
+      - name: Work through what is in a chat in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'chat-webkit' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:chat --engines webkit --part 3
 
       # The Settings check took a little over ten minutes in each engine on GitHub's Macs by
       # 8 December 2026. The Ghost theme's pass made it a third to a half longer on a desktop

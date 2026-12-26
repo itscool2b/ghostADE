@@ -1223,10 +1223,10 @@ const settled = (page) =>
       .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
   );
 
-// `[--server URL] [--engines chromium,webkit] [--part 1|2]`: CI runs each engine and each part as a
-// step of its own, so that no step nears its deadline on GitHub's slower Macs. Part 1 is how a chat
-// opens, moves, finds and draws what is in it; part 2 is every state of a chat, read for its
-// accessibility and worked through. Without `--part`, both run.
+// `[--server URL] [--engines chromium,webkit] [--part 1|2|3]`: CI runs each engine and each part as
+// a step of its own, so that no step nears its deadline on GitHub's slower Macs. Part 1 is how a chat
+// opens, moves and finds; part 2 is every state of a chat, read for its accessibility; part 3 works
+// through what is in one. Without `--part`, all three run.
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
@@ -1234,8 +1234,8 @@ const { values } = parseArgs({
     part: { type: "string" },
   },
 });
-if (values.part !== undefined && !["1", "2"].includes(values.part))
-  throw new Error(`--part is 1 or 2, not ${values.part}`);
+if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
+  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/chat-browser");
@@ -2776,6 +2776,10 @@ async function inspect(engine, launcher) {
       await findWithoutHighlights(context, engine);
       await findInALiveChat(context, engine);
       await rowsMakeRoom(page);
+      assert.deepEqual(errors, [], "browser errors");
+      console.log(`${engine}: chats open, take turns, move and find`);
+    }
+    if (runs("3")) {
       for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
       for (const theme of ["light", "dark"]) await toolDetails(page, theme);
       for (const theme of ["light", "dark"]) await richAnswer(page, theme);
@@ -2787,11 +2791,10 @@ async function inspect(engine, launcher) {
       for (const theme of ["light", "dark"]) await sidebarRail(page, engine, theme);
       assert.deepEqual(errors, [], "browser errors");
       console.log(
-        `${engine}: long chats open and move, Find, tool details, rich answers, rewind, comments, reverts, links and the sidebar's rail passed`,
+        `${engine}: a turn's working line, tool details, rich answers, rewind, comments, reverts, Find's marks, links and the sidebar's rail passed`,
       );
     }
-    if (!runs("2")) return;
-    for (const theme of ["light", "dark"]) {
+    for (const theme of runs("2") ? ["light", "dark"] : []) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       for (const mode of [
         "new",
@@ -2800,6 +2803,9 @@ async function inspect(engine, launcher) {
         "permission",
         "plan",
         "error",
+        // A chat that could not be opened, and one whose saved draft could not.
+        "refused",
+        "settled&unread",
         "diff",
         "recorded-thinking",
         "recorded-tools",
@@ -2810,7 +2816,10 @@ async function inspect(engine, launcher) {
       ]) {
         await page.goto(`${url}/?preview=${mode}`);
         await page
-          .locator(mode === "new" ? '[data-testid="new-chat"]' : '[data-test-phase="live"]')
+          .locator(
+            { new: '[data-testid="new-chat"]', refused: '[data-test-phase="failed"]' }[mode] ??
+              '[data-test-phase="live"]',
+          )
           .waitFor();
         await page.evaluate(() => document.fonts.ready);
         if (mode === "diff") {
@@ -2973,6 +2982,17 @@ async function inspect(engine, launcher) {
         assert.ok(frames <= 1, `${mode}: ${frames} frames under reduced motion`);
       }
     }
+    if (runs("2")) {
+      assert.deepEqual(errors, [], "browser errors");
+      await writeFile(
+        resolve(out, `${engine}-accessibility.json`),
+        `${JSON.stringify(results, null, 2)}\n`,
+      );
+      const failures = results.filter((result) => result.violations.length > 0);
+      assert.deepEqual(failures, [], `${engine} accessibility violations`);
+      console.log(`${engine}: ${results.length} accessibility scans passed`);
+    }
+    if (!runs("3")) return;
 
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
 
@@ -4367,12 +4387,6 @@ async function inspect(engine, launcher) {
     );
     await page.screenshot({ path: resolve(out, `${engine}-minimum-window.png`) });
     assert.deepEqual(errors, [], "browser errors");
-    await writeFile(
-      resolve(out, `${engine}-accessibility.json`),
-      `${JSON.stringify(results, null, 2)}\n`,
-    );
-    const failures = results.filter((result) => result.violations.length > 0);
-    assert.deepEqual(failures, [], `${engine} accessibility violations`);
     // Recreate a reopened chat whose scroll height is final before its last row mounts.
     await page.setContent(`
       <div data-testid="transcript">
@@ -4400,7 +4414,7 @@ async function inspect(engine, launcher) {
     });
     assert.deepEqual(interrupted, [["interrupted", "message"]]);
     console.log(
-      `${engine}: ${results.length} accessibility scans, ${QUEUE_CASES.length} queue waits with their actions, recorded transcripts, idle prompt boundary and native smoke traversal, bounded 500-turn history and 1,000-tool turn, prepend/append anchors, draft/disclosure/focus retention, clipboard/folding/diff controls, motion and minimum window passed`,
+      `${engine}: ${QUEUE_CASES.length} queue waits with their actions, recorded transcripts, idle prompt boundary and native smoke traversal, bounded 500-turn history and 1,000-tool turn, prepend/append anchors, draft/disclosure/focus retention, clipboard/folding/diff controls, motion and minimum window passed`,
     );
   } finally {
     await browser.close();
