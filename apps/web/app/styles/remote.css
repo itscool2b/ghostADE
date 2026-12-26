@@ -201,6 +201,8 @@ body:has(.remote) {
   max-width: 400px;
   margin: auto;
   padding-top: 16px;
+  /* It names computers, which people call what they like. */
+  overflow-wrap: anywhere;
 }
 
 /* The drawing of what the screen is about, in the desktop's hand and at its size, or the ghost alone. */
@@ -429,6 +431,7 @@ body:has(.remote) {
   font-size: 14px;
   line-height: 20px;
   font-weight: var(--g-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .remote-chats {
@@ -625,8 +628,10 @@ body:has(.remote) {
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
+/* Its one column is as wide as the page, never as the longest name in it: that one is cut. */
 .remote-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   box-sizing: border-box;
   width: 100%;
@@ -637,6 +642,7 @@ body:has(.remote) {
 
 .remote-turn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -717,6 +723,7 @@ p.remote-settled > svg,
 
 .remote-settled > :is(dl, p) {
   margin: 2px 10px 10px 28px;
+  overflow-wrap: anywhere;
 }
 
 /* A question's line keeps to three: each part and its whole answer stand under it. */
@@ -1129,8 +1136,9 @@ p.remote-settled > svg,
   margin: 0;
 }
 
-/* An agent words its own answers: a long one breaks over its lines and never leaves the card. */
-.remote-card-actions .remote-button {
+/* An agent words its own answers, and a computer has its own name: a long one breaks over its lines
+   and never leaves the card or the screen. */
+:is(.remote-card-actions, .remote-stack) .remote-button {
   height: auto;
   min-height: var(--remote-press);
   max-width: 100%;
@@ -1231,9 +1239,11 @@ p.remote-settled > svg,
   accent-color: var(--g-accent-line);
 }
 
+/* An answer may be a path, one long word: it breaks, and the chat stays as wide as the screen. */
 .remote-choice span {
   display: grid;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 .remote-choice strong {

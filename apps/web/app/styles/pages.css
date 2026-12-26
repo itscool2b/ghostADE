@@ -503,6 +503,7 @@ body > .page {
 .release-notes {
   color: var(--s-ink);
   white-space: pre-line;
+  overflow-wrap: anywhere;
   font-size: var(--t-0);
   line-height: var(--l-0);
 }

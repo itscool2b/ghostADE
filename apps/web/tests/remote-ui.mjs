@@ -586,6 +586,62 @@ async function asksWhole(browser, name) {
 }
 
 /**
+ * What somebody named, what an agent answers with and what it runs can be one long word: it breaks or
+ * is cut with dots. Nothing gets wider than the screen for it. A command of a common length made the
+ * chat more than twice as wide as a phone while it ran, and the person's own message left the view.
+ */
+async function longWords(browser, name) {
+  // A screen slides in, and stands out of the page while it does: that takes one frame here.
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 640 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(30_000);
+  try {
+    for (const [view, ...places] of [
+      ["list", ".remote-list h2", ".remote-chat-text strong", ".remote-chat-text span"],
+      ["pair", ".remote-said p"],
+      ["ended", ".remote-said p", ".remote-stack .remote-button"],
+      ["chat-live", ".remote-working .remote-steps-name", ".remote-user", ".remote-bar h1"],
+      ["chat-idle", ".remote-steps .remote-steps-name", ".remote-markdown p"],
+      ["chat-questions", ".remote-settled > p:not([class])", ".remote-answered-over"],
+      ["chat-questions", ".remote-choice strong", ".remote-choice span span"],
+      ["chat-questions&ask=confirm", ".remote-card-title", ".remote-asked-rest"],
+      ["chat-asking&ask=script", ".remote-card-title", ".remote-asked dd", ".remote-asked dt"],
+      ["chat-asking", ".remote-card-actions .g-button"],
+      ["chat-error", ".remote-failure strong"],
+    ]) {
+      await page.goto(`${base}remote?fixture&view=${view}`, { timeout: 45_000 });
+      for (const place of places) await page.locator(place).first().waitFor({ state: "attached" });
+      const wide = await page.evaluate(async (places) => {
+        for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+        for (const part of document.querySelectorAll("details")) part.open = true;
+        return places.flatMap((place) => {
+          const element = document.querySelector(place);
+          if (!element?.textContent.trim()) return [`${place} is not there`];
+          const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+          const said = text.data;
+          text.data = "averylongnamewithoutaplacetobreakit".repeat(8);
+          const out = [
+            ...document.querySelectorAll("html, .remote, .remote-list, .remote-transcript"),
+          ]
+            .filter((box) => box.scrollWidth > box.clientWidth)
+            .map((box) => `${place} makes ${box.className || "the page"} ${box.scrollWidth} wide`);
+          text.data = said;
+          return out;
+        });
+      }, places);
+      assert.deepEqual(wide, [], `${name} ${view}`);
+    }
+  } catch (error) {
+    await page.screenshot({ path: join(out, `${name}-long-words.png`) });
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * The newest words stay above a phone's keyboard, also right after a stretch of work was folded: the
  * browser then moves the view by itself, which was taken for the reader's own scrolling, and the end
  * went under the keyboard. A reader further up is left alone, and so is one who has opened something:
@@ -918,6 +974,7 @@ try {
       ),
       [`${name} small`, () => small(browsers[index], name)],
       [`${name} shows a whole request`, () => asksWhole(browsers[index], name)],
+      [`${name} breaks long words`, () => longWords(browsers[index], name)],
       [`${name} keeps its end`, () => keepsItsEnd(browsers[index], name)],
       [`${name} opens in its look`, () => opensInLook(browsers[index], name)],
     ]);
