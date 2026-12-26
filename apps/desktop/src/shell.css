@@ -2401,10 +2401,15 @@ details.setup-install-review[open] > summary::before {
   bottom: auto;
   left: auto;
   width: 288px;
-  max-height: min(560px, calc(100vh - 80px));
+  /* As tall as the room under the button (Popover.tsx): what is short of it, the folders scroll. */
+  max-height: max(200px, var(--popover-room, 560px));
   padding: var(--g-space-4);
   gap: 0;
   transform-origin: 100% 0;
+}
+
+.chat-header-menu > .chat-popover-panel > * {
+  flex: none;
 }
 
 .chat-session-info {
@@ -2448,18 +2453,32 @@ details.setup-install-review[open] > summary::before {
   margin-left: auto;
 }
 
-.chat-folder-context {
+.chat-header-menu > .chat-popover-panel > .chat-folder-context {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: var(--g-space-8);
+  min-height: 0;
   margin-top: var(--g-space-4);
   padding: var(--g-space-8);
   box-shadow: inset 0 1px var(--g-line);
 }
 
-.chat-folder-context section {
+.chat-folder-context > * {
+  flex: none;
+}
+
+/* Its bar lies in the menu's edge, and the words are as wide with it as without. */
+.chat-folder-context > section {
+  flex: 0 1 auto;
+  min-height: 96px;
   max-height: 320px;
-  overflow: auto;
+  margin-right: calc(var(--g-space-8) * -1);
+  padding-right: calc(var(--g-space-12) - var(--ui-bar));
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
 }
