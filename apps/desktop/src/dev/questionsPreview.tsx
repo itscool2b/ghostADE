@@ -15,7 +15,7 @@ import {
   sessionInfo,
 } from "../lib/chat/testing";
 import { withPreviewContext } from "./previewContext";
-import { LONG_CONFIRM, PLAN_QUESTION } from "./requests";
+import { LONG_CONFIRM, OWN_FORM, PLAN_QUESTION } from "./requests";
 
 function Preview() {
   const [revision, setRevision] = useState(0);
@@ -168,8 +168,8 @@ function Preview() {
                   source: "github",
                   url: "https://github.com/login/device?code=AB12",
                 }
-              : scenario === "plan" || scenario === "confirm"
-                ? { plan: PLAN_QUESTION, confirm: LONG_CONFIRM }[scenario]
+              : scenario === "plan" || scenario === "confirm" || scenario === "own-form"
+                ? { plan: PLAN_QUESTION, confirm: LONG_CONFIRM, "own-form": OWN_FORM }[scenario]
                 : scenario === "startup"
                   ? {
                       type: "select",

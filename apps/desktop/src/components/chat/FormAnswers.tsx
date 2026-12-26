@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ChangeEvent, type ReactNode, useId, useRef, useState } from "react";
 import type { UiAnswer, UiField } from "../../bindings";
 import { seen } from "../../lib/chat/asked";
 import {
@@ -26,9 +26,13 @@ const INPUT_TYPE = {
   date_time: "datetime-local",
 } as const;
 
+/** A long text opens this tall, and scrolls: the answers under it stay in reach. */
+const MOST_LINES = 8;
+
 /**
- * An MCP server's form: each field as its kind asks, Submit once every field fits (each mistake
- * shows at its field), Decline to refuse, and Dismiss to cancel. Never answered automatically.
+ * An MCP server's form, or an agent's own: each field as its kind asks, Submit once every field fits
+ * (each mistake shows at its field), Decline to refuse, and Dismiss to cancel. Never answered
+ * automatically.
  */
 export function FormAnswers({
   source,
@@ -70,7 +74,7 @@ export function FormAnswers({
         if (first)
           form.current
             ?.querySelector<HTMLElement>(
-              `[data-field="${CSS.escape(first.id)}"] :is(input, select)`,
+              `[data-field="${CSS.escape(first.id)}"] :is(input, textarea)`,
             )
             ?.focus();
       }}
@@ -166,34 +170,49 @@ function Field({
   const kind = field.kind;
   switch (kind.type) {
     case "text":
-    case "number":
+    case "number": {
+      const written = {
+        id,
+        maxLength: kind.type === "text" ? (kind.max_length ?? undefined) : undefined,
+        value: draft?.kind === "text" ? draft.text : "",
+        required: field.required,
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": describedBy,
+        disabled: busy,
+        "data-testid": "form-input",
+        "data-test-field": field.id,
+        onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+          onChange({ kind: "text", text: event.currentTarget.value }),
+      };
+      // A line cannot hold a text of several: it would run them into one, and send that.
+      const lines = kind.type === "text" ? (kind.default?.split("\n").length ?? 1) : 1;
       return (
         <div className="chat-form-field" data-field={field.id}>
           <label className="ui-field" htmlFor={id}>
             <span>{label}</span>
-            <input
-              id={id}
-              className="g-input"
-              type={
-                kind.type === "number" ? "number" : kind.format ? INPUT_TYPE[kind.format] : "text"
-              }
-              step={kind.type === "number" ? (kind.integer ? 1 : "any") : undefined}
-              min={kind.type === "number" ? (kind.minimum ?? undefined) : undefined}
-              max={kind.type === "number" ? (kind.maximum ?? undefined) : undefined}
-              maxLength={kind.type === "text" ? (kind.max_length ?? undefined) : undefined}
-              value={draft?.kind === "text" ? draft.text : ""}
-              required={field.required}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={describedBy}
-              disabled={busy}
-              data-testid="form-input"
-              data-test-field={field.id}
-              onChange={(event) => onChange({ kind: "text", text: event.currentTarget.value })}
-            />
+            {lines > 1 ? (
+              <textarea
+                {...written}
+                className="g-textarea"
+                rows={Math.min(Math.max(lines, 3), MOST_LINES)}
+              />
+            ) : (
+              <input
+                {...written}
+                className="g-input"
+                type={
+                  kind.type === "number" ? "number" : kind.format ? INPUT_TYPE[kind.format] : "text"
+                }
+                step={kind.type === "number" ? (kind.integer ? 1 : "any") : undefined}
+                min={kind.type === "number" ? (kind.minimum ?? undefined) : undefined}
+                max={kind.type === "number" ? (kind.maximum ?? undefined) : undefined}
+              />
+            )}
           </label>
           {after}
         </div>
       );
+    }
     case "boolean":
       return (
         <div className="chat-form-field" data-field={field.id}>

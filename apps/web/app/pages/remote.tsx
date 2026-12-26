@@ -42,6 +42,14 @@ import {
 import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
 import { permissionResolutionLabel, settledQuestion } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
+import {
+  chooseQuestionOption,
+  EMPTY_QUESTION_DRAFT,
+  type QuestionDraft,
+  type QuestionDrafts,
+  questionsAnswer,
+  writeQuestionText,
+} from "../../../desktop/src/lib/chat/questions";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
@@ -2115,74 +2123,68 @@ function Questions({
   readonly onAnswer: (answer: UiAnswer) => void;
   readonly dismiss: ReactNode;
 }) {
-  const [selected, setSelected] = useState<Readonly<Record<string, readonly number[]>>>({});
-  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
-  const answered = (question: UiQuestion) =>
-    (selected[question.id]?.length ?? 0) > 0 || (texts[question.id] ?? "").trim() !== "";
-  const toggle = (question: UiQuestion, index: number) => {
-    const current = selected[question.id] ?? [];
-    const next = question.multi_select
-      ? current.includes(index)
-        ? current.filter((value) => value !== index)
-        : [...current, index].sort((a, b) => a - b)
-      : [index];
-    setSelected({ ...selected, [question.id]: next });
-  };
+  // As the desktop fills them in: words of one's own take the place of a choice, and a choice of
+  // them. A question with one choice that got both would be refused on the computer.
+  const [drafts, setDrafts] = useState<QuestionDrafts>(() => new Map());
+  const answer = questionsAnswer(questions, drafts);
   return (
     <form
       className="remote-card-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onAnswer({
-          type: "questions",
-          answers: questions.map((question) => ({
-            question_id: question.id,
-            selected: [...(selected[question.id] ?? [])],
-            text: (texts[question.id] ?? "").trim() || null,
-          })),
-        });
+        if (answer !== null) onAnswer(answer);
       }}
     >
-      {questions.map((question) => (
-        <fieldset key={question.id}>
-          <legend>
-            <Paragraphs words={seen(question.question)} />
-          </legend>
-          <div className="g-choices">
-            {question.options.map((option, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
-              <label key={index} className="remote-choice">
+      {questions.map((question) => {
+        const draft = drafts.get(question.id) ?? EMPTY_QUESTION_DRAFT;
+        const change = (next: QuestionDraft) =>
+          setDrafts((current) => new Map(current).set(question.id, next));
+        const words = seen(question.question);
+        return (
+          <fieldset key={question.id}>
+            <legend>
+              <Paragraphs words={words} />
+            </legend>
+            <div className="g-choices">
+              {question.options.map((option, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
+                <label key={index} className="remote-choice">
+                  <input
+                    type={question.multi_select ? "checkbox" : "radio"}
+                    name={`question-${question.id}`}
+                    checked={draft.selected.includes(index)}
+                    onChange={() => change(chooseQuestionOption(question, draft, index))}
+                  />
+                  <span>
+                    <strong>{seen(option.label)}</strong>
+                    {option.description ? <span>{seen(option.description)}</span> : null}
+                  </span>
+                </label>
+              ))}
+              {question.allow_free_text ? (
                 <input
-                  type={question.multi_select ? "checkbox" : "radio"}
-                  name={`question-${question.id}`}
-                  checked={(selected[question.id] ?? []).includes(index)}
-                  onChange={() => toggle(question, index)}
+                  className="g-input"
+                  aria-label={
+                    question.options.length > 0
+                      ? `Another answer to: ${words}`
+                      : `Your answer to: ${words}`
+                  }
+                  placeholder={question.options.length > 0 ? "Something else" : "Your answer"}
+                  value={draft.text}
+                  onChange={(event) =>
+                    change(writeQuestionText(question, draft, event.currentTarget.value))
+                  }
                 />
-                <span>
-                  <strong>{seen(option.label)}</strong>
-                  {option.description ? <span>{seen(option.description)}</span> : null}
-                </span>
-              </label>
-            ))}
-            {question.allow_free_text ? (
-              <input
-                className="g-input"
-                aria-label={`Another answer to: ${seen(question.question)}`}
-                placeholder="Something else"
-                value={texts[question.id] ?? ""}
-                onChange={(event) =>
-                  setTexts({ ...texts, [question.id]: event.currentTarget.value })
-                }
-              />
-            ) : null}
-          </div>
-        </fieldset>
-      ))}
+              ) : null}
+            </div>
+          </fieldset>
+        );
+      })}
       <div className="remote-card-actions">
         <button
           type="submit"
           className="g-button g-button-primary remote-button"
-          disabled={!questions.every(answered)}
+          disabled={answer === null}
         >
           Answer
         </button>

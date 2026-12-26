@@ -749,6 +749,64 @@ async function questionsIn(theme, browser, url, out, engine) {
       ...["Features", "Logs, Tracing"],
     ]);
 
+    // An agent's own form is nobody's server's, and a text of several lines keeps them: in a
+    // field of one line they would run into one, and be sent so.
+    await open("own-form");
+    await page.getByRole("button", { name: "Ask question", exact: true }).click();
+    await form.waitFor();
+    assert.equal(await form.getByTestId("form-source").count(), 0);
+    assert.equal(await fieldInput("notes").inputValue(), "Keep it small.\nThanks.");
+    assert.deepEqual(
+      await form
+        .getByTestId("form-input")
+        .evaluateAll((inputs) =>
+          inputs.map((node) => `${node.dataset.testField}: ${node.localName}`),
+        ),
+      ["name: input", "workers: input", "places__other: input", "tests: input", "notes: textarea"],
+    );
+    await fieldInput("name").fill("orbit");
+    await form.getByRole("checkbox", { name: "Other", exact: true }).check();
+    await fieldInput("places__other").fill("Garage");
+    await fieldInput("notes").focus();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("No hurry.");
+    // Enter is a new line there, and sends nothing.
+    assert.deepEqual(await page.evaluate(() => window.questionCalls), []);
+    await settled(page);
+    assert.deepEqual(
+      (await new AxeBuilder({ page }).include("[data-testid=question-form]").analyze()).violations,
+      [],
+      `${theme} own form accessibility`,
+    );
+    await page.screenshot({ path: resolve(out, `${engine}-${theme}-own-form.png`) });
+    await form.getByRole("button", { name: "Submit", exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.questionCalls), [
+      {
+        id: "question-1",
+        answer: {
+          type: "form",
+          accept: true,
+          values: [
+            { id: "name", value: { type: "text", text: "orbit" } },
+            { id: "workers", value: { type: "number", number: 2 } },
+            { id: "places", value: { type: "choices", selected: [0, 2] } },
+            { id: "places__other", value: { type: "text", text: "Garage" } },
+            { id: "tests", value: { type: "boolean", value: false } },
+            { id: "notes", value: { type: "text", text: "Keep it small.\nThanks.\nNo hurry." } },
+          ],
+        },
+      },
+    ]);
+    await page.getByRole("button", { name: "Resolve answer", exact: true }).click();
+    await dock.waitFor({ state: "detached" });
+    await words.waitFor();
+    await became.getByTestId("question-toggle").click();
+    assert.equal(
+      await became.locator("dd").last().innerText(),
+      "Keep it small.\nThanks.\nNo hurry.",
+    );
+
     // A step in the browser: where it leads, set apart; Decline refuses.
     await open("link");
     await page.getByRole("button", { name: "Ask question", exact: true }).click();

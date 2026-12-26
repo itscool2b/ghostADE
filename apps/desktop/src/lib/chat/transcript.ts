@@ -20,6 +20,7 @@ import type {
   ToolUpdate,
   Truncation,
   UiAnswer,
+  UiPrompt,
   UiRequest,
   UsageInfo,
   Value,
@@ -777,8 +778,11 @@ function refusedCalls(items: readonly Item[]): ReadonlySet<string> {
   return calls;
 }
 
-/** Claude asks its questions and hands in its plan with these: each gets a card of its own. */
-const CARDED: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode"]);
+/** What Claude asks its questions with, and Oh My Pi. */
+const ASKS: ReadonlySet<string> = new Set(["AskUserQuestion", "ask"]);
+
+/** Each of these gets a card of its own, as the plan does that Claude hands in. */
+const CARDED: ReadonlySet<string> = new Set([...ASKS, "ExitPlanMode"]);
 
 /** One value of a call's input. */
 function inputOf(value: Value | null | undefined, key: string): Value | null {
@@ -787,7 +791,10 @@ function inputOf(value: Value | null | undefined, key: string): Value | null {
     : null;
 }
 
-/** The first thing Claude's call asks; `null` where its input is not here. */
+/**
+ * The first thing a call asks; `null` where its input is not here, or does not say it: Oh My Pi
+ * writes its form as a page.
+ */
 function firstAsked({ rawInput }: ToolItem): Value | null {
   const questions = inputOf(rawInput, "questions");
   return Array.isArray(questions) ? inputOf(questions[0], "question") : null;
@@ -803,22 +810,41 @@ function begins(words: string | null, whole: Value | null): boolean {
 }
 
 /**
+ * The first question of a card that a call can have asked for: `null` where it goes by no words of
+ * its own, and nothing where it is nobody's call.
+ */
+function firstOf(prompt: UiPrompt): string | null | undefined {
+  switch (prompt.type) {
+    case "questions":
+      return prompt.questions[0]?.question ?? null;
+    // Oh My Pi's form, when it is one field to write in, or all of them at once.
+    case "input":
+      return null;
+    // An MCP server's says whose it is.
+    case "form":
+      return prompt.source === null ? null : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
  * The calls among a turn's items whose card stands beside them: the question, or the plan and what
  * became of it. A line for the call as well would say it twice, once by the tool's own name.
  *
  * A question does not name its call, so what they ask tells which it is: of two at once each has
- * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. Claude
- * asks again in the same words where its first try was refused, so the newest call is it.
+ * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
+ * agent asks again where its first try was refused, so the newest call is it.
  */
 function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   const calls = new Set<string>();
   const asking: ToolItem[] = [];
   for (const item of items) {
-    if (item.kind === "tool" && item.toolName === "AskUserQuestion") asking.push(item);
-    if (item.kind === "question" && item.request.prompt.type === "questions") {
+    if (item.kind === "tool" && ASKS.has(item.toolName ?? "")) asking.push(item);
+    const first = item.kind === "question" ? firstOf(item.request.prompt) : undefined;
+    if (first !== undefined) {
       const newest = (its: (asked: Value | null) => boolean) =>
         asking.findLast((call) => !calls.has(call.id) && its(firstAsked(call)));
-      const first = item.request.prompt.questions[0]?.question ?? null;
       const call =
         newest((asked) => asked === first) ??
         newest((asked) => begins(first, asked)) ??

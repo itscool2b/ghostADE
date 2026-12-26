@@ -251,6 +251,74 @@ export const LONG_CONFIRM: UiPrompt = {
 };
 
 /** What the agent wants to know before it begins, through the tool Claude Code asks with. */
+/**
+ * What Oh My Pi's `ask` tool sent for a form of several kinds of fields, as its driver shows it
+ * (`acp/callbacks.rs`): "Other" stands for the field beside its choices, and a text of several
+ * lines keeps them.
+ */
+export const OWN_FORM: UiPrompt = {
+  type: "form",
+  message: "Set up the project\n\nA few things I cannot guess.",
+  source: null,
+  fields: [
+    {
+      id: "name",
+      label: "Project name",
+      description: "orbit",
+      required: true,
+      kind: { type: "text", format: null, min_length: 2, max_length: 20, default: null },
+    },
+    {
+      id: "workers",
+      label: "How many workers?",
+      description: null,
+      required: false,
+      kind: { type: "number", integer: false, minimum: 1, maximum: 8, default: 2 },
+    },
+    {
+      id: "places",
+      label: "Which places?",
+      description: null,
+      required: false,
+      kind: {
+        type: "choice",
+        options: ["Home", "Shop", "Other"],
+        multiple: true,
+        min_items: null,
+        max_items: null,
+        default: [0],
+      },
+    },
+    {
+      id: "places__other",
+      label: "Other answer",
+      description: "Another answer, added to those checked",
+      required: false,
+      kind: { type: "text", format: null, min_length: null, max_length: null, default: null },
+    },
+    {
+      id: "tests",
+      label: "Write tests too",
+      description: null,
+      required: false,
+      kind: { type: "boolean", default: false },
+    },
+    {
+      id: "notes",
+      label: "Anything else?",
+      description: null,
+      required: false,
+      kind: {
+        type: "text",
+        format: null,
+        min_length: null,
+        max_length: null,
+        default: "Keep it small.\nThanks.",
+      },
+    },
+  ],
+};
+
 export const CHOICES: UiQuestion[] = [
   {
     id: "which",

@@ -564,6 +564,25 @@ async function asksWhole(browser, name) {
       ...["Sign in to publish the preview.", "From the deploy MCP server."],
       "https://example.com/login/device",
     ]);
+    // One answer to one question: words of one's own take the place of a choice, and a choice of
+    // them. The computer takes no answer that holds both.
+    const own = page.getByRole("textbox", {
+      name: "Another answer to: Where should the pacer live?",
+    });
+    const picked = async () => [
+      await page.locator(".remote-choice input:checked").count(),
+      await own.inputValue(),
+      await page.getByRole("button", { name: "Answer", exact: true }).isEnabled(),
+    ];
+    assert.deepEqual(await picked(), [0, "", false]);
+    await page.getByText("In a shared clock").click();
+    assert.deepEqual(await picked(), [1, "", true]);
+    await own.fill("In a worker");
+    assert.deepEqual(await picked(), [0, "In a worker", true], "words over a choice");
+    await page.getByText("In the scroll handler").click();
+    assert.deepEqual(await picked(), [1, "", true], "a choice over words");
+    await own.fill("  ");
+    assert.deepEqual(await picked(), [0, "  ", false], "an answer of spaces");
     // Several paragraphs in one question: the first asks, the rest is read under it in its lines.
     for (const [ask, where, lines] of [
       ["plan", ".remote-card-form legend", 6],

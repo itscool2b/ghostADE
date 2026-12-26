@@ -683,6 +683,26 @@ describe("what a tool's status mark shows", () => {
     expect(steps(true, plans("p"), done("p"))).toEqual(["p"]);
     expect(steps(false, asks("a"))).toEqual(["a"]);
 
+    // Oh My Pi's call holds its form as a page: any card of its own that came since is it, also one
+    // field to write in and a form shown whole, but none that a server asks for.
+    const own = (id: string) =>
+      ev.toolCall(id, { tool_name: "ask", raw_input: { html: "<form>…</form>" } });
+    const asked = (id: string, prompt: Record<string, unknown>) =>
+      ({ ...ev.question(id), prompt }) as GhostEvent;
+    const field = { type: "input", message: "Which?", placeholder: null };
+    const whole = (source: string | null) => ({ type: "form", message: "", source, fields: [] });
+    expect(steps(true, own("a"))).toEqual([]);
+    for (const its of [card("q", "Which?"), asked("q", field), asked("q", whole(null))])
+      expect(steps(true, own("a"), its, done("a"))).toEqual(["question"]);
+    for (const other of [
+      asked("q", whole("deploy")),
+      asked("q", { type: "confirm", message: "Which?" }),
+    ])
+      expect(steps(true, own("a"), other, done("a"))).toEqual(["a", "question"]);
+    // One the driver could not show stays a step, and the next one has the card.
+    const next = [own("b"), asked("q", whole(null)), done("b")];
+    expect(steps(true, own("a"), failed, ...next)).toEqual(["a", "question"]);
+
     // Any other call is a step beside its request.
     expect(steps(true, ev.toolCall("run"), planned("run"), done("run"))).toEqual([
       "run",
