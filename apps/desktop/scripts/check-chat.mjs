@@ -347,7 +347,7 @@ async function chatsTakeTurns(context, engine) {
         const now = await page.evaluate(() => window.__pane.map((frame) => frame.keyboard));
         assert.equal(now.at(-1), "composer-input", what("the keyboard is left behind"));
         assert.deepEqual(
-          now.filter((at) => at !== "composer-input" && at !== "nothing"),
+          now.filter((at) => at !== "composer-input" && at !== "typing-ahead"),
           [],
           what("the keyboard is elsewhere on the way"),
         );
@@ -395,10 +395,11 @@ async function chatsTakeTurns(context, engine) {
     before.every(({ spills }) => spills <= 0),
     `${engine}: New chat's Send has more in it than fits`,
   );
-  assert.equal(
-    frames.at(-1).keyboard,
-    "composer-input",
-    `${engine}: the keyboard in the chat made`,
+  const keyboard = steps(frames, "keyboard");
+  assert.equal(keyboard.at(-1), "composer-input", `${engine}: the keyboard in the chat made`);
+  assert.ok(
+    !keyboard.includes("nothing"),
+    `${engine}: the keyboard is nowhere on the way to the chat made: ${keyboard}`,
   );
   await page.close();
 }
