@@ -1238,7 +1238,7 @@ fn next_start(h: &Harness, native: &str, model: Option<&str>) -> ScriptHandle {
 async fn shows(h: &Harness, chat: &str, id: &str, value: &str) {
     let mut last = None;
     for _ in 0..300 {
-        last = shown(&h.manager.lists(chat).await.expect("lists"), id);
+        last = shown(&h.lists(chat).await, id);
         if last.as_deref() == Some(value) {
             return;
         }
@@ -1252,8 +1252,7 @@ async fn names(h: &Harness, agent: &ScriptHandle, chat: &str, model: &str) {
     let DriverEvent::Options(mut lists) = four_models(model) else {
         unreachable!()
     };
-    let revision = h.manager.lists(chat).await.expect("lists").revision;
-    let mark = revision.to_string();
+    let mark = h.lists(chat).await.revision.to_string();
     lists.push(select("mark", ConfigCategory::Other, &mark, &[&mark]));
     agent.emit(DriverEvent::Options(lists));
     shows(h, chat, "mark", &mark).await;
@@ -1269,7 +1268,10 @@ async fn new_chat(h: &Harness) -> String {
 /// What the last start was told its chat shows.
 fn expected(h: &Harness) -> Option<String> {
     let setups = h.factory.setups();
-    setups.last().expect("a start").expected_model.clone()
+    let Some(last) = setups.last() else {
+        panic!("nothing was started");
+    };
+    last.expected_model.clone()
 }
 
 /// The model a new chat shows and its agent is told of. That agent lists nothing, so it teaches
