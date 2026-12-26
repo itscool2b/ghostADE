@@ -1097,7 +1097,7 @@ async fn file_approval_names_only_its_matching_tool_and_keeps_reason_context() {
 }
 
 /// Codex writes a file's whole text both where it makes it and where it deletes it: what is asked
-/// says which, and what becomes of a file that moves.
+/// says which, and what becomes of a file that moves, of all of them before the text of any.
 #[tokio::test(start_paused = true)]
 async fn file_approval_says_what_becomes_of_each_file() {
     let mut h = Harness::start().await;
@@ -1122,7 +1122,7 @@ async fn file_approval_says_what_becomes_of_each_file() {
     assert_eq!(*truncated, None);
     assert_eq!(
         text,
-        "New file new.rs\nfn new() {}\n\nDeletes old.rs\nfn old() {}\n\nChanges here.rs and moves it to there.rs\n@@ -1 +1 @@\n-a\n+b\n\nChanges same.rs\n@@ -1 +1 @@\n-c\n+d\n"
+        "New file new.rs\nDeletes old.rs\nChanges here.rs and moves it to there.rs\nChanges same.rs\n\nnew.rs\n+fn new() {}\n\nold.rs\n-fn old() {}\n\nhere.rs\n@@ -1 +1 @@\n-a\n+b\n\nsame.rs\n@@ -1 +1 @@\n-c\n+d\n"
     );
     assert_eq!(request.raw_input, Some(json!({})));
     h.stop().await;
