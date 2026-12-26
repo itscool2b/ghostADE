@@ -296,8 +296,13 @@ async function dialogsHoldTheirPlace(browser, what) {
             if (!block.isConnected) body.prepend(block);
           };
           window.__frames.length = 0;
+          const began = performance.now();
           set(step[0]);
-          if (step[1] !== undefined) setTimeout(set, 30, step[1]);
+          if (step[1] !== undefined)
+            setTimeout(() => {
+              set(step[1]);
+              window.__moment = performance.now() - began;
+            }, 30);
           setTimeout(() => done([...window.__frames]), ms);
         }),
       [step, 700],
@@ -308,7 +313,15 @@ async function dialogsHoldTheirPlace(browser, what) {
     [1, top, height + 200],
     what("a dialog that grows holds its top"),
   );
-  const short = await after([0, 200]);
+  // The moment is shorter than a dialog waits before it goes down (LULL_MS, dialogPlace.ts). On a
+  // busy computer, CI's Macs now and then, it can be longer: then it was none, and comes again.
+  let short = [];
+  for (let turn = 0, moment = Number.POSITIVE_INFINITY; moment > 70; turn += 1) {
+    assert.ok(turn < 12, what(`a step is short for a moment, not for ${moment} ms`));
+    await page.locator("dialog[open]:not([data-gliding])").waitFor();
+    short = await after([0, 200]);
+    moment = await page.evaluate(() => window.__moment);
+  }
   assert.deepEqual(
     [...new Set(short.map((one) => one.height))],
     [height + 200],
