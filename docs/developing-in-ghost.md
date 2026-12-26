@@ -446,15 +446,19 @@ Before a change that people can see is merged:
     until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
     the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
     makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
-    appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. What is typed
-    for a chat on its way goes into that chat's own draft (`components/chat/keysAhead.ts`), and where
-    no message box can come, the button that asks again is a `TypingAgain`
-    (`components/chat/TypingAgain.tsx`): it has the keyboard and passes it on. The system
-    corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
-    a box of paths, arguments or commands says `spellCheck={false}` itself. A ring runs around its
-    control, and whatever cuts its children cuts the ring: a control that fills its box, or stands at
-    the edge of one that scrolls, wears it inside (`outline-offset: -2px`). To see one, press a key
-    first: until then Chromium shows none for a focus that code gives.
+    appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. While a chat
+    is on its way, or has no message box yet, the keyboard waits in a field nobody sees
+    (`components/chat/TypingAhead.tsx`, `lib/typing.ts`), and what is written there goes into the
+    draft of the chat it was written for. Never read keys one by one in its place: an accent, an
+    input method's word and a paste are not keys. Where no message box can come, the button that asks
+    again is a `TypingAgain`: it wears the ring, and Enter presses it from the field. What answers to
+    Enter or Escape beside a text field asks `composing` (`lib/composing.ts`) first: that key can be
+    an input method's, and on a Mac only its number says so. The system corrects no field of one
+    line (`lib/oneLine.ts`); a box of prose keeps what the person set, and a box of paths, arguments
+    or commands says `spellCheck={false}` itself. A ring runs around its control, and whatever cuts
+    its children cuts the ring: a control that fills its box, or stands at the edge of one that
+    scrolls, wears it inside (`outline-offset: -2px`). To see one, press a key first: until then
+    Chromium shows none for a focus that code gives.
 11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, but
     for a fold's one row and a dialog's height, and nothing dense fades over something dense. A list
     whose rows come and go stands beside a `MakeRoom` (`components/MakeRoom.tsx`), so the other rows
