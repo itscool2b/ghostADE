@@ -240,7 +240,8 @@ export const commands = {
 	setupApply: (revision: number, action: SetupAction) => typedError<SetupSnapshot, AppError>(__TAURI_INVOKE("setup_apply", { revision, action })),
 	/**
 	 *  A light page is about to turn to this dark look, and does once the window has answered: it is clear
-	 *  over the window then, which has gone dark behind it (`appearance::coming`).
+	 *  over the window then, which has gone dark behind it. Or a choice could not be saved, and this is the
+	 *  look that is (`appearance::coming`).
 	 */
 	lookComing: (appearance: AppearancePreference, theme: ThemePreference) => __TAURI_INVOKE<void>("look_coming", { appearance, theme }),
 	/**
