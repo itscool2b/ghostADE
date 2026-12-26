@@ -253,13 +253,16 @@ mod tests {
                 worn.borrow_mut().push(look)
             })
         };
-        let look = |appearance| Look {
-            appearance,
-            theme: ThemePreference::Aura,
-        };
+        let look = |appearance, theme| Look { appearance, theme };
+        let (ghost, bone) = (ThemePreference::Aura, ThemePreference::Bone);
         let appearance = |value: AppearancePreference| SetupAction::Appearance { value };
         let saved = choose(0, appearance(Light)).unwrap().preferences.revision;
-        assert_eq!(worn.take(), [look(Light)]);
+        assert_eq!(worn.take(), [look(Light, ghost)]);
+        let saved = choose(saved, SetupAction::Theme { value: bone })
+            .unwrap()
+            .preferences
+            .revision;
+        assert_eq!(worn.take(), [look(Light, bone)]);
         // Something else says nothing of the look, and a page that is behind is refused.
         let saved = choose(saved, SetupAction::Finish)
             .unwrap()
@@ -272,6 +275,6 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(choose(saved, appearance(Dark)).is_err());
-        assert_eq!(worn.take(), [look(Dark), look(Light)]);
+        assert_eq!(worn.take(), [look(Dark, bone), look(Light, bone)]);
     }
 }

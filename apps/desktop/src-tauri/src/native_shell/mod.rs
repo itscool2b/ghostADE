@@ -730,8 +730,13 @@ mod switch_tests {
         }
         assert_eq!(pixel(&working, 15, 24), ghost, "the ghost beyond the ring");
         assert_eq!(pixel(&working, 0, 0), ghost);
+        // A soft edge: some of the dot, the rest of the ring, and nothing of the ghost between them.
         let edge = pixel(&working, 28, 28);
-        assert!(edge != BADGE_ACTIVE && edge != BADGE_RING, "a soft edge");
+        let soft = (1..64).any(|dot| {
+            let both = [(dot, BADGE_ACTIVE), (64 - dot, BADGE_RING), (0, ghost)];
+            edge == mixed(both)
+        });
+        assert!(soft, "{edge:?}");
 
         let attention = badged_icon(
             &base,

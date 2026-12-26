@@ -1525,6 +1525,17 @@ mod tests {
                 .text
                 .contains("Red; Blue")
         );
+        // They read as everything else does, with what nobody sees written out.
+        let mut hidden = question("a", &["Re\u{200b}d", "Blue"], false);
+        hidden.question = "Which\u{202e} one?".into();
+        let hidden = UiPrompt::Questions {
+            message: "One thing".into(),
+            questions: vec![hidden],
+        };
+        assert_eq!(
+            in_words(&hidden, "green").unwrap_err().text,
+            "\"Which<U+202E> one?\" takes one of its choices, word for word: Re<U+200B>d; Blue"
+        );
         // What needs its owner at the computer is not answered from afar.
         let link = UiPrompt::Link {
             message: "Sign in".into(),

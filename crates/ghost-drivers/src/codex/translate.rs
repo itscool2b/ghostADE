@@ -640,6 +640,42 @@ mod tests {
         assert!(truncated.as_ref().unwrap().total_bytes > 190_000);
     }
 
+    /// One patch takes no more than its share of what a turn's requests have room for.
+    #[test]
+    fn a_long_patch_is_kept_as_its_beginning_and_says_how_long_it_is() {
+        let mut translator = Translator::new("spawn".into());
+        let long = "é line of the file\n".repeat(10_000);
+        // The limit is in the middle of the first letter of a line, which is two bytes.
+        let path = "docs/notes/new/release.md";
+        translator.notification(
+            "item/started",
+            &json!({"item":{"id":"files","type":"fileChange","status":"inProgress","changes":[
+                {"path":path,"kind":{"type":"add"},"diff":long},
+            ]}}),
+        );
+        let (_, mut request) = crate::codex::requests::approval(
+            "item/fileChange/requestApproval",
+            &json!({}),
+            "p1".into(),
+        )
+        .unwrap();
+        assert!(translator.enrich_permission("files", &mut request));
+        let [ToolContent::Text { text, truncated }] = &request.content[..] else {
+            panic!("{:?}", request.content)
+        };
+        let whole = format!(
+            "New file {path}\n{}",
+            "+é line of the file\n".repeat(10_000)
+        );
+        assert_eq!(text.len(), 64 * 1024 - 1);
+        assert!(whole.starts_with(text.as_str()));
+        assert_eq!(
+            truncated.as_ref().map(|all| all.total_bytes),
+            Some(whole.len() as u64)
+        );
+        assert_eq!(translator.approval_bytes, text.len());
+    }
+
     #[test]
     fn native_image_paths_survive_without_base64_in_the_transcript() {
         for item in [

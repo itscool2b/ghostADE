@@ -747,6 +747,12 @@ pub(crate) mod tests {
         });
         let mut short = asked.clone();
         short.truncated = cut.clone();
+        // One that its title says in full is not all there either once it was cut to travel.
+        let mut said = request("Run `npm ci`", json!({ "command": "npm ci" }));
+        assert!(!partial(&said));
+        said.truncated = cut.clone();
+        assert!(partial(&said));
+        assert_eq!(rest(&said), None);
         let mut noted = asked.clone();
         noted.content = vec![ToolContent::Text {
             text: "It ".into(),
@@ -820,6 +826,10 @@ pub(crate) mod tests {
         assert_eq!(
             at("Read /w/a.txt.bak", json!({}), "/w/a.txt", Some(5)),
             ["path: /w/a.txt:5"]
+        );
+        assert_eq!(
+            at("Read /old/w/a.txt", json!({}), "/w/a.txt", None),
+            ["path: /w/a.txt"]
         );
         assert_eq!(
             at(
@@ -939,6 +949,13 @@ pub(crate) mod tests {
             with(json!({ "command": "ls" }), vec![text("ls\n"), text("Why")]),
             ["note: Why"]
         );
+        for old in [None, Some("")] {
+            let new = json!({ "file_path": "/w/a.txt", "content": "a\n" });
+            assert_eq!(
+                with(new, vec![diff(old, "a\n")]),
+                ["file_path: /w/a.txt", "content: a\n"]
+            );
+        }
         let none_at_all = json!({ "file_path": "/w/a.txt", "old_string": "b", "new_string": "b" });
         assert_eq!(with(none_at_all, vec![diff(Some("b"), "b")]).len(), 3);
         // A change that does more than the input says is read: what it takes away counts too.
@@ -953,6 +970,8 @@ pub(crate) mod tests {
         );
         // One line break more than the input says is more.
         assert_eq!(with(edit.clone(), vec![diff(Some("b"), "c\n\n")]).len(), 4);
+        // So is another text that it takes away.
+        assert_eq!(with(edit.clone(), vec![diff(Some("a"), "c\n")]).len(), 4);
         let elsewhere = json!({ "file_path": "/w/b.txt", "old_string": "b", "new_string": "c\n" });
         assert_eq!(with(elsewhere, vec![diff(Some("b"), "c\n")]).len(), 4);
         // So is one that does the opposite of what the input calls its two texts.
@@ -1123,6 +1142,11 @@ pub(crate) mod tests {
         }
         // Cut again to fit, it says how much is missing of all of it.
         let whole = Command::of(&request("Write", begins(&input, 512))).expect("a command");
+        // A title that says as much of it as came does not say it.
+        assert_eq!(
+            beside(whole.text.clone(), Some(whole.clone())),
+            (None, Some(whole.clone()))
+        );
         let short = told("Write a file", Some(whole), &[], true, 150);
         assert_eq!(short.chars().count(), 150, "{short}");
         assert!(
@@ -1353,6 +1377,26 @@ pub(crate) mod tests {
             told("Do it", command("ls"), &long, false, 400),
             format!("Do it\nls\ncwd: /w\n{PARTIAL}")
         );
+        // A value that was cut is left to the computer too, and under a command that was cut stands
+        // nothing at all: it could pass for the end of it.
+        let begun = |text: &str, missing| Command {
+            text: text.into(),
+            missing,
+        };
+        assert_eq!(
+            told(
+                "Do it",
+                command("ls"),
+                &[("env".into(), begun("a", 5))],
+                false,
+                400
+            ),
+            format!("Do it\nls\n{PARTIAL}")
+        );
+        assert_eq!(
+            told("Do it", Some(begun("ls", 9)), &rest, false, 400),
+            format!("Do it\nls… about 9 more characters\n{PARTIAL}")
+        );
         // Every limit that has room for the words themselves is kept.
         for chars in 80..=120 {
             let said = told("Do it", command(&fits[..50]), &rest, false, chars);
@@ -1370,6 +1414,11 @@ pub(crate) mod tests {
         assert_eq!(
             of("a\u{200b}b\r\u{1b}[2K\u{85}\u{2028}\u{feff}\u{3164}\u{e0041}"),
             "a<U+200B>b<U+000D><U+001B>[2K<U+0085><U+2028><U+FEFF><U+3164><U+E0041>"
+        );
+        // A blank of Braille draws nothing, nor does what picks a form of a Mongolian letter.
+        assert_eq!(
+            of("a\u{2800}b\u{180b}c\u{180e}d"),
+            "a<U+2800>b<U+180B>c<U+180E>d"
         );
         // What an emoji or a word is built with stays: a heart, a woman at a computer, a skin
         // tone, a keycap, a flag of two parts, Persian and Hindi.

@@ -1320,6 +1320,17 @@ mod tests {
                 r#"{"role":"user","message":{"content":[{"type":"text","text":"cut \ud83d"}]}}
 {"role":"assistant","message":{"content":[{"type":"text","text":"Done \ud83d"}]}}"#,
             ),
+            hermes_export(
+                r#"{"id":"h","messages":[{"role":"user","content":"cut \ud83d"},{"role":"assistant","content":"Done \ud83d"}]}"#,
+                Path::new("/w"),
+                Some("h"),
+                0,
+            )
+            .0,
+            opencode_export(
+                r#"{"messages":[{"info":{"role":"user"},"parts":[{"type":"text","text":"cut \ud83d"}]},{"info":{"role":"assistant"},"parts":[{"type":"text","text":"Done \ud83d"}]}]}"#,
+                0,
+            ),
         ];
         for (at, imported) in read_back.iter().enumerate() {
             assert_eq!(imported.skipped, 0, "{at}");
@@ -1391,9 +1402,10 @@ mod tests {
             .join("11")
             .join("06");
         std::fs::create_dir_all(&day).unwrap();
+        // What else its first line says may end in half an emoji.
         let meta = |id: &str, cwd: &str, at: &str| {
             format!(
-                r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","timestamp":"{at}"}}}}"#
+                r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","timestamp":"{at}","instructions":"cut \ud83d"}}}}"#
             ) + "\n"
         };
         std::fs::write(
@@ -1475,8 +1487,11 @@ mod tests {
         let pi = tempfile::tempdir().unwrap();
         let folder = pi.path().join("sessions").join("--work-app--");
         std::fs::create_dir_all(&folder).unwrap();
+        // What else its first line says may end in half an emoji.
         let header = |id: &str, cwd: &str| {
-            format!(r#"{{"type":"session","version":3,"id":"{id}","cwd":"{cwd}"}}"#) + "\n"
+            format!(
+                r#"{{"type":"session","version":3,"id":"{id}","cwd":"{cwd}","name":"cut \ud83d"}}"#
+            ) + "\n"
         };
         std::fs::write(
             folder.join("2026-11-08T10-00-00-000Z_p-old.jsonl"),
@@ -1800,7 +1815,8 @@ mod tests {
                 {"role": "assistant", "content": "Fixed.", "timestamp": 1_793_951_002, "tool_calls": [
                     {"id": "t1", "type": "function", "function": {"name": "patch", "arguments": "{\"path\":\"a.py\",\"old_string\":\"a\",\"new_string\":\"b\"}"}},
                     {"id": "t2", "type": "function", "function": {"name": "write_file", "arguments": {"path": "b.py", "content": "1\n2\n"}}},
-                    {"id": "t3", "type": "function", "function": {"name": "terminal", "arguments": "{\"command\":\"ls\"}"}}
+                    {"id": "t3", "type": "function", "function": {"name": "terminal", "arguments": "{\"command\":\"ls\"}"}},
+                    {"id": "t4", "type": "function", "function": {"name": "patch", "arguments": "{\"path\":\"c.py\",\"old_string\":\"cut \\ud83d\",\"new_string\":\"c\"}"}}
                 ]}
             ]
         });
@@ -1812,6 +1828,6 @@ mod tests {
         );
         assert_eq!(imported.turns.len(), 1);
         let lines: u64 = imported.turns[0].edits.iter().map(|(_, lines)| lines).sum();
-        assert_eq!(lines, 3);
+        assert_eq!(lines, 4);
     }
 }

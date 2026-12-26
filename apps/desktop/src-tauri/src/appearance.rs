@@ -463,6 +463,24 @@ mod tests {
         assert_eq!(behind.end(Some(number)), Some(light));
     }
 
+    /// Light is chosen in the dark, and another dark look before the page covers the window: nothing
+    /// takes the window to the light one any more, nor does its fallback.
+    #[test]
+    fn a_look_that_is_followed_at_once_ends_the_wait_for_the_one_before() {
+        let look = |appearance, theme| Look { appearance, theme };
+        let (dark, night) = (AppearancePreference::Dark, Some(Theme::Dark));
+        let ghost = look(dark, ThemePreference::Aura);
+        let light = look(AppearancePreference::Light, ThemePreference::Aura);
+        let mut behind = Behind::default();
+        behind.ground(Theme::Dark, ghost);
+        let Follows::Later(number) = behind.hears(ghost, night, light) else {
+            panic!("the window did not wait for the light page");
+        };
+        let void = look(dark, ThemePreference::Void);
+        assert_eq!(behind.hears(ghost, night, void), Follows::Now);
+        assert_eq!(behind.end(Some(number)), None);
+    }
+
     /// A Mac tells the window of the system's change through a message that can come after the page has
     /// long turned.
     #[test]
@@ -473,5 +491,21 @@ mod tests {
         behind.covered = true;
         assert_eq!(behind.ground(Theme::Light, look), Ground::Own);
         assert_eq!(behind.look, None);
+
+        // Light is chosen just then. The window hears of it twice, before the save and after it, and
+        // the page covers it all the while.
+        let light = Look {
+            appearance: AppearancePreference::Light,
+            ..look
+        };
+        behind.ground(Theme::Dark, look);
+        behind.covered = true;
+        let night = Some(Theme::Dark);
+        assert!(matches!(
+            behind.hears(look, night, light),
+            Follows::Later(_)
+        ));
+        assert_eq!(behind.hears(look, night, light), Follows::Already);
+        assert_eq!(behind.ground(Theme::Light, light), Ground::Own);
     }
 }

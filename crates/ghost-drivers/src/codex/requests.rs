@@ -349,6 +349,29 @@ mod tests {
         assert_eq!(callback.permission_answer("invented"), None);
     }
 
+    /// A command says itself what it is. What only waits for the network says for which host.
+    #[test]
+    fn a_request_is_named_by_its_command_or_by_the_host_it_waits_for() {
+        for (params, title) in [
+            (
+                json!({"networkApprovalContext":{"host":"example.com","protocol":"https"}}),
+                "Allow network access to example.com",
+            ),
+            (
+                json!({"networkApprovalContext":{"protocol":"https"}}),
+                "Allow network access to this host",
+            ),
+            (
+                json!({"command":"npm ci","networkApprovalContext":{"host":"example.com"}}),
+                "npm ci",
+            ),
+            (json!({}), "Allow command execution"),
+        ] {
+            let asked = approval("item/commandExecution/requestApproval", &params, "r".into());
+            assert_eq!(asked.expect("a request").1.title, title);
+        }
+    }
+
     /// Whoever answers sees all that a request holds, so it holds what is asked and not where
     /// Codex files it.
     #[test]

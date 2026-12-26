@@ -878,6 +878,13 @@ mod tests {
                 script.trim().len() - start.len() - 2_000
             )
         );
+        // One of the two that is cut is enough.
+        let long: [(&str, &str); 2] = [(&title, "ls"), ("Count", &script)];
+        for request in long {
+            let lines = asked(&[request]);
+            assert_eq!(lines.len(), 3, "{lines:?}");
+            assert_eq!(lines[2], command::PARTIAL);
+        }
         // Of many requests two are told, and how many more there are.
         let lines = asked(&[("a", "ls a"), ("b", "ls b"), ("c", "ls c"), ("d", "ls d")]);
         assert_eq!(lines.len(), 5, "{lines:?}");
