@@ -57,6 +57,28 @@ enum Script {
         The tests pass: **42 passed**, none failed.
         """
 
+    /// What an agent asked in two parts, one answered with its own choice and one in the person's words.
+    static let lines = UiRequest(
+        requestId: "q3",
+        prompt: .questions(
+            message: "Claude needs your input",
+            questions: [
+                UiQuestion(
+                    id: "length", header: "Length", question: "How long may a line be?",
+                    options: [
+                        UiQuestionOption(label: "One sentence", description: "What changed, and nothing else"),
+                        UiQuestionOption(label: "Two at most", description: "Room for why it changed"),
+                    ],
+                    multiSelect: false, allowFreeText: true),
+                UiQuestion(
+                    id: "versions", header: "Versions", question: "Which versions?",
+                    options: [
+                        UiQuestionOption(label: "The newest", description: ""),
+                        UiQuestionOption(label: "All of them", description: ""),
+                    ],
+                    multiSelect: true, allowFreeText: true),
+            ]))
+
     static func chats() -> [MockChat] {
         let fix = summary(
             "c1", "Fix the login form", agent: claude, project: "p1", folder: "/Users/you/code/ghost",
@@ -148,6 +170,18 @@ enum Script {
                         .userMessageDelta(messageId: "c3-t0.u", text: "Make every changelog line short and plain."),
                         .toolCall(
                             ToolCall(toolCallId: "c3-t1", kind: .read, title: "Read CHANGELOG.md", status: .completed)),
+                        .toolCall(
+                            ToolCall(
+                                toolCallId: "c3-ask", kind: .other, title: "Ask 2 questions", status: .completed,
+                                toolName: "AskUserQuestion")),
+                        .uiRequest(lines),
+                        .uiResolved(
+                            requestId: lines.requestId,
+                            answer: .questions(answers: [
+                                UiQuestionAnswer(questionId: "length", selected: [0], text: nil),
+                                UiQuestionAnswer(questionId: "versions", selected: [], text: "Everything since the summer"),
+                            ]),
+                            by: .user),
                         .messageDelta(messageId: "c3-m", text: "I shortened 14 lines. Before I commit, I want to run the linter."),
                         .messageCompleted(messageId: "c3-m"),
                         .toolCall(

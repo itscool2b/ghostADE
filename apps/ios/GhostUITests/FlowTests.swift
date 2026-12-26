@@ -288,8 +288,52 @@ final class FlowTests: XCTestCase {
         sleep(4)
         XCTAssertEqual(read.frame.minY, place, accuracy: 1)
         latest.tap()
-        XCTAssertTrue(app.buttons["Allow once"].firstMatch.waitForExistence(timeout: 10))
+        let allow = app.buttons["Allow once"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
         XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+
+        // What they send themselves takes them there too, from wherever they read.
+        allow.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done in 4 s'")).firstMatch
+                .waitForExistence(timeout: 15))
+        app.swipeDown()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        send(app, "Now the sign-up form")
+        endsInView(app)
+    }
+
+    /// A question that was answered is one line among the steps: the answers, then what was asked. It opens
+    /// to each part with its answer, under the line that was pressed, and the call that asked is no step
+    /// beside it. The pictures are kept.
+    func testReadsAnAnsweredQuestionAgain() {
+        let app = launch(paired: true)
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Tidy the changelog'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.chatTitle("Tidy the changelog").waitForExistence(timeout: 5))
+        let line = app.buttons[
+            "You answered: One sentence · Everything since the summer · How long may a line be? Which versions?"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        // The strip above the chat comes a moment after it, and takes its room.
+        sleep(2)
+        XCTAssertTrue(app.buttons["Read CHANGELOG.md"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Ask 2 questions'")).firstMatch.exists)
+        keep(app, "An answered question")
+        let place = line.frame.minY
+        line.tap()
+        let length = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'How long may a line be?' AND label ENDSWITH 'One sentence'")).firstMatch
+        let versions = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Which versions?' AND label ENDSWITH 'Everything since the summer'")).firstMatch
+        XCTAssertTrue(length.waitForExistence(timeout: 5))
+        XCTAssertTrue(versions.exists)
+        sleep(1)
+        XCTAssertEqual(line.frame.minY, place, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(length.frame.minY, line.frame.maxY)
+        XCTAssertGreaterThan(versions.frame.minY, length.frame.maxY)
+        keep(app, "An answered question, open")
+        closes(line, length)
     }
 
     /// The chat about the login form, from the Inbox. The row stands under the strip above the tabs at
