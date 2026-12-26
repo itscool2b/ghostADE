@@ -12,7 +12,7 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-26
 
-- Ghost has a new look, and a ghost of its own. It leads a new tour where you try things, and cheers when an agent finishes. Light mode is true white, and the font is new. Requests show the whole command. In Annotate, Escape no longer stops the agent. Oh My Pi 19 works. Search works on Mac and Linux. The deb and rpm packages open on a fresh Linux. A Mac no longer changes what you type. Home and End work in long chats. New installs use the Ghost theme and follow your system. If you were on the old default, Gruvbox Dark, it switches once and stays dark. What's new can undo it. Other themes stay. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
+- Ghost has a new look, and a ghost of its own. Light mode is true white, the font is new, and a new tour lets you try things as it goes. Requests show the whole command before you allow it. Fixed: Search on Mac and Linux, Home and End in long chats, Escape in Annotate stopping the agent, a Mac changing what you type, Oh My Pi 19, and the deb and rpm packages on a fresh Linux. If you had the old default theme, Gruvbox Dark, you now have Ghost's, still dark. What's new can undo that, and every other theme stays. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
 
 ## 2026-12-22
 
