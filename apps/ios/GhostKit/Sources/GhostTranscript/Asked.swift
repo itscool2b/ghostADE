@@ -440,11 +440,13 @@ public func askedContent(_ request: PermissionRequest) -> [AskedRow] {
     return rows
 }
 
-/// What a request in the Inbox holds beside its title and its command, and whether only the chat has
-/// it: the computer sends all of it, or says that there is more.
-public func askedRest(_ ask: InboxSnapshot.Request) -> (rows: [AskedRow], partial: Bool) {
+/// What a request in the Inbox holds beside its title and its command, and what its card says where
+/// only the chat has that. The computer sends all of it, or says that there is more. One before 0.30
+/// says neither, not even that a command stands behind a title: then there may be more.
+public func askedRest(_ ask: InboxSnapshot.Request) -> (rows: [AskedRow], missing: String?) {
     let rows = (ask.rest ?? []).map { row($0.name, $0.text.units) }
-    return (rows, rows.isEmpty && ask.partial == true)
+    guard rows.isEmpty, ask.partial != false else { return (rows, nil) }
+    return (rows, ask.partial == nil ? "There may be more to it." : "This is not all of it.")
 }
 
 /// A question as it is read, every character nobody would see written out. What its answer goes by

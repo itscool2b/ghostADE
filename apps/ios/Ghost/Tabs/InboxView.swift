@@ -245,7 +245,7 @@ struct RequestCard: View {
                     .foregroundStyle(style.fg1)
                 if ask.kind == "permission" {
                     let rest = askedRest(ask)
-                    AskedView(request: request(ask), rest: rest.rows, partial: rest.partial)
+                    AskedView(request: request(ask), rest: rest.rows, missing: rest.missing)
                 } else {
                     // The chat has the rest of a long one, and its answers.
                     Text(seen(ask.title)).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)
@@ -308,8 +308,8 @@ struct RequestCard: View {
     }
 
     private func answer(_ ask: InboxSnapshot.Request, _ option: String) async {
-        let allows = ask.options?.first { $0.optionId == option }?.kind.allows ?? false
-        if allows, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
+        let rejects = ask.options?.rejects(option) ?? false
+        if !rejects, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
             return
         }
         answering = option

@@ -59,8 +59,8 @@ struct PermissionCard: View {
     private func choice(_ option: String?, label: String, prominent: Bool) -> some View {
         Button {
             Task {
-                let allows = card.request.options.first { $0.optionId == option }?.kind.allows ?? false
-                if allows, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
+                let rejects = card.request.options.rejects(option)
+                if !rejects, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
                     return
                 }
                 answering = option ?? "decline"

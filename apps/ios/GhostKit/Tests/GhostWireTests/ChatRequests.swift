@@ -37,6 +37,16 @@ import Testing
     #expect(asks.map { $0.rest?.map { "\($0.name): \($0.text)" } } == [["cwd: /w"], nil])
 }
 
+@Test func onlyADeclineOrARefusalLetsNothingHappen() throws {
+    let kinds = ["allow_once", "allow_always", "reject_once", "reject_always", "allow_for_an_hour"]
+    let json = kinds.map { #"{"option_id":"\#($0)","kind":"\#($0)","label":"L"}"# }.joined(separator: ",")
+    let options = try JSONDecoder().decode([PermissionOption].self, from: Data("[\(json)]".utf8))
+    #expect(kinds.filter { options.rejects($0) } == ["reject_once", "reject_always"])
+    #expect(options.last?.kind == .other)
+    #expect(options.rejects(nil))
+    #expect(!options.rejects("gone"))
+}
+
 @Test func aPreviewUsesItsChatAndMessageAndRejectsActiveFormats() throws {
     let read = RemoteOp.messageImages("c", context: .turn("turn-1"))
     let image = RemoteOp.image("c", source: .message(.turn("turn-1"), 0), full: true)

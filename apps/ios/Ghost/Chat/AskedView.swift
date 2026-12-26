@@ -11,9 +11,9 @@ struct AskedView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: PermissionRequest
     /// In the Inbox, which has only the title and the command as a request: what the computer sends
-    /// beside them, or that the chat has it.
+    /// beside them, or that the chat has it (`askedRest`).
     var rest: [AskedRow] = []
-    var partial = false
+    var missing: String?
 
     var body: some View {
         let all = asked(request)
@@ -29,10 +29,10 @@ struct AskedView: View {
             .ghostFont(.prose)
             .foregroundStyle(style.fg1)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in AskedText(row: row) }
-            if partial || all.cut != nil || request.truncated != nil {
-                let missing = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
-                let place = partial ? "Open the chat to read the rest." : "Read the rest on your computer."
-                Text("\(missing ?? "This is not all of it.") \(place)")
+            if missing != nil || all.cut != nil || request.truncated != nil {
+                let cut = all.cut.map { "This is only the beginning of \($0.formatted()) bytes." }
+                let place = missing == nil ? "Read the rest on your computer." : "Open the chat to read the rest."
+                Text("\(cut ?? missing ?? "This is not all of it.") \(place)")
                     .ghostFont(.meta)
                     .foregroundStyle(style.fg2)
             }

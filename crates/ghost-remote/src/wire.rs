@@ -926,8 +926,9 @@ pub struct Asked {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     /// Whether this is not all of it: the request was cut to travel, or it holds more than its
-    /// title and its command say. The rest is in the chat. It can be answered all the same.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    /// title and its command say. The rest is in the chat. It can be answered all the same. Always
+    /// said: a computer before 0.30 sends a title alone, also of a request that would run a
+    /// command, so an app takes silence for not knowing.
     pub partial: bool,
     /// All that it holds beside them, where a card has room for that ([`crate::command::rest`]).
     /// Then this is all of it: `partial` stays for an app that does not read this yet.
@@ -1630,7 +1631,7 @@ mod tests {
                         "options": [{ "option_id": "allow", "kind": "allow_once", "label": "Allow once" }],
                     } },
                     { "chat_id": "c2", "request": {
-                        "id": "q1", "kind": "question", "title": "Deploy now?",
+                        "id": "q1", "kind": "question", "title": "Deploy now?", "partial": false,
                         "prompt": { "type": "confirm", "message": "Deploy now?" },
                     } },
                     { "chat_id": "c3", "request": null },

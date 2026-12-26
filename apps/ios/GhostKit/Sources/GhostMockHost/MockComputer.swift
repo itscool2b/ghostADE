@@ -408,7 +408,7 @@ public actor MockComputer {
                         "request": .object([
                             "id": .string(request.requestId), "kind": .string("permission"),
                             "title": .string(request.title), "command": command.map(JSONValue.string) ?? .null,
-                            "partial": rest.isEmpty ? .null : .bool(true), "rest": rest.isEmpty ? .null : .array(rest),
+                            "partial": .bool(!rest.isEmpty), "rest": rest.isEmpty ? .null : .array(rest),
                             "options": (try? JSONValue.of(request.options)) ?? .array([]),
                         ]),
                     ]))

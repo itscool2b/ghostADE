@@ -83,13 +83,15 @@ struct InboxRequestTests {
         #expect(held.rows.first?.text == "/w<U+202E>")
         #expect(held.rows.map(\.more) == [nil, "Show all 13 lines"])
         #expect(!held.rows.contains { $0.said || $0.change })
-        #expect(!held.partial)
+        #expect(held.missing == nil)
     }
 
     @Test func saysThatTheChatHasWhatItWasNotSent() throws {
-        #expect(askedRest(try ask(#","partial":true"#)).partial)
-        #expect(askedRest(try ask(#","partial":true,"rest":[]"#)).partial)
-        #expect(!askedRest(try ask("")).partial)
+        #expect(askedRest(try ask(#","partial":true"#)).missing == "This is not all of it.")
+        #expect(askedRest(try ask(#","partial":true,"rest":[]"#)).missing == "This is not all of it.")
+        #expect(askedRest(try ask(#","partial":false"#)).missing == nil)
+        // Before 0.30 a command came as its description alone, and nothing said that it was one.
+        #expect(askedRest(try ask("")).missing == "There may be more to it.")
     }
 }
 

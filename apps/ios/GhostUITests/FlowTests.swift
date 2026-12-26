@@ -115,7 +115,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Allow once"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["timeout"].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["This is not all of it. Open the chat to read the rest."].exists)
+        let rest = NSPredicate(format: "label CONTAINS 'Open the chat to read the rest.'")
+        XCTAssertFalse(app.staticTexts.matching(rest).firstMatch.exists)
         keep(app, "A long command in the Inbox")
     }
 
