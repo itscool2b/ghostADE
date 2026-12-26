@@ -7,37 +7,38 @@ import SwiftUI
 /// under one "Worked for" row so the answer stands alone, as on the desktop (`workFold`).
 struct TurnView: View {
     @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let segment: RenderedSegment
     let chat: ChatStore
-    @State private var unfolded = false
+    @Unfolds private var unfolded
 
     var body: some View {
         let fold = workFold(segment)
         VStack(alignment: .leading, spacing: 10) {
             if let fold {
                 items(Array(segment.items[..<fold.from]))
-                if unfolded {
-                    items(Array(segment.items[fold.from..<fold.to]))
-                    // Stay next to the answer when expansion pushes the prompt behind the branch bar.
-                    Button {
-                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = false }
-                    } label: {
-                        Label("Fold the work", systemImage: "chevron.up")
-                            .ghostFont(.meta)
-                            .foregroundStyle(style.fg2)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                } else {
+                VStack(alignment: .leading, spacing: 10) {
                     WorkedRow(
                         label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
-                        files: changedFiles(segment)
+                        files: changedFiles(segment), open: unfolded
                     ) {
-                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = true }
+                        $unfolded.toggle()
+                    }
+                    if unfolded {
+                        items(Array(segment.items[fold.from..<fold.to]))
+                        // For whoever has read down to the answer: the row above may be out of view.
+                        Button {
+                            $unfolded.toggle(from: .bottom)
+                        } label: {
+                            Label("Fold the work", systemImage: "chevron.up")
+                                .ghostFont(.meta)
+                                .foregroundStyle(style.fg2)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .unfolds($unfolded)
                 items(Array(segment.items[fold.to...]))
             } else {
                 items(segment.items)
@@ -132,15 +133,17 @@ private struct RunView: View {
     }
 }
 
-/// "Worked for 3 min 12 s · 12 steps", and the files the turn changed; a tap unfolds the work.
+/// "Worked for 3 min 12 s · 12 steps", and the files the turn changed; a tap unfolds the work under
+/// it, and the next one folds it again.
 private struct WorkedRow: View {
     @Environment(\.style) private var style
     let label: String
     let files: [String]
-    let open: () -> Void
+    let open: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        Button(action: open) {
+        Button(action: toggle) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle")
@@ -149,9 +152,7 @@ private struct WorkedRow: View {
                         .ghostFont(.meta)
                         .monospacedDigit()
                         .foregroundStyle(style.fg2)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(style.fg4)
+                    Chevron(open: open)
                     Spacer(minLength: 0)
                 }
                 if !files.isEmpty {
@@ -168,7 +169,7 @@ private struct WorkedRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shows the steps")
+        .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
     }
 }
 
