@@ -13,6 +13,9 @@ struct Composer: View {
     let running: Bool
     let waiting: Bool
     let enabled: Bool
+    /// A message is on its way. Its photos wait for it; its words do not: a box that cannot be written in
+    /// gives the keyboard away, and it went down and came back with every message.
+    let sending: Bool
     /// The computer takes photos with a message.
     var offersPhotos = false
     /// "Opus 5.5 · High", when the computer lets the person choose.
@@ -50,12 +53,12 @@ struct Composer: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if !photos.isEmpty {
-                        PhotoStrip(photos: $photos)
+                        PhotoStrip(photos: $photos).disabled(sending)
                     }
                     HStack(alignment: .bottom, spacing: 8) {
                         if offersPhotos {
                             PhotoButton(picking: $picking, shooting: $shooting) { photos.append($0) }
-                                .disabled(photos.count >= photoLimit)
+                                .disabled(sending || photos.count >= photoLimit)
                                 .padding(.leading, 4)
                                 .padding(.bottom, 1)
                         }
