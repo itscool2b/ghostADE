@@ -399,7 +399,7 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 1
 
-      - name: Check typing, update notices, terminal chats and Canvas
+      - name: Check typing, update notices, terminal chats, Canvas and what opens
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-1' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 2
@@ -431,7 +431,7 @@ jobs:
         timeout-minutes: 10
         run: pnpm --filter @ghost/desktop exec node scripts/check-app-update.mjs
 
-      - name: Check web games, opening and the tour
+      - name: Check web games and the tour
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-3' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 5
