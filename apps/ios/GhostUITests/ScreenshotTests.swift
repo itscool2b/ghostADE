@@ -3,8 +3,8 @@ import XCTest
 
 /// Every theme, light and dark, at the usual text size and a large one, on every main screen: the
 /// welcome, pairing and what follows it, Search and a search that finds nothing; the Inbox, New
-/// work, Settings, Projects and a project, Tonight, a chat, its changes and a request. The
-/// screenshots are kept in the test results. Run on purpose only (`TEST_RUNNER_GHOST_SCREENSHOTS=1`,
+/// work, Settings, Projects and a project, Tonight, a chat, its changes, and a request, answered and
+/// opened again. The screenshots are kept in the test results. Run on purpose only (`TEST_RUNNER_GHOST_SCREENSHOTS=1`,
 /// or the iPhone app workflow's screenshots input): each theme is eight launches, minutes in all.
 /// `TEST_RUNNER_GHOST_SCREENSHOT_THEMES=aura,obsidian,claude` narrows the themes (the workflow's
 /// screenshot_themes input); empty means every theme.
@@ -212,12 +212,29 @@ final class ScreenshotTests: XCTestCase {
         }
         work.tap()
         app.start("Refuse an empty email")
-        if app.buttons["Show all 17 lines"].waitForExistence(timeout: 15) {
-            sleep(1)
-            shoot(app, "\(name): request")
-        } else {
+        guard app.buttons["Show all 17 lines"].waitForExistence(timeout: 15) else {
             XCTFail("\(name): the agent did not ask")
+            return
         }
+        sleep(1)
+        shoot(app, "\(name): request")
+        app.buttons["Allow once"].firstMatch.tap()
+        let worked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Worked for'")).firstMatch
+        guard worked.waitForExistence(timeout: 15) else {
+            XCTFail("\(name): the turn did not end")
+            return
+        }
+        worked.tap()
+        let answered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'You chose: Allow once'")).firstMatch
+        guard answered.waitForExistence(timeout: 5) else {
+            XCTFail("\(name): the answered request does not show")
+            return
+        }
+        sleep(1)
+        shoot(app, "\(name): answered")
+        answered.tap()
+        sleep(1)
+        shoot(app, "\(name): answered, open")
     }
 
     private func shoot(_ app: XCUIApplication, _ name: String) {
