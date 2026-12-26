@@ -1143,6 +1143,37 @@ function transcriptTestCases(): void {
     ],
   );
 
+  // Oh My Pi's call holds its form as a page: any card of its own that came since is it, also one field
+  // to write in and a form shown whole, but none that a server asks for.
+  const own = (id: string) =>
+    ev.toolCall(id, { tool_name: "ask", title: "Ask", raw_input: { html: "<form>\u2026</form>" } });
+  const prompted = (prompt: Record<string, unknown>) =>
+    ({ ...ev.question("q"), prompt }) as GhostEvent;
+  const form = (source: string | null) =>
+    prompted({ type: "form", message: "", source, fields: [] });
+  const line = prompted({ type: "input", message: "Which?", placeholder: null });
+  transcriptCase("scenario/carded-page", `${CARDED}: Oh My Pi's call holds its form as a page`, [
+    ...steps(own("a")),
+    ...[card("q", "Which?"), card("q"), line, form(null)].flatMap((its) =>
+      steps(own("a"), its, done("a")),
+    ),
+    ...[
+      form("deploy"),
+      form(""),
+      prompted({ type: "confirm", message: "Which?" }),
+      prompted({ type: "select", message: "Which?", options: ["This", "That"] }),
+      prompted({ type: "link", message: "", source: null, url: "https://example.com/" }),
+      prompted({ type: "notify", message: "Which?" }),
+      prompted({ type: "later", message: "Which?" }),
+    ].flatMap((other) => steps(own("a"), other, done("a"))),
+    // One the driver could not show stays a step, and the next one has the card.
+    ...steps(own("a"), failed("a"), own("b"), form(null), done("b")),
+    // Claude's, which says what it asks, is not taken for a card without words.
+    ...steps(asks("a", "Which?"), own("b"), line, done("a"), done("b")),
+    ...steps(asks("a", "Which?"), line, done("a")),
+    ...steps(ev.toolCall("a", { tool_name: "Ask" }), line, done("a")),
+  ]);
+
   transcriptCase(
     "scenario/ignores-live-header-state",
     "transcript.test.ts: ignores live header state, which history never holds",
@@ -4674,6 +4705,46 @@ function formsCalls(): void {
     ]) {
       zoned("fieldAnswer", forms.fieldAnswer, "UTC", field, value);
     }
+  }
+  // A mistake calls its field by its name, and a question is none.
+  for (const label of [
+    "Anything else?",
+    "Ready!",
+    "Say it.",
+    "Name: ",
+    "Name:\u00a0\n",
+    "Is it? Yes",
+    "",
+    " ",
+    "\uff1f",
+  ]) {
+    zoned("fieldAnswer", forms.fieldAnswer, "UTC", { ...text("q", true), label }, undefined);
+    zoned(
+      "fieldAnswer",
+      forms.fieldAnswer,
+      "UTC",
+      { ...lengths, label },
+      { kind: "text", text: "a" },
+    );
+    zoned(
+      "fieldAnswer",
+      forms.fieldAnswer,
+      "UTC",
+      { ...number({ integer: true }), label },
+      { kind: "text", text: "1.5" },
+    );
+    for (const field of [
+      choice(false, true, null, null),
+      choice(true, false, 2, null),
+      choice(true, false, null, 1),
+    ])
+      zoned(
+        "fieldAnswer",
+        forms.fieldAnswer,
+        "UTC",
+        { ...field, label },
+        { kind: "choices", selected: field.kind.max_items === 1 ? [0, 1] : [] },
+      );
   }
   callsCase(
     "forms",

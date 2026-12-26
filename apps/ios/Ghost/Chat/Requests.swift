@@ -321,7 +321,10 @@ struct QuestionCard: View {
                         .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
                     if question.allowFreeText {
-                        TextField(dynamicTypeSize.hint("Something else", or: "Other"), text: Binding(
+                        // Where nothing can be chosen, there is nothing else to say.
+                        let hint = question.options.isEmpty
+                            ? "Your answer" : dynamicTypeSize.hint("Something else", or: "Other")
+                        TextField(hint, text: Binding(
                             get: { drafts[question.id, default: emptyQuestionDraft].text },
                             set: { drafts[question.id] = writeQuestionText(question, drafts[question.id, default: emptyQuestionDraft], $0) }))
                             .ghostFont(.chat)

@@ -67,10 +67,14 @@ private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
     return calls
 }
 
-/// Claude asks its questions and hands in its plan with these: each gets a card of its own.
-private let carded = ExactSet(["AskUserQuestion", "ExitPlanMode"])
+/// What Claude asks its questions with, and Oh My Pi.
+private let asksWith = ["AskUserQuestion", "ask"]
 
-/// Whether the first thing Claude's call asks is `words`; nil is a call whose input is not here.
+/// Each of these gets a card of its own, as the plan does that Claude hands in.
+private let carded = ExactSet(asksWith + ["ExitPlanMode"])
+
+/// Whether the first thing a call asks is `words`; nil is a call whose input is not here, or does not
+/// say it: Oh My Pi writes its form as a page.
 private func asks(_ call: ToolItem, _ words: String?) -> Bool {
     var first: JSONValue?
     if case .array(let questions)? = call.rawInput?["questions"] { first = questions.first?["question"] }
@@ -79,8 +83,8 @@ private func asks(_ call: ToolItem, _ words: String?) -> Bool {
     return first.string?.same(as: words) == true
 }
 
-/// Whether `words` are the beginning of the first thing Claude's call asks: the core cuts a long
-/// question for its card, and says so.
+/// Whether `words` are the beginning of the first thing a call asks: the core cuts a long question for
+/// its card, and says so.
 private func asks(_ call: ToolItem, beginningWith words: String?) -> Bool {
     guard let words, words.utf16.last == 0x2026, case .array(let questions)? = call.rawInput?["questions"],
         let whole = questions.first?["question"]?.string
@@ -92,17 +96,25 @@ private func asks(_ call: ToolItem, beginningWith words: String?) -> Bool {
 /// became of it. A line for the call as well would say it twice, once by the tool's own name.
 ///
 /// A question does not name its call, so what they ask tells which it is: of two at once each has
-/// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. Claude
-/// asks again in the same words where its first try was refused, so the newest call is it.
+/// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An agent
+/// asks again where its first try was refused, so the newest call is it.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
     var calls = ExactSet()
     var asking: [ToolItem] = []
     for item in items {
         switch item {
-        case .tool(let tool) where tool.toolName?.same(as: "AskUserQuestion") == true: asking.append(tool)
+        case .tool(let tool) where asksWith.contains { tool.toolName?.same(as: $0) == true }: asking.append(tool)
         case .question(let card):
-            guard case .questions(_, let questions) = card.request.prompt else { break }
-            let left = asking.filter { !calls.contains($0.id) }, first = questions.first?.question
+            // The first question a call can have asked for; nil where the card goes by no words of its own.
+            let first: String?
+            switch card.request.prompt {
+            case .questions(_, let questions): first = questions.first?.question
+            // Oh My Pi's form, when it is one field to write in, or all of them at once. An MCP server's
+            // says whose it is.
+            case .input, .form(_, nil, _): first = nil
+            default: continue
+            }
+            let left = asking.filter { !calls.contains($0.id) }
             let call =
                 left.last { asks($0, first) } ?? left.last { asks($0, beginningWith: first) }
                 ?? left.last { asks($0, nil) }

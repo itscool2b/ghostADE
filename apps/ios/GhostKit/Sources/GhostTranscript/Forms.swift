@@ -284,7 +284,10 @@ public struct FieldAnswer: Sendable, Hashable {
 }
 
 public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZone = .current) -> FieldAnswer {
-    let name = field.label
+    // A mistake calls its field by its name. A question is none: "Anything else? is required."
+    let question = [0x3F, 0x21, 0x2E, 0x3A].contains(JS.trimEnd(field.label.units).last)
+    let name = question ? "This" : field.label
+    let forIt = question ? "" : " for \(field.label)"
     func none(_ error: String? = nil) -> FieldAnswer { FieldAnswer(value: nil, error: error) }
     func some(_ value: UiValue) -> FieldAnswer { FieldAnswer(value: UiFieldValue(id: field.id, value: value), error: nil) }
     switch field.kind {
@@ -319,12 +322,12 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
     case .choice(_, let multiple, let minItems, let maxItems, _):
         let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
         if !multiple {
-            if selected.isEmpty { return none(field.required ? "Choose one for \(name)." : nil) }
+            if selected.isEmpty { return none(field.required ? "Choose one\(forIt)." : nil) }
             return some(.choices([selected[0]]))
         }
         if selected.isEmpty && !field.required && minItems == nil { return none() }
-        if let minItems, selected.count < minItems { return none("Choose at least \(minItems) for \(name).") }
-        if let maxItems, selected.count > maxItems { return none("Choose at most \(maxItems) for \(name).") }
+        if let minItems, selected.count < minItems { return none("Choose at least \(minItems)\(forIt).") }
+        if let maxItems, selected.count > maxItems { return none("Choose at most \(maxItems)\(forIt).") }
         return some(.choices(selected))
     }
 }
