@@ -13,6 +13,7 @@ use ghost_process::{
 use ghost_protocol::session::Availability;
 
 use crate::catalog::{AgentSpec, Recipe, UserBinary, parse_version, version_at_least};
+use crate::complaint::complaint;
 use crate::install::{folder_name, installed_entry};
 use crate::{PROBE_MAX_STDOUT, PROBE_TIMEOUT};
 
@@ -279,27 +280,22 @@ async fn probe_with_prefix(
     .map_err(|error| format!("{} can't be run: {error}.", program.display()))?;
     let redactor = Redactor::standard();
     redactor.set_secrets(secret_values(&env.vars));
-    let first_stderr = output
-        .stderr_tail
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(|line| {
-            redactor
-                .redact_text(line)
-                .chars()
-                .take(300)
-                .collect::<String>()
-        });
+    let said = complaint(&output.stderr_tail).map(|line| {
+        redactor
+            .redact_text(line)
+            .chars()
+            .take(300)
+            .collect::<String>()
+    });
     if output.timed_out {
-        return Err(match first_stderr {
+        return Err(match said {
             Some(line) => format!("`{command}` did not answer within 10 seconds: {line}"),
             None => format!("`{command}` did not answer within 10 seconds."),
         });
     }
     let code = output.exit.and_then(|exit| exit.code);
     if code != Some(0) {
-        return Err(match (first_stderr, code) {
+        return Err(match (said, code) {
             (Some(line), _) => format!("`{command}` failed: {line}"),
             (None, Some(code)) => format!("`{command}` failed with exit code {code}."),
             (None, None) => format!("`{command}` was stopped by a signal."),

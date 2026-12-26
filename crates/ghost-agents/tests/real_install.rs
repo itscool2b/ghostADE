@@ -157,10 +157,10 @@ async fn install_and_detect(
         plan.folder.clone(),
         vars.clone(),
     );
-    let output = tokio::task::spawn_blocking(move || {
-        std::process::Command::new(program)
-            .args(arguments)
-            .current_dir(folder)
+    let install = move || {
+        std::process::Command::new(&program)
+            .args(&arguments)
+            .current_dir(&folder)
             .env_clear()
             .envs(
                 env.iter()
@@ -168,19 +168,33 @@ async fn install_and_detect(
             )
             .stdin(std::process::Stdio::null())
             .output()
-    })
-    .await
-    .map_err(|_| "the installation could not be awaited".to_owned())?
-    .map_err(|error| format!("the installation did not start: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "npm ended with {}:\n{}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
+    };
+    let mut found = None;
+    for _ in 0..2 {
+        let output = tokio::task::spawn_blocking(install.clone())
+            .await
+            .map_err(|_| "the installation could not be awaited".to_owned())?
+            .map_err(|error| format!("the installation did not start: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "npm ended with {}:\n{}\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        let now = detector(vars).detect(&spec).await;
+        // npm leaves an optional package out without a word when its download fails, and an
+        // agent's program is one for each system: Codex then says to install it again, which
+        // brings it.
+        let left_out = matches!(&now, Availability::Broken { reason } if reason.contains("Missing optional dependency"));
+        found = Some(now);
+        if !left_out {
+            break;
+        }
+        eprintln!("{agent}: npm left its program out; installing it again");
     }
-    match detector(vars).detect(&spec).await {
+    match found.ok_or("nothing was installed")? {
         Availability::Ready {
             version: Some(version),
             path,

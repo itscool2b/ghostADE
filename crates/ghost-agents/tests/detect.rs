@@ -338,7 +338,7 @@ async fn detect_broken_binary() {
         Availability::Broken {
             reason: "`hermes --version` failed: ImportError: No module named 'hermes_cli'".into()
         },
-        "the first stderr line is quoted"
+        "the error's own line is quoted"
     );
     assert!(matches!(
         detector.prepare_launch(&spec("hermes"), progress()).await,

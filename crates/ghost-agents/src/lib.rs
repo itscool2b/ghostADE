@@ -20,6 +20,7 @@
 
 mod candidates;
 pub mod catalog;
+mod complaint;
 mod connection_choices;
 mod cursor_entry;
 mod detect;

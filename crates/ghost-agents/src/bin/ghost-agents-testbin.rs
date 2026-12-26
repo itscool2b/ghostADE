@@ -189,8 +189,9 @@ fn version(name: &str, mode: &str) -> Result<ExitCode> {
     }
     match mode {
         "fail" => {
+            eprintln!("Traceback (most recent call last):");
+            eprintln!("  File \"/opt/{name}/bin/{name}\", line 3, in <module>");
             eprintln!("ImportError: No module named '{name}_cli'");
-            eprintln!("  (a second line nobody quotes)");
             Ok(ExitCode::FAILURE)
         }
         "hang" => hang(name),
@@ -216,6 +217,7 @@ fn adapter_version(entry: &Path) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         None => {
+            eprintln!("node:internal/modules/cjs/loader:1404\n  throw err;\n  ^\n");
             eprintln!("Error: Cannot find module '{}'", entry.display());
             Ok(ExitCode::FAILURE)
         }
