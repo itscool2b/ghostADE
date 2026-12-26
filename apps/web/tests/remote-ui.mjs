@@ -583,6 +583,25 @@ async function asksWhole(browser, name) {
     assert.deepEqual(await picked(), [1, "", true], "a choice over words");
     await own.fill("  ");
     assert.deepEqual(await picked(), [0, "  ", false], "an answer of spaces");
+    // Of several, each wants an answer. One without choices is written, and one that takes several
+    // choices takes words beside them.
+    await page.goto(`${base}remote?fixture&view=chat-questions&ask=several`, { timeout: 45_000 });
+    const answer = page.getByRole("button", { name: "Answer", exact: true });
+    const write = page.getByRole("textbox", {
+      name: "Your answer to: What should the package be called?",
+    });
+    assert.equal(await write.getAttribute("placeholder"), "Your answer");
+    await write.fill("orbit");
+    assert.equal(await answer.isEnabled(), false, "one of two answered");
+    await page.getByText("In the app").click();
+    await page.getByText("On the site").click();
+    const beside = page.getByRole("textbox", {
+      name: "Another answer to: Where should it be used?",
+    });
+    assert.equal(await beside.getAttribute("placeholder"), "Something else");
+    await beside.fill("In the docs");
+    assert.equal(await page.locator(".remote-choice input:checked").count(), 2);
+    assert.equal(await answer.isEnabled(), true);
     // Several paragraphs in one question: the first asks, the rest is read under it in its lines.
     for (const [ask, where, lines] of [
       ["plan", ".remote-card-form legend", 6],

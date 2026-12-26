@@ -250,7 +250,6 @@ export const LONG_CONFIRM: UiPrompt = {
     "Delete the old snapshots?\n\n38 files no test reads any more.\nThe next run writes them again.",
 };
 
-/** What the agent wants to know before it begins, through the tool Claude Code asks with. */
 /**
  * What Oh My Pi's `ask` tool sent for a form of several kinds of fields, as its driver shows it
  * (`acp/callbacks.rs`): "Other" stands for the field beside its choices, and a text of several
@@ -307,7 +306,7 @@ export const OWN_FORM: UiPrompt = {
       id: "notes",
       label: "Anything else?",
       description: null,
-      required: false,
+      required: true,
       kind: {
         type: "text",
         format: null,
@@ -319,6 +318,7 @@ export const OWN_FORM: UiPrompt = {
   ],
 };
 
+/** What the agent wants to know before it begins, through the tool Claude Code asks with. */
 export const CHOICES: UiQuestion[] = [
   {
     id: "which",

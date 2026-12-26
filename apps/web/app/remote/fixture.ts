@@ -4,8 +4,8 @@
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
  * waits on a permission), `chat-questions` (one that waits on a question; `&ask=plan` and
- * `&ask=confirm` on one of several paragraphs), `chat-idle`, `chat-live`, `chat-error`,
- * `chat-images`, `chat-empty`, and
+ * `&ask=confirm` on one of several paragraphs, `&ask=several` on two at once, one of them without
+ * choices), `chat-idle`, `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
  * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer;
  * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts), and
  * `chat-outcomes` (one whose agent asked before each step, with what became of every request).
@@ -267,6 +267,31 @@ function questionsChat(ask: string | null): OpenChat {
     source: "deploy",
     url: "https://example.com/login/device",
   };
+  const several: UiPrompt = {
+    type: "questions",
+    message: "Two things before I start",
+    questions: [
+      {
+        id: "name",
+        header: "Name",
+        question: "What should the package be called?",
+        options: [],
+        multi_select: false,
+        allow_free_text: true,
+      },
+      {
+        id: "where",
+        header: "Places",
+        question: "Where should it be used?",
+        options: [
+          { label: "In the app", description: "" },
+          { label: "On the site", description: "" },
+        ],
+        multi_select: true,
+        allow_free_text: true,
+      },
+    ],
+  };
   const filled: UiAnswer = {
     type: "form",
     accept: true,
@@ -283,7 +308,7 @@ function questionsChat(ask: string | null): OpenChat {
     {
       type: "ui_request",
       request_id: "q1",
-      prompt: { plan: PLAN_QUESTION, confirm: LONG_CONFIRM }[ask ?? ""] ?? {
+      prompt: { plan: PLAN_QUESTION, confirm: LONG_CONFIRM, several }[ask ?? ""] ?? {
         type: "questions",
         message: "One choice before I start",
         questions: [

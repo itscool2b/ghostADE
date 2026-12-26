@@ -767,7 +767,17 @@ async function questionsIn(theme, browser, url, out, engine) {
     await fieldInput("name").fill("orbit");
     await form.getByRole("checkbox", { name: "Other", exact: true }).check();
     await fieldInput("places__other").fill("Garage");
-    await fieldInput("notes").focus();
+    // A mistake in it is one like any other: said at the field, and that is gone to.
+    await fieldInput("notes").fill("");
+    await form.getByRole("button", { name: "Submit", exact: true }).click();
+    assert.deepEqual(await form.locator(".chat-form-error").allTextContents(), [
+      "This is required.",
+    ]);
+    assert.equal(await page.evaluate(() => document.activeElement?.localName), "textarea");
+    await fieldInput("notes").fill("Keep it small.\nThanks.");
+    assert.equal(await form.locator(".chat-form-error").count(), 0);
+    // As tall as its text, with room for a line more.
+    assert.equal(await fieldInput("notes").getAttribute("rows"), "3");
     await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.press("Enter");
     await page.keyboard.type("No hurry.");

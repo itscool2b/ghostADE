@@ -88,7 +88,10 @@ export function fieldAnswer(
   field: UiField,
   draft: FieldDraft | undefined,
 ): { readonly value: UiFieldValue | null; readonly error: string | null } {
-  const name = field.label;
+  // A mistake calls its field by its name. A question is none: "Anything else? is required."
+  const question = /[?!.:]\s*$/.test(field.label);
+  const name = question ? "This" : field.label;
+  const forIt = question ? "" : ` for ${field.label}`;
   const none = (error: string | null = null) => ({ value: null, error });
   const some = (value: UiFieldValue["value"]) => ({ value: { id: field.id, value }, error: null });
   const kind = field.kind;
@@ -128,14 +131,14 @@ export function fieldAnswer(
     case "choice": {
       const selected = draft?.kind === "choices" ? [...draft.selected] : [];
       if (!kind.multiple) {
-        if (selected.length === 0) return none(field.required ? `Choose one for ${name}.` : null);
+        if (selected.length === 0) return none(field.required ? `Choose one${forIt}.` : null);
         return some({ type: "choices", selected: selected.slice(0, 1) });
       }
       if (selected.length === 0 && !field.required && kind.min_items === null) return none();
       if (kind.min_items !== null && selected.length < kind.min_items)
-        return none(`Choose at least ${kind.min_items} for ${name}.`);
+        return none(`Choose at least ${kind.min_items}${forIt}.`);
       if (kind.max_items !== null && selected.length > kind.max_items)
-        return none(`Choose at most ${kind.max_items} for ${name}.`);
+        return none(`Choose at most ${kind.max_items}${forIt}.`);
       return some({ type: "choices", selected });
     }
   }

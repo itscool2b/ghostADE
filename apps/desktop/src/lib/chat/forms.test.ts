@@ -51,6 +51,46 @@ describe("MCP forms", () => {
     });
   });
 
+  it("says what is wrong of a name by it, and of a question by This", () => {
+    const some = { min_items: null, max_items: null, default: [] };
+    const kinds: readonly UiField["kind"][] = [
+      { type: "text", format: null, min_length: null, max_length: null, default: null },
+      { type: "number", integer: false, minimum: 1, maximum: 8, default: null },
+      { type: "choice", options: ["a", "b"], multiple: false, ...some },
+      { type: "choice", options: ["a", "b"], multiple: true, ...some, min_items: 2 },
+      { type: "choice", options: ["a", "b"], multiple: true, ...some, max_items: 1 },
+    ];
+    const drafts = [
+      { kind: "text", text: " " },
+      { kind: "text", text: "0" },
+      { kind: "choices", selected: [] },
+      { kind: "choices", selected: [0] },
+      { kind: "choices", selected: [0, 1] },
+    ] as const;
+    const said = (label: string) => {
+      const fields = kinds.map((kind, index) => ({
+        ...{ id: String(index), label, description: null, required: true, kind },
+      }));
+      const filled = new Map(drafts.map((draft, index) => [String(index), draft]));
+      return [...formAnswer(fields, filled).errors.values()];
+    };
+    expect(said("Where")).toEqual([
+      "Where is required.",
+      "Where must be at least 1.",
+      "Choose one for Where.",
+      "Choose at least 2 for Where.",
+      "Choose at most 1 for Where.",
+    ]);
+    for (const label of ["Which places?", "Where to: ", "Say where."])
+      expect(said(label), label).toEqual([
+        "This is required.",
+        "This must be at least 1.",
+        "Choose one.",
+        "Choose at least 2.",
+        "Choose at most 1.",
+      ]);
+  });
+
   it("starts from the server's defaults and toggles choices by position", () => {
     const tags: UiField = {
       id: "tags",
