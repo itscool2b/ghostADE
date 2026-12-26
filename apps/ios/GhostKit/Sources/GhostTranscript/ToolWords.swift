@@ -240,10 +240,9 @@ private struct CountPhrase: Equatable {
 
     /// What a call counts as: its kind, but for what is no pattern sought and no file edited.
     init(_ tool: GroupedTool) {
-        let places = tool.locations ?? []
         if tool.toolName?.same(as: "ToolSearch") == true {
             self = .lookedUp
-        } else if tool.toolKind == .edit, !places.isEmpty, places.allSatisfy({ isPlanFile($0.path) }) {
+        } else if wrotePlan(tool.toolName, tool.title) {
             self = .planned
         } else {
             self.init(tool.toolKind)
@@ -251,13 +250,12 @@ private struct CountPhrase: Equatable {
     }
 }
 
-/// `/[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/`: whether a file is a plan Claude Code keeps, its own
-/// notes and not a change to anybody's files.
-func isPlanFile(_ path: String) -> Bool {
-    let parts = path.units.split(omittingEmptySubsequences: false) { $0 == 0x2F || $0 == 0x5C }.map { Array($0) }
-    guard parts.count > 3, let name = parts.last else { return false }
-    return parts[parts.count - 3] == ".claude".units && parts[parts.count - 2] == "plans".units
-        && name.count > 3 && JS.endsWith(name, ".md".units)
+/// Whether a call wrote the plan Claude Code keeps for itself: its own notes, not a change to
+/// anybody's files. Where it keeps them only the driver knows, and its title says so: a project may
+/// well have a `.claude/plans` folder of its own.
+func wrotePlan(_ toolName: String?, _ title: String?) -> Bool {
+    ["Write", "Edit", "MultiEdit"].contains { toolName?.same(as: $0) == true }
+        && ["Write the plan", "Edit the plan"].contains { title?.same(as: $0) == true }
 }
 
 /// "A", "A and B", "A, B and C".
@@ -271,13 +269,13 @@ public struct GroupedTool: Sendable, Hashable, Codable {
     public var toolKind: ToolKind
     public var display: ToolDisplayStatus
     public var toolName: String?
-    public var locations: [ToolLocation]?
+    public var title: String?
 
     public init(_ tool: ToolItem, display: ToolDisplayStatus) {
         toolKind = tool.toolKind
         self.display = display
         toolName = tool.toolName
-        locations = tool.locations
+        title = tool.title
     }
 }
 

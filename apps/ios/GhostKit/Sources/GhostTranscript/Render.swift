@@ -70,16 +70,33 @@ private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
 /// Claude asks its questions and hands in its plan with these: each gets a card of its own.
 private let carded = ExactSet(["AskUserQuestion", "ExitPlanMode"])
 
+/// Whether the first thing Claude's call asks is `words`; nil is a call whose input is not here.
+private func asks(_ call: ToolItem, _ words: String?) -> Bool {
+    var first: JSONValue?
+    if case .array(let questions)? = call.rawInput?["questions"] { first = questions.first?["question"] }
+    guard let first, !first.isNull else { return words == nil }
+    guard let words else { return false }
+    return first.string?.same(as: words) == true
+}
+
 /// The calls among a turn's items whose card stands beside them: the question, or the plan and what
 /// became of it. A line for the call as well would say it twice, once by the tool's own name.
+///
+/// A question does not name its call, so what they ask tells which it is: of two at once each has
+/// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. Claude
+/// asks again in the same words where its first try was refused, so the newest call is it.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
     var calls = ExactSet()
-    var asking: [String] = []
+    var asking: [ToolItem] = []
     for item in items {
         switch item {
-        case .tool(let tool) where tool.toolName?.same(as: "AskUserQuestion") == true: asking.append(tool.id)
-        case .question:
-            if let call = asking.popLast() { calls.insert(call) }
+        case .tool(let tool) where tool.toolName?.same(as: "AskUserQuestion") == true: asking.append(tool)
+        case .question(let card):
+            guard case .questions(_, let questions) = card.request.prompt else { break }
+            let left = asking.filter { !calls.contains($0.id) }
+            let call =
+                left.last { asks($0, questions.first?.question) } ?? left.last { asks($0, nil) }
+            if let call { calls.insert(call.id) }
         case .permission(let card):
             if let call = card.request.toolCallId { calls.insert(call) }
         default: break

@@ -982,17 +982,47 @@ function transcriptTestCases(): void {
 
   // A call that has a card of its own is no step: while it runs, and once its card stands beside it.
   const CARDED = "transcript.test.ts: draws no step for a call that has a card of its own";
-  const asks = (id: string) => ev.toolCall(id, { tool_name: "AskUserQuestion", title: "Ask" });
+  const asks = (id: string, ...about: unknown[]) =>
+    ev.toolCall(id, {
+      tool_name: "AskUserQuestion",
+      title: "Ask",
+      raw_input: about.length > 0 ? { questions: about.map((question) => ({ question })) } : null,
+    });
+  const card = (id: string, ...about: string[]) =>
+    ({
+      ...ev.question(id),
+      prompt: {
+        type: "questions",
+        message: "Claude needs your input",
+        questions: about.map((question, at) => ({
+          id: `q${at}`,
+          header: "",
+          question,
+          options: [],
+          multi_select: false,
+          allow_free_text: true,
+        })),
+      },
+    }) as GhostEvent;
   const plans = (id: string) => ev.toolCall(id, { tool_name: "ExitPlanMode", title: "Plan" });
   const done = (id: string) => ev.toolUpdate(id, { status: "completed" });
+  const failed = (id: string) => ev.toolUpdate(id, { status: "failed" });
   const steps = (...events: GhostEvent[]) =>
     built(numbered([ev.turnStarted("t1"), ...events].map((event) => ["t1", event])));
   transcriptCase("scenario/carded-question", `${CARDED}: on its way, there, and answered`, [
     ...steps(asks("a")),
-    ...steps(asks("a"), ev.question("q")),
-    ...steps(asks("a"), ev.question("q"), done("a")),
-    ...steps(asks("a"), ev.question("q"), done("a"), ev.message("m", "Fine."), ev.turnEnded("t1")),
-    ...steps(asks("a"), ev.question("q"), ev.turnEnded("t1", "cancelled")),
+    ...steps(asks("a", "Which?"), card("q", "Which?")),
+    ...steps(asks("a", "Which?"), card("q", "Which?"), done("a")),
+    ...steps(
+      asks("a", "Which?"),
+      card("q", "Which?"),
+      done("a"),
+      ev.message("m", "Fine."),
+      ev.turnEnded("t1"),
+    ),
+    ...steps(asks("a", "Which?"), card("q", "Which?"), ev.turnEnded("t1", "cancelled")),
+    // One whose input was too long to keep.
+    ...steps(asks("a"), card("q", "Which?"), done("a")),
   ]);
   transcriptCase("scenario/carded-plan", `${CARDED}: a plan by the call its request names`, [
     ...steps(plans("p")),
@@ -1011,7 +1041,8 @@ function transcriptTestCases(): void {
         kind: "edit",
         tool_name: "Write",
         status: "completed",
-        locations: at("/Users/me/.claude/plans/a-quiet-owl.md"),
+        title: "Write the plan",
+        locations: at("/Users/me/accounts/work/plans/a-quiet-owl.md"),
       }),
       plans("p"),
       asked("ask", "p"),
@@ -1020,17 +1051,74 @@ function transcriptTestCases(): void {
   ]);
   transcriptCase(
     "scenario/carded-in-order",
-    `${CARDED}: each question has the latest call before it, and one that ended without a card is a step`,
+    `${CARDED}: a question's is the call that asks the same, and one that ended without a card is a step`,
     [
-      ...steps(asks("a"), asks("b"), ev.question("q1"), ev.question("q2"), done("a"), done("b")),
-      ...steps(asks("a"), asks("b"), ev.question("q1"), done("a"), done("b")),
+      // Two at once each have theirs, also while only the first has come.
+      ...[[], [card("q2", "When?")]].flatMap((second) =>
+        steps(
+          asks("a", "Which?", "Where?"),
+          asks("b", "When?"),
+          card("q1", "Which?", "Where?"),
+          ...second,
+          done("a"),
+          done("b"),
+        ),
+      ),
+      // In the same words, and with no input to tell them by.
+      ...[["Which?"], []].flatMap((about) =>
+        [[], [card("q2", "Which?")]].flatMap((second) =>
+          steps(
+            asks("a", ...about),
+            asks("b", ...about),
+            card("q1", "Which?"),
+            ...second,
+            done("a"),
+            done("b"),
+          ),
+        ),
+      ),
+      // The one without an input is taken only where none asks the same.
+      ...steps(asks("a", "Which?"), asks("b"), card("q", "Which?"), done("a"), done("b")),
+      ...steps(asks("a", "Why?"), asks("b"), card("q", "Which?"), done("a"), done("b")),
+      // Claude asks again in the same words where its first try was refused.
+      ...steps(asks("a", "Which?"), failed("a")),
+      ...steps(
+        asks("a", "Which?"),
+        failed("a"),
+        asks("b", "Which?"),
+        card("q", "Which?"),
+        done("b"),
+      ),
       ...steps(asks("a"), done("a")),
-      ...steps(asks("a"), done("a"), asks("b"), ev.question("q"), done("b")),
-      ...steps(ev.question("q"), asks("a"), done("a")),
+      ...steps(card("q", "Which?"), asks("a", "Which?"), done("a")),
+      // What a server asks, or a question about something else, is no card of a call's.
+      ...[asks("a", "Which?"), asks("a")].flatMap((call) => [
+        ...steps(call, failed("a"), ev.question("form")),
+        ...steps(call, failed("a"), card("q", "Why?")),
+        ...steps(call, failed("a"), card("q")),
+      ]),
+      // The same to the eye and not the same.
+      ...steps(asks("a", "Caf\u00e9?"), card("q", "Cafe\u0301?"), done("a")),
+      // What is no question of Claude's: nothing in it, and something else than words.
+      ...[{}, { questions: [] }, { questions: "Which?" }, { questions: [null] }, []].flatMap(
+        (raw_input) =>
+          steps(
+            ev.toolCall("a", { tool_name: "AskUserQuestion", title: "Ask", raw_input }),
+            card("q", "Which?"),
+            done("a"),
+          ),
+      ),
+      ...[null, "", 0, false, ["Which?"]].flatMap((question) =>
+        ["Which?", ""].flatMap((about) => steps(asks("a", question), card("q", about), done("a"))),
+      ),
       ...steps(plans("p"), done("p")),
-      ...steps(plans("p"), ev.question("q"), done("p")),
+      ...steps(plans("p"), card("q", "Which?"), done("p")),
       ...steps(ev.toolCall("run"), asked("ask", "run"), done("run")),
-      ...steps(ev.toolCall("run", { tool_name: "askuserquestion" }), ev.question("q"), done("run")),
+      ...steps(
+        ev.toolCall("run", { tool_name: "askuserquestion" }),
+        card("q", "Which?"),
+        done("run"),
+      ),
     ],
   );
 
@@ -2766,25 +2854,38 @@ function toolWordsCalls(): void {
     for (const title of [command, `Run ${command}`])
       r.call("toolPhrase", toolWords.toolPhrase, title, "execute", "completed");
   // What Claude Code does for itself counts as what it is: its tools looked up, its plan written.
-  const plan = "/Users/me/.claude/plans/a-quiet-owl.md";
-  const own = (toolKind: string, toolName: string | null, ...paths: string[]) => ({
+  const own = (toolKind: string, toolName: string | null, title: string | null = null) => ({
     toolKind,
     display: "completed",
     toolName,
-    locations: paths.map((path) => ({ path, line: null })),
+    title,
   });
-  const search = own("search", "ToolSearch");
-  const planned = own("edit", "Write", plan);
-  const work = [own("edit", "Edit", "src/a.ts"), own("search", "Grep")];
+  const search = own("search", "ToolSearch", "Load a tool");
+  const planned = own("edit", "Write", "Write the plan");
+  const work = [own("edit", "Edit", "Edit a.ts"), own("search", "Grep", "Search for a")];
   const groups = [
     [planned, search],
+    [planned, own("edit", "Edit", "Edit the plan"), own("edit", "MultiEdit", "Edit the plan")],
     [search, planned, ...work, search],
-    [own("edit", "MultiEdit", plan, "src/a.ts"), search],
-    [own("edit", "Write"), own("read", "Read", plan)],
     [planned, { ...search, display: "pending" }],
-    [planned, own("edit", null, plan, "C:\\x\\.claude\\plans\\b.md"), own("edit", "Edit", "a.md")],
-    [own("delete", "Delete", plan), own("move", "Move", plan), own("other", "ToolSearch")],
-    [own("search", "toolsearch"), own("search", null), own("read", "ToolSearch", "a.ts")],
+    // A plan of the project's own is a file, and reading Claude's is no writing it.
+    [
+      own("edit", "Write", "Write plan.md"),
+      own("read", "Read", "Read the plan"),
+      own("edit", "write_file", "Write the plan"),
+    ],
+    [planned, own("edit", null, "Write the plan"), own("edit", "Write"), own("edit", "Edit", "")],
+    [
+      ...["Write the plan ", "write the plan", "Write the Plan", "Wrote the plan", "The plan"],
+      ...["Write the plan of the week", "Edit the plan\n", "Edit\u00a0the plan"],
+    ].map((title) => own("edit", "Write", title)),
+    ["write", "edit", "Multiedit", "NotebookEdit", ""].map((name) =>
+      own("edit", name, "Write the plan"),
+    ),
+    // By its name and its words, whatever kind it says it is.
+    [own("other", "Write", "Write the plan"), own("delete", "Edit", "Edit the plan")],
+    [own("search", "ToolSearch", "Write the plan"), own("other", "ToolSearch")],
+    [own("search", "toolsearch"), own("search", null), own("read", "ToolSearch", "Read a.ts")],
     tools(
       ["read", "completed"],
       ["search", "completed"],
@@ -3573,21 +3674,23 @@ function workFoldCalls(): void {
       tool("s", "execute", "run.sh"),
       message("a"),
     ]),
-    // Claude Code's own plans are no changed files, and what only looks like one is.
+    // Claude Code's own plan is no changed file: by the title the driver gave the call, and not by
+    // where the file is or what it is called.
     segment(
       [
-        ...["/Users/me/.claude/plans/a-quiet-owl.md", "C:\\Users\\me\\.claude\\plans\\owl.md"],
-        ...["/.claude/plans/a.md", "a/.claude\\plans/a b.md", "x/.claude/plans/\n.md"],
-        ...["docs/plans/owl.md", ".claude/plans.md", ".claude/plans/owl/notes.md"],
-        ...[".claude/plans/a.md", "x.claude/plans/a.md", "/.claude/plans/.md", "/.claude/plans/md"],
-        ...[
-          "/.claude/plans/a.MD",
-          "/.claude/plans/a.md\n",
-          "/.claude/plan/a.md",
-          "/.Claude/plans/a.md",
-        ],
-        ...["/.claude//plans/a.md", "/.claude/plans/a.md/", "/.claude/plans/a.txt"],
-      ].map((path, at) => tool(`p${at}`, "edit", path)),
+        ["Write", "Write the plan", "/Users/me/accounts/work/plans/a-quiet-owl.md"],
+        ["Edit", "Edit the plan", "/Users/me/.claude/plans/owl.md"],
+        ["MultiEdit", "Edit the plan", "C:\\Users\\me\\.claude\\plans\\owl.md"],
+        ["Write", "Write feature.md", "/Users/me/orbit/.claude/plans/feature.md"],
+        ["write_file", "Write the plan", "the plan"],
+        [null, "Write the plan", "nobody's plan"],
+        ["Write", "Write the plan.", "the plan."],
+        ["Write", "Write feature.md", "/Users/me/orbit/.claude/plans/feature.md"],
+      ].map(([toolName, title, path], at) => ({
+        ...tool(`p${at}`, "edit", path ?? ""),
+        toolName,
+        title,
+      })),
     ),
   ];
   for (const item of segments) {
@@ -3679,6 +3782,7 @@ function presentCalls(): void {
     url: "https://a\u200b.b",
   };
   const input = { type: "input", message: "Your name\u2066?", placeholder: "Ada" };
+  const nameless = { label: "", description: "" };
   const notify = { type: "notify", message: "Heads up" };
   const questionsPrompt = {
     type: "questions",
@@ -3757,11 +3861,34 @@ function presentCalls(): void {
   };
   // Without a part of its own: what it says is all there is.
   const bare = { type: "questions", message: "Claude needs\u2066 your input", questions: [] };
+  // What a driver writes over questions whose agent says nothing over them, and what only sounds so.
+  const over = [
+    ...["Claude needs your input", "Codex needs your input", "Cursor needs your input"],
+    ...[
+      "o_7 needs your input",
+      "Oh My Pi needs your input",
+      " needs your input",
+      "Approve the plan?",
+    ],
+    ...["Claude needs your input.", "Claude needs your input\n", "\nClaude needs your input"],
+    ...[
+      "claude  needs your input",
+      "Clau\u00e9 needs your input",
+      "Claude\u00a0needs your input",
+      "",
+    ],
+    ...["Claude needs your input: approve the plan?", "Claude Needs Your Input", "Claude\u200b"],
+  ].map((message) => ({ ...questionsPrompt, message }));
   const answers = [
     { type: "confirm", yes: true },
     { type: "confirm", yes: false },
     { type: "input", text: "blue" },
     { type: "input", text: "\u200fblue" },
+    // Nothing but space is no answer, what stands between spaces is, as it was typed.
+    ...["", " \n", "\u00a0\ufeff\u2003\t", "\u0085", "\u200b", " two\n lines "].map((text) => ({
+      type: "input",
+      text,
+    })),
     { type: "select", index: 1 },
     { type: "select", index: 5 },
     { type: "select", index: -1 },
@@ -3775,6 +3902,18 @@ function presentCalls(): void {
       ],
     },
     { type: "questions", answers: [] },
+    {
+      type: "questions",
+      answers: [
+        { question_id: "q1", selected: [0], text: " " },
+        { question_id: "q2", selected: [], text: "" },
+        { question_id: "q3", selected: [], text: " as typed " },
+      ],
+    },
+    {
+      type: "questions",
+      answers: ["q1", "q2", "q3"].map((question_id) => ({ question_id, selected: [], text: "\n" })),
+    },
     { type: "form", accept: false, values: [] },
     { type: "form", accept: true, values: [] },
     {
@@ -3798,6 +3937,15 @@ function presentCalls(): void {
         { id: "tags", value: { type: "choices", selected: [] } },
       ],
     },
+    // A part that was left empty is no part of what was answered.
+    ...["Ada", " ", ""].map((text) => ({
+      type: "form",
+      accept: true,
+      values: [
+        { id: "name", value: { type: "text", text } },
+        { id: "tags", value: { type: "choices", selected: [] } },
+      ],
+    })),
     { type: "form", accept: false, values: [{ id: "name", value: { type: "text", text: "Ada" } }] },
   ];
   const plain = [select, hidden, confirm, input, notify];
@@ -3811,6 +3959,39 @@ function presentCalls(): void {
   for (const by of ["system", "turn", "auto", "other"])
     for (const answer of [null, { type: "select", index: 1 }])
       r.call("settledQuestion", present.settledQuestion, select, { answer, by });
+  for (const prompt of over)
+    for (const answer of [null, answers.find((item) => item.type === "questions")])
+      r.call("settledQuestion", present.settledQuestion, prompt, { answer, by: "user" });
+  // Left empty, by the person and by somebody else.
+  const empty = [
+    [input, { type: "input", text: " " }],
+    [questionsPrompt, { type: "questions", answers: [] }],
+    [formPrompt, { type: "form", accept: true, values: [] }],
+    // A choice without a word on it.
+    [
+      { ...select, options: [""] },
+      { type: "select", index: 0 },
+    ],
+    [
+      { ...questionsPrompt, questions: [{ ...questionsPrompt.questions[0], options: [nameless] }] },
+      { type: "questions", answers: [{ question_id: "q1", selected: [0], text: null }] },
+    ],
+    [
+      { ...questionsPrompt, questions: [{ ...questionsPrompt.questions[0], options: [nameless] }] },
+      { type: "questions", answers: [{ question_id: "q1", selected: [0, 0], text: null }] },
+    ],
+  ];
+  for (const [prompt, answer] of empty)
+    for (const by of ["user", "auto", "agent", "turn", "system", "other"])
+      r.call("settledQuestion", present.settledQuestion, prompt, { answer, by });
+  // An address is read as it was while it waited.
+  for (const url of ["https://ships.example.com/\u202eni", "https://a.b/\u200b?q=\u00ad", ""])
+    r.call(
+      "settledQuestion",
+      present.settledQuestion,
+      { ...link, url },
+      { answer: null, by: "user" },
+    );
   const kinds = [
     "agent_unavailable",
     "folder_missing",

@@ -79,6 +79,14 @@ enum Script {
                     multiSelect: true, allowFreeText: true),
             ]))
 
+    /// The same in the input of Claude's call, by which its card is known to be the call's.
+    static let linesInput = JSONValue.object([
+        "questions": .array([
+            .object(["header": .string("Length"), "question": .string("How long may a line be?")]),
+            .object(["header": .string("Versions"), "question": .string("Which versions?")]),
+        ])
+    ])
+
     static func chats() -> [MockChat] {
         let fix = summary(
             "c1", "Fix the login form", agent: claude, project: "p1", folder: "/Users/you/code/ghost",
@@ -173,7 +181,7 @@ enum Script {
                         .toolCall(
                             ToolCall(
                                 toolCallId: "c3-ask", kind: .other, title: "Ask 2 questions", status: .completed,
-                                toolName: "AskUserQuestion")),
+                                rawInput: linesInput, toolName: "AskUserQuestion")),
                         .uiRequest(lines),
                         .uiResolved(
                             requestId: lines.requestId,

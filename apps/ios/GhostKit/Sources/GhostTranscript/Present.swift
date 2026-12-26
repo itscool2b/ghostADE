@@ -69,11 +69,11 @@ public struct SettledQuestion: Sendable, Hashable, Codable {
     public var words: String
     /// What it was about.
     public var title: String
-    /// What stands over the parts, where they do not say it: a form's or a link's own words.
+    /// What stands over the parts, where they do not say it: a form's, a link's or an agent's words.
     public var over: String?
     /// The MCP server whose form or link it was.
     public var source: String?
-    /// The address a link asked to open.
+    /// The address a link asked to open, as it is read.
     public var address: String?
     /// Each thing that was asked, with its answer.
     public var rows: [Answered]
@@ -84,19 +84,31 @@ private func choice(_ index: Int, of options: [String]) -> String {
     options.indices.contains(index) ? options[index] : "Choice \(index + 1)"
 }
 
+/// What was picked, in a line; nil where nothing was.
+private func picked(_ labels: [String]) -> String? {
+    let line = labels.joined(separator: ", ")
+    return line.isEmpty ? nil : line
+}
+
+/// Words as the person typed them; nil where they sent none.
+private func typed(_ text: String?) -> String? {
+    guard let text, !JS.trim(text.units).isEmpty else { return nil }
+    return text
+}
+
 /// What a form's field was given, where the form was sent.
 private func given(_ field: UiField, in answer: UiAnswer?) -> String? {
     guard case .form(true, .array(let values))? = answer,
         let value = values.first(where: { $0["id"]?.string?.same(as: field.id) == true })?["value"]
     else { return nil }
     switch UiValue(json: value) {
-    case .text(let text): return text
+    case .text(let text): return typed(text)
     case .number(let number): return number.map(JS.numberString) ?? "null"
     case .boolean(let flag): return flag ? "Yes" : "No"
     case .choices(let selected):
         var options: [String] = []
         if case .choice(let offered, _, _, _, _) = field.kind { options = offered }
-        return selected.map { choice($0, of: options) }.joined(separator: ", ")
+        return picked(selected.map { choice($0, of: options) })
     case nil: return nil
     }
 }
@@ -113,11 +125,10 @@ private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?) -> [Answered] {
         return questions.map { question in
             let given = answers.first { $0.questionId.same(as: question.id) }
             let labels = question.options.map(\.label)
-            var values = given?.selected.map { choice($0, of: labels) }
-            if let text = given?.text, !text.isEmpty { values?.append(text) }
+            var values = (given?.selected ?? []).map { choice($0, of: labels) }
+            if let own = typed(given?.text) { values.append(own) }
             return Answered(
-                asked: question.question.isEmpty ? question.header : question.question,
-                answer: values?.joined(separator: ", "))
+                asked: question.question.isEmpty ? question.header : question.question, answer: picked(values))
         }
     case .confirm, .select, .input:
         return [Answered(asked: prompt.message, answer: answer.flatMap { plainAnswer(prompt, $0) })]
@@ -131,7 +142,7 @@ private func plainAnswer(_ prompt: UiPrompt, _ answer: UiAnswer) -> String? {
         var options: [String] = []
         if case .select(_, let offered) = prompt { options = offered }
         return choice(index, of: options)
-    case .input(let text): return text
+    case .input(let text): return typed(text)
     case .questions, .form, .unknown: return nil
     }
 }
@@ -142,8 +153,25 @@ private func questionOutcome(_ prompt: UiPrompt, _ resolution: QuestionResolutio
     if case .link = prompt, case .confirm(let yes) = answer { return yes ? "Opened in the browser" : "You declined" }
     if case .form(false, _) = answer { return "You declined" }
     let given = rows.compactMap(\.answer)
-    let told = resolution.by == .user ? "You answered" : "Answered"
-    return given.isEmpty ? told : "\(told): \(given.joined(separator: " · "))"
+    if given.isEmpty { return resolution.by == .user ? "You left it empty" : "Left empty" }
+    return "\(resolution.by == .user ? "You answered" : "Answered"): \(given.joined(separator: " · "))"
+}
+
+/// `/^\w+ needs your input$/`: what a driver writes over questions when their agent says nothing
+/// over them itself.
+private func untitled(_ message: String) -> Bool {
+    let words = message.units, rest = " needs your input".units
+    let agent = words.dropLast(rest.count)
+    return !agent.isEmpty && agent.allSatisfy(JS.isWord) && JS.endsWith(words, rest)
+}
+
+/// An agent's own words over what it asks. A plain question is all there is: nothing stands over it.
+private func wordsOver(_ prompt: UiPrompt) -> String? {
+    switch prompt {
+    case .form(let message, _, _), .link(let message, _, _): message
+    case .questions(let message, _): untitled(message) ? nil : message
+    default: nil
+    }
 }
 
 /// A question once it is answered, or closed without an answer (nil where nobody knows how it went):
@@ -151,16 +179,18 @@ private func questionOutcome(_ prompt: UiPrompt, _ resolution: QuestionResolutio
 public func settledQuestion(_ sent: UiPrompt, _ resolution: QuestionResolution?) -> SettledQuestion {
     let prompt = askedPrompt(sent)
     let rows = answered(prompt, resolution?.answer)
-    var title = "", over: String?, from: String?, address: String?
+    let over = wordsOver(prompt)
+    var parts = "", from: String?, address: String?
     switch prompt {
-    case .questions: title = rows.map(\.asked).joined(separator: " ")
-    case .form(let message, let source, _): (over, from) = (message, source)
-    case .link(let message, let source, let url): (over, from, address) = (message, source, url)
+    case .questions: parts = rows.map(\.asked).joined(separator: " ")
+    case .form(_, let source, _): from = source
+    case .link(_, let source, let url): (from, address) = (source, seen(url))
     default: break
     }
     return SettledQuestion(
-        words: questionOutcome(prompt, resolution, rows), title: title.isEmpty ? prompt.message : title,
-        over: over, source: from, address: address, rows: rows)
+        words: questionOutcome(prompt, resolution, rows),
+        title: over ?? (parts.isEmpty ? prompt.message : parts), over: over, source: from,
+        address: address, rows: rows)
 }
 
 /// The buttons an error card offers.
