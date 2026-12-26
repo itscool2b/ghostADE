@@ -461,8 +461,9 @@ async fn drive() {
     );
 
     // A web page in Safari, for the record: how fast it loads is the network's and the runner's.
-    run.ok("mobile_open_link", json!({ "link": "https://example.com" }))
-        .await;
+    // Safari starts for the first time here, which on a slow Mac outlasts simctl's own patience.
+    let page = json!({ "link": "https://example.com" });
+    run.ok_after(3, "mobile_open_link", page).await;
     let page = run
         .tool(
             "mobile_wait_for",
@@ -526,7 +527,7 @@ async fn drive() {
     // One of the app's own links, which needs no network: the app says what it was opened with.
     // iOS may first ask whether to open the app, as it asks a person; the agent taps Open.
     let reply = run
-        .ok("mobile_open_link", json!({ "link": "ghoste2e://hello" }))
+        .ok_after(3, "mobile_open_link", json!({ "link": "ghoste2e://hello" }))
         .await;
     assert!(reply.contains("tap Open if it asks"), "{reply}");
     let mut opened = false;
