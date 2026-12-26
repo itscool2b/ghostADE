@@ -247,6 +247,17 @@ export function VirtualRows({
         Math.abs(element.scrollTop - known) > 2
       )
         return;
+      // A retry comes with nothing but its place, one the list is not at. An answer that grew by a
+      // lot in one step leaves one over: its row reached past the end of the list, which went there
+      // before it was measured. Whoever follows the end is at the end either way. A reader who has
+      // let go would be taken along by as much, with every line that is written under them.
+      if (
+        stick.current?.pinned === false &&
+        options.adjustments === undefined &&
+        options.behavior === undefined &&
+        offset !== known
+      )
+        return;
       elementScroll(offset, options, instance);
       stick.current?.acknowledgeAdjustment();
       if (element && !own.lately) askAgain(element);

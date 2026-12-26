@@ -927,13 +927,12 @@ async function readerGoesFirst(context, engine) {
     const { ev } = await import("/src/lib/chat/testing.ts");
     const say = (events) =>
       window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail: events }));
-    say([
-      ev.turnEnded("next"),
-      ev.turnStarted("written"),
-      ev.user("written-user", "Write on."),
-      ev.message("written-answer", "A line of it.\n\n".repeat(80)),
-    ]);
-    window.setInterval(() => say([ev.message("written-answer", "And one more.\n\n")]), 50);
+    window.__write = (lines) =>
+      say([ev.message("written-answer", "And one more.\n\n".repeat(lines))]);
+    say([ev.turnEnded("next"), ev.turnStarted("written"), ev.user("written-user", "Write on.")]);
+    window.__write(80);
+    window.__rests = false;
+    window.setInterval(() => window.__rests || window.__write(1), 50);
   });
   await count();
   await page.evaluate(() => {
@@ -969,6 +968,26 @@ async function readerGoesFirst(context, engine) {
     // By one it may: WebKit can answer an ask with its first step, a pixel beside the place.
     assert.ok(Math.abs(went) <= 1, `${engine}: the chat goes on by ${went}px after ${what}`);
   };
+  /**
+   * The same behind a stretch that came all at once, a list or some code. Its row then reached past
+   * the end of the list before it was measured, and what the list went too far by it still owed.
+   * Until 25 December 2026 the reader who let go paid it, with every line written after that.
+   */
+  const letsGoBehindALot = async (what, type, init) => {
+    const grown = await log.evaluate(async (node) => {
+      window.__rests = true;
+      const high = node.scrollHeight;
+      window.__write(20);
+      // The browser says where it stands in the frame after, WebKit in the one after that.
+      for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+      return node.scrollHeight - high;
+    });
+    assert.ok(grown > 600, `${engine}: twenty lines come at once, ${grown}px of them`);
+    await letsGo(`${what} behind a long stretch`, type, init);
+    await page.evaluate(() => {
+      window.__rests = false;
+    });
+  };
   const latest = page.getByTestId("jump-latest");
   for (const [what, act] of [
     ["an arrow key", () => page.keyboard.press("ArrowUp")],
@@ -976,6 +995,9 @@ async function readerGoesFirst(context, engine) {
     ["the wheel", () => letsGo("the wheel", "wheel", { deltaY: -1 })],
     ["a finger", () => letsGo("a finger", "touchmove", {})],
     ["the scroll bar", () => letsGo("the scroll bar", "pointerdown", { button: 0 })],
+    ["the wheel", () => letsGoBehindALot("the wheel", "wheel", { deltaY: -1 })],
+    ["a finger", () => letsGoBehindALot("a finger", "touchmove", {})],
+    ["the scroll bar", () => letsGoBehindALot("the scroll bar", "pointerdown", { button: 0 })],
   ]) {
     await log.press("End");
     await latest.waitFor({ state: "detached" });
