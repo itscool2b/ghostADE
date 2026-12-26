@@ -1281,7 +1281,9 @@ body:has(.remote) {
     --g-warning: var(--g-mark);
   }
 
+  /* Cut out of the whole square: out of a disc a triangle is a drop. */
   .remote-link[data-tone="away"] .remote-link-dot {
+    border-radius: 0;
     clip-path: var(--g-shape-waits);
   }
 

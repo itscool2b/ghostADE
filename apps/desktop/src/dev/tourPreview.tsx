@@ -87,6 +87,8 @@ declare global {
       >;
       /** The chats joined, in their order. */
       readonly joins: () => readonly string[];
+      /** Those of them that nobody has left yet. */
+      readonly joined: () => readonly string[];
       /** What the core says to every window of a chat: that its agent is ready, for one. */
       readonly tell: (update: ChatStatusUpdate) => void;
     };
@@ -617,6 +619,15 @@ export function prepareTourPreview(): void {
     notToured: NOT_TOURED,
     acts: () => ({ ...acts, shells: shells() }),
     joins: () => [...joins],
+    joined: () => {
+      const open = [...joins];
+      for (const [id] of [...cores].flatMap((core) => core.callsOf("detach")))
+        open.splice(
+          open.findIndex((chat) => String(id).startsWith(`sub-${chat}-`)),
+          1,
+        );
+      return open;
+    },
     tell: (update) => {
       for (const core of cores) for (const { onUpdate } of core.statusChannels) onUpdate(update);
     },

@@ -365,6 +365,10 @@ async function chatsTakeTurns(context, engine) {
       ["tour-checkout", "tour-checkout"],
       what("two chats asked for in a hurry"),
     );
+    // One that was only passed by is left again: nobody would ever leave it later.
+    await page.waitForFunction(() => window.tourFixture.joined().length === 1);
+    const joined = await page.evaluate(() => window.tourFixture.joined());
+    assert.deepEqual(joined, ["tour-checkout"], what("the chats that are still joined"));
   }
 
   // New chat stays as it was sent until the chat it made is there, and its Send says that it starts.
