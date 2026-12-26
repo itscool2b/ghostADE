@@ -162,7 +162,10 @@ function askedRow(
   return { key: seen(key), text: words, more, said: said(words.trim()), change };
 }
 
-/** How agents name the file they would edit, and its texts, without their underscores. */
+/** A name without its underscores and in lower case: `file_path` and `filePath` are one. */
+const plain = (name: string): string => name.replaceAll("_", "").toLowerCase();
+
+/** How agents name the file they would edit, and its texts, as {@link plain} writes them. */
 const FILE: ReadonlySet<string> = new Set([
   "path",
   "file",
@@ -175,6 +178,29 @@ const FILE: ReadonlySet<string> = new Set([
 ]);
 const OLD: ReadonlySet<string> = new Set(["oldstring", "oldtext", "oldstr"]);
 const NEW: ReadonlySet<string> = new Set(["newstring", "newtext", "newstr"]);
+/** How they name their own words for a command, which they title its request with too. */
+const WORDS: ReadonlySet<string> = new Set([
+  "description",
+  "explanation",
+  "reason",
+  "justification",
+  "title",
+  "summary",
+]);
+/**
+ * Names that say no more than that the thing is meant, so a title that has it has all of it.
+ * Another could turn that round: `keep` under "Delete `a.txt`".
+ */
+const NAMES: ReadonlySet<string> = new Set([
+  ...FILE,
+  "url",
+  "uri",
+  "query",
+  "pattern",
+  "glob",
+  "prompt",
+  "skill",
+]);
 
 /** Whether `old` replaced by `next`, once or everywhere, is what makes a text another. */
 function makes(before: string, after: string, old: string, next: string): boolean {
@@ -192,18 +218,16 @@ function makes(before: string, after: string, old: string, next: string): boolea
  */
 function inTheChange(held: Held, content: readonly ToolContent[]): ReadonlySet<string> {
   const texts = Object.entries(held).flatMap(([name, value]) =>
-    typeof value === "string"
-      ? [{ name, value, plain: name.replaceAll("_", "").toLowerCase() }]
-      : [],
+    typeof value === "string" ? [{ name, value, called: plain(name) }] : [],
   );
-  const old = texts.find(({ plain }) => OLD.has(plain));
-  const next = texts.find(({ plain }) => NEW.has(plain));
+  const old = texts.find(({ called }) => OLD.has(called));
+  const next = texts.find(({ called }) => NEW.has(called));
   const names = new Set<string>();
   for (const entry of content) {
     if (entry.type !== "diff") continue;
     const { path, old_text: before, new_text: after } = entry;
-    for (const { name, value, plain } of texts)
-      if (value === path && FILE.has(plain)) names.add(name);
+    for (const { name, value, called } of texts)
+      if (value === path && FILE.has(called)) names.add(name);
     const { added, removed, truncated } = diffLines(before, after);
     if (entry.truncated !== null || truncated || added + removed === 0) continue;
     if (held.content === after) names.add("content");
@@ -254,18 +278,23 @@ export function asked(request: Asks): Asked {
       rows: [askedRow("input", JSON.stringify(Object.fromEntries(entries), null, 2))],
       cut: null,
     };
-  const words = title.map(({ text }) => text).join("");
+  const joined = (parts: readonly TitlePart[]) => parts.map(({ text }) => text).join("");
+  const words = joined(title);
   const codes = title.filter(({ code }) => code);
-  // A title says a command, the words for one, or the only value there is. Of several nobody could
-  // tell which it names ("Move `a` to `b`").
-  const names = (text: string) => text === words || (codes.length === 1 && text === codes[0]?.text);
+  const code = codes.length === 1 ? codes[0]?.text : null;
+  const verb = joined(title.filter((part) => !part.code)).trim();
   const alone = Object.values(held).filter((value) => value !== null).length === 1;
-  const describes = "command" in held && !(command !== null && words === seen(command.trim()));
-  const rows = entries.map(([key, value]) =>
-    askedRow(key, written(value), (text) =>
-      key === "command" || alone ? names(text) : describes && text === words,
-    ),
-  );
+  const described = "command" in held && !(command !== null && words === seen(command.trim()));
+  // A title stands for a row by the row's name, never because the two read alike: what is called
+  // "true" says nothing of `dangerouslyDisableSandbox`. It says a command where it says that it is
+  // run, the agent's words for one, or the only value there is: of several nobody could tell which
+  // it names ("Move `a` to `b`").
+  const said = (key: string) => (text: string) => {
+    if (key === "command") return text === code && ["", "Run"].includes(verb);
+    if (alone) return NAMES.has(plain(key)) && (text === words || text === code);
+    return described && WORDS.has(plain(key)) && text === words;
+  };
+  const rows = entries.map(([key, value]) => askedRow(key, written(value), said(key)));
   return { title, rows, cut: null };
 }
 

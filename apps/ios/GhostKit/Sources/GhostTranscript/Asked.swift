@@ -235,12 +235,21 @@ private func grouped(_ number: Int) -> String {
 
 private func trimmed(_ text: String) -> String { String(units: JS.trim(text.units)) }
 
-/// How agents name the file they would edit, and its texts, without their underscores.
-private let fileNames = ExactSet([
+/// A name without its underscores and in lower case: `file_path` and `filePath` are one.
+private func plain(_ name: Units) -> String { JS.lowercased(String(units: name.filter { $0 != 0x5F })) }
+
+/// How agents name the file they would edit, and its texts, as `plain` writes them.
+private let files = [
     "path", "file", "filename", "filepath", "notebookpath", "abspath", "absolutepath", "targetfile",
-])
+]
+private let fileNames = ExactSet(files)
 private let oldNames = ExactSet(["oldstring", "oldtext", "oldstr"])
 private let newNames = ExactSet(["newstring", "newtext", "newstr"])
+/// How they name their own words for a command, which they title its request with too.
+private let wordNames = ExactSet(["description", "explanation", "reason", "justification", "title", "summary"])
+/// Names that say no more than that the thing is meant, so a title that has it has all of it.
+/// Another could turn that round: `keep` under "Delete `a.txt`".
+private let thingNames = ExactSet(files + ["url", "uri", "query", "pattern", "glob", "prompt", "skill"])
 
 /// Whether `old` replaced by `next`, once or everywhere, is what makes a text another.
 private func makes(_ before: Units, _ after: Units, _ old: Units, _ next: Units) -> Bool {
@@ -255,16 +264,15 @@ private func makes(_ before: Units, _ after: Units, _ old: Units, _ next: Units)
 /// leaves there, and the two that make it. A change too long to travel comes without its texts and
 /// says neither of them, nor does one that shows as no change or is too long to be set out in lines.
 private func inTheChange(_ held: JSObject, _ content: [ToolContent]) -> ExactSet {
-    let texts = held.entries.compactMap { key, value -> (name: String, value: Units, plain: String)? in
+    let texts = held.entries.compactMap { key, value -> (name: String, value: Units, called: String)? in
         guard case .string(let text) = value else { return nil }
-        let name = String(units: key)
-        return (name, text, JS.lowercased(String(units: key.filter { $0 != 0x5F })))
+        return (String(units: key), text, plain(key))
     }
-    let old = texts.first { oldNames.contains($0.plain) }
-    let next = texts.first { newNames.contains($0.plain) }
+    let old = texts.first { oldNames.contains($0.called) }
+    let next = texts.first { newNames.contains($0.called) }
     var names = ExactSet()
     for case .diff(let path, let before, let after, let truncated) in content {
-        for text in texts where text.value == path.units && fileNames.contains(text.plain) { names.insert(text.name) }
+        for text in texts where text.value == path.units && fileNames.contains(text.called) { names.insert(text.name) }
         let diff = diffLines(before, after)
         if truncated != nil || diff.truncated || diff.added + diff.removed == 0 { continue }
         if held["content".units] == .string(after.units) { names.insert("content") }
@@ -316,15 +324,19 @@ public func asked(_ request: PermissionRequest) -> Asked {
     }
     let words = title.map(\.text).joined()
     let codes = title.filter(\.code)
-    // A title says a command, the words for one, or the only value there is. Of several nobody could
-    // tell which it names ("Move `a` to `b`").
-    func names(_ text: String) -> Bool { text.same(as: words) || (codes.count == 1 && text.same(as: codes[0].text)) }
-    let describes = held[runs] != nil && command.map { words.same(as: seen(trimmed($0))) } != true
-    let rows = ordered.map { key, value in
-        row(String(units: key), written(value)) { text in
-            key == runs || given.count == 1 ? names(text) : describes && text.same(as: words)
-        }
+    let verb = trimmed(title.filter { !$0.code }.map(\.text).joined())
+    let described = held[runs] != nil && command.map { words.same(as: seen(trimmed($0))) } != true
+    // A title stands for a row by the row's name, never because the two read alike: what is called
+    // "true" says nothing of `dangerouslyDisableSandbox`. It says a command where it says that it is
+    // run, the agent's words for one, or the only value there is: of several nobody could tell which
+    // it names ("Move `a` to `b`").
+    func said(_ key: Units, _ text: String) -> Bool {
+        let isCode = codes.count == 1 && text.same(as: codes[0].text)
+        if key == runs { return isCode && ["", "Run"].contains(verb) }
+        if given.count == 1 { return thingNames.contains(plain(key)) && (isCode || text.same(as: words)) }
+        return described && wordNames.contains(plain(key)) && text.same(as: words)
     }
+    let rows = ordered.map { key, value in row(String(units: key), written(value)) { said(key, $0) } }
     return Asked(title: title, rows: rows, cut: nil)
 }
 

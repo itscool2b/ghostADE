@@ -383,6 +383,14 @@ async function asksWhole(browser, name) {
       `a long answer and its neighbours: ${JSON.stringify([once, always, reject])}`,
     );
 
+    // Only the agent's own words for a command give way to the title, not what reads as they do.
+    await open("sandbox");
+    assert.equal(await title.textContent(), "true");
+    assert.deepEqual(await rows(), [
+      ["command", command("sandbox")],
+      ["dangerouslyDisableSandbox", "true"],
+    ]);
+
     await open("hidden");
     assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
 

@@ -2766,6 +2766,19 @@ function askedCalls(): void {
   for (const title of ["a", "Read `a`", "Read a", "Move `a` to `b`", "\u00e9", "Read `a\u200b`"])
     for (const kind of ["execute", "move"])
       for (const input of values) read(ask(title, input, kind));
+  // It says each of them by its name, and a command where it says that it is run.
+  for (const name of [
+    ...["description", "Explanation", "reason", "JUSTIFICATION", "title", "summary", "keep", "to"],
+    ...["path", "filePath", "notebook_path", "url", "URI", "query", "pattern", "glob", "prompt"],
+    ...["skill", "cwd", "note", "dangerouslyDisableSandbox"],
+  ])
+    for (const title of ["a", "Read `a`", "Run `rm`"])
+      for (const input of [{ [name]: "a" }, { command: "rm", [name]: "a" }])
+        read(ask(title, input, "other"));
+  for (const value of [true, 600_000, "/etc"])
+    read(ask(`${value}`, { command: "rm a", description: `${value}`, held: value }));
+  for (const verb of ["Run", "Show", "Stop", "Search for", "Do not run", ""])
+    read(ask(`${verb} \`rm a\``, { command: "rm a" }));
 
   const lines = Array.from({ length: 20 }, (_, at) => `line ${at + 1}`);
   const edited = lines.map((line) => (line === "line 10" ? "line ten\u202e" : line));

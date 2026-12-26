@@ -25,6 +25,33 @@ const LINE: usize = 240;
 /// name, and the most characters of them all: forty cards have to fit one answer.
 const ROWS: usize = 12;
 const ROWS_CHARS: usize = 4_000;
+/// How agents name the file they would edit, its text before and after, and all of a new one's, as
+/// [`plain`] writes them.
+const FILES: &[&str] = &[
+    "path",
+    "file",
+    "filename",
+    "filepath",
+    "notebookpath",
+    "abspath",
+    "absolutepath",
+    "targetfile",
+];
+const OLD: &[&str] = &["oldstring", "oldtext", "oldstr"];
+const NEW: &[&str] = &["newstring", "newtext", "newstr"];
+const CONTENT: &[&str] = &["content"];
+/// How they name their own words for a command, which they title its request with too.
+const WORDS: &[&str] = &[
+    "description",
+    "explanation",
+    "reason",
+    "justification",
+    "title",
+    "summary",
+];
+/// With [`FILES`], the names that say no more than that the thing is meant, so a title that has it
+/// has all of it. Another could turn that round: `keep` under "Delete `a.txt`".
+const NAMES: &[&str] = &["url", "uri", "query", "pattern", "glob", "prompt", "skill"];
 
 /// A command, or another text a request holds, as whoever answers reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,10 +133,12 @@ pub fn beside(title: String, command: Option<Command>) -> (Option<String>, Optio
 
 /// All that a request holds beside its command, by the names its agent gives it: each value of its
 /// input, what came along that the input does not say, and the places it names that nothing else
-/// does. One is left out only where its title says it in full: beside a command, what is the whole
-/// title (Claude titles a command with its description); without one, the only value there is,
-/// where the title names that and nothing else ("Read a.txt", "Look at `a.txt` again"). Of two in
-/// a title nobody could tell which is which ("Move `a` to `b`").
+/// does. One is left out only where its title says it in full, and only by its name, never because
+/// the two read alike: what is called "true" says nothing of `dangerouslyDisableSandbox`. Beside a
+/// command that is the agent's words for it (Claude titles a command with its description);
+/// without one, the only value there is, where the title names that and nothing else ("Read
+/// a.txt", "Look at `a.txt` again"). Of two in a title nobody could tell which is which ("Move `a`
+/// to `b`").
 pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
     let row = |name: &str, text: &str, missing| {
         let text = seen(text);
@@ -129,7 +158,7 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         input => vec![row("input", &written(input), 0)],
     };
     let raw = request.raw_input.as_ref().filter(|raw| !raw.is_null());
-    let mut rows: Vec<_> = match (raw, raw.and_then(start_of)) {
+    let mut held: Vec<_> = match (raw, raw.and_then(start_of)) {
         (None, _) => Vec::new(),
         (Some(raw), None) => values(raw),
         // Cut inside its command, which says how much never came: what stands before it is whole.
@@ -139,15 +168,24 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         // Cut anywhere else: as it came, since nobody could tell what the rest of it is.
         (_, Some((start, missing))) => vec![row("input", start, missing)],
     };
+    let words = seen(request.title.trim());
+    let mut along: Vec<(String, Command)> = Vec::new();
     for entry in &request.content {
         let says = |text: &str| {
             let text = seen(text.trim());
             let text = text.as_str();
-            command.as_ref().is_some_and(|command| command.text == text)
-                || rows.iter().any(|(name, value)| {
+            text == words
+                || command.as_ref().is_some_and(|command| command.text == text)
+                || held.iter().chain(&along).any(|(name, value)| {
                     let value = value.text.trim();
                     text == value || text.strip_prefix(&format!("{name}: ")) == Some(value)
                 })
+        };
+        // What the input calls a change's file and its texts, it says of it.
+        let has = |names: &[&str], text: &str| {
+            let text = seen(text.trim());
+            held.iter()
+                .any(|(name, value)| called(name, names) && value.text.trim() == text)
         };
         let (name, text, truncated, again) = match entry {
             ToolContent::Text { text, truncated } => ("note", text.clone(), truncated, says(text)),
@@ -166,10 +204,13 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
                     // One too long to travel comes without its texts.
                     Some(_) => String::new(),
                 };
-                let all = [path, new_text].into_iter().all(|text| says(text));
+                let both = match old.filter(|old| !old.is_empty()) {
+                    Some(old) => has(OLD, old) && has(NEW, new_text),
+                    None => has(NEW, new_text) || has(CONTENT, new_text),
+                };
                 // Two texts that read alike say nothing of the line endings that change.
                 let alike = old.is_some_and(|old| old != new_text && seen(old) == seen(new_text));
-                let again = all && !alike && old.is_none_or(|old| old.is_empty() || says(old));
+                let again = has(FILES, path) && both && !alike;
                 (path.as_str(), text, truncated, again)
             }
         };
@@ -179,7 +220,7 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
                 .saturating_sub(text.len())
         });
         if missing > 0 || !(again || text.trim().is_empty()) {
-            rows.push(row(name, &text, missing));
+            along.push(row(name, &text, missing));
         }
     }
     let title = flat(&seen(&request.title));
@@ -192,38 +233,46 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         let said = |text: &str| names_path(text, &path);
         let named = said(&title)
             || command.as_ref().is_some_and(|command| said(&command.text))
-            || rows
+            || held
                 .iter()
+                .chain(&along)
                 .any(|(name, value)| said(name) || said(&value.text));
         if !named {
             let line = place
                 .line
                 .map_or_else(String::new, |line| format!(":{line}"));
-            rows.push(row("path", &format!("{}{line}", place.path), 0));
+            along.push(row("path", &format!("{}{line}", place.path), 0));
         }
     }
     match beside(title.clone(), command.clone()) {
         // A title that is the command, or its beginning, names that and no other value.
         (Some(_), Some(_)) => {
-            rows.retain(|(_, value)| value.missing > 0 || value.text.trim() != title);
+            held.retain(|(name, value)| !(called(name, WORDS) && value.text.trim() == title));
         }
-        (_, None) if command.is_none() => {
-            if let [(_, only)] = rows.as_slice()
-                && only.missing == 0
+        (_, None) if command.is_none() && along.is_empty() => {
+            if let [(name, only)] = held.as_slice()
+                && (called(name, FILES) || called(name, NAMES))
                 && names_only(&title, &only.text)
             {
-                rows.clear();
+                held.clear();
             }
         }
         _ => {}
     }
     // The words for Ghost's own terminal are Ghost's: they name it, and the command in it.
     if request.request_id.starts_with(TERMINAL_REQUEST) {
-        rows.retain(|(name, value)| {
+        held.retain(|(name, value)| {
             !matches!(name.as_str(), "terminal" | "command") || !title.contains(&flat(&value.text))
         });
     }
-    rows
+    held.append(&mut along);
+    held
+}
+
+/// Whether a value's name is one of `names`, however its agent writes it: `file_path` and
+/// `filePath` are one.
+fn called(name: &str, names: &[&str]) -> bool {
+    names.contains(&name.replace('_', "").to_lowercase().as_str())
 }
 
 /// Whether a title names `text` and nothing else: it is that, says it after its first word, or has
@@ -600,6 +649,36 @@ pub(crate) mod tests {
                 "{title}"
             );
         }
+        // The agent writes the description, so it chooses what the title reads as: another value
+        // that reads the same is another thing.
+        for (title, input) in [
+            (
+                "true",
+                json!({ "command": "a", "description": "true", "dangerouslyDisableSandbox": true }),
+            ),
+            (
+                "600000",
+                json!({ "command": "a", "description": "600000", "timeout": 600_000 }),
+            ),
+            ("/etc", json!({ "command": "rm -rf .", "cwd": "/etc" })),
+        ] {
+            let asked = request(title, input);
+            assert_eq!(rows(&asked).len(), 1, "{title}: {:?}", held(&asked));
+            assert!(partial(&asked) && rest(&asked).is_some(), "{title}");
+        }
+        for name in [
+            "description",
+            "Explanation",
+            "REASON",
+            "justification",
+            "title",
+            "summary",
+        ] {
+            let named =
+                |name: &str| holds("Tidy up", json!({ "command": "rm a", name: "Tidy up" }));
+            assert!(named(name).is_empty(), "{name}");
+            assert_eq!(named("note"), ["note: Tidy up"]);
+        }
         // Ghost's own terminal says in its title which one it types into, and what runs there.
         let mut typed = request(
             "Type into terminal t1 (npm run dev)",
@@ -768,6 +847,26 @@ pub(crate) mod tests {
             assert_eq!(rows(&asked).len(), all - nulls, "{title} | {input}");
             assert!(partial(&asked), "{title} | {input}");
         }
+        // Its name says no more than that the thing is meant, or it could turn the title round.
+        for name in [
+            "path",
+            "filePath",
+            "notebook_path",
+            "URL",
+            "uri",
+            "query",
+            "pattern",
+            "glob",
+        ] {
+            assert!(
+                holds("Delete `a.txt`", json!({ name: "a.txt" })).is_empty(),
+                "{name}"
+            );
+        }
+        for name in ["keep", "to", "except", "description"] {
+            let held = holds("Delete `a.txt`", json!({ name: "a.txt" }));
+            assert_eq!(held, [format!("{name}: a.txt")]);
+        }
     }
 
     #[test]
@@ -837,6 +936,10 @@ pub(crate) mod tests {
         );
         let elsewhere = json!({ "file_path": "/w/b.txt", "old_string": "b", "new_string": "c\n" });
         assert_eq!(with(elsewhere, vec![diff(Some("b"), "c\n")]).len(), 4);
+        // So is one that does the opposite of what the input calls its two texts.
+        assert_eq!(with(edit, vec![diff(Some("c\n"), "b")]).len(), 4);
+        let expects = json!({ "file_path": "/w/a.txt", "expected": "c\n" });
+        assert_eq!(with(expects, vec![diff(None, "c\n")]).len(), 3);
         assert_eq!(
             with(
                 json!({ "reason": "It is \u{200b}needed." }),

@@ -174,6 +174,14 @@ async function requestsWhole(page, url, out, engine, theme) {
   assert.ok(box.height > 40, "a long answer is not broken over its lines");
   assert.ok((await allow.boundingBox()).height < box.height, "a short answer is as high as a long");
 
+  // Only the agent's own words for a command give way to the title, not what reads as they do.
+  await open("sandbox");
+  assert.equal(await title.textContent(), "true");
+  assert.deepEqual(await rows(), [
+    ["command", command("sandbox")],
+    ["dangerouslyDisableSandbox", "true"],
+  ]);
+
   await open("hidden");
   assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
   assert.deepEqual(await rows(), [["command", "cat notes-<U+202E>txt.sh"]]);

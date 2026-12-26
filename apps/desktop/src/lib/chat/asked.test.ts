@@ -155,6 +155,30 @@ describe("what a request holds", () => {
     expect(names("Move `a` to `b`", { to: "a" }, "move")).toEqual(["to"]);
   });
 
+  it("lets a title stand for a value by its name, never because the two read alike", () => {
+    const names = (words: string, input: Value) =>
+      asked(ask(words, input, "other")).rows.map((row) => (row.said ? `(${row.key})` : row.key));
+    // Claude titles a command with its description, so the agent chooses what a title reads as.
+    const loose = { command: "sh a", description: "true", dangerouslyDisableSandbox: true };
+    expect(names("true", loose)).toEqual(["command", "(description)", "dangerouslyDisableSandbox"]);
+    expect(names("/etc", { command: "rm -rf .", cwd: "/etc" })).toEqual(["command", "cwd"]);
+    for (const key of ["description", "Explanation", "reason", "justification", "TITLE", "summary"])
+      expect(names("Tidy up", { command: "rm a", [key]: "Tidy up" })).toEqual([
+        "command",
+        `(${key})`,
+      ]);
+    // Alone, a name that only says that the thing is meant. Another could turn the title round.
+    for (const key of ["path", "file_path", "filePath", "url", "query", "Pattern", "skill"])
+      expect(names("Delete `a`", { [key]: "a" })).toEqual([`(${key})`]);
+    for (const key of ["keep", "to", "except", "description"])
+      expect(names("Delete `a`", { [key]: "a" })).toEqual([key]);
+    // A command is said by a title that says it is run, and by no other that has it.
+    for (const words of ["touch a", "`touch a`", "Run `touch a`"])
+      expect(names(words, { command: "touch a" })).toEqual(["(command)"]);
+    for (const words of ["Show `touch a`", "Stop `touch a`", "Search for `touch a`"])
+      expect(names(words, { command: "touch a" })).toEqual(["command"]);
+  });
+
   it("hides nothing by its name, whatever stands beside it", () => {
     // Codex files its requests by some of these (its driver leaves them out). For another agent's
     // tool each may be the very thing that is asked about.
