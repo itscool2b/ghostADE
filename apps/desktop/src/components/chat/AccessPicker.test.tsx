@@ -112,7 +112,7 @@ describe("native access and planning", () => {
   });
   it("reports unavailable native planning and offers no fabricated choices", () => {
     const html = render({ lists: lists(1, { capabilities: running }) });
-    expect(html).toContain("Native Plan mode is not available on this connection.");
+    expect(html).toContain("Plan mode is not available on this connection.");
     expect(html).toContain('aria-label="Mode unavailable. Working mode"');
     expect(html).not.toContain('aria-label="Execute. Working mode"');
     expect(html).not.toContain('data-testid="picker-access-choice"');

@@ -732,23 +732,59 @@ pub(super) fn builtin_title(name: &str, input: Option<&Value>) -> Option<String>
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
+    let file = |verb: &str| {
+        let path = field("file_path")?;
+        Some(if is_plan(path) {
+            format!("{verb} the plan")
+        } else {
+            format!("{verb} {}", file_name(path))
+        })
+    };
     Some(match name {
-        "Read" => format!("Read {}", file_name(field("file_path")?)),
-        "Edit" | "MultiEdit" => format!("Edit {}", file_name(field("file_path")?)),
-        "Write" => format!("Write {}", file_name(field("file_path")?)),
+        "Read" => file("Read")?,
+        "Edit" | "MultiEdit" => file("Edit")?,
+        "Write" => file("Write")?,
         "NotebookEdit" => format!("Edit {}", file_name(field("notebook_path")?)),
         "Grep" => format!("Search for {}", subject(field("pattern")?)),
         "Glob" => format!("Find {}", subject(field("pattern")?)),
         "LS" => format!("List {}", file_name(field("path")?)),
         "WebFetch" => format!("Fetch {}", host(field("url")?)?),
         "WebSearch" => format!("Search the web for {}", subject(field("query")?)),
-        "ToolSearch" => format!("Search tools for {}", subject(field("query")?)),
+        "ToolSearch" => match field("query")?.strip_prefix("select:") {
+            Some(names) => {
+                let names = names.split(',').filter(|name| !name.trim().is_empty());
+                counted("Load", "tool", names.count())?
+            }
+            None => format!("Search tools for {}", subject(field("query")?)),
+        },
+        "AskUserQuestion" => {
+            let questions = input?.get("questions")?.as_array()?;
+            counted("Ask", "question", questions.len())?
+        }
         "Bash" | "PowerShell" => crate::shell::first_line(field("command")?),
         "TodoWrite" => "Update the to-do list".to_owned(),
         "EnterPlanMode" => "Enter plan mode".to_owned(),
         "ExitPlanMode" => "Exit plan mode".to_owned(),
         _ => return None,
     })
+}
+
+/// "Ask a question", "Load 3 tools"; `None` for none of them.
+fn counted(verb: &str, noun: &str, count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(format!("{verb} a {noun}")),
+        count => Some(format!("{verb} {count} {noun}s")),
+    }
+}
+
+/// Whether a file is a plan Claude Code keeps for itself (`~/.claude/plans/a-quiet-owl.md`). Its
+/// name is made of chance words, which say nothing to a reader.
+fn is_plan(path: &str) -> bool {
+    let mut parts = path.rsplit(['/', '\\']);
+    parts.next().is_some_and(|file| file.ends_with(".md"))
+        && parts.next() == Some("plans")
+        && parts.next() == Some(".claude")
 }
 
 /// The last component of a Unix or Windows path ("src/main.rs" reads "main.rs").
@@ -1607,6 +1643,51 @@ mod tests {
             ),
             ("TodoWrite", json!({"todos":[]}), "Update the to-do list"),
             ("ExitPlanMode", json!({"plan":"Ship it"}), "Exit plan mode"),
+            (
+                "Write",
+                json!({"file_path":"C:\\Users\\me\\.claude\\plans\\a-quiet-owl.md","content":""}),
+                "Write the plan",
+            ),
+            (
+                "Edit",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md","old_string":"a","new_string":"b"}),
+                "Edit the plan",
+            ),
+            (
+                "Read",
+                json!({"file_path":"/repo/plans/a-quiet-owl.md"}),
+                "Read a-quiet-owl.md",
+            ),
+            (
+                "Read",
+                json!({"file_path":"/home/me/.claude/plans/owl/notes.txt"}),
+                "Read notes.txt",
+            ),
+            (
+                "AskUserQuestion",
+                json!({"questions":[{"question":"Which color?"}]}),
+                "Ask a question",
+            ),
+            (
+                "AskUserQuestion",
+                json!({"questions":[{"question":"Which color?"},{"question":"Which size?"}]}),
+                "Ask 2 questions",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"select:AskUserQuestion"}),
+                "Load a tool",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"select:Read, Edit,Grep,"}),
+                "Load 3 tools",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"notebook jupyter"}),
+                "Search tools for notebook jupyter",
+            ),
         ] {
             assert_eq!(tool_title(name, Some(&input)), title, "{name} {input}");
         }
@@ -1641,6 +1722,8 @@ mod tests {
             ("Grep", Some(json!({"pattern":"  "}))),
             ("WebFetch", Some(json!({"url":"https:///path"}))),
             ("Glob", None),
+            ("AskUserQuestion", Some(json!({"questions":[]}))),
+            ("ToolSearch", Some(json!({"query":"select:"}))),
             ("mcp__github__create_issue", Some(json!({"title":"Bug"}))),
         ] {
             assert_eq!(tool_title(name, input.as_ref()), name);

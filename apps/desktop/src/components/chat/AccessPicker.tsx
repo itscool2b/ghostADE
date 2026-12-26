@@ -215,7 +215,7 @@ export function AccessPicker({
       >
         <header className="chat-control-heading">
           <strong>Working mode</strong>
-          <p>Use the agent's native planning workflow.</p>
+          <p>Whether the agent plans first or starts right away.</p>
         </header>
         <fieldset
           className="picker-choices"
@@ -258,7 +258,7 @@ export function AccessPicker({
         {!workflow?.choices?.length ? (
           <p className="chat-picker-empty">
             {listed
-              ? "Native Plan mode is not available on this connection."
+              ? "Plan mode is not available on this connection."
               : "Modes load when the agent starts."}
           </p>
         ) : null}

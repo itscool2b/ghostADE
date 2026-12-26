@@ -1572,9 +1572,7 @@ impl Session {
                 requested: self.setup.autonomy,
                 native_mode: Some("plan".into()),
                 auto_answer: AutoAnswer::Never,
-                note: Some(
-                    "Native Plan remains active. Implementation requires your approval.".into(),
-                ),
+                note: Some("Still in Plan mode. It builds only once you approve.".into()),
             }));
         }
         for (option_id, value) in self.setup.desired.clone() {

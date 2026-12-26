@@ -183,13 +183,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -402,13 +402,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -664,13 +664,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -883,13 +883,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -1102,13 +1102,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -1321,13 +1321,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -1540,13 +1540,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
