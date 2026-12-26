@@ -101,10 +101,14 @@ final class FlowTests: XCTestCase {
         let always = app.buttons["Always allow Bash(cat:*), Bash(npm test:*) in this project"].firstMatch
         XCTAssertTrue(always.exists)
         XCTAssertGreaterThan(always.frame.height, app.buttons["Allow once"].firstMatch.frame.height)
+        let top = command.frame.minY
         show.tap()
         let less = app.buttons["Show less"]
         XCTAssertTrue(less.waitForExistence(timeout: 5))
+        sleep(1)
         XCTAssertGreaterThan(command.frame.height, folded)
+        // It opens downwards: whoever read its first lines reads on where they stopped.
+        XCTAssertEqual(command.frame.minY, top, accuracy: 1)
         XCTAssertTrue(app.buttons["Allow once"].firstMatch.exists)
         keep(app, "A long command, open")
         less.tap()

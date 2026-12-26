@@ -1237,6 +1237,10 @@ function ChatBody({
       <div
         className="remote-transcript"
         ref={scroller}
+        onClickCapture={(event) => {
+          // Whoever opens a request's long text reads on where they stopped.
+          if ((event.target as Element).closest(".remote-asked-more")) pinned.current = false;
+        }}
         onScroll={(event) => {
           const node = event.currentTarget;
           if (settled.current === "" || settled.current === heights(node)) look(node);

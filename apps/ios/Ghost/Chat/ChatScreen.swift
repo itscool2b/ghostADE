@@ -54,6 +54,9 @@ private struct ChatContent: View {
     @State private var picking = false
     @State private var shooting = false
     @State private var atBottom = true
+    /// Whether the chat's end stays in view as the chat grows. From when a request's long text is
+    /// opened until the end is in view again it does not: the person reads on where they stopped.
+    @State private var follows = true
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var workingSince = Date()
     @State private var sentCount = 0
@@ -88,7 +91,7 @@ private struct ChatContent: View {
                     Task {
                         if await chat.send() {
                             sentCount += 1
-                            position.scrollTo(edge: .bottom)
+                            toEnd()
                         }
                     }
                 },
@@ -326,6 +329,11 @@ private struct ChatContent: View {
         }
     }
 
+    private func toEnd() {
+        follows = true
+        position.scrollTo(edge: .bottom)
+    }
+
     private func transcript(_ chat: ChatStore) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
@@ -338,8 +346,15 @@ private struct ChatContent: View {
             .padding(.top, 12)
             .padding(.bottom, 20)
         }
+        .environment(\.readsOn, {
+            follows = false
+            // A position at an edge keeps to it as well.
+            position.isPositionedByUser = true
+        })
         .scrollPosition($position)
-        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: ChatFoot.self) { geometry in
             ChatFoot(
@@ -351,17 +366,18 @@ private struct ChatContent: View {
             // over the chat's foot. As that grows (a longer message, photos, the keyboard), an end
             // that was in view stays in view.
             let held = before.inView && now.covered > before.covered
-            if held { position.scrollTo(edge: .bottom) }
+            if held { toEnd() }
             atBottom = now.inView || held
+            if atBottom { follows = true }
         }
         .onChange(of: chat.segments.last?.revision) {
             // Pinned to the newest words while they arrive, unless the person scrolled up to read.
-            if atBottom { withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(edge: .bottom) } }
+            if atBottom { withAnimation(reduceMotion ? nil : .smooth) { toEnd() } }
         }
         .overlay(alignment: .bottomTrailing) {
             if !atBottom {
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth) { position.scrollTo(edge: .bottom) }
+                    withAnimation(reduceMotion ? nil : .smooth) { toEnd() }
                 } label: {
                     Label("Latest", systemImage: "arrow.down")
                         .ghostFont(.ui(13, weight: .medium))

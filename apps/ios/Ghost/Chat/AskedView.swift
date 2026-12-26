@@ -3,6 +3,12 @@ import GhostTranscript
 import GhostWire
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Called as a long text opens. Whoever opens it reads on where they stopped, so a view that holds
+    /// its end in sight lets go of it.
+    @Entry var readsOn: () -> Void = {}
+}
+
 /// What a request says and all it would act on, to the last character: its title in its agent's own
 /// words, then each thing it holds under the agent's name for it. A person allows what they read, so
 /// nothing here is cut without saying how much there is, and what never came says where it is.
@@ -53,6 +59,7 @@ func titled(_ parts: [TitlePart], set: (inout AttributedString) -> Void) -> Attr
 private struct AskedText: View {
     @Environment(\.style) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.readsOn) private var readsOn
     let row: AskedRow
     @State private var open = false
 
@@ -75,6 +82,7 @@ private struct AskedText: View {
             .copyMenu(row.text)
             if let more = row.more {
                 Button {
+                    if !open { readsOn() }
                     withAnimation(reduceMotion ? nil : .snappy) { open.toggle() }
                 } label: {
                     Text(open ? "Show less" : more)

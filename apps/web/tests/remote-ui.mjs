@@ -343,10 +343,26 @@ async function asksWhole(browser, name) {
     const more = card.getByRole("button", { name: "Show all 40 lines" });
     assert.equal(await more.getAttribute("aria-expanded"), "false");
     assert.equal(await more.evaluate((node) => node.closest("fieldset") === null), true);
+    const top = () =>
+      card
+        .locator(".remote-asked-text")
+        .first()
+        .evaluate((text) => text.getBoundingClientRect().top);
+    await more.focus();
+    const before = await top();
     await more.press("Enter");
     const less = card.getByRole("button", { name: "Show less" });
     assert.equal(await less.getAttribute("aria-expanded"), "true");
     assert.equal(await hidden(), 0);
+    // It opens downwards: whoever read its first lines reads on where they stopped.
+    await page.waitForTimeout(150);
+    const moved = Math.round((await top()) - before);
+    assert.equal(moved, 0, `${name}: a long command moved by ${moved}px as it opened`);
+    const latest = page.getByRole("button", { name: "Latest" });
+    await latest.waitFor();
+    await less.evaluate((node) => node.click());
+    await latest.waitFor({ state: "detached" });
+    await answers("script");
 
     // The command's own backticks stay in it, and what the title says is not said twice.
     await open("terminal");
