@@ -38,10 +38,7 @@ final class FlowTests: XCTestCase {
     func testPastesACopiedLinkAtATap() {
         MainActor.assumeIsolated { UIPasteboard.general.string = "https://onghost.dev/pair" }
         let app = launch(paired: false)
-        XCTAssertTrue(app.staticTexts["Ghost on your iPhone"].waitForExistence(timeout: 10))
-        let paste = app.buttons["Paste"]
-        XCTAssertTrue(paste.waitForExistence(timeout: 5))
-        paste.tap()
+        paste(app)
         XCTAssertTrue(app.alerts["Not a Ghost code"].waitForExistence(timeout: 10))
     }
 
@@ -50,11 +47,22 @@ final class FlowTests: XCTestCase {
         let address = try XCTUnwrap(URL(string: "https://onghost.dev/pair"))
         MainActor.assumeIsolated { UIPasteboard.general.setItems([[UTType.url.identifier: address]]) }
         let app = launch(paired: false)
+        paste(app)
+        XCTAssertTrue(app.alerts["Not a Ghost code"].waitForExistence(timeout: 10))
+    }
+
+    /// The system measures its paste control a moment after the welcome is drawn. The button once had
+    /// no size from then on: there for VoiceOver, and for nobody's eye or finger.
+    private func paste(_ app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["Ghost on your iPhone"].waitForExistence(timeout: 10))
         let paste = app.buttons["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(paste.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(paste.frame.height, 44)
+        sleep(1)
+        XCTAssertGreaterThan(paste.frame.width, 60)
+        keep(app, "The welcome with Paste")
         paste.tap()
-        XCTAssertTrue(app.alerts["Not a Ghost code"].waitForExistence(timeout: 10))
     }
 
     func testAnswersAPermissionFromTheInbox() {
@@ -113,6 +121,8 @@ final class FlowTests: XCTestCase {
         keep(app, "A long command, open")
         less.tap()
         XCTAssertTrue(show.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(command.frame.minY, top, accuracy: 1)
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(pill.waitForNonExistence(timeout: 5))
@@ -171,6 +181,154 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(covered, [])
     }
 
+    /// At the end of a chat longer than the screen, every line that opens stays where it was pressed: what
+    /// it opens comes under it. Where that has no room there, the list goes along just so far that all of it
+    /// is in view. Closed again, the view is as it was; the pictures are kept.
+    func testHoldsEveryLineThatOpensToItsPlace() {
+        let app = launch(paired: true)
+        openLoginChat(app)
+        send(app, "Add the check and run the tests")
+        let allow = app.buttons["Allow once"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 20))
+        allow.tap()
+        let worked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Worked for 4 s'")).firstMatch
+        XCTAssertTrue(worked.waitForExistence(timeout: 15))
+        // Opened again it stands at its end, and the keyboard is gone.
+        app.navigationBars.buttons.firstMatch.tap()
+        openLoginChat(app, again: true)
+        XCTAssertTrue(worked.waitForExistence(timeout: 10))
+        let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Changes:'")).firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        sleep(2)
+        let done = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done in 4 s'")).firstMatch
+        let latest = app.buttons["Latest"]
+        let fold = app.buttons["Fold the work"]
+        // What is seen of the chat: from under the branch's strip to 20 points under its last line.
+        let seen = (strip.frame.maxY + 6)...(done.frame.maxY + 20)
+        XCTAssertFalse(latest.exists)
+
+        let first = worked.frame.minY
+        opens(worked, to: fold, until: { fold.frame.maxY }, in: seen)
+        XCTAssertTrue(latest.exists)
+        worked.tap()
+        XCTAssertTrue(fold.waitForNonExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(worked.frame.minY, first, accuracy: 1)
+        XCTAssertEqual(done.frame.maxY + 20, seen.upperBound, accuracy: 1)
+        XCTAssertFalse(latest.exists)
+
+        worked.tap()
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        sleep(1)
+        let thought = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thought for'")).firstMatch
+        let words = app.staticTexts["The handler sends whatever the field holds. A test first, then the check."]
+        opens(thought, to: words, until: { words.frame.maxY }, in: seen)
+        closes(thought, words)
+        let answered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'You chose: Allow once'")).firstMatch
+        let steps = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Read 2 files'")).firstMatch
+        let step = app.buttons.matching(NSPredicate(format: "label CONTAINS 'tests/setup.ts'")).firstMatch
+        opens(steps, to: step, until: { answered.frame.minY - 10 }, in: seen)
+        closes(steps, step)
+
+        // An answered request can be read again, all of it.
+        let show = app.buttons["Show all 17 lines"]
+        opens(answered, to: show, until: { fold.frame.minY - 10 }, in: seen)
+        keep(app, "An answered request, open")
+        closes(answered, show)
+        opens(answered, to: show, until: { fold.frame.minY - 10 }, in: seen)
+        let command = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'npm test'")).firstMatch
+        let top = command.frame.minY
+        show.tap()
+        XCTAssertTrue(app.buttons["Show less"].waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(command.frame.minY, top, accuracy: 1)
+
+        // Folded from the foot of all that, with its line far out of view: the answer stays.
+        latest.tap()
+        sleep(1)
+        let answer = app.staticTexts["Done. The form now checks the email before it submits:"]
+        let place = answer.frame.minY
+        XCTAssertLessThan(worked.frame.maxY, seen.lowerBound)
+        fold.tap()
+        XCTAssertTrue(fold.waitForNonExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(answer.frame.minY, place, accuracy: 1)
+        XCTAssertEqual(worked.frame.minY, first, accuracy: 1)
+
+        // Whoever only opened something is still at the end for what they send next.
+        worked.tap()
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        sleep(1)
+        send(app, "Now the sign-up form")
+        let sent = app.staticTexts["Now the sign-up form"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertFalse(latest.exists)
+        XCTAssertTrue(sent.isHittable)
+    }
+
+    /// Words that arrive leave whoever reads further up where they are; "Latest" takes them to the end.
+    func testLeavesAReaderWhereTheyReadAsWordsArrive() {
+        let app = launch(paired: true)
+        openLoginChat(app)
+        send(app, "Add the check and run the tests")
+        app.swipeDown()
+        sleep(1)
+        let read = app.staticTexts["Why does the login form submit empty emails?"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        let place = read.frame.minY
+        let latest = app.buttons["Latest"]
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        sleep(4)
+        XCTAssertEqual(read.frame.minY, place, accuracy: 1)
+        latest.tap()
+        XCTAssertTrue(app.buttons["Allow once"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+    }
+
+    /// The chat about the login form, from the Inbox. The row stands under the strip above the tabs at
+    /// first; the list scrolls it clear.
+    private func openLoginChat(_ app: XCUIApplication, again: Bool = false) {
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        if again { sleep(1) } else { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.chatTitle("Fix the login form").waitForExistence(timeout: 5))
+    }
+
+    private func send(_ app: XCUIApplication, _ words: String) {
+        let box = app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"]
+        XCTAssertTrue(box.waitForExistence(timeout: 5))
+        box.tap()
+        box.typeText(words)
+        app.buttons["Send"].tap()
+    }
+
+    /// Presses a line that opens something. It stays there, or goes up just so far that the end of what it
+    /// opened stands 16 points above the message box, and no further than a quarter down what is seen.
+    private func opens(
+        _ line: XCUIElement, to shown: XCUIElement, until end: () -> CGFloat, in seen: ClosedRange<CGFloat>,
+        at row: UInt = #line
+    ) {
+        let place = line.frame.minY
+        line.tap()
+        XCTAssertTrue(shown.waitForExistence(timeout: 5), line: row)
+        sleep(1)
+        let went = place - line.frame.minY
+        let quarter = seen.lowerBound + (seen.upperBound - seen.lowerBound) / 4
+        let needed = min(end() + went + 16 - seen.upperBound, place - quarter)
+        XCTAssertEqual(went, max(0, needed), accuracy: 1, line: row)
+    }
+
+    /// Presses it again: it stays there.
+    private func closes(_ line: XCUIElement, _ shown: XCUIElement, at row: UInt = #line) {
+        let place = line.frame.minY
+        line.tap()
+        XCTAssertTrue(shown.waitForNonExistence(timeout: 5), line: row)
+        sleep(1)
+        XCTAssertEqual(line.frame.minY, place, accuracy: 1, line: row)
+    }
+
     /// What Ghost sent a Software Factory worker is one quiet line in the person's lane, never a
     /// bubble of the person's words; it opens to what was sent, closes again, and what was sent
     /// is copied from a press and hold. The pictures are kept.
@@ -186,12 +344,14 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(
             app.staticTexts.containing(NSPredicate(format: "label CONTAINS '[auracode project event]'")).firstMatch.exists)
         keep(app, "A worker's assignment, folded")
+        let place = sent.frame.minY
         sent.tap()
         let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Make the history page load faster.'")).firstMatch
         XCTAssertTrue(body.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(sent.frame.minY, place, accuracy: 1)
         keep(app, "A worker's assignment, open")
-        sent.tap()
-        XCTAssertTrue(body.waitForNonExistence(timeout: 5))
+        closes(sent, body)
         sent.tap()
         XCTAssertTrue(body.waitForExistence(timeout: 5))
         body.press(forDuration: 1.2)
@@ -199,7 +359,7 @@ final class FlowTests: XCTestCase {
     }
 
     /// A finished turn's work folds to one row; it opens, a thought in it opens and closes, and the
-    /// work folds again.
+    /// work folds again. In a chat shorter than the screen nothing that is pressed moves.
     func testOpensAndClosesAThought() {
         let app = launch(paired: true)
         let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
@@ -209,19 +369,29 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.chatTitle("Fix the login form").waitForExistence(timeout: 5))
         let worked = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Worked for'")).firstMatch
         XCTAssertTrue(worked.waitForExistence(timeout: 10))
+        // The strip above the chat comes a moment after it, and takes its room.
+        let strip = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Changes:'")).firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        sleep(1)
+        let place = worked.frame.minY
         worked.tap()
         let fold = app.buttons["Fold the work"]
         XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(worked.frame.minY, place, accuracy: 1)
         let thought = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Thought for'")).firstMatch
         XCTAssertTrue(thought.waitForExistence(timeout: 5))
+        let line = thought.frame.minY
         thought.tap()
         let words = app.staticTexts["Look at the submit handler first."]
         XCTAssertTrue(words.waitForExistence(timeout: 5))
-        thought.tap()
-        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(thought.frame.minY, line, accuracy: 1)
+        closes(thought, words)
         fold.tap()
         XCTAssertTrue(fold.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(worked.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(worked.frame.minY, place, accuracy: 1)
     }
 
     /// An error's detail opens from its card and closes again.
@@ -234,12 +404,19 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.chatTitle("Speed up the history page").waitForExistence(timeout: 5))
         let show = app.buttons["Show the detail"]
         XCTAssertTrue(show.waitForExistence(timeout: 10))
+        sleep(1)
+        let place = show.frame.minY
         show.tap()
         let detail = app.staticTexts["exit status 137"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        app.buttons["Hide the detail"].tap()
+        let hide = app.buttons["Hide the detail"]
+        sleep(1)
+        XCTAssertEqual(hide.frame.minY, place, accuracy: 1)
+        hide.tap()
         XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
         XCTAssertTrue(show.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(show.frame.minY, place, accuracy: 1)
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

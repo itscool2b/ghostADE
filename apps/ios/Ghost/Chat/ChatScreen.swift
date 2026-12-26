@@ -36,13 +36,6 @@ struct ChatScreen: View {
     }
 }
 
-/// The foot of a chat: whether its end is in view, and how much of the screen stands over it
-/// (the message box, the keyboard).
-private nonisolated struct ChatFoot: Equatable {
-    let inView: Bool
-    let covered: CGFloat
-}
-
 private struct ChatContent: View {
     @Environment(\.style) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,11 +46,7 @@ private struct ChatContent: View {
     @State private var pickers = false
     @State private var picking = false
     @State private var shooting = false
-    @State private var atBottom = true
-    /// Whether the chat's end stays in view as the chat grows. From when a request's long text is
-    /// opened until the end is in view again it does not: the person reads on where they stopped.
-    @State private var follows = true
-    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var list = ChatList()
     @State private var workingSince = Date()
     @State private var sentCount = 0
     @State private var facts: ChatFacts?
@@ -91,7 +80,7 @@ private struct ChatContent: View {
                     Task {
                         if await chat.send() {
                             sentCount += 1
-                            toEnd()
+                            list.toEnd()
                         }
                     }
                 },
@@ -329,11 +318,6 @@ private struct ChatContent: View {
         }
     }
 
-    private func toEnd() {
-        follows = true
-        position.scrollTo(edge: .bottom)
-    }
-
     private func transcript(_ chat: ChatStore) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
@@ -345,39 +329,19 @@ private struct ChatContent: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 20)
+            .coordinateSpace(.named(ChatList.space))
         }
-        .environment(\.readsOn, {
-            follows = false
-            // A position at an edge keeps to it as well.
-            position.isPositionedByUser = true
-        })
-        .scrollPosition($position)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
+        .scrolls(list)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: ChatFoot.self) { geometry in
-            ChatFoot(
-                inView: geometry.contentSize.height <= geometry.containerSize.height
-                    || geometry.visibleRect.maxY >= geometry.contentSize.height - 80,
-                covered: geometry.contentInsets.bottom)
-        } action: { before, now in
-            // The anchor above follows the chat's length and the screen's size, not what stands
-            // over the chat's foot. As that grows (a longer message, photos, the keyboard), an end
-            // that was in view stays in view.
-            let held = before.inView && now.covered > before.covered
-            if held { toEnd() }
-            atBottom = now.inView || held
-            if atBottom { follows = true }
-        }
         .onChange(of: chat.segments.last?.revision) {
-            // Pinned to the newest words while they arrive, unless the person scrolled up to read.
-            if atBottom { withAnimation(reduceMotion ? nil : .smooth) { toEnd() } }
+            // Pinned to the newest words while they arrive, unless the person reads elsewhere.
+            if list.follows { withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() } }
         }
+        .onChange(of: chat.loadingEarlier) { _, loading in list.earlier(loading) }
         .overlay(alignment: .bottomTrailing) {
-            if !atBottom {
+            if !list.atEnd {
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth) { toEnd() }
+                    withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() }
                 } label: {
                     Label("Latest", systemImage: "arrow.down")
                         .ghostFont(.ui(13, weight: .medium))
@@ -388,7 +352,7 @@ private struct ChatContent: View {
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .snappy, value: atBottom)
+        .animation(reduceMotion ? nil : .snappy, value: list.atEnd)
     }
 
     /// What the pill on the message box says: the model and how hard it thinks, and the agent

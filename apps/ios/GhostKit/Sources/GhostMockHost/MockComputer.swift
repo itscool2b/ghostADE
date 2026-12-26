@@ -513,7 +513,9 @@ public actor MockComputer {
         append(chatId, [.permissionResolved(requestId: request.requestId, decision: decision, by: .user)])
         status(chatId, .running, attention: false)
         let turn = turns
-        for event in Script.turn(chat: chatId, number: turn, text: "").after {
+        let kind = request.options.first { $0.optionId == option }?.kind
+        let refused = kind != .allowOnce && kind != .allowAlways
+        for event in Script.turn(chat: chatId, number: turn, text: "", refused: refused).after {
             try? await Task.sleep(for: pace)
             append(chatId, [event])
         }
