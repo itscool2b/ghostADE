@@ -12,9 +12,9 @@ use ghost_process::{
 };
 use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigValue};
 use ghost_protocol::{
-    AutoAnswer, Autonomy, AutonomyState, Capabilities, ErrorKind, GhostEvent, LimitKind,
-    LimitSeverity, LimitWindow, NoticeLevel, PermissionOption, PermissionOptionKind,
-    PermissionRequest, StopReason, UsageInfo,
+    AutoAnswer, Autonomy, AutonomyState, CHOICE_CHARS, Capabilities, ErrorKind, GhostEvent,
+    LimitKind, LimitSeverity, LimitWindow, NoticeLevel, PermissionOption, PermissionOptionKind,
+    PermissionRequest, StopReason, ToolContent, UsageInfo,
 };
 use ghost_protocol::{UiAnswer, UiPrompt, UiQuestion, UiQuestionOption, UiRequest};
 use serde_json::{Value, json};
@@ -1430,16 +1430,24 @@ impl Session {
                 label: "Deny".into(),
             },
         ];
+        let mut content = Vec::new();
         if request["suppress_always_allow_rule"] != true
             && let Some(suggestions) = request["permission_suggestions"].as_array()
         {
             for (i, suggestion) in suggestions.iter().enumerate() {
                 if suggestion["type"] == "addRules" && suggestion["behavior"] == "allow" {
+                    let (label, more) = lasting(suggestion, &request);
                     options.push(PermissionOption {
                         option_id: format!("always:{i}"),
                         kind: PermissionOptionKind::AllowAlways,
-                        label: lasting(suggestion),
+                        label,
                     });
+                    // Two answers may differ in where one rule would hold.
+                    let more = more.map(|text| ToolContent::Text {
+                        text,
+                        truncated: None,
+                    });
+                    content.extend(more.filter(|more| !content.contains(more)));
                 }
             }
         }
@@ -1458,7 +1466,7 @@ impl Session {
             title,
             kind,
             raw_input: request.get("input").cloned(),
-            content: vec![],
+            content,
             locations: vec![],
             options,
             truncated: None,
@@ -2013,9 +2021,11 @@ fn called(request: &Value) -> String {
     }
 }
 
-/// The answer that lasts, by the rule Claude suggests and where it would hold. One that names no
-/// rule as Claude writes them stays unnamed: nothing here is guessed.
-fn lasting(suggestion: &Value) -> String {
+/// The answer that lasts, by the rule Claude suggests and where it would hold, and what there is to
+/// read beside it where the rule is too long for an answer ([`CHOICE_CHARS`]): where it holds is
+/// never what gives way. One that names no rule as Claude writes them stays unnamed: nothing here
+/// is guessed.
+fn lasting(suggestion: &Value, request: &Value) -> (String, Option<String>) {
     let named = |rule: &Value| {
         let tool = rule["toolName"].as_str().filter(|tool| !tool.is_empty())?;
         match &rule["ruleContent"] {
@@ -2025,22 +2035,41 @@ fn lasting(suggestion: &Value) -> String {
             _ => None,
         }
     };
-    let rules = suggestion["rules"].as_array().and_then(|rules| {
-        let rules = rules.iter().map(named).collect::<Option<Vec<_>>>()?;
-        (!rules.is_empty()).then(|| rules.join(", "))
-    });
-    let Some(rules) = rules else {
-        return "Always allow this rule".into();
+    let rules = suggestion["rules"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let names = rules.iter().map(named).collect::<Option<Vec<_>>>();
+    let Some(names) = names.filter(|names| !names.is_empty()) else {
+        return ("Always allow this rule".into(), None);
     };
-    match suggestion["destination"].as_str() {
-        Some("session") => format!("Allow {rules} for this session"),
-        Some("localSettings" | "projectSettings") => {
-            format!("Always allow {rules} in this project")
-        }
-        Some("userSettings") => format!("Always allow {rules} in every project"),
-        Some(other) => format!("Always allow {rules} ({other})"),
-        None => format!("Always allow {rules}"),
+    let label = |what: &str| match suggestion["destination"].as_str() {
+        Some("session") => format!("Allow {what} for this session"),
+        Some("localSettings" | "projectSettings") => format!("Always allow {what} in this project"),
+        Some("userSettings") => format!("Always allow {what} in every project"),
+        Some(other) => format!("Always allow {what} ({other})"),
+        None => format!("Always allow {what}"),
+    };
+    let chars = |text: &str| text.chars().count();
+    let all = names.join(", ");
+    let whole = label(&all);
+    if chars(&whole) <= CHOICE_CHARS {
+        return (whole, None);
     }
+    // The request says its command in full. A rule that is that command, to the letter, allows it
+    // and nothing else, unless a `*` in it stands for anything.
+    let itself = matches!(rules, [rule] if rule["ruleContent"].is_string()
+        && rule["ruleContent"] == request["input"]["command"]
+        && rule["toolName"] == request["tool_name"]);
+    let more = match &names[..] {
+        _ if itself && !all.contains('*') => return (label("this command"), None),
+        // Written out again, a long command would leave itself no room in the request.
+        _ if itself => "The rule is this command, and every * in it stands for anything.".into(),
+        [rule] => format!("The rule in full:\n{rule}"),
+        rules => format!("The rules in full:\n{}", rules.join("\n")),
+    };
+    let room = CHOICE_CHARS.saturating_sub(chars(&label("…")));
+    let start: String = all.chars().take(room).collect();
+    (label(&format!("{}…", start.trim_end())), Some(more))
 }
 
 fn parse_questions(input: &Value) -> Option<Vec<UiQuestion>> {

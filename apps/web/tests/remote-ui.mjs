@@ -383,6 +383,18 @@ async function asksWhole(browser, name) {
       `a long answer and its neighbours: ${JSON.stringify([once, always, reject])}`,
     );
 
+    // One whose rules have no room in it says where they hold, and a note above has all of them.
+    await open("rules");
+    await answers("rules");
+    assert.match(
+      await card.locator(".remote-button").nth(1).textContent(),
+      /^Always allow Bash\(.+… in this project$/,
+    );
+    assert.deepEqual(await rows(), [
+      ["command", command("rules")],
+      ["note", REQUESTS.rules.content[0].text],
+    ]);
+
     // Only the agent's own words for a command give way to the title, not what reads as they do.
     await open("sandbox");
     assert.equal(await title.textContent(), "true");

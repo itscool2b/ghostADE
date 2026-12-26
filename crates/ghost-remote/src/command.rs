@@ -708,6 +708,14 @@ pub(crate) mod tests {
         let held = [("cwd", "/w"), ("why", "a\nb<U+200B>")];
         let held = held.map(|(name, text)| (name.to_owned(), text.to_owned()));
         assert_eq!(rest(&asked), Some(held.to_vec()));
+        // What an answer has no room for comes along as a note (Claude's rules).
+        let mut ruled = run(json!({}));
+        let rules = "The rules in full:\nBash(npm ci)\nBash(npm test:*)";
+        ruled.content = vec![ToolContent::Text {
+            text: rules.into(),
+            truncated: None,
+        }];
+        assert_eq!(rest(&ruled), Some(vec![("note".into(), rules.into())]));
         // An app from before has only this to go by.
         assert!(partial(&asked));
         assert_eq!(rest(&run(json!({}))), None);

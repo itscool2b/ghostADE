@@ -174,6 +174,14 @@ async function requestsWhole(page, url, out, engine, theme) {
   assert.ok(box.height > 40, "a long answer is not broken over its lines");
   assert.ok((await allow.boundingBox()).height < box.height, "a short answer is as high as a long");
 
+  // One whose rules have no room in it says where they hold, and a note above has all of them.
+  await open("rules");
+  assert.match(
+    await card.locator('[data-test-option-id="always:0"]').textContent(),
+    /^Always allow Bash\(.+… in this project$/,
+  );
+  assert.equal(await card.getByTestId("tool-text").textContent(), REQUESTS.rules.content[0].text);
+
   // Only the agent's own words for a command give way to the title, not what reads as they do.
   await open("sandbox");
   assert.equal(await title.textContent(), "true");

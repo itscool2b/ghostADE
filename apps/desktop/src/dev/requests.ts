@@ -70,6 +70,12 @@ const BEFORE = `export function Sidebar({ chats }: Props) {
   );
 }`;
 
+/** One rule for each script of the packages, as Claude Code would write them. */
+const RULES = ["build", "lint", "types", "test"].map(
+  (script) =>
+    `Bash(pnpm --filter @orbit/web --filter @orbit/api --filter @orbit/shared run ${script}:*)`,
+);
+
 export const REQUESTS: Readonly<Record<string, Partial<PermissionRequest>>> = {
   script: {
     title: "Collect the words of the tour",
@@ -116,6 +122,21 @@ export const REQUESTS: Readonly<Record<string, Partial<PermissionRequest>>> = {
         kind: "allow_always",
         label:
           "Always allow Bash(pnpm --filter @orbit/web exec playwright test:*), Bash(pnpm --filter @orbit/web exec playwright show-report:*) in this project",
+      },
+      { option_id: "reject", kind: "reject_once", label: "Reject" },
+    ],
+  },
+  // Rules an answer has no room for: it keeps where they would hold, and a note has all of them.
+  rules: {
+    title: "Check every package",
+    raw_input: { command: "pnpm run check:all", description: "Check every package" },
+    content: [{ type: "text", text: `The rules in full:\n${RULES.join("\n")}`, truncated: null }],
+    options: [
+      { option_id: "allow", kind: "allow_once", label: "Allow once" },
+      {
+        option_id: "always:0",
+        kind: "allow_always",
+        label: `Always allow ${RULES.join(", ").slice(0, 226)}… in this project`,
       },
       { option_id: "reject", kind: "reject_once", label: "Reject" },
     ],

@@ -391,8 +391,8 @@ Before a change that people can see is merged:
    `dangerouslyDisableSandbox: true`. A bot reads by the same rule (`command.rs` in `ghost-remote`), and
    so does the iPhone app (`Asked.swift`), held to the goldens `write-goldens.mts` makes of these. The
    cases to look at are in `src/dev/requests.ts`: `?preview=permission&ask=script` here,
-   `&view=chat-asking&ask=script` on the remote page, or `terminal`, `windows`, `rule`, `sandbox`,
-   `hidden`, `cut`, `edit`, `line`.
+   `&view=chat-asking&ask=script` on the remote page, or `terminal`, `windows`, `rule`, `rules`,
+   `sandbox`, `hidden`, `cut`, `edit`, `line`.
    What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
    `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
    row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`
