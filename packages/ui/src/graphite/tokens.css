@@ -248,25 +248,6 @@
   --g-text-key: 11px;
   --g-leading-key: 16px;
 
-  /* Website scale */
-  --g-web-hero: 48px;
-  --g-web-hero-leading: 52px;
-  --g-web-hero-tracking: -0.035em;
-  --g-web-h2: 32px;
-  --g-web-h2-leading: 38px;
-  --g-web-h2-tracking: -0.035em;
-  --g-web-h3: 24px;
-  --g-web-h3-leading: 30px;
-  --g-web-h3-tracking: -0.02em;
-  --g-web-lead: 16px;
-  --g-web-lead-leading: 24px;
-  --g-web-body: 16px;
-  --g-web-body-leading: 24px;
-  --g-web-small: 14px;
-  --g-web-small-leading: 22px;
-  --g-web-wordmark: clamp(96px, 20vw, 280px);
-  --g-web-wordmark-tracking: -0.06em;
-
   /* Spacing: a 4px base */
   --g-space-2: 2px;
   --g-space-4: 4px;
@@ -348,8 +329,6 @@
   --g-band-window: 52px;
 
   /* Layout */
-  --g-web-max: 1200px;
-  --g-web-gutter: 32px;
   --g-app-column: 720px;
   --g-app-sidebar: 256px;
   --g-app-header: 40px;
@@ -747,14 +726,6 @@
   --g-weight-regular: 430;
   --g-weight-medium: 530;
   --g-weight-semibold: 620;
-}
-
-@media (max-width: 767px) {
-  :root {
-    --g-web-hero: 36px;
-    --g-web-hero-leading: 40px;
-    --g-web-gutter: 20px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
