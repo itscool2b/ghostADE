@@ -2,6 +2,7 @@ import { CircleAlert, RotateCcw, ScrollText } from "lucide-react";
 import type { ErrorActions } from "../../lib/chat/present";
 import { diagnosticText } from "../../lib/chat/stepText";
 import type { ErrorItem } from "../../lib/chat/transcript";
+import { cutAt } from "../../lib/format";
 
 function recoveryHint(kind: ErrorItem["errorKind"], actions: ErrorActions) {
   if (actions.recreate) return "Recreate the worktree folder before retrying.";
@@ -46,7 +47,7 @@ export function ErrorCard({
 }) {
   const message = diagnosticText(item.message).trim();
   const firstLine = message.split("\n", 1)[0] ?? "";
-  const title = firstLine.length > 180 ? `${firstLine.slice(0, 179)}…` : firstLine;
+  const title = firstLine.length > 180 ? `${cutAt(firstLine, 179)}…` : firstLine;
   const hint = recoveryHint(item.errorKind, actions);
   const extra = diagnosticText(item.detail ?? "").trim();
   const detail = [title !== message ? message : "", extra !== message ? extra : ""]

@@ -11,6 +11,7 @@ import {
   type AgentTerminalInfo,
   commands,
 } from "../bindings";
+import { cutAt } from "./format";
 import { settle } from "./ipc";
 
 export const AGENT_TERMINAL_EVENT = "ghost-agent-terminal";
@@ -61,7 +62,7 @@ export const tauriAgentTerminalApi: AgentTerminalApi = {
 /** A command as one line for a tab or a status: whitespace folded, long ones cut. */
 export function commandLine(command: string, limit = 60): string {
   const line = command.replace(/\s+/g, " ").trim();
-  return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
+  return line.length > limit ? `${cutAt(line, limit - 1).trimEnd()}…` : line;
 }
 
 /** Lines the person types are at most this long, inside Rust's 16 KB a write (UTF-8, worst case). */

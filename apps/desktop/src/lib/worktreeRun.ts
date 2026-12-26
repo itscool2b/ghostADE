@@ -4,6 +4,7 @@
  * and starts the process (`worktree_run_start`); nothing here constructs a command.
  */
 import { commands, type SetupCommand, type WorktreeRun } from "../bindings";
+import { cutAt } from "./format";
 import { settle } from "./ipc";
 import { type TerminalTransport, terminalTransport } from "./terminal";
 
@@ -70,5 +71,5 @@ const LABEL_LIMIT = 80;
 export function runLabel(command: SetupCommand): string {
   const name = (command.program.split(/[\\/]/).at(-1) ?? command.program).replace(/\.exe$/i, "");
   const label = [name, ...command.args].join(" ");
-  return label.length > LABEL_LIMIT ? `${label.slice(0, LABEL_LIMIT - 1).trimEnd()}…` : label;
+  return label.length > LABEL_LIMIT ? `${cutAt(label, LABEL_LIMIT - 1).trimEnd()}…` : label;
 }

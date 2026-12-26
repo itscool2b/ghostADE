@@ -7,6 +7,7 @@ import {
   annotationText,
   cropBox,
   elementLabel,
+  friendlyElement,
   marks,
   messageWithCards,
 } from "./annotation";
@@ -58,6 +59,12 @@ describe("what Annotate sends", () => {
     expect(elementLabel({ tag: "div", id: "root", rect: button.rect })).toBe("<div#root>");
     const long = elementLabel({ ...button, classes: [], text: "x".repeat(80) });
     expect(long).toBe(`<button> "${"x".repeat(60)}…"`);
+    // Half an emoji in a message is one that cannot be sent.
+    const faces = { ...button, classes: [], text: `x${"\u{1f600}".repeat(60)}` };
+    expect(elementLabel(faces)).toBe(`<button> "x${"\u{1f600}".repeat(29)}…"`);
+    expect(friendlyElement({ ...faces, text: `xx${faces.text}` })).toBe(
+      `xxx${"\u{1f600}".repeat(24)}… · Button`,
+    );
   });
 
   it("puts the note first, then where it points, as an agent can find it", () => {

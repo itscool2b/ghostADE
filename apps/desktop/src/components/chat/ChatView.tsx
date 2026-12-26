@@ -36,6 +36,7 @@ import { TurnEscape } from "../../lib/chat/turnEscape";
 import { chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
 import { gamePanels } from "../../lib/game";
 import { sameFolder } from "../../lib/gitWorkspace";
 import { useMediaQuery, usePageVisible } from "../../lib/hooks";
@@ -2029,7 +2030,7 @@ export function ChatView({
                                 {segment?.turnId ? "Turn request" : "Session request"}
                                 {user?.kind === "user" ? (
                                   <span className="chat-request-prompt" title={user.text}>
-                                    {user.text.slice(0, 160)}
+                                    {cutAt(user.text, 160)}
                                   </span>
                                 ) : null}
                               </p>

@@ -56,6 +56,12 @@ describe("review comments", () => {
     expect(long).toHaveLength(201);
     expect(long.endsWith("…")).toBe(true);
   });
+
+  it("cuts no emoji in half, which would keep the message from being sent", () => {
+    const faces = `x${"\u{1f600}".repeat(200)}`;
+    expect(excerptOf(faces)).toBe(`x${"\u{1f600}".repeat(99)}…`);
+    expect(quoteStart(faces)).toBe(`x${"\u{1f600}".repeat(39)}…`);
+  });
 });
 
 describe("review requests", () => {

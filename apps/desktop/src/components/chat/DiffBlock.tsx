@@ -319,7 +319,7 @@ export function DiffBlock({
     ? diff.added - rows.filter((line) => line.op === "add").length
     : 0;
   const changed = diff.added + diff.removed;
-  const explain = unseen !== null || !wholeFile || oldText === null || diff.truncated;
+  const explain = unseen !== null || !wholeFile || diff.truncated;
   const filledSquares = Math.min(5, changed);
   const addedSquares = changed === 0 ? 0 : Math.round((diff.added / changed) * filledSquares);
   const columns = reviewing ? 5 : 4;
@@ -358,7 +358,7 @@ export function DiffBlock({
         <p className="chat-diff-note" id={noteId}>
           {unseen === null ? null : `Only ${unseen}. `}
           {!wholeFile ? "Line numbers are relative to the supplied text." : null}
-          {oldText === null ? " No previous text was provided." : null}
+          {oldText === null && !wholeFile ? " No previous text was provided." : null}
           {diff.truncated
             ? " Large diff: counts describe a replacement, not individual edits."
             : null}

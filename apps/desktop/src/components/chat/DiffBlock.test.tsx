@@ -32,5 +32,8 @@ describe("a change whose two texts read the same", () => {
     expect(note(changes)).toBe("Only line breaks change.");
     expect(note({ ...changes, newText: "]" })).toBeNull();
     expect(note({ ...changes, wholeFile: false })).toBe(relative);
+    // A new file has no other text that could read the same.
+    expect(note({ ...changes, oldText: null, newText: "\n" })).toBeNull();
+    expect(note({ ...changes, oldText: "", newText: "\n" })).toBe("Only whitespace changes.");
   });
 });

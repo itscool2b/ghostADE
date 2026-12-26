@@ -19,6 +19,7 @@ import type {
   SetupSnapshot,
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
 import {
   editableFiles,
   fileByKey,
@@ -738,7 +739,7 @@ function agentNameOf(snapshot: InstructionsSnapshot, id: string): string {
 
 function firstLine(text: string | null | undefined): string {
   const line = text?.split("\n").find((value) => value.trim() !== "") ?? "";
-  return line.length > 72 ? `${line.slice(0, 72)}…` : line || "Empty";
+  return line.length > 72 ? `${cutAt(line, 72)}…` : line || "Empty";
 }
 
 function AgentRow({

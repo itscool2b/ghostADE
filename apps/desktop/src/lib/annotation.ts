@@ -4,6 +4,7 @@
  * styles and markup), and a screenshot cropped around it with the selection drawn on.
  */
 import type { BrowserPick, MessageAnnotation, PickedElement, PickRect } from "../bindings";
+import { cutAt } from "./format";
 
 /** Matches the plain-text version saved by session/composer.rs for search and text-only clients. */
 export function annotationNotes(annotations: readonly MessageAnnotation[]): string {
@@ -32,7 +33,7 @@ export function elementLabel(element: PickedElement): string {
   const classes = (element.classes ?? []).slice(0, 2);
   const tag = `<${element.tag}${element.id ? `#${element.id}` : ""}${classes.length ? `.${classes.join(".")}` : ""}>`;
   const text = (element.text ?? "").trim();
-  return text ? `${tag} "${text.length > 60 ? `${text.slice(0, 60)}…` : text}"` : tag;
+  return text ? `${tag} "${text.length > 60 ? `${cutAt(text, 60)}…` : text}"` : tag;
 }
 
 /** Labels stay readable even on pages built with generated class names. */
@@ -64,7 +65,7 @@ export function friendlyElement(element: PickedElement): string {
   )
     .replace(/\s+/g, " ")
     .trim();
-  return name ? `${name.length > 52 ? `${name.slice(0, 51)}…` : name} · ${kind}` : kind;
+  return name ? `${name.length > 52 ? `${cutAt(name, 51)}…` : name} · ${kind}` : kind;
 }
 
 export function selectionLabel({ pick, elements }: Annotation): string {

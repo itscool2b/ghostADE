@@ -22,6 +22,7 @@ import {
 import { hasProcess, type Transcript } from "../../lib/chat/transcript";
 import type { ComposerTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
 import { useLasting } from "../../lib/hooks";
 import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
@@ -389,7 +390,7 @@ export function ChangesPanel({
       return [
         {
           id: segment.turnId,
-          label: prompt?.kind === "user" ? prompt.text.slice(0, 70) : "Earlier turn",
+          label: prompt?.kind === "user" ? cutAt(prompt.text, 70) : "Earlier turn",
           text: prompt?.kind === "user" ? prompt.text : "",
         },
       ];
@@ -687,7 +688,7 @@ export function ChangesPanel({
                       }
                       key={`${checkpoint?.id}:${diff.path}`}
                       path={diff.path}
-                      oldText={diff.before ?? ""}
+                      oldText={diff.before}
                       newText={diff.after ?? ""}
                       disclosureKey={`changes:${chatId}:${checkpoint?.id}:${diff.path}`}
                     />
