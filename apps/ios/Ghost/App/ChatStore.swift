@@ -8,10 +8,12 @@ import GhostWire
 /// gets a new id. A manual retry of an unchanged draft retains the previous one.
 @Observable
 final class ChatDraft {
-    var text = "" { didSet { if text != oldValue { id = UUID(); problem = nil } } }
+    var text = "" { didSet { if text != oldValue { id = UUID(); problem = nil; sent?.change(to: text) } } }
     var photos: [PickedPhoto] = [] { didSet { if photos != oldValue { id = UUID(); problem = nil } } }
     var problem: String?
     var sending = false
+    /// The message on its way, which stays in the box until the computer has it.
+    @ObservationIgnored var sent: SentWords?
     private(set) var id = UUID()
 }
 
@@ -302,8 +304,12 @@ final class ChatStore {
         let entry = Sending(text: text, earlierTurns: Set(transcript.segments.compactMap(\.turnId)), photos: photos)
         let messageId = computer.features.contains("message_ids_v1") ? id : nil
         draft.sending = true
+        draft.sent = SentWords(written)
         draft.problem = nil
-        defer { draft.sending = false }
+        defer {
+            draft.sending = false
+            draft.sent = nil
+        }
         var ids: [String] = []
         defer { computer.releaseUploads(ids) }
         do {
@@ -311,7 +317,7 @@ final class ChatStore {
             let op = RemoteOp.send(chatId, text: text, attachments: ids).identified(by: messageId)
             let ack = try await computer.connection.send(op, as: PromptAck.self, timeout: .act)
             // What came into the box while it went is the next message.
-            draft.text = remains(of: draft.text, after: written)
+            if let sent = draft.sent { draft.text = sent.remains(of: draft.text) }
             draft.photos.removeAll(where: photos.contains)
             var accepted = entry
             accepted.promptId = ack.promptId
