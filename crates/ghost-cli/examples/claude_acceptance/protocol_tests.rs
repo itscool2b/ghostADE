@@ -38,6 +38,7 @@ fn setup(folder: &Path) -> SessionSetup {
         native_start: NativeStartOptions::default(),
         autonomy: Autonomy::Ask,
         desired: BTreeMap::new(),
+        expected_model: None,
         timings: DriverTimings::STANDARD,
         client_version: "test".into(),
     }

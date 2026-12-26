@@ -930,8 +930,12 @@ pub(crate) struct ChatActor {
     agent_updated: bool,
     /// The generation whose driver sent `options` last; 0 when none of this run's has.
     options_generation: u64,
-    /// The current start chose no model, so its first lists show the model the agent starts on.
+    /// The current start chose no model and no turn has begun, so its lists show the model the
+    /// agent starts on.
     default_shown: bool,
+    /// The model the current start was told the chat shows (`SessionSetup::expected_model`). Its
+    /// first lists may only repeat it.
+    expected_model: Option<String>,
     /// A model change sent to the driver (generation, option, model): the lists that show that
     /// model decide the thinking level the next start restores.
     model_change: Option<(u64, String, String)>,
@@ -1186,6 +1190,7 @@ impl ChatActor {
             agent_updated: false,
             options_generation: 0,
             default_shown: false,
+            expected_model: None,
             model_change: None,
             commands: Vec::new(),
             loaded: None,
@@ -3100,6 +3105,8 @@ impl ChatActor {
             interrupt_requested: false,
             reply: ReplyHasher::default(),
         });
+        // From here on the agent may move to another model for reasons of its own.
+        self.default_shown = false;
         let tagged = Some(tag);
         self.normalizer.begin_turn();
         self.push_normalized(
@@ -5080,8 +5087,9 @@ The person continues this conversation here, in your terminal. Reply only that y
             .catalogs
             .get(spec.id)
             .map_or_else(|| "model".to_owned(), |catalog| catalog.model.id);
-        // Without a chosen model, the first lists show the one the agent starts on.
+        // Without a chosen model, the lists before the first turn show the one the agent starts on.
         self.default_shown = !desired.contains_key(&model_id);
+        self.expected_model = self.default_shown.then(|| self.waiting_model()).flatten();
         let deps = &self.shared.deps;
         let (commands, command_rx) = mpsc::unbounded_channel();
         let (events, event_rx) = event_channel();
@@ -5271,6 +5279,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             native_start,
             autonomy: self.autonomy,
             desired,
+            expected_model: self.expected_model.clone(),
             timings: DriverTimings::STANDARD,
             client_version: deps.app_version.clone(),
         };
@@ -6740,6 +6749,10 @@ The person continues this conversation here, in your terminal. Reply only that y
                 session.config_json = config_json.clone();
                 session.controls_json = controls_json.clone();
                 session.capabilities = Some(info.capabilities.clone());
+                if model.is_some() {
+                    session.model.clone_from(&model);
+                    session.effort.clone_from(&effort);
+                }
                 let id = session.id.clone();
                 self.queue_op(Op::UpdateAgentSession {
                     id,

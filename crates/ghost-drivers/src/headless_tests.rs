@@ -137,6 +137,7 @@ fn setup(family: Family) -> SessionSetup {
         native_start: Default::default(),
         autonomy: Autonomy::FullAuto,
         desired: BTreeMap::new(),
+        expected_model: None,
         timings: DriverTimings::STANDARD,
         client_version: "test".into(),
     }

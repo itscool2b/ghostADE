@@ -276,6 +276,11 @@ fn model_metadata<'a>(init: &'a Value, model: &str) -> Option<&'a Value> {
                 .find(|entry| entry["resolvedModel"].as_str() == Some(model))
         })
 }
+fn takes_effort(model: &Value, effort: &str) -> bool {
+    model["supportedEffortLevels"]
+        .as_array()
+        .is_some_and(|levels| levels.iter().any(|level| level.as_str() == Some(effort)))
+}
 fn model_identity<'a>(init: &'a Value, model: &'a str) -> &'a str {
     model_metadata(init, model)
         .and_then(|entry| entry["resolvedModel"].as_str())
@@ -622,10 +627,26 @@ impl Session {
             self.select_model(next);
         }
     }
+    /// What to list while neither the user nor Claude has named a model: the one the chat shows
+    /// already, which its list's `default` need not be. It costs no thinking level chosen for the
+    /// chat: a model without that level is not expected.
+    fn expected_model(&self) -> Option<&str> {
+        let expected = self.setup.expected_model.as_deref()?;
+        let model = model_metadata(&self.init, expected)?;
+        match self.setup.desired.get("effort") {
+            Some(ConfigValue::Choice { value: effort })
+                if effort != translate::DEFAULT_EFFORT && !takes_effort(model, effort) =>
+            {
+                None
+            }
+            _ => Some(expected),
+        }
+    }
     /// Before the first turn's init, Claude names the model it will run only in its answer about
     /// the context. Its own settings may choose another than the list's `default`, which stands for
     /// the model until then: a chat that ran Fable said Opus. A thinking level chosen without a
-    /// model was chosen for this one, so it stays.
+    /// model was chosen for this one, so it stays. A model that was only expected so far is listed
+    /// again: now it is Claude's own word.
     fn starting_model(&mut self, model: Option<&str>) {
         let Some(model) = model.filter(|model| !model.is_empty()) else {
             return;
@@ -635,10 +656,11 @@ impl Session {
         }
         self.observed_model = Some(model.to_owned());
         let effort = self.effort.clone();
-        if self.apply_model(model) {
-            if !self.setup.desired.contains_key("model") {
-                self.effort = effort;
-            }
+        let moved = self.apply_model(model);
+        if moved && !self.setup.desired.contains_key("model") {
+            self.effort = effort;
+        }
+        if moved || self.setup.expected_model.is_some() {
             self.options();
         }
     }
@@ -874,10 +896,7 @@ impl Session {
         if effort == translate::DEFAULT_EFFORT {
             return Ok(json!({"subtype":"apply_flag_settings","settings":{"effortLevel":null}}));
         }
-        let model = model_metadata(&self.init, &self.model);
-        if !model
-            .and_then(|m| m["supportedEffortLevels"].as_array())
-            .is_some_and(|levels| levels.iter().any(|l| l.as_str() == Some(effort)))
+        if !model_metadata(&self.init, &self.model).is_some_and(|model| takes_effort(model, effort))
         {
             return Err(error(
                 ErrorKind::ProtocolError,
@@ -1643,7 +1662,9 @@ impl Session {
                     (None, Some(desired)) => desired,
                     (None, None) => payload["model"]
                         .as_str()
-                        .map_or_else(|| "default".into(), str::to_owned),
+                        .or_else(|| self.expected_model())
+                        .unwrap_or("default")
+                        .to_owned(),
                 };
                 for key in [
                     "pending_permission_requests",

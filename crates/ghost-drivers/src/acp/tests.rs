@@ -69,6 +69,7 @@ fn setup(dialect: &str) -> SessionSetup {
         native_start: Default::default(),
         autonomy: Autonomy::FullAuto,
         desired: BTreeMap::new(),
+        expected_model: None,
         timings: DriverTimings::STANDARD,
         client_version: "0.1.0".into(),
     }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use ghost_core::session::SessionError;
 use ghost_drivers::driver::{DriverError, DriverEvent, DriverExit, LoggedCommand};
-use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
+use ghost_drivers::testing::{CommandMatch, ScriptHandle, ScriptedDriver, Step};
 use ghost_protocol::session::{
     ConfigCategory, ConfigChoice, ConfigKind, ConfigOption, ConfigValue,
 };
@@ -1213,6 +1213,163 @@ async fn the_model_catalog_survives_a_restart() {
         h.factory.setups()[0].desired.get("effort"),
         Some(&choice("high"))
     );
+}
+
+/// `default` is the list's word for whatever the agent starts on, as in Claude Code's.
+fn four_models(current: &str) -> DriverEvent {
+    DriverEvent::Options(vec![select(
+        "model",
+        ConfigCategory::Model,
+        current,
+        &["default", "fable", "opus", "tiny"],
+    )])
+}
+
+/// The next start lists `model` before Ready, or nothing. The test says what follows.
+fn next_start(h: &Harness, native: &str, model: Option<&str>) -> ScriptHandle {
+    let mut steps: Vec<Step> = model.map(four_models).map(Step::Emit).into_iter().collect();
+    steps.push(ready_step(native));
+    let (driver, handle) = ScriptedDriver::new(steps);
+    h.factory.push(driver);
+    handle
+}
+
+/// Waits until the chat shows `value` for the option `id`.
+async fn shows(h: &Harness, chat: &str, id: &str, value: &str) {
+    let mut last = None;
+    for _ in 0..300 {
+        last = shown(&h.manager.lists(chat).await.expect("lists"), id);
+        if last.as_deref() == Some(value) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the chat shows {last:?} for {id} and not {value}");
+}
+
+/// The agent lists `model`, and the chat has taken that in, also when it shows it already.
+async fn names(h: &Harness, agent: &ScriptHandle, chat: &str, model: &str) {
+    let DriverEvent::Options(mut lists) = four_models(model) else {
+        unreachable!()
+    };
+    let revision = h.manager.lists(chat).await.expect("lists").revision;
+    let mark = revision.to_string();
+    lists.push(select("mark", ConfigCategory::Other, &mark, &[&mark]));
+    agent.emit(DriverEvent::Options(lists));
+    shows(h, chat, "mark", &mark).await;
+    shows(h, chat, "model", model).await;
+}
+
+async fn new_chat(h: &Harness) -> String {
+    let chat = h.chat().await.id;
+    h.status(&chat, SessionStatus::Ready).await;
+    chat
+}
+
+/// What the last start was told its chat shows.
+fn expected(h: &Harness) -> Option<String> {
+    let setups = h.factory.setups();
+    setups.last().expect("a start").expected_model.clone()
+}
+
+/// The model a new chat shows and its agent is told of. That agent lists nothing, so it teaches
+/// nothing.
+async fn new_chat_expects(h: &Harness, native: &str) -> Option<String> {
+    next_start(h, native, None);
+    new_chat(h).await;
+    expected(h)
+}
+
+/// Claude Code lists its own `default` and names the model its settings chose only after Ready: a
+/// chat said Opus while it ran Fable, again after every start. The chat keeps the name, also over
+/// a restart of Ghost, and new chats show it at once.
+#[tokio::test]
+async fn a_model_the_agent_names_after_ready_is_kept_for_the_next_start() {
+    let h = Harness::new(vec![]);
+    let agent = next_start(&h, "n1", Some("default"));
+    let first = new_chat(&h).await;
+    assert_eq!(expected(&h), None, "nothing is known of the agent yet");
+    names(&h, &agent, &first, "fable").await;
+    // Its settings have changed since: the next agent starts on another model.
+    let agent = next_start(&h, "n2", Some("fable"));
+    let second = new_chat(&h).await;
+    assert_eq!(expected(&h).as_deref(), Some("fable"));
+    names(&h, &agent, &second, "opus").await;
+
+    let h = h.restart(vec![], Options::default()).await;
+    shows(&h, &first, "model", "fable").await;
+    shows(&h, &second, "model", "opus").await;
+    let agent = next_start(&h, "n1", Some("fable"));
+    h.manager.start(&first, false).await.expect("start");
+    h.status(&first, SessionStatus::Ready).await;
+    assert_eq!(expected(&h).as_deref(), Some("fable"));
+    assert_eq!(
+        new_chat_expects(&h, "n3").await.as_deref(),
+        Some("opus"),
+        "a list that repeats what the start was told is no word of the agent's"
+    );
+    names(&h, &agent, &first, "fable").await;
+    assert_eq!(new_chat_expects(&h, "n4").await.as_deref(), Some("fable"));
+
+    // An agent that names another model before Ready is taken at its word at once.
+    next_start(&h, "n2", Some("tiny"));
+    h.manager.start(&second, false).await.expect("start");
+    h.status(&second, SessionStatus::Ready).await;
+    assert_eq!(expected(&h).as_deref(), Some("opus"));
+    h.manager.stop(&second).await.expect("stop");
+    h.status(&second, SessionStatus::Stopped).await;
+    shows(&h, &second, "model", "tiny").await;
+    assert_eq!(new_chat_expects(&h, "n5").await.as_deref(), Some("tiny"));
+}
+
+/// Within a turn the agent may move to another model for reasons of its own, and a model the
+/// person chose is theirs: neither is what a new chat starts on. The chat itself keeps both.
+#[tokio::test]
+async fn only_an_unasked_agent_before_its_first_turn_shows_what_it_starts_on() {
+    let h = Harness::new(vec![]);
+    let agent = next_start(&h, "n1", Some("fable"));
+    let moved = new_chat(&h).await;
+    h.manager.send(&moved, "work".into()).await.expect("send");
+    command(&agent, CommandMatch::Prompt).await;
+    names(&h, &agent, &moved, "tiny").await;
+    assert_eq!(new_chat_expects(&h, "n2").await.as_deref(), Some("fable"));
+
+    let agent = next_start(&h, "n3", Some("fable"));
+    let chosen = new_chat(&h).await;
+    h.manager
+        .set_option(&chosen, "model", choice("opus"))
+        .await
+        .expect("choose");
+    names(&h, &agent, &chosen, "opus").await;
+    assert_eq!(new_chat_expects(&h, "n4").await.as_deref(), Some("fable"));
+
+    let h = h.restart(vec![], Options::default()).await;
+    shows(&h, &moved, "model", "tiny").await;
+    shows(&h, &chosen, "model", "opus").await;
+    next_start(&h, "n3", Some("opus"));
+    h.manager.start(&chosen, false).await.expect("start");
+    h.status(&chosen, SessionStatus::Ready).await;
+    assert_eq!(expected(&h), None, "a chosen model needs no guess");
+}
+
+/// Every chat of before saved `default`, which names no model: what the agent has said since says
+/// more.
+#[tokio::test]
+async fn a_chat_that_saved_no_models_name_shows_the_one_its_agent_starts_on() {
+    let h = Harness::new(vec![]);
+    next_start(&h, "n1", Some("default"));
+    let before = new_chat(&h).await;
+    h.manager.stop(&before).await.expect("stop");
+    h.status(&before, SessionStatus::Stopped).await;
+    shows(&h, &before, "model", "default").await;
+    let agent = next_start(&h, "n2", Some("default"));
+    let since = new_chat(&h).await;
+    names(&h, &agent, &since, "fable").await;
+    shows(&h, &before, "model", "fable").await;
+    next_start(&h, "n1", Some("fable"));
+    h.manager.start(&before, false).await.expect("start");
+    h.status(&before, SessionStatus::Ready).await;
+    assert_eq!(expected(&h).as_deref(), Some("fable"));
 }
 
 fn color_question() -> UiRequest {

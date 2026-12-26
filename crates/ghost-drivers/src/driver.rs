@@ -150,6 +150,11 @@ pub struct SessionSetup {
     pub autonomy: Autonomy,
     /// The user's explicit choices, by option id, re-applied when the agent starts.
     pub desired: BTreeMap<String, ConfigValue>,
+    /// The model the chat shows when the user chose none: the one it ran last, or the one its agent
+    /// is known to start on. A driver whose agent names its model only after Ready lists this one
+    /// until then, so that the chat does not show another for a moment. It is never sent to the
+    /// agent, and what the agent says always replaces it.
+    pub expected_model: Option<String>,
     pub timings: DriverTimings,
     pub client_version: String,
 }
@@ -171,6 +176,9 @@ impl SessionSetup {
         });
         if self.native_start != NativeStartOptions::default() {
             note["native_start"] = serde_json::json!(self.native_start);
+        }
+        if let Some(model) = &self.expected_model {
+            note["expected_model"] = serde_json::json!(model);
         }
         note
     }
@@ -983,6 +991,7 @@ mod tests {
             native_start: NativeStartOptions::default(),
             autonomy: Autonomy::FullAuto,
             desired: BTreeMap::new(),
+            expected_model: None,
             timings: DriverTimings::STANDARD,
             client_version: "0.1.0".into(),
         };
@@ -1004,5 +1013,8 @@ mod tests {
                 .expect("native options round trip"),
             setup.native_start
         );
+        assert!(note.get("expected_model").is_none());
+        setup.expected_model = Some("fable".into());
+        assert_eq!(setup.start_note("019a")["expected_model"], "fable");
     }
 }
