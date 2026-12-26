@@ -2,7 +2,8 @@
 # days, and a renamed option or a dropped capability used to be found by a person whose chat
 # stopped working. Every day this installs the newest release of each watched agent on GitHub's
 # machines and compares what it does with a committed contract: Grok Build is asked what its ACP
-# server advertises, and Pi runs two whole turns against a scripted model on the same machine.
+# server advertises, and Pi and Oh My Pi run whole turns against a scripted model on the same
+# machine, Oh My Pi with its questions and a plan.
 # No account, no key and no real model, so nothing is spent. When an agent differs from its
 # contract, the run goes red and one issue says what changed. Hermes has a deeper watch of its
 # own (hermes.yml).
@@ -43,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        agent: [grok, pi]
+        agent: [grok, pi, omp]
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:

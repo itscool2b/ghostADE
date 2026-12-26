@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 
 import {
   decide,
+  IN_TURN,
   lastNumber,
   MODEL,
   PLAN,
@@ -115,6 +116,37 @@ test("a tool's result ends the turn, and a prompt without the tool never gets a 
       text: "ok",
     },
   );
+});
+
+test("a prompt can script its own calls, one after the other", () => {
+  const ask = { function: { name: "ask", parameters: { properties: { html: {}, wait: {} } } } };
+  const tools = [...HERMES_TOOLS, ask];
+  const calls = [
+    ["write", "notes.md", "# Notes"],
+    ["ask", "<form></form>"],
+  ];
+  const prompt = user(`${IN_TURN}${JSON.stringify(calls)}\nAnd nothing else.`);
+  const called = { role: "assistant", content: null, tool_calls: [{ id: "1" }] };
+  const result = { role: "tool", content: "ok" };
+  const next = (...more) => decide({ messages: [prompt, ...more], tools });
+  assert.deepEqual(next().tool, {
+    name: "write_file",
+    args: { path: "notes.md", content: "# Notes" },
+  });
+  // A message of the agent's own after the prompt does not hide it.
+  const second = { rule: "in-turn", tool: { name: "ask", args: { html: "<form></form>" } } };
+  assert.deepEqual(next(called, result), second);
+  assert.deepEqual(next(user("A reminder."), called, result), second);
+  assert.deepEqual(next(called, result, called, result), { rule: "tool-result", text: "done" });
+  // The turn after it is another one, and a tool the agent does not have is not called.
+  const answered = [called, result, called, result, { role: "assistant", content: "done" }];
+  assert.equal(next(...answered, user("Reply with exactly: ok")).rule, "basic");
+  assert.deepEqual(decide({ messages: [prompt, called, result], tools: HERMES_TOOLS }), {
+    rule: "in-turn-no-tool",
+    text: "ok",
+  });
+  const cut = user(`A title for: ${textOf(prompt.content).slice(0, 60)}…`);
+  assert.equal(decide({ messages: [cut], tools }).rule, "default");
 });
 
 test("the last number comes from the newest answer that holds one", () => {
