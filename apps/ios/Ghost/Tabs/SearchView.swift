@@ -90,11 +90,15 @@ struct SearchView: View {
         .navigationTitle("Search")
         .overlay {
             if nothing {
-                // Over the keyboard there is little room for large text.
-                ViewThatFits(in: .vertical) {
-                    empty(bare: false)
-                    empty(bare: true)
-                    ScrollView { empty(bare: true) }
+                // Over the keyboard there is little room for large text. It is measured as wide as it gets to be:
+                // left to itself, every text is taken for one line.
+                GeometryReader { room in
+                    ViewThatFits(in: .vertical) {
+                        empty(bare: false).frame(width: room.size.width)
+                        empty(bare: true).frame(width: room.size.width)
+                        ScrollView { empty(bare: true) }
+                    }
+                    .frame(width: room.size.width, height: room.size.height)
                 }
             }
         }

@@ -97,6 +97,8 @@ struct PhotoButton: View {
         } label: {
             Image(systemName: "plus")
                 .font(.title3.weight(.medium))
+                // Any larger, and it touches the edge of the box.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .foregroundStyle(style.fg2)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)

@@ -277,11 +277,14 @@ struct EmptyState: View {
                 .ghostFont(.ui(15, weight: .medium, relativeTo: .subheadline))
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
+                // The stack shares its height out evenly, and cuts what needs more than its share.
+                .fixedSize(horizontal: false, vertical: true)
             if let line, !line.isEmpty {
                 Text(line)
                     .ghostFont(.meta)
                     .foregroundStyle(style.fg3)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let actionTitle {
                 Button(action: action) { PillLabel(title: actionTitle, systemImage: actionImage) }
