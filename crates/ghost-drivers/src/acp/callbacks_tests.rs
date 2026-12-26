@@ -206,8 +206,17 @@ fn one_thing_omp_asks_is_asked_in_its_message() {
     };
     let choice = json!({"type":"string","enum":["Approve","Refine"]});
     assert_eq!(asked(plan, json!({ "value": choice })), once(plan, ""));
-    let yes_or_no = json!({"value":{"type":"boolean"}});
-    assert_eq!(asked("Go on?", yes_or_no), once("Go on?", ""));
+    // Its key for a title, or an empty one, is no title either.
+    for title in [json!(null), json!("value"), json!(""), json!(" \n")] {
+        let yes_or_no = json!({"value":{"type":"boolean","title":title}});
+        assert_eq!(asked("Go on?", yes_or_no), once("Go on?", ""), "{title}");
+    }
+    // Only an input has a place for an example: what is said of a choice stays with it.
+    let more = json!({"value":{"type":"boolean","description":"It takes a minute."}});
+    assert_eq!(
+        asked("Go on?", more),
+        once("Go on?\n\nIt takes a minute.", "")
+    );
     // Its ask dialog: the question's short name is where Claude's is.
     let dialog = |title: &str, name: &str| {
         json!({
@@ -263,6 +272,13 @@ fn several_questions_of_omp_are_not_titled_by_their_number() {
     let names = asked("Fill in the form", fields).1;
     assert_eq!(names[0].0, "name");
     assert_eq!(names[1].0, "value");
+    // Nor has one of several an input of its own, which would show an example.
+    let fields = json!({"name":{"type":"string","title":"Your name","description":"Ada"},
+        "place":{"type":"string","title":"Where to?","description":"Home"}});
+    let (_, questions, example) = asked("Fill in the form", fields);
+    assert_eq!(questions[0].0, "Your name\n\nAda");
+    assert_eq!(questions[1].0, "Where to?\n\nHome");
+    assert_eq!(example, None);
 }
 
 /// An input's example comes as its field's description, and is what the input shows while empty.
@@ -323,21 +339,26 @@ fn an_input_of_omp_shows_its_example() {
     );
 }
 
-/// Cursor sends an empty title as readily as none, and then nothing is said over its questions.
+/// Cursor sends an empty title as readily as none, or one of its questions, and then nothing is
+/// said over them.
 #[test]
 fn cursor_questions_without_a_title_say_who_asks() {
-    let title = |title: Value| {
-        let params = json!({"toolCallId":"c","title":title,"questions":[
-            {"id":"q","prompt":"Which color?","options":[{"id":"o","label":"Green"}]}]});
+    let title = |title: &Value, prompts: &[&str]| {
+        let questions: Vec<_> = (prompts.iter())
+            .map(|prompt| json!({"id":prompt,"prompt":prompt,"options":[{"id":"o","label":"Yes"}]}))
+            .collect();
+        let params = json!({"toolCallId":"c","title":title,"questions":questions});
         match call("cursor/ask_question", params, true).prompt {
             UiPrompt::Questions { message, .. } => message,
             other => panic!("{other:?}"),
         }
     };
-    for none in [json!(null), json!(""), json!(" \n"), json!("Which color?")] {
-        assert_eq!(title(none.clone()), "Cursor needs your input", "{none}");
+    for prompts in [&["Which color?"][..], &["Which size?", "Which color?"]] {
+        for none in [json!(null), json!(""), json!(" \n"), json!("Which color?")] {
+            assert_eq!(title(&none, prompts), "Cursor needs your input", "{none}");
+        }
+        assert_eq!(title(&json!("The new theme"), prompts), "The new theme");
     }
-    assert_eq!(title(json!("The new theme")), "The new theme");
 }
 
 /// A choice is shown whole or not at all, and a long one is still shown.

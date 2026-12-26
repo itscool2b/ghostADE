@@ -288,8 +288,8 @@ fn cursor_questions(params: &Value) -> Result<UiCall, &'static str> {
             allow_free_text: false,
         });
     }
-    // It sends an empty title as readily as none, and one question may have it for its words.
-    let again = |title: &str| matches!(questions.as_slice(), [only] if only.question == title);
+    // It sends an empty title as readily as none, or one of its questions, which says nothing more.
+    let again = |title: &str| questions.iter().any(|one| one.question == title);
     let message = raw
         .title
         .filter(|title| !title.trim().is_empty() && !again(title))
