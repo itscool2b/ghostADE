@@ -316,7 +316,8 @@ pub fn request(items: &[HistoryItem], request_id: &str) -> Option<Waiting> {
 }
 
 /// One changed file as the lines that differ, with two lines around them: what is the same at
-/// the file's start and end is left out, so a small edit to a large file reads small.
+/// the file's start and end is left out, so a small edit to a large file reads small. A line is
+/// read without its end: where those change, words say so.
 pub fn change(before: Option<&str>, after: Option<&str>, chars: usize) -> String {
     const AROUND: usize = 2;
     let old: Vec<&str> = before
@@ -338,15 +339,20 @@ pub fn change(before: Option<&str>, after: Option<&str>, chars: usize) -> String
         return match (before, after) {
             (None, Some(_)) => "New file, empty.\n",
             (Some(_), None) => "Deleted file, empty.\n",
+            _ if before != after => "Only its line endings change.\n",
             _ => "The file reads the same before and after.\n",
         }
         .into();
     }
     let from = same_start.saturating_sub(AROUND);
+    let line = from + 1;
     let mut out = match (before, after) {
         (None, _) => "New file:\n".to_owned(),
         (_, None) => "Deleted file:\n".to_owned(),
-        _ => format!("From line {}:\n", from + 1),
+        (Some(before), Some(after)) if turns_line_endings(before, after) => {
+            format!("From line {line}, and its line endings change:\n")
+        }
+        _ => format!("From line {line}:\n"),
     };
     for line in &old[from..same_start] {
         out.push_str(&format!("  {line}\n"));
@@ -362,6 +368,16 @@ pub fn change(before: Option<&str>, after: Option<&str>, chars: usize) -> String
         out.push_str(&format!("  {line}\n"));
     }
     head(&out, chars)
+}
+
+/// Whether the lines of two texts end in other ways: with `\r\n`, with `\n` alone, or some with
+/// each. One without a line's end has no way of its own.
+fn turns_line_endings(before: &str, after: &str) -> bool {
+    let ways = |text: &str| {
+        let windows = text.matches("\r\n").count();
+        (windows > 0, text.matches('\n').count() > windows)
+    };
+    before.contains('\n') && after.contains('\n') && ways(before) != ways(after)
 }
 
 /// The last `turns` turns of a chat and what it waits on, within `limits`.
@@ -1965,6 +1981,25 @@ mod tests {
             change(Some("x\nx\n"), Some("x\nx\nx\n"), 1_000),
             "From line 1:\n  x\n  x\n+ x\n"
         );
+        // How a line ends is none of its words, and may be all that changes.
+        for (before, after) in [
+            ("a\r\nb\r\n", "a\nb\n"),
+            ("a\nb", "a\nb\n"),
+            ("a\r\nb\n", "a\nb\r\n"),
+        ] {
+            let said = change(Some(before), Some(after), 1_000);
+            assert_eq!(said, "Only its line endings change.\n", "{before:?}");
+        }
+        for after in ["a\nB\n", "a\r\nB\n"] {
+            assert_eq!(
+                change(Some("a\r\nb\r\n"), Some(after), 1_000),
+                "From line 1, and its line endings change:\n  a\n- b\n+ B\n"
+            );
+        }
+        for (before, after) in [("a", "a\nb\n"), ("a\n", "a\nb"), ("a\r\n", "a\r\nb\r\n")] {
+            let said = change(Some(before), Some(after), 1_000);
+            assert_eq!(said, "From line 1:\n  a\n+ b\n", "{before:?}");
+        }
         assert!(change(None, Some(&"long line\n".repeat(500)), 100).ends_with('…'));
     }
 

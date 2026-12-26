@@ -167,7 +167,9 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
                     Some(_) => String::new(),
                 };
                 let all = [path, new_text].into_iter().all(|text| says(text));
-                let again = all && old.is_none_or(|old| old.is_empty() || says(old));
+                // Two texts that read alike say nothing of the line endings that change.
+                let alike = old.is_some_and(|old| old != new_text && seen(old) == seen(new_text));
+                let again = all && !alike && old.is_none_or(|old| old.is_empty() || says(old));
                 (path.as_str(), text, truncated, again)
             }
         };
@@ -805,6 +807,19 @@ pub(crate) mod tests {
             with(json!({ "command": "ls" }), vec![text("ls\n"), text("Why")]),
             ["note: Why"]
         );
+        // Of two texts that read alike only the change says how they differ.
+        let turned = json!({ "file_path": "/w/a.txt", "old_string": "b\r\n", "new_string": "b\n" });
+        assert_eq!(
+            with(turned, vec![diff(Some("b\r\n"), "b\n")]),
+            [
+                "file_path: /w/a.txt",
+                "old_string: b\n",
+                "new_string: b\n",
+                "/w/a.txt: Only its line endings change.\n"
+            ]
+        );
+        let none_at_all = json!({ "file_path": "/w/a.txt", "old_string": "b", "new_string": "b" });
+        assert_eq!(with(none_at_all, vec![diff(Some("b"), "b")]).len(), 3);
         // A change that does more than the input says is read: what it takes away counts too.
         let write = json!({ "file_path": "/w/a.txt", "content": "c\n" });
         assert_eq!(
