@@ -4318,9 +4318,22 @@ async function inspect(engine, launcher) {
       };
     });
     assert.ok(reading.id && reading.y !== undefined, "no reading anchor in large history");
-    await page.getByTestId("composer-input").fill("Append while I read earlier messages");
-    await page.getByTestId("composer-input").press("Enter");
-    await page.waitForTimeout(400);
+    // A turn that somebody else begins, on a phone or by a bot, leaves the reader where they are.
+    const added = await transcript.evaluate(async (node) => {
+      const { ev } = await import("/src/lib/chat/testing.ts");
+      const before = node.scrollHeight;
+      const detail = [
+        ev.turnStarted("elsewhere"),
+        ev.user("asked-elsewhere", "Append while they read earlier messages"),
+        ev.message("answered-elsewhere", "An answer to somebody else."),
+        ev.messageDone("answered-elsewhere"),
+        ev.turnEnded("elsewhere"),
+      ];
+      dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+      await new Promise((done) => setTimeout(done, 400));
+      return node.scrollHeight - before;
+    });
+    assert.ok(added > 40, `no turn was added: the chat grew by ${added} px`);
     const readingAfter = await page
       .locator("[data-row-key]")
       .evaluateAll(
@@ -4333,12 +4346,29 @@ async function inspect(engine, launcher) {
       "a new turn moved the text being read",
     );
     await page.getByTestId("jump-latest").click();
-    await page
-      .getByText("This is a local UI preview. No prompt was sent to an agent.", { exact: true })
-      .waitFor();
+    await page.getByText("An answer to somebody else.", { exact: true }).waitFor();
     assert.ok(
       await transcript.evaluate((node) => document.activeElement === node),
       "jump to latest lost keyboard focus",
+    );
+    // Their own message takes them to it, from however far up in however long a chat.
+    await toTop(transcript);
+    await page.getByTestId("jump-latest").waitFor();
+    await page.getByTestId("composer-input").fill("Append while I read earlier messages");
+    await page.getByTestId("composer-input").press("Enter");
+    await page
+      .getByText("This is a local UI preview. No prompt was sent to an agent.", { exact: true })
+      .waitFor();
+    await page.getByTestId("jump-latest").waitFor({ state: "detached" });
+    const own = page.locator('[data-test-kind="user"]', { hasText: "Append while I read earlier" });
+    assert.ok(
+      await own.evaluate((node) => {
+        const [message, pane] = [node, node.closest('[data-testid="transcript"]')].map((part) =>
+          part.getBoundingClientRect(),
+        );
+        return message.top >= pane.top && message.bottom <= pane.bottom;
+      }),
+      "a message sent from far up is out of its writer's sight",
     );
     await toTop(transcript);
     const firstLoaded = page.locator('[data-test-turn-id="history-250"][data-part="0"]');

@@ -62,9 +62,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         "Keyboard access selection must return focus to its trigger",
       );
       await page.locator(".chat-workflow-popover > summary").click();
-      await page
-        .getByRole("button", { name: "Plan Review the work before implementation." })
-        .focus();
+      await page.getByRole("button", { name: /^Plan / }).focus();
       await page.keyboard.press("Enter");
       await page.getByLabel("Plan. Working mode", { exact: true }).waitFor();
       assert.equal(
