@@ -5,7 +5,7 @@ import { openAhead } from "../../lib/chat/ahead";
 import type { ChatStore } from "../../lib/chat/chatStore";
 import type { Transport } from "../../lib/chat/transport";
 import { chatInterfaces } from "../../lib/chatInterface";
-import { oweTyping } from "../../lib/typing";
+import { isWrittenIn, oweTyping } from "../../lib/typing";
 import { keyAhead } from "./keysAhead";
 
 /** What the pane shows: a chat, with its store if it was joined ahead of its view, or none. */
@@ -137,11 +137,18 @@ export function useOpenChat(transport: Transport, storage: StorageStatus | null)
     const escaped = (event: KeyboardEvent): void => {
       if (ahead.current !== null && event.key === "Escape") event.stopPropagation();
     };
+    // A dialog gives the keyboard back as it closes: Search, out of which the chat was opened, to
+    // the message box of the one that is leaving.
+    const reached = ({ target }: FocusEvent): void => {
+      if (ahead.current !== null && isWrittenIn(target)) alongTo(ahead.current.id);
+    };
     window.addEventListener("keydown", pressed, true);
     document.addEventListener("keydown", escaped);
+    document.addEventListener("focusin", reached);
     return () => {
       window.removeEventListener("keydown", pressed, true);
       document.removeEventListener("keydown", escaped);
+      document.removeEventListener("focusin", reached);
     };
   }, [arrive]);
 

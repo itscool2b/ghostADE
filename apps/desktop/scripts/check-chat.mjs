@@ -491,6 +491,18 @@ async function keysGoAhead(context, engine) {
   const { sent, stopped } = await acts();
   assert.deepEqual([sent, stopped], [0, 0], what("an input method's keys sent or stopped"));
 
+  // Out of Search, which gives the keyboard back to the message box it was opened from.
+  await onItsWay("", async () => {
+    await page.keyboard.press("ControlOrMeta+1");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox", { name: "Search and commands" }).fill("catalog");
+    await page.getByRole("option", { name: "Add search to the catalog" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("found");
+  });
+  await there("tour-search");
+  assert.equal(await composer.inputValue(), "In search: found", what("typed behind Search"));
+
   // Asked for back in time, the first chat goes on as if nothing had been.
   await onItsWay("", async () => {
     await page.keyboard.press("x");

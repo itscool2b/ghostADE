@@ -50,6 +50,11 @@ export function oweTyping(chat: string | null, terminal = false): void {
   }
 }
 
+/** Whether `place` is one that somebody writes in, and goes on from in the next chat. */
+export function isWrittenIn(place: EventTarget | null): boolean {
+  return place instanceof Element && place.matches(WRITTEN_IN);
+}
+
 /** Somebody pressed what asks for a chat's message box, or its terminal, and goes on in it. */
 export function askForTyping(chat: string, terminal: boolean): void {
   const field = waiting();

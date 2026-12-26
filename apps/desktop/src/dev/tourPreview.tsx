@@ -503,6 +503,21 @@ export function TourWindow() {
           return composer.draft(chat);
         },
       }),
+      // Search finds the chats of the sidebar by their titles.
+      search: {
+        search: async (query: string) => ({
+          chats: chats
+            .filter(({ title }) => title?.toLowerCase().includes(query.toLowerCase()))
+            .map(({ id, title }) => ({
+              id,
+              title: title ?? "",
+              project: "storefront",
+              snippet: null,
+              archived: false,
+            })),
+          projects: [],
+        }),
+      },
       browser: new BrowserStore(browser),
       mobile: new MobileStore(mobile),
       game: new GameStore(game),
