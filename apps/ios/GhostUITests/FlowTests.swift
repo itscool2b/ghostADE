@@ -303,6 +303,31 @@ final class FlowTests: XCTestCase {
         endsInView(app)
     }
 
+    /// A tap on the clock takes its reader to the chat's start, as the agent writes as well as at rest, and
+    /// words that come leave them there.
+    func testGoesToTheStartAtATapOnTheClock() {
+        let app = launch(paired: true)
+        openLoginChat(app)
+        let first = app.staticTexts["Why does the login form submit empty emails?"]
+        let latest = app.buttons["Latest"]
+        send(app, "Add the check and run the tests")
+        tapTheClock(app)
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertTrue(first.isHittable)
+        let place = first.frame.minY
+        sleep(4)
+        XCTAssertEqual(first.frame.minY, place, accuracy: 1)
+
+        latest.tap()
+        endsInView(app)
+        tapTheClock(app)
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(first.frame.minY, place, accuracy: 1)
+    }
+
     /// A question that was answered is one line among the steps: the answers, then what was asked. It opens
     /// to each part with its answer, under the line that was pressed, and the call that asked is no step
     /// beside it. The pictures are kept.
@@ -352,6 +377,11 @@ final class FlowTests: XCTestCase {
         box.tap()
         box.typeText(words)
         app.buttons["Send"].tap()
+    }
+
+    /// Where the clock is, beside the camera: a tap there takes a list to its start.
+    private func tapTheClock(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 30)).tap()
     }
 
     /// What a message sets going ends in a request, and its last button stands over the message box and

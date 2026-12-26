@@ -342,16 +342,16 @@ private struct ChatContent: View {
         }
         .scrolls(list)
         .scrollDismissesKeyboard(.interactively)
-        .onChange(of: chat.segments.last?.revision) {
+        .onChange(of: chat.segments.last?.revision) { before, _ in
             // Pinned to the newest words while they arrive, unless the person reads elsewhere.
-            list.grew(reduceMotion ? nil : .smooth)
+            list.grew(opens: before == nil)
         }
         .onChange(of: chat.running, initial: true) { list.working = chat.running }
         .overlay(alignment: .bottomTrailing) {
             ZStack {
                 if !list.atEnd {
                     Button {
-                        withAnimation(reduceMotion ? nil : .smooth) { list.toEnd() }
+                        withAnimation(ChatList.glide) { list.toEnd() }
                     } label: {
                         Label("Latest", systemImage: "arrow.down")
                             .ghostFont(.ui(13, weight: .medium))

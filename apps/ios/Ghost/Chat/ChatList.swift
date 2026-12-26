@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A chat's list, as its reader moves in it.
 ///
@@ -70,21 +71,27 @@ final class ChatList {
     /// The list keeps its place as it grows: something in it opens or closes, or its reader has opened
     /// something at the end and gone nowhere since. The end is theirs again once all of it is in view.
     private(set) var holds = false
-    /// How far the list goes along with what opens. SwiftUI animates it in step with that.
+    /// How far the list goes along with what opens, or up to the chat's start. SwiftUI animates it, the first
+    /// in step with what opens.
     private(set) var gone: CGFloat = 0
+    /// The list is on its way up to the chat's start.
+    fileprivate private(set) var climb: Climb?
     /// The agent is at work, and writes on at the end.
     @ObservationIgnored var working = false
     /// A finger scrolls the list, or what it set going does.
     @ObservationIgnored private var byHand = false
-    /// How the list goes along with words, and whether some came while a finger had it.
-    @ObservationIgnored private var glide: Animation?
+    /// Words came while a finger had the list, or VoiceOver.
     @ObservationIgnored private var missed = false
     /// How long the chat is: the list is no shorter than what is seen of it.
     @ObservationIgnored fileprivate var length: CGFloat = 0
 
+    /// The list's own scroll view, which knows when something else scrolls it.
+    @ObservationIgnored fileprivate weak var scroller: UIScrollView?
     @ObservationIgnored private var window: Window?
-    /// How often the list has moved since it changed, or since it was sent to its end.
+    /// How often the list has moved since it changed, or since it was sent to its end, and how often in a row
+    /// it went up last.
     @ObservationIgnored private var moves = 0
+    @ObservationIgnored private var rises = 0
     @ObservationIgnored private var turning: Turning?
     /// As much of `gone` as the list has come so far.
     @ObservationIgnored private var went: CGFloat = 0
@@ -111,11 +118,25 @@ final class ChatList {
         let animation: Animation?
     }
 
+    /// The way up to the chat's start, and where it began.
+    fileprivate struct Climb: Equatable {
+        let id = UUID()
+        let from: CGFloat
+    }
+
     /// To the head of a part that closes from its foot: how far below the top of what is seen the head
     /// goes, where that top is on the screen, and the closing that is left to do.
     private struct Back {
         let head, top: CGFloat
         let close: () -> Void
+    }
+
+    /// How the list goes to its end, and up to its start. At once for whoever wants no motion, and for whoever
+    /// has the screen read to them or moves by switches: SwiftUI takes up a glide again that something else
+    /// broke off, and under words that come and come VoiceOver's cursor would not get away from the end.
+    static var glide: Animation? {
+        UIAccessibility.isReduceMotionEnabled || UIAccessibility.isVoiceOverRunning
+            || UIAccessibility.isSwitchControlRunning ? nil : .smooth
     }
 
     func toEnd() {
@@ -126,27 +147,81 @@ final class ChatList {
         position.scrollTo(edge: .bottom)
     }
 
-    /// Something came at the chat's end. Whoever follows it goes along, but not from under a finger.
-    func grew(_ animation: Animation?) {
-        glide = animation
-        missed = byHand
-        if follows, !byHand { withAnimation(animation) { toEnd() } }
+    /// A tap on the clock takes the list to the chat's start. UIKit would, and SwiftUI bring it back to the end
+    /// it was gliding to: so it goes there as it goes along with what opens.
+    fileprivate func toTop() {
+        guard climb == nil, let window, window.top > 0 else { return }
+        fold()
+        turning = nil
+        if gone != went { withTransaction(Self.atOnce) { gone = went } }
+        climb = Climb(from: window.top - went)
+        follows = false
+        holds = true
+        withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+    }
+
+    /// The list stands still, and sets out. Asked for in the same moment as that, the way up is one jump.
+    fileprivate func setOut() {
+        guard let climb else { return }
+        withAnimation(Self.glide, completionCriteria: .removed) { gone = -climb.from } completion: {
+            guard self.climb?.id == climb.id else { return }
+            if self.went != self.gone { self.go(self.gone) }
+            Task {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard self.climb?.id == climb.id else { return }
+                self.stay()
+                if let window = self.window { self.look(at: window) }
+            }
+        }
+    }
+
+    /// Ends the way up where the list is.
+    private func stay() {
+        settle()
+        holds = false
+        letGo()
+    }
+
+    /// The place the list was last sent to is not asked for any more: SwiftUI knows that of a finger alone.
+    private func letGo() {
+        if !position.isPositionedByUser { position.isPositionedByUser = true }
+    }
+
+    /// VoiceOver's cursor scrolls the list, to what is out of view. UIKit says the same of a way of the list's
+    /// own, but there is none where nothing glides.
+    private var taken: Bool { Self.glide == nil && scroller?.isScrollAnimating == true }
+
+    /// Something came at the chat's end. Whoever follows it goes along, but not from under a finger, nor
+    /// away from VoiceOver. A chat that `opens` is at its end at once: there is nothing to go along with, and on
+    /// the way through all of a long one the list lost its end.
+    func grew(opens: Bool = false) {
+        missed = byHand || taken
+        // The end the list was sent to last would hold it there in every frame that brings words.
+        if taken { letGo() }
+        if follows, !missed { withAnimation(opens ? nil : Self.glide) { toEnd() } }
+    }
+
+    /// Goes after words that came meanwhile.
+    private func catchUp() {
+        guard missed, !byHand, !taken else { return }
+        missed = false
+        if follows { withAnimation(Self.glide) { toEnd() } }
     }
 
     /// A finger took the list, or let go of it.
     fileprivate func touched(_ now: ScrollPhase) {
         let had = byHand
         byHand = now == .interacting || now == .decelerating
-        guard let window, had != byHand else { return }
+        if climb != nil, now == .tracking || byHand { stay() }
+        guard let window, had != byHand else { return catchUp() }
         if byHand {
             // What was opening goes on, and no longer takes the list along.
             guard let turning else { return }
             holds = turning.stayed
             settle()
             withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
-        } else if missed {
-            missed = false
-            if follows { withAnimation(glide) { toEnd() } }
+        } else {
+            catchUp()
         }
     }
 
@@ -162,8 +237,13 @@ final class ChatList {
         window = now
         let still = (before.height, before.total, before.covered) == (now.height, now.total, now.covered)
         moves = still ? moves + 1 : 0
+        rises = still && now.top < before.top ? rises + 1 : 0
         if let turning {
             if now.total > before.total { goAlong(with: turning, to: now.total) }
+            return
+        }
+        if climb != nil {
+            atEnd = now.left <= Self.near
             return
         }
         // The end's anchor follows the list's length and the screen's size, not what stands over its
@@ -173,8 +253,10 @@ final class ChatList {
             missed = true
         }
         // Words that arrive, rows that come to their real height and the keyboard take nobody from the
-        // end. Whoever scrolls up from it leaves it: with a finger, with VoiceOver, or by a tap on the clock.
-        let leaves = still && now.top < before.top && now.left > Self.near && (byHand || moves > Self.own)
+        // end. Whoever scrolls up from it leaves it: with a finger, with VoiceOver, or with a keyboard's keys.
+        // On its way down SwiftUI takes the list back by itself now and then, for one frame.
+        let itself = moves <= Self.own || rises == 1 && scroller?.isScrollAnimating == true
+        let leaves = rises > 0 && now.left > Self.near && (byHand || taken || !itself)
         if leaves || still && byHand && now.top != before.top { holds = false }
         look(at: now, leaving: leaves)
     }
@@ -183,8 +265,7 @@ final class ChatList {
     private func look(at window: Window, leaving: Bool = false) {
         if leaving {
             follows = false
-            // The end it was last sent to is not asked for any more: SwiftUI knows that of a finger alone.
-            if !position.isPositionedByUser { position.isPositionedByUser = true }
+            letGo()
         } else if window.left <= (holds ? Self.there : Self.near) {
             follows = true
             holds = false
@@ -198,8 +279,14 @@ final class ChatList {
         _ place: Place, opens: Bool, from edge: VerticalEdge, _ animation: Animation?, _ change: @escaping () -> Void
     ) {
         guard let window else { return withAnimation(animation, change) }
-        // Another part that is about to close still does.
+        if climb != nil {
+            climb = nil
+            holds = false
+        }
+        // Another part that is about to close still does. And a press ends the way the list was on with what
+        // opened before it: that may be the very part that closes now.
         if turning?.place !== place { fold() }
+        if gone != went { withTransaction(Self.atOnce) { gone = went } }
         if opens { place.closed = place.frame.height }
         let away = !opens && edge == .bottom && place.closed > 0 && place.frame.minY < window.top
         let turning = Turning(
@@ -221,23 +308,30 @@ final class ChatList {
         // goes back to the head first, to where that will stand, and the part closes under it, all at once.
         let head = place.frame.maxY - place.closed - window.top
         self.turning?.back = Back(head: head, top: place.stand.seen - (place.frame.minY - window.top), close: change)
-        withTransaction(Self.atOnce) { position.scrollTo(y: place.frame.minY - head) }
+        let top = Self.top(for: place.frame, head)
+        guard abs(top - window.top) > 0.5 else { return fold() }
+        withTransaction(Self.atOnce) { position.scrollTo(y: top) }
         Task {
-            // There may not be as much above it: it closes where it is then.
+            // Nothing more may be told of it: it closes where it is then.
             try? await Task.sleep(for: .milliseconds(80))
             if self.turning?.id == turning.id { fold() }
         }
     }
 
+    /// Where the list begins with the head of a part that far below the top of what is seen: at the chat's
+    /// start where there is not as much above it.
+    private static func top(for part: CGRect, _ head: CGFloat) -> CGFloat { max(0, part.minY - head) }
+
     /// A part of the chat came to stand elsewhere, or to another height.
     fileprivate func placed(_ place: Place, _ stand: Stand) {
         place.stand = stand
         guard let turning, turning.place === place, let back = turning.back else { return }
-        if abs(stand.seen - back.top - back.head) <= 0.5 { return fold() }
+        let top = Self.top(for: stand.frame, back.head)
+        if abs(stand.seen - back.top - (stand.frame.minY - top)) <= 0.5 { return fold() }
         guard turning.times < Self.after else { return }
         // The rows above it, guessed until now, come to their real height as the list gets there.
         self.turning?.times += 1
-        withTransaction(Self.atOnce) { position.scrollTo(y: stand.frame.minY - back.head) }
+        withTransaction(Self.atOnce) { position.scrollTo(y: top) }
     }
 
     /// Closes the part to whose head the list went back.
@@ -266,9 +360,9 @@ final class ChatList {
 
     /// Goes as far as the animation has come.
     fileprivate func go(_ far: CGFloat) {
-        guard let turning else { return }
+        guard let from = climb?.from ?? turning?.from else { return }
         went = far
-        withTransaction(Self.atOnce) { position.scrollTo(y: turning.from + far) }
+        withTransaction(Self.atOnce) { position.scrollTo(y: from + far) }
     }
 
     /// What was pressed has come to rest. Where the list stands with it is told a moment later.
@@ -286,7 +380,7 @@ final class ChatList {
             let turned = turning.place.frame.maxY - turning.line.maxY
             let since = max(0, length - turning.length - turned) + max(0, window.covered - turning.window.covered)
             if holds, since > 0, window.left - since <= Self.there {
-                return withAnimation(turning.animation) { toEnd() }
+                return withAnimation(Self.glide == nil ? nil : turning.animation) { toEnd() }
             }
             look(at: window)
         }
@@ -295,6 +389,7 @@ final class ChatList {
     private func settle() {
         fold()
         turning = nil
+        if climb != nil { climb = nil }
         went = 0
         withTransaction(Self.atOnce) { gone = 0 }
     }
@@ -316,7 +411,7 @@ extension View {
     /// much shorter than what is seen.)
     func listed(in list: ChatList) -> some View {
         ZStack(alignment: .top) {
-            Color.clear.containerRelativeFrame(.vertical)
+            Color.clear.containerRelativeFrame(.vertical).background(Scroller(list: list))
             coordinateSpace(.named(ChatList.space))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { list.length = $0 }
         }
@@ -348,6 +443,78 @@ private struct ChatScroll: ViewModifier {
             .onScrollPhaseChange { list.touched($1) }
             .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { list.moved(from: $0, to: $1) }
             .modifier(GoingAlong(far: list.gone, go: list.go))
+            .onChange(of: list.climb) { list.setOut() }
+            .overlay {
+                VStack(spacing: 0) {
+                    Clock(list: list).frame(height: 1)
+                    Spacer(minLength: 0)
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+/// Hears a tap on the clock. UIKit asks the scroll view nearest to it that has left its own top: this one always
+/// has, goes nowhere and tells the list, whose own scroll view stays out of it.
+private struct Clock: UIViewRepresentable {
+    let list: ChatList
+
+    func makeUIView(context: Context) -> Taps {
+        let taps = Taps()
+        taps.list = list
+        return taps
+    }
+
+    func updateUIView(_ taps: Taps, context: Context) {}
+
+    final class Taps: UIScrollView, UIScrollViewDelegate {
+        weak var list: ChatList?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            contentInsetAdjustmentBehavior = .never
+            contentSize = CGSize(width: 1, height: 1000)
+            contentOffset = CGPoint(x: 0, y: 500)
+            accessibilityElementsHidden = true
+            delegate = self
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("made in code") }
+
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+            list?.toTop()
+            return false
+        }
+    }
+}
+
+/// Stands in what a list's scroll view holds, and finds it.
+private struct Scroller: UIViewRepresentable {
+    let list: ChatList
+
+    func makeUIView(context: Context) -> Finder {
+        let finder = Finder()
+        finder.list = list
+        finder.isUserInteractionEnabled = false
+        return finder
+    }
+
+    func updateUIView(_ finder: Finder, context: Context) {}
+
+    final class Finder: UIView {
+        weak var list: ChatList?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var above = superview
+            while let one = above, !(one is UIScrollView) { above = one.superview }
+            let scroller = above as? UIScrollView
+            scroller?.scrollsToTop = false
+            list?.scroller = scroller
+        }
     }
 }
 
