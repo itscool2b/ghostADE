@@ -77,10 +77,11 @@ if (server)
     });
 
 /**
- * One page through the pages and what they save. Returns the page, for the checks that go on
- * with it, and its uncaught errors, which are read once those have run.
+ * A tab in a context of its own, whose uncaught errors join `errors`. The pages, Git review and
+ * the project's tools shared one until it came to 44 loads: Chromium strands a tab's load at
+ * about its 45th.
  */
-async function checkPages(browser, engine) {
+async function openTab(browser, errors) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
@@ -92,8 +93,12 @@ async function checkPages(browser, engine) {
   );
   const page = await context.newPage();
   patience(page);
-  const errors = [];
   uncaught(page, errors);
+  return page;
+}
+
+/** One page through the pages of Settings and what they save. */
+async function checkPages(page, engine) {
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto(`${url}/?preview=settings&theme=system&page=chats`);
@@ -401,7 +406,6 @@ async function checkPages(browser, engine) {
       exact: true,
     })
     .waitFor();
-  return { page, errors };
 }
 
 try {
@@ -430,10 +434,16 @@ try {
         return result;
       };
       if (runs("1")) {
-        const { page, errors } = await timed("pages", () => checkPages(browser, engine));
-        await timed("notices", () => checkNotices(page, out, engine));
-        await timed("Git review", () => checkGitReview(page, url, out, engine));
-        await timed("project tools", () => checkProjectTools(page, url, out, engine));
+        const errors = [];
+        const tab = await openTab(browser, errors);
+        await timed("pages", () => checkPages(tab, engine));
+        await timed("notices", () => checkNotices(tab, out, engine));
+        await timed("Git review", async () =>
+          checkGitReview(await openTab(browser, errors), url, out, engine),
+        );
+        await timed("project tools", async () =>
+          checkProjectTools(await openTab(browser, errors), url, out, engine),
+        );
         await timed("profiles", () => checkProfiles(browser, url, out, engine));
         await timed("worktree setup", () => checkWorktreeSetup(browser, url, out, engine));
         await timed("setup recovery", () => checkSetupRecovery(browser, url));
