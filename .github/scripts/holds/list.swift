@@ -1,0 +1,304 @@
+// Throwaway: the app's own ChatList (ChatList.swift beside this) in a chat that drives itself, every frame measured.
+import SwiftUI
+import UIKit
+
+struct Case {
+  var name: String
+  var rows = 14
+  var grows: CGFloat = 300
+  var below: CGFloat = 220
+  /// "head": a line over what it opens; "all": a text folded over the button that opens it.
+  var kind = "head"
+  var calm = false
+  /// Scrolled up so far, as by hand.
+  var up: CGFloat = 0
+  var foot = false
+  var old = false
+  var act = "open"
+}
+
+final class MarkView: UIView { static var all: [String: MarkView] = [:] }
+struct Mark: UIViewRepresentable {
+  let name: String
+  func makeUIView(context: Context) -> MarkView { let view = MarkView(); view.isUserInteractionEnabled = false; MarkView.all[name] = view; return view }
+  func updateUIView(_ view: MarkView, context: Context) { MarkView.all[name] = view }
+}
+func rect(_ name: String) -> CGRect? {
+  guard let view = MarkView.all[name], let window = view.window else { return nil }
+  let layer = view.layer.presentation() ?? view.layer
+  return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
+}
+func scroller() -> UIScrollView? {
+  for name in ["line", "row 0", "after"] {
+    var view: UIView? = MarkView.all[name]?.window == nil ? nil : MarkView.all[name]
+    while let one = view { if let found = one as? UIScrollView { return found }; view = one.superview }
+  }
+  return nil
+}
+
+@Observable final class Driver {
+  var words = 0
+  var pages = 0
+  var loading = false
+  @ObservationIgnored var press: () -> Void = {}
+  @ObservationIgnored var pressFoot: () -> Void = {}
+  @ObservationIgnored var list: ChatList?
+  @ObservationIgnored var pill: [Bool] = []
+  @ObservationIgnored var told: [String] = []
+}
+
+struct Head: View {
+  let one: Case
+  let driver: Driver
+  @Unfolds private var open
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("Worked for 3 min 12 s").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).background(Color.yellow).background(Mark(name: "line"))
+      if open {
+        VStack(alignment: .leading, spacing: 10) {
+          Text("What opened").frame(maxWidth: .infinity, minHeight: one.grows, alignment: .topLeading).background(Color.green.opacity(0.3))
+          Text("Fold the work").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .transition(.opacity)
+      }
+    }
+    .unfolds($open)
+    .onAppear { driver.press = { $open.toggle() }; driver.pressFoot = { $open.toggle(from: .bottom) } }
+  }
+}
+struct All: View {
+  let one: Case
+  let driver: Driver
+  @Unfolds private var open
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text("command").frame(height: 16).background(Mark(name: "line"))
+      Text("The command").frame(maxWidth: .infinity, minHeight: open ? 200 + one.grows : 200, alignment: .topLeading).background(Color.green.opacity(0.3))
+      Text(open ? "Show less" : "Show all").frame(minHeight: 44)
+    }
+    .unfolds($open)
+    .onAppear { driver.press = { $open.toggle(from: .bottom) }; driver.pressFoot = driver.press }
+  }
+}
+
+struct Chat: View {
+  let one: Case
+  let driver: Driver
+  @State private var list = ChatList()
+  @State private var follows = true
+  @State private var atBottom = true
+  @State private var position = ScrollPosition(edge: .bottom)
+  private static let heights: [CGFloat] = [60, 180, 90, 320, 60, 240, 75, 400, 120, 60, 280, 90, 150, 60]
+
+  private var scroll: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 22) {
+        ForEach(-driver.pages * 4..<one.rows, id: \.self) { index in
+          let height = Self.heights[((index % 14) + 14) % 14]
+          Text("Row \(index)").frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading).background(Color(white: 0.95)).background { if index == 0 || index == 5 { Mark(name: "row \(index)") } }
+        }
+        VStack(alignment: .leading, spacing: 10) {
+          Text("What the agent said").frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+          if one.kind == "head" { Head(one: one, driver: driver) } else { All(one: one, driver: driver) }
+          Text("The answer").frame(maxWidth: .infinity, minHeight: one.below, alignment: .topLeading).background(Color.blue.opacity(0.2)).background(Mark(name: "after"))
+        }
+        ForEach(0..<driver.words, id: \.self) { index in Text("More words \(index)").frame(minHeight: 40) }
+      }
+      .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
+      .coordinateSpace(.named(ChatList.space))
+    }
+  }
+
+  @ViewBuilder private var held: some View {
+    if one.old {
+      scroll
+        .scrollPosition($position)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
+        .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { before, now in
+          let held = before.atEnd && now.covered > before.covered
+          if held { follows = true; position.scrollTo(edge: .bottom) }
+          atBottom = now.atEnd || held
+          if atBottom { follows = true }
+        }
+        .onChange(of: driver.words) { if atBottom { withAnimation(.smooth) { follows = true; position.scrollTo(edge: .bottom) } } }
+    } else {
+      scroll
+        .scrolls(list)
+        .onChange(of: driver.words) { if list.follows { withAnimation(.smooth) { list.toEnd() } } }
+        .onChange(of: driver.loading) { _, loading in list.earlier(loading) }
+        .onChange(of: list.atEnd) { _, now in driver.pill.append(!now) }
+    }
+  }
+
+  var body: some View {
+    NavigationStack {
+      held
+        .safeAreaBar(edge: .top) { Text("ghost/branch").frame(maxWidth: .infinity, minHeight: 50).background(Color(white: 0.9)) }
+        .safeAreaBar(edge: .bottom) { Text("Message the agent").frame(maxWidth: .infinity, minHeight: 90).background(Color(white: 0.9)) }
+        .navigationTitle("Fix the login form").navigationBarTitleDisplayMode(.inline)
+        .onScrollGeometryChange(for: String.self, of: { g in "offset \(Int(g.contentOffset.y)) size \(Int(g.contentSize.height)) insets \(Int(g.contentInsets.top))/\(Int(g.contentInsets.bottom)) container \(Int(g.containerSize.height)) visible \(Int(g.visibleRect.minY))-\(Int(g.visibleRect.maxY))" }) { _, now in driver.told.append(now) }
+    }
+    .onAppear { driver.list = list }
+  }
+}
+
+func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+func f(_ value: CGFloat) -> String { String(format: "%.1f", value) }
+
+final class Runner: NSObject {
+  private var link: CADisplayLink?
+  private var frames: [CGFloat] = []
+  private var name = "line"
+  @objc private func tick() { if let line = rect(name)?.minY { frames.append(line) } }
+  func start() { link = CADisplayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common) }
+  func watch(_ seconds: Double, _ mark: String = "line", _ act: () -> Void) async -> (from: CGFloat, to: CGFloat, said: String) {
+    name = mark
+    let from = rect(mark)?.minY ?? -1
+    frames = []
+    act()
+    try? await Task.sleep(for: .seconds(seconds))
+    let to = rect(mark)?.minY ?? -1
+    var jump: CGFloat = 0
+    for (one, next) in zip(frames, frames.dropFirst()) { jump = max(jump, abs(next - one)) }
+    let low = min(from, to), high = max(from, to)
+    let stray = max(0, low - (frames.min() ?? low), (frames.max() ?? high) - high)
+    // Ways that turn back count: how often it changed its direction by more than a point.
+    var turns = 0, way: CGFloat = 0
+    for (one, next) in zip(frames, frames.dropFirst()) where abs(next - one) > 1 { let now: CGFloat = next > one ? 1 : -1; if way != 0, now != way { turns += 1 }; way = now }
+    return (from, to, "\(f(from))>\(f(to)) stray \(f(stray)) step \(f(jump))\(turns > 0 ? " BACK \(turns)" : "") in \(frames.count) frames")
+  }
+}
+
+struct Root: View {
+  @State private var one: Case?
+  @State private var turn = 0
+  @State private var driver = Driver()
+  @State private var runner = Runner()
+  var body: some View {
+    ZStack { Color.white.ignoresSafeArea(); if let one { Chat(one: one, driver: driver).id(turn) } }.task { await run() }
+  }
+  private func end() -> CGFloat {
+    guard let list = scroller() else { return -9999 }
+    return list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height - list.contentOffset.y
+  }
+  private func window() -> (top: CGFloat, bottom: CGFloat) {
+    guard let list = scroller(), let place = list.superview?.convert(list.frame, to: nil) else { return (0, 0) }
+    return (place.minY + list.adjustedContentInset.top, place.maxY - list.adjustedContentInset.bottom)
+  }
+  private func drag(_ up: CGFloat) {
+    guard let list = scroller() else { return }
+    list.delegate?.scrollViewWillBeginDragging?(list)
+    let last = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+    list.contentOffset.y = min(last, max(-list.adjustedContentInset.top, list.contentOffset.y - up))
+    list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
+  }
+  /// Where the desktop's rule puts the line.
+  private func ruled(_ line: CGRect, _ grown: CGFloat, _ after: CGFloat) -> CGFloat {
+    let seen = window()
+    let needed = line.maxY + grown + (after <= 96 ? after : 16) - seen.bottom
+    let most = line.minY - seen.top - (seen.bottom - seen.top) / 4
+    return line.minY - max(0, min(needed, most))
+  }
+
+  private func run() async {
+    runner.start()
+    try? await Task.sleep(for: .seconds(2))
+    var cases: [Case] = []
+    let still = UIAccessibility.isReduceMotionEnabled
+    say("reduce motion \(still)")
+    for calm in [still] {
+      let word = calm ? "calm" : "glides"
+      cases += [
+        Case(name: "\(word) fits", grows: 60, below: 220, calm: calm),
+        Case(name: "\(word) goes a little", grows: 260, below: 220, calm: calm),
+        Case(name: "\(word) goes to a quarter", grows: 900, below: 220, calm: calm),
+        Case(name: "\(word) last thing, small", grows: 60, below: 20, calm: calm),
+        Case(name: "\(word) last thing, tall", grows: 900, below: 20, calm: calm),
+        Case(name: "\(word) read above the end", grows: 300, below: 400, calm: calm, up: 260),
+        Case(name: "\(word) show all", grows: 500, below: 120, kind: "all", calm: calm),
+        Case(name: "\(word) short chat, stays short", rows: 1, grows: 60, below: 120, calm: calm),
+        Case(name: "\(word) short chat, grows long", rows: 1, grows: 700, below: 120, calm: calm),
+        Case(name: "\(word) foot, head out of view", grows: 900, below: 220, calm: calm, foot: true),
+        Case(name: "\(word) foot, head in view", grows: 100, below: 220, calm: calm, foot: true),
+        Case(name: "\(word) show less, head out of view", grows: 900, below: 220, kind: "all", calm: calm, foot: true),
+        Case(name: "\(word) pressed twice at once", grows: 900, below: 220, calm: calm, act: "twice"),
+      ]
+    }
+    for old in still ? [] : [true, false] {
+      let word = old ? "TODAY" : "new"
+      cases += [
+        Case(name: "\(word) words at the end", old: old, act: "words"),
+        Case(name: "\(word) words, reader 300 up by hand", up: 300, old: old, act: "words"),
+        Case(name: "\(word) words, reader 1200 up by hand", up: 1200, old: old, act: "words"),
+        Case(name: "\(word) earlier messages at the top", up: 99999, old: old, act: "earlier"),
+      ]
+    }
+    let named = (ProcessInfo.processInfo.environment["ONLY"] ?? "").split(separator: ",").map(String.init)
+    for next in cases where named.isEmpty || named.contains(where: { next.name.contains($0) }) {
+      MarkView.all = [:]
+      driver = Driver(); one = next; turn += 1
+      UIView.setAnimationsEnabled(true)
+      try? await Task.sleep(for: .seconds(0.6))
+      if turn == 1 { say("GEOMETRY \(driver.told.last ?? "none") | uikit window \(window()) end \(f(end()))") }
+      let before = end()
+      if next.up > 0 { drag(next.up); try? await Task.sleep(for: .seconds(0.4)) }
+      let up = end()
+      let byHand = next.old ? "" : " byHand \(driver.list?.position.isPositionedByUser ?? false) atEnd \(driver.list?.atEnd ?? false)"
+      driver.pill = []
+      switch next.act {
+      case "words":
+        // What is in view in the middle of the screen.
+        let mark = ["line", "after", "row 5", "row 0"].first { (rect($0)?.minY ?? -9999) > 60 && (rect($0)?.minY ?? 9999) < 820 } ?? "after"
+        let first = await runner.watch(0.6, mark) { driver.words += 1 }
+        let more = await runner.watch(0.6, mark) { driver.words += 3 }
+        say("\(next.name)\(byHand) | end \(f(before)) then \(f(up)) | \(mark) \(first.said) (end \(f(end()))) | again \(more.said) (end \(f(end())))")
+      case "earlier":
+        let seen = await runner.watch(0.3, "row 0") { driver.loading = true }
+        let came = await runner.watch(0.8, "row 0") { driver.pages += 1; driver.loading = false }
+        say("\(next.name)\(byHand) | end \(f(before)) then \(f(up)) | asked \(seen.said) | came \(came.said)")
+        let offset = scroller()?.contentOffset.y ?? -1
+        let words = await runner.watch(0.6, "row 0") { driver.words += 1 }
+        say("    words after that \(words.said), offset \(f(offset)) then \(f(scroller()?.contentOffset.y ?? -1))")
+      case "twice":
+        let line = rect("line") ?? .zero
+        let both = await runner.watch(1.1) { press(next); Task { try? await Task.sleep(for: .milliseconds(150)); press(next) } }
+        say("\(next.name) | \(both.said) (was \(f(line.minY))) end \(f(end())) pill \(driver.pill)")
+      default:
+        let line = rect("line") ?? .zero
+        let height = scroller()?.contentSize.height ?? 0
+        let after = height - (line.maxY - window().top) - (scroller().map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? 0)
+        let opened = await runner.watch(0.9) { press(next) }
+        let grown = (scroller()?.contentSize.height ?? 0) - height
+        let rule = next.kind == "all" ? line.minY : ruled(line, grown, after)
+        let pill = driver.pill
+        var out = "\(next.name)\(next.up > 0 ? byHand : "") | open \(opened.said) RULE \(f(rule))\(abs(rule - opened.to) > 1 ? " WRONG" : "") (end \(f(up)) then \(f(end())), grew \(f(grown)), pill \(pill))"
+        let words = await runner.watch(0.6) { driver.words += 1 }
+        out += " | words \(words.said) (end \(f(end())))"
+        driver.words = 0
+        try? await Task.sleep(for: .seconds(0.4))
+        if next.foot {
+          if next.grows > 300, let after = rect("after") { drag(-(after.minY - window().top - 400)) }
+          try? await Task.sleep(for: .seconds(0.4))
+          let head = rect("line")?.minY ?? -1
+          let left = end()
+          let closed = await runner.watch(0.9, "after") { driver.pressFoot() }
+          out += " | FOOT, the line at \(f(head)) (end \(f(left))), what comes after \(closed.said) (end \(f(end()))) line now \(f(rect("line")?.minY ?? -1)) was \(f(head))"
+        } else {
+          let closed = await runner.watch(0.9) { press(next) }
+          out += " | close \(closed.said) (first \(f(line.minY)), end \(f(end())))"
+          let last = await runner.watch(0.6) { driver.words += 1 }
+          out += " | words after \(last.said) (end \(f(end())))"
+        }
+        say(out)
+      }
+    }
+    say("DONE"); exit(0)
+  }
+  private func press(_ one: Case) { driver.press() }
+}
+
+@main struct Lists: App {
+  var body: some Scene { WindowGroup { Root() } }
+}
