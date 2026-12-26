@@ -1464,7 +1464,7 @@ impl Browser {
         if body.len() > 256 * 1024 {
             return;
         }
-        let Ok(message) = serde_json::from_str::<Value>(body) else {
+        let Ok(message) = ghost_drivers::json_line::read(body) else {
             return;
         };
         let Some(chat_id) = self.tab_chat(tab_id) else {
@@ -1807,10 +1807,11 @@ fn color(value: &str) -> String {
 }
 
 /// The value a script returned: engines hand back JSON, and Ghost's scripts return a JSON
-/// string inside it.
+/// string inside it. The scripts cut long texts, so half an emoji can stand in it.
 fn decode(raw: &str) -> Value {
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::String(inner)) => serde_json::from_str(&inner).unwrap_or(Value::String(inner)),
+    use ghost_drivers::json_line::read;
+    match read(raw) {
+        Ok(Value::String(inner)) => read(&inner).unwrap_or(Value::String(inner)),
         Ok(value) => value,
         Err(_) => Value::String(raw.to_owned()),
     }
@@ -1846,6 +1847,14 @@ mod tests {
         assert_eq!(decode(r#""plain""#), Value::String("plain".into()));
         assert_eq!(decode("null"), Value::Null);
         assert_eq!(decode("not json"), Value::String("not json".into()));
+        assert_eq!(
+            decode(r#""{\"name\":\"cut \\ud83d…\"}""#),
+            serde_json::json!({ "name": "cut \u{fffd}…" })
+        );
+        assert_eq!(
+            decode(r#""cut \ud83d""#),
+            Value::String("cut \u{fffd}".into())
+        );
     }
 
     #[test]

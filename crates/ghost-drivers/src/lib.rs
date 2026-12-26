@@ -23,7 +23,7 @@ pub mod driver;
 pub mod elicitation;
 pub mod factory;
 pub mod headless;
-mod json_line;
+pub mod json_line;
 pub mod jsonrpc;
 pub mod mcp;
 pub mod mock;

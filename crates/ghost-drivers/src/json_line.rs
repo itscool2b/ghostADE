@@ -1,12 +1,12 @@
-//! A line of JSON as an agent writes it.
+//! JSON as an agent, a bot or a page's script writes it.
 
 use serde_json::Value;
 
-/// Reads `line`. An agent in JavaScript or Python that cuts a text inside an emoji writes the half
+/// Reads `line`. A program in JavaScript or Python that cuts a text inside an emoji writes the half
 /// it keeps as an escape of its own (`\ud83d`), which no Rust string can hold: serde refuses the
 /// whole line for it, and with the line a request that waits for its answer. Each such half is read
 /// as U+FFFD, which is also what Node.js writes for it to a file.
-pub(crate) fn read(line: &str) -> serde_json::Result<Value> {
+pub fn read(line: &str) -> serde_json::Result<Value> {
     match serde_json::from_str(line) {
         Err(error) if error.is_syntax() => serde_json::from_slice(&mended(line)),
         other => other,

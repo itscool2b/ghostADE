@@ -266,7 +266,7 @@ pub fn run_helper() {
         if line.len() as u64 > super::REQUEST_LIMIT {
             continue;
         }
-        let Ok(input) = serde_json::from_str::<Value>(&line) else {
+        let Ok(input) = ghost_drivers::json_line::read(&line) else {
             continue;
         };
         // Notifications (no id) need no answer.

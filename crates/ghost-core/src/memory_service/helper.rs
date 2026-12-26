@@ -127,7 +127,7 @@ pub fn run_helper() {
             if line.len() > 96 * 1024 {
                 break;
             }
-            let Ok(input) = serde_json::from_str::<Value>(&line) else {
+            let Ok(input) = ghost_drivers::json_line::read(&line) else {
                 continue;
             };
             let Some(id) = input.get("id").cloned() else {

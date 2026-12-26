@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use std::collections::HashMap;
 
+use ghost_drivers::json_line::read;
 use ghost_protocol::Millis;
 use serde_json::Value;
 
@@ -191,7 +192,7 @@ pub(crate) fn parse_claude(text: &str) -> Imported {
     // Edit calls waiting for their result: id, when, lines.
     let mut pending: HashMap<String, (Millis, u64)> = HashMap::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = read(line) else {
             out.skipped += 1;
             continue;
         };
@@ -266,7 +267,7 @@ pub(crate) fn parse_codex(text: &str) -> Imported {
     let mut out = Imported::default();
     let mut open: Option<ImportedTurn> = None;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = read(line) else {
             out.skipped += 1;
             continue;
         };
@@ -434,7 +435,7 @@ fn codex_meta(path: &Path) -> Option<(String, PathBuf, Millis)> {
         &mut first,
     )
     .ok()?;
-    let value: Value = serde_json::from_str(first.trim()).ok()?;
+    let value = read(first.trim()).ok()?;
     if value["type"] != "session_meta" {
         return None;
     }
@@ -671,7 +672,7 @@ fn first_line(path: &Path) -> Option<Value> {
         &mut first,
     )
     .ok()?;
-    serde_json::from_str(first.trim()).ok()
+    read(first.trim()).ok()
 }
 
 /// Text from a string, or the `text` of an array's text parts.
@@ -691,7 +692,7 @@ pub(crate) fn parse_grok(text: &str) -> Imported {
     let mut out = Imported::default();
     let mut open: Option<ImportedTurn> = None;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = read(line) else {
             out.skipped += 1;
             continue;
         };
@@ -740,7 +741,7 @@ pub(crate) fn parse_pi(text: &str) -> Imported {
     let mut open: Option<ImportedTurn> = None;
     let mut pending: HashMap<String, (Millis, u64)> = HashMap::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = read(line) else {
             out.skipped += 1;
             continue;
         };
@@ -906,7 +907,7 @@ pub(crate) fn hermes_export(
         .lines()
         .filter(|line| !line.trim().is_empty())
         .filter_map(|line| {
-            let parsed = serde_json::from_str::<Value>(line).ok();
+            let parsed = read(line).ok();
             skipped += usize::from(parsed.is_none());
             parsed
         })
@@ -973,7 +974,7 @@ pub(crate) fn hermes_export(
                             call
                         };
                         let arguments = match &function["arguments"] {
-                            Value::String(json) => serde_json::from_str(json).unwrap_or_default(),
+                            Value::String(json) => read(json).unwrap_or_default(),
                             other => other.clone(),
                         };
                         let lines = tool_edit(function["name"].as_str().unwrap_or(""), &arguments);
@@ -1112,7 +1113,7 @@ pub(crate) fn opencode_export(text: &str, from: Millis) -> Imported {
 /// The JSON a command printed, after anything it printed first.
 fn json_in(text: &str) -> Option<Value> {
     let start = text.find(['{', '['])?;
-    serde_json::from_str(text[start..].trim()).ok()
+    read(text[start..].trim()).ok()
 }
 
 /// The person's own words in a prompt an agent wrapped in `<user_query>` (Grok Build, Cursor),
@@ -1198,7 +1199,7 @@ pub(crate) fn parse_cursor(text: &str) -> Imported {
     let mut out = Imported::default();
     let mut open: Option<ImportedTurn> = None;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
+        let Ok(value) = read(line) else {
             out.skipped += 1;
             continue;
         };
@@ -1293,6 +1294,39 @@ mod tests {
         );
         assert_eq!(imported.turns[1].prompt, "Now the footer");
         assert_eq!(imported.turns[1].answer, "");
+    }
+
+    /// Each agent cuts long texts itself, and half an emoji at the cut must not cost the turn.
+    #[test]
+    fn a_turn_with_half_an_emoji_is_read_like_any_other() {
+        let read_back = [
+            parse_claude(
+                r#"{"type":"user","message":{"content":"cut \ud83d"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done \ud83d"}]}}"#,
+            ),
+            parse_codex(
+                r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"cut \ud83d"}]}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done \ud83d"}]}}"#,
+            ),
+            parse_grok(
+                r#"{"type":"user","content":[{"type":"text","text":"cut \ud83d"}]}
+{"type":"assistant","content":"Done \ud83d"}"#,
+            ),
+            parse_pi(
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"cut \ud83d"}]}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Done \ud83d"}]}}"#,
+            ),
+            parse_cursor(
+                r#"{"role":"user","message":{"content":[{"type":"text","text":"cut \ud83d"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"Done \ud83d"}]}}"#,
+            ),
+        ];
+        for (at, imported) in read_back.iter().enumerate() {
+            assert_eq!(imported.skipped, 0, "{at}");
+            assert_eq!(imported.turns.len(), 1, "{at}");
+            assert_eq!(imported.turns[0].prompt, "cut \u{fffd}", "{at}");
+            assert_eq!(imported.turns[0].answer, "Done \u{fffd}", "{at}");
+        }
     }
 
     #[test]
