@@ -517,6 +517,15 @@ async function asksWhole(browser, name) {
     const answered = page.locator("details.remote-settled").first();
     await answered.locator("summary").click();
     assert.deepEqual(await rows(answered), windows);
+
+    // A question that waits no longer says the same of itself: not each of them was answered.
+    await page.goto(`${base}remote?fixture&view=chat-questions`, { timeout: 45_000 });
+    await page.getByText("In a shared clock").waitFor();
+    assert.deepEqual(await page.locator(".remote-notice").allTextContents(), [
+      "You answered: Yes · Run the frame tests after the fix?",
+      "Dismissed · Change the scroll bar as well?",
+      "Withdrawn by the agent · Keep the old pacer beside it?",
+    ]);
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;

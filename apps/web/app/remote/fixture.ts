@@ -3,7 +3,7 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission), `chat-questions` (one that waits on two questions), `chat-idle`,
+ * waits on a permission), `chat-questions` (one that waits on a question), `chat-idle`,
  * `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
  * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer;
  * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts), and
@@ -18,7 +18,9 @@ import type {
   GhostEvent,
   ProjectFolder,
   ProjectSummary,
+  ResolvedBy,
   SessionStatus,
+  UiAnswer,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
 import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
@@ -225,12 +227,19 @@ function openChat(empty: boolean): OpenChat {
   };
 }
 
-/** The same chat, waiting on two questions with choices instead. */
+/** The same chat, waiting on a question with choices instead, after three that wait no longer. */
 function questionsChat(): OpenChat {
   const summary = CHATS[0]?.chat as ChatSummary;
+  const asked = (id: string, message: string, ...end: [UiAnswer | null, ResolvedBy]) => [
+    { type: "ui_request", request_id: id, prompt: { type: "confirm", message } } as GhostEvent,
+    ev.questionResolved(id, ...end),
+  ];
   const events: GhostEvent[] = [
     ev.turnStarted("t1"),
     ev.user("u1", prompt),
+    ...asked("tests", "Run the frame tests after the fix?", { type: "confirm", yes: true }, "user"),
+    ...asked("bar", "Change the scroll bar as well?", null, "user"),
+    ...asked("pace", "Keep the old pacer beside it?", null, "agent"),
     {
       type: "ui_request",
       request_id: "q1",

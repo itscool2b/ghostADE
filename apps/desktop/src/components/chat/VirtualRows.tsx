@@ -79,7 +79,7 @@ const GLIDES_OPEN = '[data-reveal="open"] > .chat-reveal';
 const GLIDE_MS = 240;
 const glide = bezierEase(0.2, 0, 0, 1);
 
-/** What was pressed has come to rest so long after it. */
+/** What was pressed has come to rest so long after the first frame that shows it. */
 const REST_MS = 450;
 
 /** How long a new row keeps its arrival mark: longer than its 240ms fade, so no render cuts it. */
@@ -477,9 +477,11 @@ export function VirtualRows({
       rest += clip ? clip.scrollHeight - reveal.clientHeight : 0;
     }
     if (gliding.length > 0) pressed.glides = true;
-    // From the first frame that shows it, which a long one keeps waiting, by the clock its glide
-    // has: a row that comes into view on the way begins later.
-    pressed.since ??= prefersReducedMotion() ? Number.NEGATIVE_INFINITY : (frame ?? null);
+    // From the first frame that shows it, by the clock its glide has: a row that comes into view on
+    // the way begins later. A frame that something long has kept waiting says when it was due.
+    if (pressed.since === null)
+      if (prefersReducedMotion()) pressed.since = Number.NEGATIVE_INFINITY;
+      else if (frame !== undefined) pressed.since = performance.now();
     const now = Number(document.timeline.currentTime);
     const time = pressed.since === null ? 0 : Math.max(0, now - pressed.since) / GLIDE_MS;
     const end = windowEnd(pressed, {
@@ -511,7 +513,7 @@ export function VirtualRows({
     const box = control.getBoundingClientRect();
     const head = box.top - node.getBoundingClientRect().top;
     const foot = head + box.height;
-    opening.current = {
+    const pressed = {
       key: String(row.key),
       loads: control.matches("[data-more]"),
       head,
@@ -522,13 +524,17 @@ export function VirtualRows({
       since: null,
       glides: false,
     };
+    opening.current = pressed;
     stick.current?.hold();
     const look = () => {
       const busy = control.isConnected && control.matches(":disabled");
       if (busy || element.querySelector(GLIDES_OPEN)) openingTimer.current = setTimeout(look, 100);
       else opened();
     };
-    openingTimer.current = setTimeout(look, REST_MS);
+    // A slow computer keeps that frame waiting, and all that opens with it.
+    requestAnimationFrame(() => {
+      if (opening.current === pressed) openingTimer.current = setTimeout(look, REST_MS);
+    });
   };
   useLayoutEffect(() => {
     moves.current = {

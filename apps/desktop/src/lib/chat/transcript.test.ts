@@ -625,6 +625,9 @@ describe("what a tool's status mark shows", () => {
     expect(became("not offered", "user")).toBe("closed");
     for (const by of ["auto", "agent", "turn", "system", "other"] as const)
       expect(became(null, by)).toBe("closed");
+    // An answer nobody here gave is nobody's here.
+    for (const by of ["agent", "turn", "system", "other"] as const)
+      for (const kind of kinds) expect(became(`it-${kind}`, by)).toBe("closed");
   });
 
   it("knows which statuses have a process", () => {

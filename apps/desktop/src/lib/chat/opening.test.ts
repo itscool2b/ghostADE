@@ -47,6 +47,9 @@ describe("where the window ends while something opens", () => {
     expect(places[0]).toBe(310);
     for (const [at, place] of places.entries())
       if (at > 0) expect(place).toBeLessThanOrEqual(places[at - 1] as number);
+    // All of the time what opens takes, however long it is: halfway there it has gone half the way.
+    for (const more of [900, 20_000])
+      expect(lineAt(windowEnd(pressed, opening(more, 0.5)))).toBe((310 + 150) / 2);
   });
 
   it("does not move down to make room above a line that stands low already", () => {
@@ -83,8 +86,9 @@ describe("where the window ends while something opens", () => {
     // Something long is there to be read, whatever the agent writes under it.
     expect(windowEnd(pressed, opening(200, 1, { running: true }))).toBe(2000);
     expect(windowEnd(pressed, opening(200, 0.1, { running: true }))).toBe(2000);
-    // And it is not followed for a reader who has let go of the end.
+    // And it is not followed for a reader who has let go of the end, nor with nobody at work.
     expect(windowEnd({ ...pressed, followed: false }, small)).toBe(2000);
+    expect(windowEnd(pressed, opening(60))).toBe(2000);
   });
 
   it("takes its time where what opens is there at once", () => {

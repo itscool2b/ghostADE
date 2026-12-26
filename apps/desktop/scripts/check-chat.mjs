@@ -117,12 +117,17 @@ const rests = (page, frames = 12) =>
 /**
  * While `act` gives a row another height, the rows below go along (VirtualRows.tsx): in every
  * painted frame each stands eight pixels under the one before it, and under one that glides open or
- * closed by as much of the eight as it shows of itself, so that nothing jumps at either end.
+ * closed by as much of the eight as it shows of itself, so that nothing jumps at either end. Gives
+ * the heights the list goes through on its way.
  */
 async function rowsGoAlong(page, act, what) {
   const reading = () => {
     window.__astray = [];
+    window.__heights = [];
     return () => {
+      window.__heights.push(
+        document.querySelector('[data-testid="virtual-transcript"]').offsetHeight,
+      );
       const rows = [...document.querySelectorAll("[data-row-key]")]
         .map((row) => ({ row, at: Number(row.dataset.index), box: row.getBoundingClientRect() }))
         .sort((a, b) => a.at - b.at);
@@ -147,6 +152,10 @@ async function rowsGoAlong(page, act, what) {
     [],
     `${what}: a painted frame has the rows below somewhere else`,
   );
+  const heights = await page.evaluate(() => window.__heights);
+  const ends = [heights[0], heights.at(-1)];
+  assert.notEqual(ends[0], ends[1], `${what}: the list is as high as before`);
+  return new Set(heights.filter((at) => at > Math.min(...ends) && at < Math.max(...ends)));
 }
 
 /**
@@ -164,6 +173,7 @@ async function rowsMakeRoom(page) {
     await stretch.click();
     const call = page.locator('[data-test-kind="tool"] summary').last();
     const thought = page.getByTestId("thought-toggle").last();
+    const work = page.getByTestId("worked-for").last();
     await call.waitFor();
     await settled(page);
     for (const [what, part] of [
@@ -173,8 +183,19 @@ async function rowsMakeRoom(page) {
       ["reasoning closes", thought],
       ["a stretch of calls closes", stretch],
       ["a stretch of calls opens", stretch],
+      ["a turn's work closes", work],
+      ["a turn's work opens", work],
     ]) {
-      await rowsGoAlong(page, () => part.click(), `${what}, motion ${reducedMotion}`);
+      const between = await rowsGoAlong(
+        page,
+        () => part.click(),
+        `${what}, motion ${reducedMotion}`,
+      );
+      assert.equal(
+        between.size > 0,
+        reducedMotion !== "reduce",
+        `${what}, motion ${reducedMotion}: it goes by ${[...between]}`,
+      );
       assert.ok(
         await page.locator('.chat-segment[data-item="user"]').isVisible(),
         `${what}: the person's message above it is gone`,
@@ -272,18 +293,21 @@ async function pressedLineStays(context, engine) {
       ),
     };
   };
-  const writes = (turn) =>
-    page.evaluate(async (turn) => {
-      const { ev } = await import("/src/lib/chat/testing.ts");
-      const words = Array.from({ length: 12 }, () => "The agent goes on.").join("\n\n");
-      const detail = [
-        ev.turnStarted(turn),
-        ev.user(`${turn}-user`, "Go on."),
-        ev.message(`${turn}-answer`, words),
-        ev.turnEnded(turn),
-      ];
-      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
-    }, turn);
+  /** The agent writes on: another turn, or one more call and a few words in the one it works on. */
+  const writes = (turn, works = false) =>
+    page.evaluate(
+      async ([turn, works]) => {
+        const { ev } = await import("/src/lib/chat/testing.ts");
+        const lines = Array.from({ length: works ? 5 : 12 }, () => "The agent goes on.");
+        const call = { kind: "read", title: "Read src/App.tsx", status: "completed" };
+        const words = ev.message(`${turn}-answer`, lines.join("\n\n"));
+        const detail = works
+          ? [ev.message(`${turn}-so-far`, "One more."), ev.toolCall(`${turn}-call`, call), words]
+          : [ev.turnStarted(turn), ev.user(`${turn}-user`, "Go on."), words, ev.turnEnded(turn)];
+        window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+      },
+      [turn, works],
+    );
   const fold = page.getByTestId("worked-for").last();
   const stretch = page.getByTestId("tool-group").last();
   // Without motion the list goes along in one step, whatever is opened: one part and a long one.
@@ -342,7 +366,10 @@ async function pressedLineStays(context, engine) {
         assert.ok(!opens.some(({ latest }) => latest), what(`${part} brings up Latest on its way`));
       else {
         const ends = await depth(opens.at(-1));
-        assert.ok(ends > 0.24, what(`${part} has its line at ${ends} of the pane`));
+        assert.ok(
+          Math.abs(ends - 0.25) < 0.01,
+          what(`${part} has its line at ${ends} of the pane`),
+        );
       }
       const down = way(await film(line));
       assert.deepEqual(
@@ -350,6 +377,28 @@ async function pressedLineStays(context, engine) {
         [-up.went, true],
         what(`${part} closes to another view: ${JSON.stringify(down)}`),
       );
+      if (calm || mode === "diff") continue;
+      // A slow computer is busy with it, or with something else on the way: the list still goes
+      // along to its end, and glides there once there is something to see.
+      for (const [when, after] of [
+        ["as it is pressed", 0],
+        ["on the way", 180],
+      ]) {
+        await page.evaluate((after) => {
+          const busy = () => {
+            const until = performance.now() + 700;
+            while (performance.now() < until);
+          };
+          addEventListener("click", () => (after ? setTimeout(busy, after) : busy()), {
+            once: true,
+          });
+        }, after);
+        const late = await film(line);
+        const places = new Set(late.map(({ line }) => Math.round(line)));
+        assert.equal(way(late).went, up.went, what(`${part}, busy ${when}, goes another way`));
+        assert.ok(places.size > 2, what(`${part}, busy ${when}, jumps: ${[...places]}`));
+        await film(line);
+      }
     }
     if (calm) continue;
 
@@ -400,6 +449,14 @@ async function pressedLineStays(context, engine) {
     const stays = await depth(runs.at(-1));
     assert.ok(stays > 0.24, what(`a running stretch has its line at ${stays} of the pane`));
     assert.equal(Math.round(runs.at(-1).below), 0, what("a running stretch leaves the end behind"));
+    // And past something small, whatever was written after it.
+    await page.goto(`${url}/?preview=working-long`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await writes("works", true);
+    await end();
+    const small = await film(stretch);
+    assert.ok(way(small).went < -10, what("a running turn's one call moves nothing"));
+    assert.equal(Math.round(small.at(-1).below), 0, what("one call leaves the end behind"));
   }
   await page.close();
 }
