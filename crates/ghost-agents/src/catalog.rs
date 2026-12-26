@@ -55,8 +55,10 @@ pub enum Recipe {
         version_args: &'static [&'static str],
         min_version: Option<&'static str>,
     },
-    /// A vendor-named executable with a protocol baseline and an optional major line boundary.
-    /// In particular, Cursor never probes an unrelated executable named `agent`.
+    /// A vendor-named executable from its protocol baseline on. In particular, Cursor never probes
+    /// an unrelated executable named `agent`. `major` is for a line that ends where another
+    /// connection begins, as OpenCode 1 does, and for nothing else: a bound to be safe shuts out
+    /// everybody on the day the next major comes out (Oh My Pi 19, 19 November 2026).
     QualifiedBinary {
         program: &'static str,
         args: &'static [&'static str],
@@ -304,7 +306,7 @@ fn build_catalog() -> Vec<AgentSpec> {
                 &[]
             },
             "1.4.3",
-            Some(1),
+            None,
         ),
         acp_binary(
             "cursor",
@@ -324,10 +326,8 @@ fn build_catalog() -> Vec<AgentSpec> {
             "grok",
             &["agent", "stdio"],
             "1.0.70",
-            Some(1),
+            None,
         ),
-        // Without a line of its own: its majors come every month or two and keep to ACP, and a
-        // bound here shut out everybody who installed 19.0 or later.
         acp_binary(
             "omp",
             "oh-my-pi",
@@ -343,7 +343,7 @@ fn build_catalog() -> Vec<AgentSpec> {
             ..acp_binary(
                 "opencode",
                 "OpenCode",
-                "OpenCode 1.x through ACP; qualified separately from 2.x.",
+                "OpenCode 1.x through ACP; 2.x and later have a connection of their own.",
                 "opencode",
                 "opencode",
                 &["acp"],
@@ -357,12 +357,12 @@ fn build_catalog() -> Vec<AgentSpec> {
             ..acp_binary(
                 "opencode-v2",
                 "OpenCode",
-                "OpenCode 2.x through ACP; qualified separately from 1.x.",
+                "OpenCode 2.x and later through ACP; 1.x has a connection of its own.",
                 "opencode-v2",
                 "opencode",
                 &["acp"],
                 "2.1.4",
-                Some(2),
+                None,
             )
         },
         AgentSpec {
@@ -383,7 +383,7 @@ fn build_catalog() -> Vec<AgentSpec> {
                 ],
                 version_args: &["--version"],
                 min_version: "1.4.7",
-                major: Some(1),
+                major: None,
             },
             startup_timeout: START_TIMEOUT,
             turns_survive_process: false,

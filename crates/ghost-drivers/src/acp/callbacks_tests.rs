@@ -828,6 +828,11 @@ fn only_the_field_after_its_choices_is_the_one_for_another_answer() {
             json!(null),
         ),
         (json!({"db":number,"db__other":field}), json!(null)),
+        // Two texts, each of which may be left empty: both at once.
+        (
+            json!({"db":{"type":"string","title":"Which?"},"db__other":field}),
+            json!(null),
+        ),
         (
             json!({"db":choices,"db__other":field,"n":number}),
             json!(["db__other"]),

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use common::{Machine, Reaper, gone, spec};
-use ghost_agents::LaunchError;
+use ghost_agents::{LaunchError, Recipe};
 use ghost_process::ProcessCwd;
 use ghost_protocol::session::Availability;
 use tokio::sync::mpsc;
@@ -242,10 +242,11 @@ async fn vendor_acp_recipes_probe_only_versions_and_keep_transport_arguments() {
 }
 
 #[tokio::test]
-async fn opencode_major_lines_and_omp_form_baseline_are_qualified_separately() {
+async fn each_opencode_goes_to_one_of_its_two_connections() {
     for (version, accepted, rejected) in [
         ("1.19.4", "opencode", "opencode-v2"),
         ("2.1.4", "opencode-v2", "opencode"),
+        ("3.0.0", "opencode-v2", "opencode"),
     ] {
         let machine = Machine::with_tools(&["opencode"]);
         machine.version("opencode", version);
@@ -259,28 +260,56 @@ async fn opencode_major_lines_and_omp_form_baseline_are_qualified_separately() {
             Availability::Broken { .. }
         ));
     }
-    // omp from its first version with forms on, whatever its major: the next one is not refused.
-    for (version, ready) in [
-        ("18.12.5", false),
-        ("18.12.6", true),
-        ("18.22.2", true),
-        ("19.0.0", true),
-        ("19.8.14", true),
-        ("20.1.0", true),
+}
+
+/// From its baseline on, whatever its major: nobody is shut out on the day the next one comes out.
+#[tokio::test]
+async fn an_agent_is_taken_from_its_baseline_on() {
+    let antigravity = if cfg!(windows) {
+        "agy_acp_server"
+    } else {
+        "agy_acp_server.par"
+    };
+    let mut checked = 0;
+    for (id, program, before, versions) in [
+        ("antigravity", antigravity, "1.4.2", ["1.4.3", "2.0.0"]),
+        ("agy-stream", "agy", "1.4.6", ["1.4.7", "2.0.0"]),
+        (
+            "cursor",
+            "cursor-agent",
+            "2026.10.21",
+            ["2026.10.22", "2027.1.2"],
+        ),
+        ("grok", "grok", "1.0.69", ["1.0.70", "2.0.0"]),
+        // The first with forms on, and the two majors of late 2026.
+        ("omp", "omp", "18.12.5", ["18.12.6", "19.0.0"]),
+        ("omp", "omp", "18.12.5", ["19.8.14", "20.1.0"]),
+        ("opencode-v2", "opencode", "2.1.3", ["2.1.4", "3.0.0"]),
     ] {
-        let machine = Machine::with_tools(&["omp"]);
-        machine.version("omp", version);
-        let found = machine
-            .detector(machine.env(&[]))
-            .detect(&spec("omp"))
-            .await;
-        assert_eq!(
-            matches!(found, Availability::Ready { .. }),
-            ready,
-            "{version}: {found:?}"
-        );
-        assert_eq!(matches!(found, Availability::Broken { .. }), !ready);
+        for (version, ready) in [(before, false), (versions[0], true), (versions[1], true)] {
+            let machine = Machine::with_tools(&[program]);
+            // A fake goes by its name without what follows a dot.
+            machine.version(program.trim_end_matches(".par"), version);
+            let found = machine.detector(machine.env(&[])).detect(&spec(id)).await;
+            assert_eq!(
+                (
+                    matches!(found, Availability::Ready { .. }),
+                    matches!(found, Availability::Broken { .. })
+                ),
+                (ready, !ready),
+                "{id} {version}: {found:?}"
+            );
+            checked += 1;
+        }
     }
+    assert_eq!(checked, 21);
+    // Each vendor's connection is among them, one that is added later too.
+    let bound: Vec<&str> = ghost_agents::catalog()
+        .iter()
+        .filter(|spec| matches!(spec.recipe, Recipe::QualifiedBinary { major: Some(_), .. }))
+        .map(|spec| spec.id)
+        .collect();
+    assert_eq!(bound, ["opencode"]);
 }
 
 #[tokio::test]
