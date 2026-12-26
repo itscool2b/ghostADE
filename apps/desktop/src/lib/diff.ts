@@ -35,6 +35,28 @@ export function splitLines(text: string): string[] {
   return lines;
 }
 
+/**
+ * What a change does that nobody sees, as the end of "Only … .": its two texts read the same, line
+ * for line or word for word. `null` where there is something to see, where nothing changes, and
+ * where there was no text before. The iPhone app and what a bot reads (crates/ghost-remote) have
+ * the same rule.
+ */
+export function unseenChange(
+  before: string | null,
+  after: string,
+): "line breaks change" | "whitespace changes" | null {
+  if (before === null || before === after) return null;
+  const same = (read: (text: string) => string[]) => {
+    const [old, next] = [read(before), read(after)];
+    return old.length === next.length && old.every((part, at) => part === next[at]);
+  };
+  if (same((text) => splitLines(text).map((line) => line.replace(/\r$/, ""))))
+    return "line breaks change";
+  if (same((text) => text.split(/\p{White_Space}+/u).filter((word) => word !== "")))
+    return "whitespace changes";
+  return null;
+}
+
 export function diffLines(oldText: string | null, newText: string): LineDiff {
   const before = splitLines(oldText ?? "");
   const after = splitLines(newText);

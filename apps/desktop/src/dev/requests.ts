@@ -185,6 +185,16 @@ export const REQUESTS: Readonly<Record<string, Partial<PermissionRequest>>> = {
       },
     ],
   },
+  // Its two texts read the same: what changes is the line break at the end.
+  ends: {
+    title: "Edit src/index.css",
+    kind: "edit",
+    raw_input: {
+      file_path: "/Users/me/code/orbit/src/index.css",
+      old_string: "}",
+      new_string: "}\n",
+    },
+  },
   // One line, far wider than any card.
   line: {
     title: "Run command",

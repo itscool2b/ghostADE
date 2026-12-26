@@ -317,67 +317,105 @@ pub fn request(items: &[HistoryItem], request_id: &str) -> Option<Waiting> {
 
 /// One changed file as the lines that differ, with two lines around them: what is the same at
 /// the file's start and end is left out, so a small edit to a large file reads small. A line is
-/// read without its end: where those change, words say so.
+/// read without how it ends. What nobody would see in the lines, words before them say.
 pub fn change(before: Option<&str>, after: Option<&str>, chars: usize) -> String {
     const AROUND: usize = 2;
-    let old: Vec<&str> = before
-        .map(|text| text.lines().collect())
-        .unwrap_or_default();
-    let new: Vec<&str> = after.map(|text| text.lines().collect()).unwrap_or_default();
-    let same_start = old
-        .iter()
-        .zip(&new)
-        .take_while(|(old, new)| old == new)
-        .count();
+    let old = before.map(ended_lines).unwrap_or_default();
+    let new = after.map(ended_lines).unwrap_or_default();
+    let reads_the_same = |(old, new): &(&EndedLine, &EndedLine)| old.0 == new.0;
+    let same_start = old.iter().zip(&new).take_while(reads_the_same).count();
     let same_end = old[same_start..]
         .iter()
         .rev()
         .zip(new[same_start..].iter().rev())
-        .take_while(|(old, new)| old == new)
+        .take_while(reads_the_same)
         .count();
     if same_start == old.len() && same_start == new.len() {
         return match (before, after) {
             (None, Some(_)) => "New file, empty.\n",
             (Some(_), None) => "Deleted file, empty.\n",
-            _ if before != after => "Only its line endings change.\n",
+            _ if before != after => "Only line breaks change.\n",
             _ => "The file reads the same before and after.\n",
         }
         .into();
     }
+    let (before_end, after_end) = (old.len() - same_end, new.len() - same_end);
+    let (removed, added) = (&old[same_start..before_end], &new[same_start..after_end]);
     let from = same_start.saturating_sub(AROUND);
     let line = from + 1;
     let mut out = match (before, after) {
         (None, _) => "New file:\n".to_owned(),
         (_, None) => "Deleted file:\n".to_owned(),
-        (Some(before), Some(after)) if turns_line_endings(before, after) => {
-            format!("From line {line}, and its line endings change:\n")
+        (Some(_), Some(after)) => {
+            let starts = old[..same_start].iter().zip(&new);
+            let ends = old[before_end..].iter().zip(&new[after_end..]);
+            let mut kept = starts.chain(ends);
+            if let Some(unseen) = unseen_change(before, after) {
+                format!("From line {line}, only {unseen}:\n")
+            } else if turned(&old, &new)
+                || turned(removed, added)
+                || kept.any(|(old, new)| turned(&[*old], &[*new]))
+            {
+                format!("From line {line}, and line breaks change:\n")
+            } else {
+                format!("From line {line}:\n")
+            }
         }
-        _ => format!("From line {line}:\n"),
     };
-    for line in &old[from..same_start] {
-        out.push_str(&format!("  {line}\n"));
-    }
-    for line in &old[same_start..old.len() - same_end] {
-        out.push_str(&format!("- {line}\n"));
-    }
-    for line in &new[same_start..new.len() - same_end] {
-        out.push_str(&format!("+ {line}\n"));
-    }
-    let after_end = new.len() - same_end;
-    for line in &new[after_end..(after_end + AROUND).min(new.len())] {
-        out.push_str(&format!("  {line}\n"));
+    let around = (after_end + AROUND).min(new.len());
+    for (sign, lines) in [
+        (' ', &old[from..same_start]),
+        ('-', removed),
+        ('+', added),
+        (' ', &new[after_end..around]),
+    ] {
+        for (line, _) in lines {
+            out.push_str(&format!("{sign} {line}\n"));
+        }
     }
     head(&out, chars)
 }
 
-/// Whether the lines of two texts end in other ways: with `\r\n`, with `\n` alone, or some with
-/// each. One without a line's end has no way of its own.
-fn turns_line_endings(before: &str, after: &str) -> bool {
-    let ways = |text: &str| {
-        let windows = text.matches("\r\n").count();
-        (windows > 0, text.matches('\n').count() > windows)
+/// What a change does that nobody sees, as the end of "Only … .": its two texts read the same, line
+/// for line or word for word. `None` where there is something to see, where nothing changes, and
+/// where there was no text before. The window has the same rule (`unseenChange` in
+/// apps/desktop/src/lib/diff.ts).
+pub(crate) fn unseen_change(before: Option<&str>, after: &str) -> Option<&'static str> {
+    let before = before.filter(|before| *before != after)?;
+    let (old, new) = (ended_lines(before), ended_lines(after));
+    if old
+        .iter()
+        .map(|line| line.0)
+        .eq(new.iter().map(|line| line.0))
+    {
+        return Some("line breaks change");
+    }
+    let words = before.split_whitespace().eq(after.split_whitespace());
+    words.then_some("whitespace changes")
+}
+
+/// A line's words, and what ends it: `\n`, `\r\n`, or nothing at the end of a text.
+type EndedLine<'a> = (&'a str, &'a str);
+
+fn ended_lines(text: &str) -> Vec<EndedLine<'_>> {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let words = line.strip_suffix('\n').unwrap_or(line);
+            line.split_at(words.strip_suffix('\r').unwrap_or(words).len())
+        })
+        .collect()
+}
+
+/// Whether lines end in another way than those they stand for did: with `\r\n`, with `\n` alone, or
+/// some with each. One that nothing ends has no way of its own.
+fn turned(old: &[EndedLine], new: &[EndedLine]) -> bool {
+    let ways = |lines: &[EndedLine]| {
+        let some = |end: &str| lines.iter().any(|line| line.1 == end);
+        Some((some("\n"), some("\r\n"))).filter(|ways| *ways != (false, false))
     };
-    before.contains('\n') && after.contains('\n') && ways(before) != ways(after)
+    ways(old)
+        .zip(ways(new))
+        .is_some_and(|(old, new)| old != new)
 }
 
 /// The last `turns` turns of a chat and what it waits on, within `limits`.
@@ -1988,19 +2026,98 @@ mod tests {
             ("a\r\nb\n", "a\nb\r\n"),
         ] {
             let said = change(Some(before), Some(after), 1_000);
-            assert_eq!(said, "Only its line endings change.\n", "{before:?}");
+            assert_eq!(said, "Only line breaks change.\n", "{before:?}");
         }
-        for after in ["a\nB\n", "a\r\nB\n"] {
-            assert_eq!(
-                change(Some("a\r\nb\r\n"), Some(after), 1_000),
-                "From line 1, and its line endings change:\n  a\n- b\n+ B\n"
-            );
+        for (before, after) in [
+            ("a\r\nb\r\n", "a\nB\n"),
+            ("a\r\nb\r\n", "a\r\nB\n"),
+            // Some lines end in each way before and after, and they are not the same ones.
+            ("a\nb\r\n", "a\r\nB\n"),
+        ] {
+            let said = change(Some(before), Some(after), 1_000);
+            let words = "From line 1, and line breaks change:\n  a\n- b\n+ B\n";
+            assert_eq!(said, words, "{before:?}");
         }
+        for (before, after) in [
+            ("a\r\nb\nc\n", "a\r\nB\nc\r\n"),
+            ("a\nb\r\nc\r\n", "a\nB\nc\r\n"),
+        ] {
+            let said = change(Some(before), Some(after), 1_000);
+            let words = "From line 1, and line breaks change:\n  a\n- b\n+ B\n  c\n";
+            assert_eq!(said, words, "{before:?}");
+        }
+        // One that comes in ends as none of the file's does.
+        assert_eq!(
+            change(Some("a\r\n"), Some("a\r\nb\n"), 1_000),
+            "From line 1, and line breaks change:\n  a\n+ b\n"
+        );
         for (before, after) in [("a", "a\nb\n"), ("a\n", "a\nb"), ("a\r\n", "a\r\nb\r\n")] {
             let said = change(Some(before), Some(after), 1_000);
             assert_eq!(said, "From line 1:\n  a\n+ b\n", "{before:?}");
         }
+        // Lines that differ in nothing anybody sees say so, with a line break among it or not.
+        assert_eq!(
+            change(Some("a\n\tb  c\n"), Some("a\n    b c\n"), 1_000),
+            "From line 1, only whitespace changes:\n  a\n- \tb  c\n+     b c\n"
+        );
+        assert_eq!(
+            change(Some("a b\r\n"), Some("a\nb\n"), 1_000),
+            "From line 1, only whitespace changes:\n- a b\n+ a\n+ b\n"
+        );
         assert!(change(None, Some(&"long line\n".repeat(500)), 100).ends_with('…'));
+    }
+
+    /// The pairs that the window's test holds too (apps/desktop/src/lib/diff.test.ts).
+    #[test]
+    fn what_nobody_sees_in_a_change_has_words() {
+        for (said, pairs) in [
+            (
+                Some("line breaks change"),
+                [
+                    ("}", "}\n"),
+                    ("a\n", "a"),
+                    ("a\r\nb\r\n", "a\nb\n"),
+                    ("a\nb\n", "a\r\nb\n"),
+                    ("a\r", "a"),
+                    ("\n", "\r\n"),
+                ]
+                .as_slice(),
+            ),
+            (
+                Some("whitespace changes"),
+                &[
+                    ("", "\n"),
+                    (" ", ""),
+                    ("a\n\n", "a\n"),
+                    ("a b", "a\nb"),
+                    ("a\tb", "a    b"),
+                    ("a", " a"),
+                    ("a\r\r\n", "a\r\n"),
+                    ("a\u{a0}b\u{85}c", "a b c"),
+                ],
+            ),
+            (
+                None,
+                &[
+                    ("", ""),
+                    ("a\n", "a\n"),
+                    ("a", "b\n"),
+                    ("a b", "ab"),
+                    ("a b", "b a"),
+                    // Nobody sees these two either, but a request writes them out.
+                    ("a\u{200b}b", "ab"),
+                    ("\u{feff}a", "a"),
+                ],
+            ),
+        ] {
+            for (before, after) in pairs {
+                let unseen = unseen_change(Some(before), after);
+                assert_eq!(unseen, said, "{before:?} {after:?}");
+            }
+        }
+        for new in ["", "\n"] {
+            assert_eq!(unseen_change(None, new), None, "{new:?}");
+        }
     }
 
     #[test]

@@ -132,13 +132,13 @@ pub fn beside(title: String, command: Option<Command>) -> (Option<String>, Optio
 }
 
 /// All that a request holds beside its command, by the names its agent gives it: each value of its
-/// input, what came along that the input does not say, and the places it names that nothing else
-/// does. One is left out only where its title says it in full, and only by its name, never because
-/// the two read alike: what is called "true" says nothing of `dangerouslyDisableSandbox`. Beside a
-/// command that is the agent's words for it (Claude titles a command with its description);
-/// without one, the only value there is, where the title names that and nothing else ("Read
-/// a.txt", "Look at `a.txt` again"). Of two in a title nobody could tell which is which ("Move `a`
-/// to `b`").
+/// input, what came along that the input does not say, how two of its texts differ that read the
+/// same, and the places it names that nothing else does. One is left out only where its title says
+/// it in full, and only by its name, never because the two read alike: what is called "true" says
+/// nothing of `dangerouslyDisableSandbox`. Beside a command that is the agent's words for it (Claude
+/// titles a command with its description); without one, the only value there is, where the title
+/// names that and nothing else ("Read a.txt", "Look at `a.txt` again"). Of two in a title nobody
+/// could tell which is which ("Move `a` to `b`").
 pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
     let row = |name: &str, text: &str, missing| {
         let text = seen(text);
@@ -169,6 +169,8 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         (_, Some((start, missing))) => vec![row("input", start, missing)],
     };
     let words = seen(request.title.trim());
+    let unseen = raw.and_then(unseen_edit);
+    let mut said_below = false;
     let mut along: Vec<(String, Command)> = Vec::new();
     for entry in &request.content {
         let says = |text: &str| {
@@ -183,9 +185,9 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         };
         // What the input calls a change's file and its texts, it says of it.
         let has = |names: &[&str], text: &str| {
-            let text = seen(text.trim());
+            let text = seen(text);
             held.iter()
-                .any(|(name, value)| called(name, names) && value.text.trim() == text)
+                .any(|(name, value)| called(name, names) && value.text == text)
         };
         let (name, text, truncated, again) = match entry {
             ToolContent::Text { text, truncated } => ("note", text.clone(), truncated, says(text)),
@@ -208,9 +210,11 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
                     Some(old) => has(OLD, old) && has(NEW, new_text),
                     None => has(NEW, new_text) || has(CONTENT, new_text),
                 };
-                // Two texts that read alike say nothing of the line endings that change.
-                let alike = old.is_some_and(|old| old != new_text && seen(old) == seen(new_text));
-                let again = has(FILES, path) && both && !alike;
+                // Where nobody sees how the input's two texts differ, nor how the change's do, one
+                // of them says it.
+                let hides = render::unseen_change(old, new_text);
+                let again = has(FILES, path) && both && (hides.is_none() || hides == unseen);
+                said_below |= hides.is_some() && truncated.is_none() && !again;
                 (path.as_str(), text, truncated, again)
             }
         };
@@ -221,6 +225,12 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
         });
         if missing > 0 || !(again || text.trim().is_empty()) {
             along.push(row(name, &text, missing));
+        }
+    }
+    if let Some(unseen) = unseen.filter(|_| !said_below) {
+        let note = row("note", &format!("Only {unseen}."), 0);
+        if !along.contains(&note) {
+            along.push(note);
         }
     }
     let title = flat(&seen(&request.title));
@@ -267,6 +277,16 @@ pub fn rows(request: &PermissionRequest) -> Vec<(String, Command)> {
     }
     held.append(&mut along);
     held
+}
+
+/// What nobody sees in the two texts of an edit, where an input holds both by their names.
+fn unseen_edit(input: &Value) -> Option<&'static str> {
+    let held = input.as_object()?;
+    let text = |names: &[&str]| {
+        let mut named = held.iter().filter(|(name, _)| called(name, names));
+        named.find_map(|(_, value)| value.as_str())
+    };
+    render::unseen_change(text(OLD), text(NEW)?)
 }
 
 /// Whether a value's name is one of `names`, however its agent writes it: `file_path` and
@@ -919,17 +939,6 @@ pub(crate) mod tests {
             with(json!({ "command": "ls" }), vec![text("ls\n"), text("Why")]),
             ["note: Why"]
         );
-        // Of two texts that read alike only the change says how they differ.
-        let turned = json!({ "file_path": "/w/a.txt", "old_string": "b\r\n", "new_string": "b\n" });
-        assert_eq!(
-            with(turned, vec![diff(Some("b\r\n"), "b\n")]),
-            [
-                "file_path: /w/a.txt",
-                "old_string: b\n",
-                "new_string: b\n",
-                "/w/a.txt: Only its line endings change.\n"
-            ]
-        );
         let none_at_all = json!({ "file_path": "/w/a.txt", "old_string": "b", "new_string": "b" });
         assert_eq!(with(none_at_all, vec![diff(Some("b"), "b")]).len(), 3);
         // A change that does more than the input says is read: what it takes away counts too.
@@ -942,6 +951,8 @@ pub(crate) mod tests {
                 "/w/a.txt: From line 1:\n- b\n+ c\n"
             ]
         );
+        // One line break more than the input says is more.
+        assert_eq!(with(edit.clone(), vec![diff(Some("b"), "c\n\n")]).len(), 4);
         let elsewhere = json!({ "file_path": "/w/b.txt", "old_string": "b", "new_string": "c\n" });
         assert_eq!(with(elsewhere, vec![diff(Some("b"), "c\n")]).len(), 4);
         // So is one that does the opposite of what the input calls its two texts.
@@ -981,6 +992,79 @@ pub(crate) mod tests {
                 format!("note: {}… about 8,700 more characters", "a".repeat(300)),
                 "/w/a.txt: … about 9,000 more characters".into(),
             ]
+        );
+    }
+
+    /// An edit's two texts may read the same: then words say how they differ, and say it once.
+    #[test]
+    fn two_texts_that_read_the_same_say_how_they_differ() {
+        let input =
+            |old: &str, new: &str| json!({ "path": "a.css", "oldText": old, "newText": new });
+        let diff = |old: &str, new: &str, cut: Option<u64>| ToolContent::Diff {
+            path: "a.css".into(),
+            old_text: Some(old.into()),
+            new_text: new.into(),
+            truncated: cut.map(|total_bytes| ghost_protocol::Truncation {
+                total_bytes,
+                blob: None,
+            }),
+        };
+        let beside = |input: Value, content: Vec<ToolContent>| {
+            let mut asked = request("Edit a.css", input);
+            asked.content = content;
+            let mut held = held(&asked);
+            let rest = held.split_off(3);
+            let mut names = held.iter().zip(["path: ", "oldText: ", "newText: "]);
+            assert!(names.all(|(row, name)| row.starts_with(name)), "{held:?}");
+            rest
+        };
+        let breaks = "note: Only line breaks change.";
+        assert_eq!(beside(input("}", "}\n"), vec![]), [breaks]);
+        assert_eq!(beside(input("}\r\n", "}\n"), vec![]), [breaks]);
+        assert_eq!(
+            beside(input("a  b", "a b"), vec![]),
+            ["note: Only whitespace changes."]
+        );
+        for (old, new) in [("}", "]\n"), ("}", "}"), ("a\u{200b}", "a")] {
+            assert!(
+                beside(input(old, new), vec![]).is_empty(),
+                "{old:?} {new:?}"
+            );
+        }
+        // The change that came along is the same one, says something else of its own, or came
+        // without its texts.
+        assert_eq!(
+            beside(input("}", "}\n"), vec![diff("}", "}\n", None)]),
+            [breaks]
+        );
+        assert_eq!(
+            beside(input("}", "}\n"), vec![diff("a\n}", "a\n}\n", None)]),
+            ["a.css: Only line breaks change.\n"]
+        );
+        for old in ["}", "}\r\n"] {
+            assert_eq!(
+                beside(input("}\n", "}\n"), vec![diff(old, "}\n", None)]),
+                ["a.css: Only line breaks change.\n"],
+                "{old:?}"
+            );
+        }
+        assert_eq!(
+            beside(input("}", "}\n"), vec![diff("a", "b", None)]),
+            ["a.css: From line 1:\n- a\n+ b\n", breaks]
+        );
+        assert_eq!(
+            beside(input("}", "}\n"), vec![diff("", "", Some(9_000))]),
+            ["a.css: … about 9,000 more characters", breaks]
+        );
+        // Its agent may say so too, which is no reason to be silent, nor to say it twice.
+        let said = |text: &str| ToolContent::Text {
+            text: text.into(),
+            truncated: None,
+        };
+        let content = vec![said("Only line breaks change."), said("It is safe.")];
+        assert_eq!(
+            beside(input("}", "}\n"), content),
+            [breaks, "note: It is safe."]
         );
     }
 

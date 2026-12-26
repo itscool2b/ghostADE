@@ -10,6 +10,7 @@ import {
   diffLines,
   type NumberedLine,
   numberLines,
+  unseenChange,
 } from "../../lib/diff";
 import { useDisclosure } from "./DisclosureMemory";
 import { FileHead } from "./FileHead";
@@ -183,6 +184,12 @@ export function DiffBlock({
   const scroller = useRef<HTMLElement>(null);
   const diff = useMemo(() => diffLines(oldText, newText), [oldText, newText]);
   const rows = useMemo(() => numberLines(diff.lines), [diff]);
+  // A file that came shortened (Changes) reads the same as far as it came, which says nothing of
+  // the rest.
+  const unseen = useMemo(
+    () => (context !== undefined && !wholeFile ? null : unseenChange(oldText, newText)),
+    [context, wholeFile, oldText, newText],
+  );
   const words = useMemo(
     () => (asked ? changedLine(oldText, newText) : (text: string) => text),
     [asked, oldText, newText],
@@ -312,7 +319,7 @@ export function DiffBlock({
     ? diff.added - rows.filter((line) => line.op === "add").length
     : 0;
   const changed = diff.added + diff.removed;
-  const explain = !wholeFile || oldText === null || diff.truncated;
+  const explain = unseen !== null || !wholeFile || oldText === null || diff.truncated;
   const filledSquares = Math.min(5, changed);
   const addedSquares = changed === 0 ? 0 : Math.round((diff.added / changed) * filledSquares);
   const columns = reviewing ? 5 : 4;
@@ -349,6 +356,7 @@ export function DiffBlock({
       </FileHead>
       {explain ? (
         <p className="chat-diff-note" id={noteId}>
+          {unseen === null ? null : `Only ${unseen}. `}
           {!wholeFile ? "Line numbers are relative to the supplied text." : null}
           {oldText === null ? " No previous text was provided." : null}
           {diff.truncated

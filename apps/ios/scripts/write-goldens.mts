@@ -2800,6 +2800,9 @@ function askedCalls(): void {
     [change("src/a.ts", "a\r\nb\r\n", "a\r\nc\r\n"), said("Half", cut), said(" \n", cut)],
     // One keeps its last line end, the other loses it.
     [change("a.ts", "a\r\nb\r\n", "a\r\nb"), change("a.ts", "a\r\nb", "a\r\nb\r\n")],
+    // Two texts that read the same, by their lines or by their words.
+    [change("a.ts", "a\nb", "a\nb\n"), change("b.ts", "a\u00a0 b\n", "a b\n"), said("Half", cut)],
+    [change("a.ts", "", "\n"), change("b.ts", null, "\n"), change("c.ts", "a\n\n", "a\n")],
     [change("new.ts", null, "a\nb\n"), change("gone.ts", "a\n", "")],
     [change("big.ts", "", "", cut), change("same.ts", "a", "a")],
     [change("large.ts", null, `${"x\n".repeat(2100)}`)],
@@ -2836,6 +2839,22 @@ function askedCalls(): void {
       ...[change("a.ts", null, "", cut), change("b.ts", "b", "c"), change("a.ts", "b b", "c b")],
     ])
       r.call("asked", requests.asked, ask("Edit a.ts", input, "edit", [content]));
+  // The two of them read the same: what stands below says how they differ, or a note does.
+  for (const input of [
+    { file_path: "a.ts", old_string: "}", new_string: "}\n" },
+    { file_path: "a.ts", old_string: "}\r\n", new_string: "}\n", replace_all: true },
+    { path: "a.ts", oldText: "a  b", newText: "a\tb", keep: null },
+    { path: "a.ts", old_str: "a\u200bb", new_str: "ab" },
+    { path: "a.ts", new_str: "ab\n" },
+    { path: "a.ts", old_str: "}", new_str: "}\n", ...long(10) },
+  ])
+    for (const content of [
+      [],
+      [change("a.ts", "}", "}\n")],
+      [change("a.ts", "a  b\n", "a\tb\n"), said("Only line breaks change.")],
+      [change("a.ts", "a", "b"), change("a.ts", "", "", cut)],
+    ])
+      read(ask("Edit a.ts", input, "edit", content));
   // Longer than can be set out in lines, and what is left beside a file is not the only value.
   const file = "x\n".repeat(2100);
   read(ask("Write", { path: "a", content: file }, "edit", [change("a", null, file)]));
@@ -4228,6 +4247,67 @@ function diffCalls(): void {
   }
   for (const text of ["", "a\n", "a\n\n", "a\nb", "\n", "\r\n", "a\r\nb", "\n\n"])
     r.call("splitLines", diff.splitLines, text);
+  const unseen = (old: string | null, next: string) =>
+    r.call("unseenChange", diff.unseenChange, old, next);
+  // The pairs of diff.test.ts and render.rs (crates/ghost-remote).
+  for (const [old, next] of [
+    ...[
+      ["}", "}\n"],
+      ["a\n", "a"],
+      ["a\r\nb\r\n", "a\nb\n"],
+      ["a\nb\n", "a\r\nb\n"],
+    ],
+    ...[
+      ["a\r", "a"],
+      ["\n", "\r\n"],
+      ["", "\n"],
+      [" ", ""],
+      ["a\n\n", "a\n"],
+      ["a b", "a\nb"],
+    ],
+    ...[
+      ["a\tb", "a    b"],
+      ["a", " a"],
+      ["a\r\r\n", "a\r\n"],
+      ["a\u00a0b\u0085c", "a b c"],
+    ],
+    ...[
+      [null, ""],
+      [null, "\n"],
+      ["", ""],
+      ["a\n", "a\n"],
+      ["a", "b\n"],
+      ["a b", "ab"],
+    ],
+    ...[
+      ["a b", "b a"],
+      ["a\u200bb", "ab"],
+      ["\ufeffa", "a"],
+      ["\u00e9", "e\u0301"],
+    ],
+  ] as [string | null, string][])
+    unseen(old, next);
+  const spaces = [
+    ..."ab \n\r\t",
+    "\r\n",
+    "\u00a0",
+    "\u0085",
+    "\u2028",
+    "\u180e",
+    "\u3000",
+    "\u200b",
+  ];
+  const some = () =>
+    Array.from(
+      { length: Math.floor(fuzz() * 6) },
+      () => spaces[Math.floor(fuzz() * spaces.length)],
+    );
+  for (let i = 0; i < 200; i += 1) {
+    const from = some();
+    // Mostly the same words, further apart or closer together.
+    const to = fuzz() < 0.2 ? some() : from.flatMap((c) => (/\s/.test(c ?? "") ? some() : [c]));
+    unseen(from.join(""), to.join(""));
+  }
   const file = (edits: Record<number, string>, length = 30) => {
     const lines = Array.from({ length }, (_, index) => `l${index + 1}`);
     return diff.numberLines(

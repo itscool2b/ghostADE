@@ -384,15 +384,16 @@ Before a change that people can see is merged:
    What an agent asks for is shown whole, wherever it is shown: `asked()` (`src/lib/chat/asked.ts`)
    says what a request's title and input are for the desktop and the remote page, `askedContent()`
    what came along with it, `askedPrompt()` what a question's words are; an answer's label goes
-   through `seen()`. A field may be missing only where the card says it in full elsewhere, and a title
-   says it only by the field's name, never because the two read alike: beside a command the agent's
-   own words for it (`description`, `reason`), alone what only names a thing (`path`, `url`,
-   `query`). The agent writes those words: a command it calls "true" would otherwise hide
-   `dangerouslyDisableSandbox: true`. A bot reads by the same rule (`command.rs` in `ghost-remote`), and
-   so does the iPhone app (`Asked.swift`), held to the goldens `write-goldens.mts` makes of these. The
-   cases to look at are in `src/dev/requests.ts`: `?preview=permission&ask=script` here,
-   `&view=chat-asking&ask=script` on the remote page, or `terminal`, `windows`, `rule`, `rules`,
-   `sandbox`, `hidden`, `cut`, `edit`, `line`.
+   through `seen()`, and where a change's two texts read the same, `unseenChange()` in
+   `src/lib/diff.ts` has the words for how they differ. A field may be missing only where the card
+   says it in full elsewhere, and a title says it only by the field's name, never because the two
+   read alike: beside a command the agent's own words for it (`description`, `reason`), alone what
+   only names a thing (`path`, `url`, `query`). The agent writes those words: a command it calls
+   "true" would otherwise hide `dangerouslyDisableSandbox: true`. A bot reads by the same rule
+   (`command.rs` in `ghost-remote`), and so does the iPhone app (`Asked.swift`), held to the goldens
+   `write-goldens.mts` makes of these. The cases to look at are in `src/dev/requests.ts`:
+   `?preview=permission&ask=script` here, `&view=chat-asking&ask=script` on the remote page, or
+   `terminal`, `windows`, `rule`, `rules`, `sandbox`, `hidden`, `cut`, `edit`, `ends`, `line`.
    What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
    `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
    row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`

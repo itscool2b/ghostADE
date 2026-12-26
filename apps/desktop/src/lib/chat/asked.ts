@@ -1,5 +1,5 @@
 import type { PermissionRequest, ToolContent, ToolKind, UiPrompt, Value } from "../../bindings";
-import { changeParts, diffLines, numberLines } from "../diff";
+import { changeParts, diffLines, numberLines, unseenChange } from "../diff";
 import { leading } from "./toolWords";
 
 /**
@@ -211,17 +211,23 @@ function makes(before: string, after: string, old: string, next: string): boolea
   );
 }
 
+/** The texts of an input by their names, and the two of them that make an edit. */
+function textsOf(held: Held) {
+  const texts = Object.entries(held).flatMap(([name, value]) =>
+    typeof value === "string" ? [{ name, value, called: plain(name) }] : [],
+  );
+  const old = texts.find(({ called }) => OLD.has(called));
+  const next = texts.find(({ called }) => NEW.has(called));
+  return { texts, old, next };
+}
+
 /**
  * The names of an input whose values a change below it says in full: its file, the whole text it
  * leaves there, and the two that make it. A change too long to travel comes without its texts and
  * says neither of them, nor does one that shows as no change or is too long to be set out in lines.
  */
 function inTheChange(held: Held, content: readonly ToolContent[]): ReadonlySet<string> {
-  const texts = Object.entries(held).flatMap(([name, value]) =>
-    typeof value === "string" ? [{ name, value, called: plain(name) }] : [],
-  );
-  const old = texts.find(({ called }) => OLD.has(called));
-  const next = texts.find(({ called }) => NEW.has(called));
+  const { texts, old, next } = textsOf(held);
   const names = new Set<string>();
   for (const entry of content) {
     if (entry.type !== "diff") continue;
@@ -235,6 +241,27 @@ function inTheChange(held: Held, content: readonly ToolContent[]): ReadonlySet<s
       names.add(old.name).add(next.name);
   }
   return names;
+}
+
+/**
+ * What nobody sees in the two texts of an edit that stand by their names, said in words: they read
+ * the same there, and only a change below them could say how they differ.
+ */
+function unseenIn(
+  held: Held,
+  drawn: ReadonlySet<string>,
+  content: readonly ToolContent[],
+): AskedRow[] {
+  const { old, next } = textsOf(held);
+  if (!old || !next || drawn.has(old.name) || drawn.has(next.name)) return [];
+  const unseen = unseenChange(old.value, next.value);
+  const below = content.some(
+    (entry) =>
+      entry.type === "diff" &&
+      entry.truncated === null &&
+      unseenChange(entry.old_text, entry.new_text) !== null,
+  );
+  return unseen === null || below ? [] : [askedRow("note", `Only ${unseen}.`)];
 }
 
 const written = (value: Value): string => {
@@ -295,7 +322,7 @@ export function asked(request: Asks): Asked {
     return described && WORDS.has(plain(key)) && text === words;
   };
   const rows = entries.map(([key, value]) => askedRow(key, written(value), said(key)));
-  return { title, rows, cut: null };
+  return { title, rows: [...rows, ...unseenIn(held, drawn, content)], cut: null };
 }
 
 /**
@@ -310,12 +337,17 @@ export function changedLine(before: string | null, after: string): (line: string
   return (line) => seen(windows ? line.replace(/\r$/, "") : line);
 }
 
-/** A change as its lines, each behind its sign, with three around it. */
+/**
+ * A change as its lines, each behind its sign, with three around it. Where nobody would see what
+ * changes, words before them say it.
+ */
 function changed(before: string | null, after: string): string {
   const read = changedLine(before, after);
-  const { lines, truncated } = diffLines(before, after);
+  const unseen = unseenChange(before, after);
+  const { lines, added, removed, truncated } = diffLines(before, after);
   const rows = numberLines(lines);
-  const out = changeParts(rows, 3).flatMap((part) =>
+  const parts = unseen !== null && added + removed === 0 ? [] : changeParts(rows, 3);
+  const out = parts.flatMap((part) =>
     part.kind === "fold"
       ? [`⋯ ${part.to - part.from} lines as they are`]
       : rows
@@ -324,7 +356,11 @@ function changed(before: string | null, after: string): string {
             ({ op, text }) => `${op === "add" ? "+" : op === "remove" ? "-" : " "} ${read(text)}`,
           ),
   );
-  return [...out, ...(truncated ? ["⋯ and more than can be shown here"] : [])].join("\n");
+  return [
+    ...(unseen === null ? [] : [`⋯ only ${unseen}`]),
+    ...out,
+    ...(truncated ? ["⋯ and more than can be shown here"] : []),
+  ].join("\n");
 }
 
 /**

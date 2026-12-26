@@ -231,6 +231,30 @@ describe("what a request holds", () => {
     expect(names({ file_path: "a.ts", edits }, diff("b", "c"))).toEqual(["edits"]);
   });
 
+  it("says how two texts that read the same differ, where no change below them does", () => {
+    const edit = { file_path: "a.ts", old_string: "}", new_string: "}\n" };
+    const notes = (input: Value, ...content: ToolContent[]) =>
+      rows(input, "Edit a.ts", content).filter(([key]) => key === "note");
+    const breaks = [["note", "Only line breaks change."]];
+    expect(rows(edit, "Edit a.ts")).toEqual([...Object.entries(edit), ...breaks]);
+    const spaces = { path: "a.ts", oldText: "a  b", newText: "a b" };
+    expect(notes(spaces)).toEqual([["note", "Only whitespace changes."]]);
+    expect(notes({ ...edit, new_string: "]\n" })).toEqual([]);
+    expect(notes({ ...edit, new_string: "}" })).toEqual([]);
+    expect(notes({ file_path: "a.ts", new_string: "}\n" })).toEqual([]);
+    // The change says it of itself, unless it is another one, or came without its texts.
+    expect(notes(edit, diff("}", "}\n"))).toEqual([]);
+    expect(notes(spaces, diff("a  b\n", "a b\n"))).toEqual([]);
+    expect(notes(edit, diff("a", "b"))).toEqual(breaks);
+    const truncated = { total_bytes: 9000, blob: "b" };
+    expect(notes(edit, { ...diff("a", "a\n"), truncated })).toEqual(breaks);
+    // What its agent says of it is no proof that anybody does.
+    expect(notes(edit, said("Only line breaks change."))).toEqual(breaks);
+    // Set out as the one text it came in, its line breaks are written there.
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`n${at}`, at]));
+    expect(rows({ ...edit, ...many })).toHaveLength(1);
+  });
+
   it("says so where only the beginning came along", () => {
     const input = { _auracode_truncated: true, bytes: 9214, preview: '{"command":"set -e' };
     expect(asked(ask("Run a script", input))).toEqual({
@@ -316,11 +340,23 @@ describe("what a request holds", () => {
     expect(lines(null, "a\r\nb\r\n")).toEqual(["+ a", "+ b"]);
     expect(lines("a\r\n", "")).toEqual(["- a"]);
     // All of them turned, one of them, one that is added at the end, and one before a new line.
-    expect(lines("a\n", "a\r\n")).toEqual(["- a", "+ a<U+000D>"]);
+    const breaks = "⋯ only line breaks change";
+    expect(lines("a\n", "a\r\n")).toEqual([breaks, "- a", "+ a<U+000D>"]);
     expect(lines("a\r\n", "b\n")).toEqual(["- a<U+000D>", "+ b"]);
-    expect(lines("a\r\nb\r\n", "a\r\nb\n")).toEqual(["  a<U+000D>", "- b<U+000D>", "+ b"]);
-    expect(lines("a\r\nb", "a\r\nb\r\n")).toEqual(["  a<U+000D>", "- b", "+ b<U+000D>"]);
+    expect(lines("a\r\nb\r\n", "a\r\nb\n")).toEqual([
+      breaks,
+      ...["  a<U+000D>", "- b<U+000D>", "+ b"],
+    ]);
+    expect(lines("a\r\nb", "a\r\nb\r\n")).toEqual([
+      breaks,
+      ...["  a<U+000D>", "- b", "+ b<U+000D>"],
+    ]);
     expect(lines("\na\r\n", "\nb\r\n")).toEqual(["  ", "- a<U+000D>", "+ b<U+000D>"]);
+    // Where no line differs, the words are all there is to say; where they are the same, that is.
+    expect(lines("a\nb", "a\nb\n")).toEqual([breaks]);
+    expect(lines("a\nb\n", "a\nb\n")).toEqual(["⋯ 2 lines as they are"]);
+    expect(lines("a  b", "a b")).toEqual(["⋯ only whitespace changes", "- a  b", "+ a b"]);
+    expect(lines("", "\n")).toEqual(["⋯ only whitespace changes", "+ "]);
   });
 
   it("says a note once: not where the title or a value beside its name says all of it", () => {

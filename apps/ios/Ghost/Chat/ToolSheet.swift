@@ -59,7 +59,7 @@ struct ToolSheet: View {
                             }
                         case .diff(let path, let old, let new, _):
                             section((path as NSString).lastPathComponent) {
-                                DiffView(old: old ?? "", new: new, path: path)
+                                DiffView(old: old, new: new, path: path)
                             }
                         case .unknown:
                             EmptyView()

@@ -260,16 +260,25 @@ private func makes(_ before: Units, _ after: Units, _ old: Units, _ next: Units)
             || JS.join(JS.split(before, old), next) == after)
 }
 
-/// The names of an input whose values a change below it says in full: its file, the whole text it
-/// leaves there, and the two that make it. A change too long to travel comes without its texts and
-/// says neither of them, nor does one that shows as no change or is too long to be set out in lines.
-private func inTheChange(_ held: JSObject, _ content: [ToolContent]) -> ExactSet {
-    let texts = held.entries.compactMap { key, value -> (name: String, value: Units, called: String)? in
+/// A text of an input, by its name and by what `plain` makes of that.
+private typealias NamedText = (name: String, value: Units, called: String)
+
+/// The texts of an input by their names, and the two of them that make an edit.
+private func textsOf(_ held: JSObject) -> (texts: [NamedText], old: NamedText?, next: NamedText?) {
+    let texts = held.entries.compactMap { key, value -> NamedText? in
         guard case .string(let text) = value else { return nil }
         return (String(units: key), text, plain(key))
     }
     let old = texts.first { oldNames.contains($0.called) }
     let next = texts.first { newNames.contains($0.called) }
+    return (texts, old, next)
+}
+
+/// The names of an input whose values a change below it says in full: its file, the whole text it
+/// leaves there, and the two that make it. A change too long to travel comes without its texts and
+/// says neither of them, nor does one that shows as no change or is too long to be set out in lines.
+private func inTheChange(_ held: JSObject, _ content: [ToolContent]) -> ExactSet {
+    let (texts, old, next) = textsOf(held)
     var names = ExactSet()
     for case .diff(let path, let before, let after, let truncated) in content {
         for text in texts where text.value == path.units && fileNames.contains(text.called) { names.insert(text.name) }
@@ -282,6 +291,20 @@ private func inTheChange(_ held: JSObject, _ content: [ToolContent]) -> ExactSet
         }
     }
     return names
+}
+
+/// What nobody sees in the two texts of an edit that stand by their names, said in words: they read
+/// the same there, and only a change below them could say how they differ.
+private func unseenIn(_ held: JSObject, _ drawn: ExactSet, _ content: [ToolContent]) -> [AskedRow] {
+    let (_, old, next) = textsOf(held)
+    guard let old, let next, !drawn.contains(old.name), !drawn.contains(next.name),
+        let unseen = unseenChange(String(units: old.value), String(units: next.value))
+    else { return [] }
+    let below = content.contains { entry in
+        guard case .diff(_, let before, let after, nil) = entry else { return false }
+        return unseenChange(before, after) != nil
+    }
+    return below ? [] : [row("note", "Only \(unseen).".units)]
 }
 
 private func written(_ value: JSValue) -> Units {
@@ -337,7 +360,7 @@ public func asked(_ request: PermissionRequest) -> Asked {
         return described && wordNames.contains(plain(key)) && text.same(as: words)
     }
     let rows = ordered.map { key, value in row(String(units: key), written(value)) { said(key, $0) } }
-    return Asked(title: title, rows: rows, cut: nil)
+    return Asked(title: title, rows: rows + unseenIn(held, drawn, request.content), cut: nil)
 }
 
 /// How a change's lines are read. The `\r` before every line end of a Windows file is none of its
@@ -355,12 +378,16 @@ private func changedLine(_ before: String?, _ after: String) -> (String) -> Stri
     }
 }
 
-/// A change as its lines, each behind its sign, with three around it.
+/// A change as its lines, each behind its sign, with three around it. Where nobody would see what
+/// changes, words before them say it.
 private func changed(_ before: String?, _ after: String) -> String {
     let read = changedLine(before, after)
+    let unseen = unseenChange(before, after)
     let diff = diffLines(before, after)
     let rows = numberLines(diff.lines)
-    var out = changeParts(rows, context: 3).flatMap { part in
+    let parts = unseen != nil && diff.added + diff.removed == 0 ? [] : changeParts(rows, context: 3)
+    var out = unseen.map { ["⋯ only \($0)"] } ?? []
+    out += parts.flatMap { part in
         switch part {
         case .fold(let from, let to): ["⋯ \(to - from) lines as they are"]
         case .change(let from, let to, _, _, _):

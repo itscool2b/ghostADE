@@ -246,6 +246,8 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "numberLines": return try .golden(numberLines(try a[0].arg([DiffLine].self)))
     case "changeParts": return try .golden(changeParts(try a[0].arg([NumberedLine].self), context: try a[1].int))
     case "splitLines": return .array(splitLines(try a[0].text).map(JSONValue.string))
+    case "unseenChange":
+        return unseenChange(try a[0].optional(String.self), try a[1].text).map(JSONValue.string) ?? .null
     case "diffLinesSummary":
         let result = diffLines(try a[0].text, try a[1].text)
         return .object([

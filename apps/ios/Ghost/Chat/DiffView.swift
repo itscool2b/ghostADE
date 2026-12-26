@@ -9,10 +9,12 @@ import SwiftUI
 /// theme's colours, and each hunk scrolling sideways on its own.
 struct DiffView: View {
     @Environment(\.style) private var style
-    let old: String
+    let old: String?
     let new: String
     let path: String
     var context = 3
+    /// Off for a file that came shortened: that it reads the same as far as it came says nothing of the rest.
+    var whole = true
 
     @State private var model: DiffModel?
     @State private var colours: DiffColours?
@@ -24,6 +26,11 @@ struct DiffView: View {
         Group {
             if let model {
                 VStack(alignment: .leading, spacing: 6) {
+                    if whole, let unseen = model.unseen {
+                        Text("Only \(unseen).")
+                            .ghostFont(.small)
+                            .foregroundStyle(style.fg3)
+                    }
                     ForEach(Array(model.parts.enumerated()), id: \.offset) { index, part in
                         switch part {
                         case .fold(let from, let to):
@@ -52,12 +59,12 @@ struct DiffView: View {
                 DiffModel(old: old, new: new, context: context)
             }.value
             model = built
-            colours = await DiffColours.make(old: old, new: new, path: path, style: style)
+            colours = await DiffColours.make(old: old ?? "", new: new, path: path, style: style)
         }
     }
 
     private struct Key: Equatable {
-        let old: String
+        let old: String?
         let new: String
         /// The theme too: its code colours change with it.
         let look: GhostStyle
@@ -201,17 +208,20 @@ nonisolated struct DiffModel: Sendable {
     let truncated: Bool
     let added: Int
     let removed: Int
+    /// What nobody sees in the lines, as the end of "Only … .".
+    let unseen: String?
     /// For a removed line and the added line that replaced it, the characters between what they
     /// share at the start and at the end.
     let marks: [Int: Range<Int>]
 
-    init(old: String, new: String, context: Int) {
+    init(old: String?, new: String, context: Int) {
         let diff = diffLines(old, new)
         rows = numberLines(diff.lines)
         parts = changeParts(rows, context: context)
         truncated = diff.truncated
         added = diff.added
         removed = diff.removed
+        unseen = unseenChange(old, new)
         marks = Self.marks(rows)
     }
 

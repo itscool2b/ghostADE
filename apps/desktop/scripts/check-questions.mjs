@@ -208,6 +208,13 @@ async function requestsWhole(page, url, out, engine, theme) {
     .getByText('<nav aria-label="Projects">')
     .waitFor();
 
+  // Two texts that read the same say how they differ, where no change says it for them.
+  await open("ends");
+  assert.deepEqual(await rows(), [
+    ...Object.entries(REQUESTS.ends.raw_input),
+    ["note", "Only line breaks change."],
+  ]);
+
   await open("line");
   await card.getByRole("button", { name: "Show all 2,008 characters", exact: true }).press("Enter");
   assert.equal(await hidden(), 0);

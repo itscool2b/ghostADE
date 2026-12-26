@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { changeParts, diffLines, MAX_DIFF_LINES, numberLines, splitLines } from "./diff";
+import {
+  changeParts,
+  diffLines,
+  MAX_DIFF_LINES,
+  numberLines,
+  splitLines,
+  unseenChange,
+} from "./diff";
 
 const BEFORE = `fn main() {
     let name = "world";
@@ -70,6 +77,62 @@ describe("diffLines", () => {
     expect(diff.removed).toBe(MAX_DIFF_LINES + 10);
     expect(diff.added).toBe(1);
     expect(diff.lines.length).toBeLessThanOrEqual(MAX_DIFF_LINES);
+  });
+});
+
+describe("unseenChange", () => {
+  /** The pairs that render.rs (crates/ghost-remote) and the iPhone app's goldens hold too. */
+  const each = (pairs: readonly (readonly [string | null, string])[], said: string | null) => {
+    for (const [before, after] of pairs)
+      expect(unseenChange(before, after), JSON.stringify([before, after])).toBe(said);
+  };
+
+  it("says so where only the ends of lines differ", () => {
+    each(
+      [
+        ["}", "}\n"],
+        ["a\n", "a"],
+        ["a\r\nb\r\n", "a\nb\n"],
+        ["a\nb\n", "a\r\nb\n"],
+        ["a\r", "a"],
+        ["\n", "\r\n"],
+      ],
+      "line breaks change",
+    );
+  });
+
+  it("says so where the words are the same, however far they stand apart", () => {
+    each(
+      [
+        ["", "\n"],
+        [" ", ""],
+        ["a\n\n", "a\n"],
+        ["a b", "a\nb"],
+        ["a\tb", "a    b"],
+        ["a", " a"],
+        ["a\r\r\n", "a\r\n"],
+        ["a\u00a0b\u0085c", "a b c"],
+      ],
+      "whitespace changes",
+    );
+  });
+
+  it("says nothing where there is something to see, or nothing changes", () => {
+    each(
+      [
+        [null, ""],
+        [null, "\n"],
+        ["", ""],
+        ["a\n", "a\n"],
+        ["a", "b\n"],
+        ["a b", "ab"],
+        ["a b", "b a"],
+        // Nobody sees these two either, but a request writes them out (chat/asked.ts).
+        ["a\u200bb", "ab"],
+        ["\ufeffa", "a"],
+      ],
+      null,
+    );
   });
 });
 

@@ -150,7 +150,7 @@ struct FileDiffView: View {
                     if diff.binary {
                         Text("A binary file: there are no lines to show.").ghostFont(.meta).foregroundStyle(style.fg3)
                     } else {
-                        DiffView(old: diff.before ?? "", new: diff.after ?? "", path: file.path)
+                        DiffView(old: diff.before, new: diff.after ?? "", path: file.path, whole: !diff.truncated)
                         if diff.truncated {
                             Text("This file is long: the computer sent its first part.")
                                 .ghostFont(.small)
