@@ -129,6 +129,7 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "toolDisplayStatus":
         return .string(
             toolDisplayStatus(try a[0].arg(ToolItem.self), end: try a[1].optional(TurnEnd.self), live: try a[2].flag).rawValue)
+    case "outcome": return .string(outcome(try a[0].arg(PermissionItem.self)).rawValue)
     case "hasProcess": return .bool(hasProcess(try a[0].arg(SessionStatus.self)))
     case "stopReasonLabel": return .string(stopReasonLabel(try a[0].arg(TurnEnd.self)))
     case "shownThought": return .bool(shownThought(try a[0].arg(ThoughtItem.self), thinking: try a[1].flag))

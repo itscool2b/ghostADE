@@ -83,6 +83,8 @@ describe("a call's line", () => {
       expect(ran(command)).toEqual({ verb: "Ran", object: command, literal: true });
     for (const words of [
       "Type-check the app",
+      "E-Mail the team",
+      "Re-Run the tests",
       "Sidebar tests",
       '"Save" stays pressed',
       "C: is full",

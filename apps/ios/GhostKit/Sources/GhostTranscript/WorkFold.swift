@@ -50,12 +50,12 @@ public func workFold(_ segment: RenderedSegment) -> WorkFold? {
 }
 
 /// The files the turn's tool calls changed, in the order they were first changed: what the card
-/// under the final answer lists. Calls that failed changed nothing and are left out.
+/// under the final answer lists. Calls that failed or were declined changed nothing and are left out.
 public func changedFiles(_ segment: RenderedSegment) -> [String] {
     var seen = ExactSet()
     var files: [String] = []
     for item in segment.items {
-        guard case .tool(let tool, let display) = item.content, display != .failed,
+        guard case .tool(let tool, let display) = item.content, display != .failed, display != .declined,
             [.edit, .delete, .move].contains(tool.toolKind)
         else { continue }
         for location in tool.locations where !location.path.isEmpty && !seen.contains(location.path) {

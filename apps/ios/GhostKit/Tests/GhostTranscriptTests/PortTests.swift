@@ -66,6 +66,26 @@ struct RevisionTests {
             }
         }
     }
+
+    /// What a call's mark shows can change with an answer alone: no event names the call again.
+    @Test func anAnswerDrawsItsFailedCallAgain() {
+        var cache = RenderCache()
+        let reject = PermissionOption(optionId: "no", kind: .rejectOnce, label: "Reject")
+        let ask = PermissionRequest(requestId: "r", toolCallId: "a", title: "Read a", options: [reject])
+        let events: [GhostEvent] = [
+            start, read, .permissionRequested(ask), .toolUpdate(ToolUpdate(toolCallId: "a", status: .failed)),
+        ]
+        var model = Transcript.empty().applying(entries(events.map { (nil, $0) }))
+        let failed = cache.render(model, live: true)[0]
+        #expect(failed.items.first?.display == .failed)
+        let refusal = PermissionDecision.selected(optionId: "no", plan: nil)
+        model = reduce(
+            model, seq: 9, turnId: nil, event: .permissionResolved(requestId: "r", decision: refusal, by: .user))
+        let declined = cache.render(model, live: true)[0]
+        #expect(declined.items.first?.display == .declined)
+        #expect(declined.items.first?.revision == failed.items.first?.revision)
+        #expect(declined.revision != failed.revision)
+    }
 }
 
 @Suite("A request in the Inbox")

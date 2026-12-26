@@ -10,11 +10,12 @@ public func hasProcess(_ status: SessionStatus) -> Bool {
     }
 }
 
-/// What a tool's status mark shows: its own status, or `stopped` when nothing will finish it.
+/// What a tool's status mark shows: its own status, `stopped` when nothing will finish it, or
+/// `declined` when the person refused it.
 public enum ToolDisplayStatus: String, Sendable, Hashable, Codable, CaseIterable {
     case pending
     case inProgress = "in_progress"
-    case completed, failed, stopped
+    case completed, failed, stopped, declined
 
     public init(_ status: ToolStatus) {
         switch status {
@@ -36,6 +37,34 @@ public func toolDisplayStatus(_ tool: ToolItem, end: TurnEnd?, live: Bool) -> To
     case .cancelled, .interrupted, .error: return .stopped
     default: return ToolDisplayStatus(tool.status)
     }
+}
+
+/// What became of a closed request: the agent may go on, it was refused, or neither.
+public enum PermissionOutcome: String, Sendable, Hashable, Codable, CaseIterable {
+    case allowed, refused, closed
+}
+
+public func outcome(_ card: PermissionItem) -> PermissionOutcome {
+    guard let resolution = card.resolution, [.user, .auto].contains(resolution.by) else { return .closed }
+    guard case .selected(let optionId, _) = resolution.decision else {
+        return resolution.by == .user ? .refused : .closed
+    }
+    switch card.request.options.first(where: { $0.optionId.same(as: optionId) })?.kind {
+    case .allowOnce, .allowAlways: return .allowed
+    case .rejectOnce, .rejectAlways: return .refused
+    case .other, nil: return .closed
+    }
+}
+
+/// The calls among a turn's items that the person refused. Their agents report them as failed, and
+/// nothing failed. A call may ask more than once: its last answer is what became of it.
+private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
+    var calls = ExactSet()
+    for case .permission(let card) in items {
+        guard let resolution = card.resolution, let call = card.request.toolCallId else { continue }
+        if resolution.by == .user && outcome(card) == .refused { calls.insert(call) } else { calls.remove(call) }
+    }
+    return calls
 }
 
 /// Why a turn ended, as its footer says it.
@@ -240,13 +269,17 @@ extension Transcript {
 
     func renderSegment(_ index: Int, live: Bool) -> RenderedSegment {
         let segment = segments[index]
-        let rendered = shownItems(segment, live: live).map { item, revision in
+        let shown = shownItems(segment, live: live)
+        let refused = refusedCalls(shown.lazy.map { $0.0 })
+        let rendered = shown.map { item, revision in
             let content: RenderedItem.Content =
                 switch item {
                 case .user(let item): .user(item)
                 case .message(let item): .message(item)
                 case .thought(let thought):
                     .thought(thought, thinking: thinkingNow(thought, end: segment.end, live: live))
+                case .tool(let tool) where tool.status == .failed && refused.contains(tool.id):
+                    .tool(tool, display: .declined)
                 case .tool(let tool): .tool(tool, display: toolDisplayStatus(tool, end: segment.end, live: live))
                 case .permission(let item): .permission(item)
                 case .question(let item): .question(item)
