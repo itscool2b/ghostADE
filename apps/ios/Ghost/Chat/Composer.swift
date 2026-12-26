@@ -132,13 +132,15 @@ struct WorkingLine: View {
         TimelineView(.periodic(from: since, by: 1)) { context in
             let seconds = max(0, Int(context.date.timeIntervalSince(since)))
             HStack(spacing: 8) {
-                Circle()
-                    .fill(style.accentLine)
-                    .frame(width: 7, height: 7)
-                    // Only the dot's light breathes; nothing around it moves with it.
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in
-                        dot.opacity(reduceMotion ? 1 : (seconds % 2 == 0 ? 1 : 0.35))
-                    }
+                WorkMark {
+                    Circle()
+                        .fill(style.accentLine)
+                        .frame(width: 7, height: 7)
+                        // Only the dot's light breathes; nothing around it moves with it.
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in
+                            dot.opacity(reduceMotion ? 1 : (seconds % 2 == 0 ? 1 : 0.35))
+                        }
+                }
                 Text(activity).lineLimit(1).truncationMode(.middle)
                 if seconds >= 1 {
                     Text(elapsedWords(Int64(seconds) * 1000))

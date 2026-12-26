@@ -126,6 +126,7 @@ struct UserBubble: View {
 /// desktop and the remote page, opening to what was sent.
 struct SentEventRow: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let sent: String
     let icon: String
@@ -136,10 +137,12 @@ struct SentEventRow: View {
             Button {
                 $open.toggle()
             } label: {
-                HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: icon).font(.footnote).foregroundStyle(style.fg3)
                         .accessibilityHidden(true)
-                    Text(title).ghostFont(.meta).foregroundStyle(style.fg3).lineLimit(1)
+                    Text(title).ghostFont(.meta).foregroundStyle(style.fg3)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .multilineTextAlignment(.leading)
                     if !sent.isEmpty { Chevron(open: open) }
                 }
             }
@@ -327,17 +330,12 @@ struct ThoughtRow: View {
             Button {
                 $open.toggle()
             } label: {
-                HStack(spacing: 8) {
-                    if thinking {
-                        PixelLoader(size: 12, tempo: .thinking)
-                    } else {
-                        Image(systemName: "brain").font(.footnote).foregroundStyle(style.fg3)
-                    }
-                    Text(title).ghostFont(.meta).foregroundStyle(style.fg3)
-                    Chevron(open: open)
+                WorkLine(open: open) {
+                    Text(title)
+                } mark: {
+                    if thinking { PixelLoader(size: 12, tempo: .thinking) } else { Image(systemName: "brain") }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+                .foregroundStyle(style.fg3)
             }
             .buttonStyle(.plain)
             if open {
@@ -358,11 +356,11 @@ struct ThoughtRow: View {
     }
 }
 
-/// A stretch of tool calls under one header: "Read 3 files and ran 1 command", with a loader while
-/// one runs and what did not get done said at its end. It opens to one row per call.
+/// A stretch of tool calls under one header: "Read 3 files and ran 1 command", with what did not get
+/// done said at its end. It opens to one row per call, and a call that stands alone to its details.
 struct StepsGroup: View {
     @Environment(\.style) private var style
-    @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 14
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let tools: [RenderedItem]
     let chat: ChatStore
     @Unfolds private var open
@@ -385,25 +383,20 @@ struct StepsGroup: View {
                     $open.toggle()
                 }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: grouped.isEmpty ? "brain" : icon(tools.count == 1 ? grouped.first?.toolKind : nil))
-                        .font(.footnote)
-                        .foregroundStyle(style.fg3)
-                        .frame(width: mark)
-                    Text(header)
-                        .ghostFont(.meta)
-                        .foregroundStyle(style.fg2)
-                        .lineLimit(1)
-                    if result.tone != .quiet {
-                        Text(result.text)
-                            .ghostFont(.meta)
-                            .foregroundStyle(result.tone == .failed ? style.red : style.fg3)
+                WorkLine(open: tools.count > 1 || grouped.isEmpty ? open : nil) {
+                    Beside {
+                        // Ghost's own sentence is read whole. A call's title may be a command of any length.
+                        Text(header)
+                            .foregroundStyle(style.fg2)
+                            .lineLimit(tools.count > 1 ? nil : dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        if result.tone != .quiet {
+                            Text(result.text).foregroundStyle(result.tone == .failed ? style.red : style.fg3)
+                        }
                     }
-                    Spacer(minLength: 0)
-                    if tools.count > 1 || grouped.isEmpty { Chevron(open: open) }
+                } mark: {
+                    Image(systemName: grouped.isEmpty ? "brain" : icon(tools.count == 1 ? grouped.first?.toolKind : nil))
+                        .foregroundStyle(style.fg3)
                 }
-                .frame(minHeight: 44)
-                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             if open {
@@ -439,7 +432,7 @@ struct StepsGroup: View {
 /// One call: its kind's symbol, what it did, and how it ended.
 struct ToolRow: View {
     @Environment(\.style) private var style
-    @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 16
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let tool: ToolItem
     let display: ToolDisplayStatus
     let open: () -> Void
@@ -447,19 +440,21 @@ struct ToolRow: View {
     var body: some View {
         let phrase = toolPhrase(tool.title, kind: tool.toolKind, display: display)
         Button(action: open) {
-            HStack(spacing: 8) {
-                Image(systemName: icon(tool.toolKind))
-                    .font(.footnote)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                WorkMark { Image(systemName: icon(tool.toolKind)) }
                     .foregroundStyle(style.fg3)
-                    .frame(width: mark)
-                if let verb = phrase.verb {
-                    Text(verb).ghostFont(.meta).foregroundStyle(style.fg2)
+                Beside {
+                    if let verb = phrase.verb {
+                        Text(verb).ghostFont(.meta).foregroundStyle(style.fg2)
+                    }
+                    // A path or a command keeps its beginning and its end.
+                    Text(phrase.object)
+                        .ghostFont(phrase.literal ? .mono(12) : .meta)
+                        .foregroundStyle(style.fg1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize && !phrase.literal ? 3 : 1)
+                        .truncationMode(.middle)
                 }
-                Text(phrase.object)
-                    .ghostFont(phrase.literal ? .mono(12) : .meta)
-                    .foregroundStyle(style.fg1)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
                 if let delta = diffDelta(tool) {
                     Text("+\(delta.added)").ghostFont(.small).foregroundStyle(style.green)
