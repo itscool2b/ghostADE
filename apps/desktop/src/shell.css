@@ -3996,6 +3996,14 @@ details.setup-install-review[open] > summary::before {
   }
 
   /*
+   * In a narrow window the panel lies over the chat. Its line falls on the pane's own, so it is
+   * drawn round it, where a wide window has it too.
+   */
+  .changes-panel {
+    outline: 1px solid var(--g-line);
+  }
+
+  /*
    * These lines say that there is more behind them and are clear until there is. A clear border
    * would be drawn.
    */
@@ -4011,13 +4019,17 @@ details.setup-install-review[open] > summary::before {
     border-top-color: var(--g-line);
   }
 
-  /* An open chat's fill starts where its words do, clear of the branch it hangs on. */
+  /* An open chat's fill starts where its words do, clear of its agent's mark and the branch. */
   .chat-navigation .chat-row[aria-current="true"] {
     background-color: transparent;
   }
 
   .chat-navigation .chat-row[aria-current="true"]::after {
     border-color: CanvasText;
+  }
+
+  .chat-navigation .chat-row[aria-current="true"] .g-agent-mark {
+    --g-glass-rim: CanvasText;
   }
 
   /* A dot or a bar that is an element of its own takes the ink of a mark (graphite.css). */
@@ -4041,17 +4053,25 @@ details.setup-install-review[open] > summary::before {
     .context-loaded-state:is([data-state="starting"], [data-state="needs_sign_in"]),
     .handoff-dot[data-state="running"]
   ) {
+    border-radius: 0;
     clip-path: var(--g-shape-waits);
   }
 
   :is(
+    .agent-connect-dot[data-state="failed"],
     .chat-agent-dot:is([data-state="missing"], [data-state="broken"]),
     .chat-picker-error-dot,
     .chat-queue-reason[data-failed] .chat-queue-dot,
     .context-loaded-state[data-state="failed"],
     .handoff-dot[data-state="failed"],
     .new-chat-worktree-flag
-  ) {
+  ),
+  .chat-banner[data-level="error"]::before,
+  .chat-notice[data-level="error"]::before,
+  .terminal-panel-status[data-outcome="failed"]::before,
+  .terminal-panel-tab[data-state="failed"]::after,
+  .terminal-sheet[data-outcome="failed"] .terminal-sheet__status::before {
+    border-radius: 0;
     clip-path: var(--g-shape-failed);
   }
 
@@ -4076,6 +4096,11 @@ details.setup-install-review[open] > summary::before {
   /* A part's own sheet is loaded after this one: what takes a colour back from it starts at :root. */
   :root .setup-step[data-state="done"] > .setup-step-bar::after {
     background-color: CanvasText;
+  }
+
+  /* The ring round an account is what is used of it: a track would be as dark as that. */
+  :root .chat-account-ring-track {
+    stroke: none;
   }
 
   :root .project-panel-activity-bar[data-empty] {
@@ -4135,6 +4160,11 @@ details.setup-install-review[open] > summary::before {
     color: GrayText;
   }
 
+  /* The browser paints everything Find found alike, so the match it shows is underlined. */
+  .chat-transcript ::highlight(chat-find-current) {
+    text-decoration: underline 2px;
+  }
+
   /* An error's bar and a warning's, which were told apart by their colour. */
   .game-log-errors > li {
     border-left: 2px solid CanvasText;
@@ -4168,14 +4198,14 @@ details.setup-install-review[open] > summary::before {
    * A colour to draw with is a sample: it keeps its own, and the chosen one wears the ring. As heavy
    * as the list of what is chosen, which would fill it. The ink is the palette's, as it draws.
    */
-  :root .canvas-toolbar .canvas-swatch {
+  :root:root .canvas-swatch {
     --g-fg-1: CanvasText;
     --g-glass-rim-strong: CanvasText;
     background-color: var(--canvas-swatch);
     forced-color-adjust: none;
   }
 
-  :root .canvas-toolbar .canvas-swatch[aria-pressed="true"] {
+  :root:root .canvas-swatch[aria-pressed="true"] {
     box-shadow:
       0 0 0 2px Canvas,
       0 0 0 4px Highlight;
@@ -4194,6 +4224,20 @@ details.setup-install-review[open] > summary::before {
 
   .chat-nav-create[aria-current="page"] ~ .chat-keys {
     --g-fg-2: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /* So does the open chat's own menu, which stands beside its row. */
+  .chat-row[aria-current="true"] ~ .chat-row-menu {
+    --g-mark: HighlightText;
+    --g-focus: HighlightText;
+    --g-fg-1: HighlightText;
+    --g-fg-2: HighlightText;
+    --g-fg-4: HighlightText;
+    --g-glass-control: Highlight;
+    --g-glass-control-active: Highlight;
+    border-color: HighlightText;
+    outline-offset: -4px;
     forced-color-adjust: none;
   }
 
