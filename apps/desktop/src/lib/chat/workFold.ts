@@ -1,3 +1,4 @@
+import { isPlanFile } from "./toolWords";
 import type { RenderedItem, RenderedSegment } from "./transcript";
 
 /**
@@ -53,9 +54,6 @@ export function workFold(segment: RenderedSegment): WorkFold | null {
 
 const CHANGES: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
 
-/** Where Claude Code keeps the plans it writes: its own notes, not a change to anybody's files. */
-const PLAN_FILE = /[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/;
-
 /**
  * The files the turn's tool calls changed, in the order they were first changed: what the card
  * under the final answer lists. Calls that failed or were declined changed nothing and are left out.
@@ -65,7 +63,7 @@ export function changedFiles(segment: RenderedSegment): readonly string[] {
   for (const item of segment.items) {
     if (item.kind !== "tool" || !CHANGES.has(item.toolKind)) continue;
     if (item.display === "failed" || item.display === "declined") continue;
-    for (const { path } of item.locations) if (path && !PLAN_FILE.test(path)) seen.add(path);
+    for (const { path } of item.locations) if (path && !isPlanFile(path)) seen.add(path);
   }
   return [...seen];
 }

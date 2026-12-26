@@ -1,4 +1,4 @@
-import type { ToolKind } from "../../bindings";
+import type { ToolKind, ToolLocation } from "../../bindings";
 import type { ToolDisplayStatus } from "./transcript";
 
 /**
@@ -170,8 +170,11 @@ export function toolPhrase(title: string, kind: ToolKind, display: ToolDisplaySt
   return { verb, object: parsed.object, literal };
 }
 
-/** What a stretch of calls did, by kind, as count phrases: [past, progressive, noun, nouns]. */
-const KIND_PHRASE: Readonly<Record<ToolKind, readonly [string, string, string, string]>> = {
+/** What calls did, as a count phrase: [past, progressive, noun, nouns]. */
+type Phrase = readonly [string, string, string, string];
+
+/** What a stretch of calls did, by kind. */
+const KIND_PHRASE: Readonly<Record<ToolKind, Phrase>> = {
   read: ["read", "reading", "file", "files"],
   edit: ["edited", "editing", "file", "files"],
   delete: ["deleted", "deleting", "file", "files"],
@@ -184,6 +187,23 @@ const KIND_PHRASE: Readonly<Record<ToolKind, readonly [string, string, string, s
   other: ["used", "using", "tool", "tools"],
 };
 
+/** What Claude Code does for itself: it looks for one of its own tools, and it writes its plan. */
+const LOOKED_UP: Phrase = ["looked up tools", "looking up tools", "", ""];
+const PLANNED: Phrase = ["wrote the plan", "writing the plan", "", ""];
+
+/** Whether a file is a plan Claude Code keeps: its own notes, not a change to anybody's files. */
+export function isPlanFile(path: string): boolean {
+  return /[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/.test(path);
+}
+
+/** What a call counts as: its kind, but for what is no pattern sought and no file edited. */
+function phraseOf({ toolKind, toolName, locations = [] }: GroupedTool): Phrase {
+  if (toolName === "ToolSearch") return LOOKED_UP;
+  if (toolKind === "edit" && locations.length > 0 && locations.every((at) => isPlanFile(at.path)))
+    return PLANNED;
+  return KIND_PHRASE[toolKind];
+}
+
 /** "A", "A and B", "A, B and C". */
 function sentence(parts: readonly string[]): string {
   if (parts.length <= 1) return parts[0] ?? "";
@@ -194,6 +214,8 @@ function sentence(parts: readonly string[]): string {
 export interface GroupedTool {
   readonly toolKind: ToolKind;
   readonly display: ToolDisplayStatus;
+  readonly toolName?: string | null;
+  readonly locations?: readonly ToolLocation[];
 }
 
 function running(tool: GroupedTool): boolean {
@@ -206,10 +228,9 @@ function running(tool: GroupedTool): boolean {
  */
 export function toolsSummary(tools: readonly GroupedTool[]): string {
   const live = tools.some(running);
-  const counts = new Map<ToolKind, number>();
-  for (const tool of tools) counts.set(tool.toolKind, (counts.get(tool.toolKind) ?? 0) + 1);
-  const parts = [...counts].map(([kind, count]) => {
-    const [past, progressive, one, many] = KIND_PHRASE[kind];
+  const counts = new Map<Phrase, number>();
+  for (const tool of tools) counts.set(phraseOf(tool), (counts.get(phraseOf(tool)) ?? 0) + 1);
+  const parts = [...counts].map(([[past, progressive, one, many], count]) => {
     const verb = live ? progressive : past;
     if (one === "") return count === 1 ? verb : `${verb} ${count} times`;
     return `${verb} ${count} ${count === 1 ? one : many}`;

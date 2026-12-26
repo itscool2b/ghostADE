@@ -145,6 +145,34 @@ describe("a stretch of calls", () => {
     );
   });
 
+  it("counts what Claude Code does for itself as what it is", () => {
+    const call = (toolKind: ToolKind, toolName: string, ...paths: string[]): GroupedTool => ({
+      toolKind,
+      display: "completed",
+      toolName,
+      locations: paths.map((path) => ({ path, line: null })),
+    });
+    const plan = "/Users/me/.claude/plans/a-quiet-owl.md";
+    const search = call("search", "ToolSearch");
+    expect(toolsSummary([call("edit", "Write", plan), search])).toBe(
+      "Wrote the plan and looked up tools",
+    );
+    // Beside what it did to the folder, which is counted as before.
+    const work = [call("edit", "Edit", "src/a.ts"), call("search", "Grep")];
+    expect(toolsSummary([search, call("edit", "Write", plan), ...work, search])).toBe(
+      "Looked up tools 2 times, wrote the plan, edited 1 file and searched for 1 pattern",
+    );
+    expect(toolsSummary([call("edit", "MultiEdit", plan, "src/a.ts"), search])).toBe(
+      "Edited 1 file and looked up tools",
+    );
+    expect(toolsSummary([call("edit", "Write"), call("read", "Read", plan)])).toBe(
+      "Edited 1 file and read 1 file",
+    );
+    expect(toolsSummary([call("edit", "Write", plan), { ...search, display: "pending" }])).toBe(
+      "Writing the plan and looking up tools",
+    );
+  });
+
   it("is in the progressive while any call runs", () => {
     expect(toolsSummary(tools(["read", "completed"], ["read", "in_progress"]))).toBe(
       "Reading 2 files",
