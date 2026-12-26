@@ -556,6 +556,24 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Codex hands every command to a shell, whose path alone fills a line on Windows.
+    #[test]
+    fn a_step_is_named_by_the_command_and_not_by_the_shell_that_runs_it() {
+        for (command, title) in [
+            (
+                r#""C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'cargo test'"#,
+                "cargo test",
+            ),
+            ("/bin/zsh -lc 'cat <<EOF\none\nEOF'", "cat <<EOF …"),
+            ("cargo test", "cargo test"),
+        ] {
+            let step = tool_identity(&json!({ "type": "commandExecution", "command": command }));
+            assert_eq!(step, (ToolKind::Execute, title.into()));
+        }
+        let (_, unnamed) = tool_identity(&json!({ "type": "commandExecution" }));
+        assert_eq!(unnamed, "Command");
+    }
+
     /// Two requests that would do different things never read the same.
     #[test]
     fn a_files_own_words_do_not_pass_for_what_becomes_of_another() {

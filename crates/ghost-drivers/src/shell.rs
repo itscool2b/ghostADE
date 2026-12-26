@@ -110,6 +110,7 @@ mod tests {
             ),
             ("bash build.sh", "bash build.sh"),
             ("ssh db1 -c 'rm -rf build'", "ssh db1 -c 'rm -rf build'"),
+            ("psql -c 'DROP TABLE users'", "psql -c 'DROP TABLE users'"),
             ("bash -lc ''", "bash -lc ''"),
             ("bash -lc 'open", "bash -lc 'open"),
             ("bash -lc #x", "bash -lc #x"),

@@ -292,6 +292,60 @@ async fn choosing_opus_keeps_opus_although_default_resolves_to_the_same_model() 
     harness.stop().await;
 }
 
+/// Answers Claude's next question about the context: it would run `model`.
+async fn context_names(harness: &Harness, request: &Value, model: &str) {
+    assert_eq!(request["request"]["subtype"], "get_context_usage");
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":request["request_id"],"response":{"totalTokens":10,"maxTokens":1000,"model":model}}})).await;
+}
+
+/// The list's `default` is Opus, and Claude's own settings may choose another model. Before the
+/// first turn only the answer about the context says so (2.1.358, seen in a real chat).
+#[tokio::test(start_paused = true)]
+async fn the_model_claude_will_run_is_named_before_the_first_turn() {
+    let mut setup = super::super::tests::setup();
+    setup.desired.insert(
+        "effort".into(),
+        ConfigValue::Choice {
+            value: "high".into(),
+        },
+    );
+    let mut harness = Harness::start_with(setup).await;
+    let initialize = harness.wire().await;
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":initialize["request_id"],"response":real_initialize()}})).await;
+    let level = harness.wire().await;
+    assert_eq!(level["request"]["settings"]["effortLevel"], "high");
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":level["request_id"],"response":{}}})).await;
+    let options = next_options(&mut harness).await;
+    assert_eq!(current(&options, "model"), Some("default"));
+    let context = harness.wire_raw().await;
+    context_names(&harness, &context, "claude-sonnet-5-5").await;
+    let options = next_options(&mut harness).await;
+    assert_eq!(current(&options, "model"), Some("sonnet"));
+    assert_eq!(
+        current(&options, "effort"),
+        Some("high"),
+        "a level chosen for no model in particular stays"
+    );
+    harness.stop().await;
+}
+
+/// The answer may be about the model from before a choice: it was asked for as the session began.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_about_the_context_does_not_undo_a_choice() {
+    let (mut harness, _) = opened(real_initialize(), None).await;
+    let context = harness.wire_raw().await;
+    let options = choose_model(&mut harness, "opus", "claude-opus-5-5").await;
+    assert_eq!(current(&options, "model"), Some("opus"));
+    context_names(&harness, &context, "claude-sonnet-5-5").await;
+    let options = choose_model(&mut harness, "haiku", "claude-haiku-5-5").await;
+    assert_eq!(
+        current(&options, "model"),
+        Some("haiku"),
+        "nothing was said of the late answer in between"
+    );
+    harness.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_saved_alias_survives_an_early_resolved_init() {
     let mut setup = super::super::tests::setup();

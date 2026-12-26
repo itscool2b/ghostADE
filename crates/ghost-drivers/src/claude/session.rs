@@ -615,8 +615,31 @@ impl Session {
             }
             _ => chosen,
         };
+        if !next.is_empty() {
+            self.observed_model = Some(next.to_owned());
+        }
         if !next.is_empty() && self.model != next {
             self.select_model(next);
+        }
+    }
+    /// Before the first turn's init, Claude names the model it will run only in its answer about
+    /// the context. Its own settings may choose another than the list's `default`, which stands for
+    /// the model until then: a chat that ran Fable said Opus. A thinking level chosen without a
+    /// model was chosen for this one, so it stays.
+    fn starting_model(&mut self, model: Option<&str>) {
+        let Some(model) = model.filter(|model| !model.is_empty()) else {
+            return;
+        };
+        if self.observed_model.is_some() {
+            return;
+        }
+        self.observed_model = Some(model.to_owned());
+        let effort = self.effort.clone();
+        if self.apply_model(model) {
+            if !self.setup.desired.contains_key("model") {
+                self.effort = effort;
+            }
+            self.options();
         }
     }
     fn select_model(&mut self, model: &str) {
@@ -748,7 +771,10 @@ impl Session {
             });
         } else if !dirty {
             match kind {
-                TelemetryKind::Context => self.emit_usage(translate::context_usage(payload), None),
+                TelemetryKind::Context => {
+                    self.emit_usage(translate::context_usage(payload), None);
+                    self.starting_model(payload["model"].as_str());
+                }
                 TelemetryKind::Usage => {
                     self.emit_usage(translate::result_usage(&payload["session"]), None);
                     let windows = usage_limits(payload);
