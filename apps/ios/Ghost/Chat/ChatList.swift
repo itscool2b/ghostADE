@@ -99,6 +99,7 @@ final class ChatList {
     }
 
     func toEnd() {
+        ListLog.say("toEnd follows \(follows) holds \(holds) \(position)")
         settle()
         moves = 0
         holds = false
@@ -111,6 +112,21 @@ final class ChatList {
         glide = animation
         missed = byHand
         if follows, !byHand { withAnimation(animation) { toEnd() } }
+    }
+
+    /// Throwaway: what to do as a finger stops a glide.
+    fileprivate func probe(from before: ScrollPhase, to now: ScrollPhase) {
+        guard let window else { return }
+        if before == .animating { ListLog.cut = Date() }
+        let short = follows && abs(window.left) > Self.there
+        if ListLog.way == "stay", before == .animating, now == .idle, short {
+            ListLog.say("STAY left \(window.left)")
+            withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+        }
+        if ListLog.way == "drag", now == .interacting, ListLog.cut.timeIntervalSinceNow > -2, short {
+            ListLog.say("DRAG left \(window.left)")
+            withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+        }
     }
 
     /// A finger took the list, or let go of it.
@@ -130,11 +146,11 @@ final class ChatList {
         }
     }
 
-    /// SwiftUI says where the list is each time it has gone there. Whether a person moved it is all that is
+    /// SwiftUI says where the list is each time it has gone there. That a person moved it is all that is
     /// news in that: taken for a change, the rest made SwiftUI ask and say again, on iOS 26 now and then
     /// without end, and the app stood still.
     fileprivate func told(_ position: ScrollPosition) {
-        if position.isPositionedByUser != self.position.isPositionedByUser { self.position = position }
+        if position.isPositionedByUser, !self.position.isPositionedByUser { ListLog.say("told \(position) over \(self.position)"); self.position = position }
     }
 
     /// The list was scrolled, changed its length, or something came to stand over its foot.
@@ -142,6 +158,7 @@ final class ChatList {
         window = now
         let still = (before.height, before.total, before.covered) == (now.height, now.total, now.covered)
         moves = still ? moves + 1 : 0
+        ListLog.say("moved top \(before.top)>\(now.top) total \(before.total)>\(now.total) height \(now.height) covered \(before.covered)>\(now.covered) turning \(turning != nil) follows \(follows) holds \(holds)\(byHand ? " HAND" : "") moves \(moves)\(position.isPositionedByUser ? " byUser" : "")")
         if let turning {
             if now.total > before.total { goAlong(with: turning, to: now.total) }
             return
@@ -170,6 +187,7 @@ final class ChatList {
             holds = false
         }
         atEnd = follows || window.left <= Self.near
+        ListLog.say("  look left \(window.left) follows \(follows) holds \(holds)")
     }
 
     /// Opens or closes what a line holds. `edge` is where the control stands: over what it opens, or at
@@ -177,7 +195,7 @@ final class ChatList {
     func turn(
         _ place: Place, opens: Bool, from edge: VerticalEdge, _ animation: Animation?, _ change: @escaping () -> Void
     ) {
-        guard let window else { return withAnimation(animation, change) }
+        guard let window else { ListLog.say("TURN without a window"); return withAnimation(animation, change) }
         // Closed from its foot with its head out of view, what comes after it stays under the finger. That
         // is done at once: a list cannot glide back over rows whose height it only guesses.
         let away = !opens && edge == .bottom && place.frame.minY < window.top
@@ -187,6 +205,7 @@ final class ChatList {
             window: window, followed: follows, stayed: follows || turning?.stayed ?? holds,
             from: window.top - went, animation: animation)
         self.turning = turning
+        ListLog.say("TURN opens \(opens) from \(edge) frame \(place.frame) top \(window.top) left \(window.left) total \(window.total) followed \(turning.followed) \(position)")
         follows = false
         holds = true
         // Sent to the end last, SwiftUI goes on to it now and then as the list grows, whatever the anchor
@@ -236,6 +255,7 @@ final class ChatList {
         Task {
             try? await Task.sleep(for: .milliseconds(60))
             guard let turning, turning.id == id, let window else { return }
+        ListLog.say("rest left \(window.left) total \(window.total) \(position)")
             settle()
             holds = turning.stayed
             // Words may have arrived meanwhile, or the keyboard come up, over an end that would be in view.
@@ -295,7 +315,7 @@ private struct ChatScroll: ViewModifier {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             .defaultScrollAnchor(list.holds ? nil : .bottom, for: .sizeChanges)
-            .onScrollPhaseChange { list.touched($1) }
+            .onScrollPhaseChange { ListLog.say("PHASE \($0) > \($1) byUser \(list.position.isPositionedByUser)"); list.probe(from: $0, to: $1); list.touched($1) }
             .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { list.moved(from: $0, to: $1) }
             .modifier(GoingAlong(far: list.gone, go: list.go))
     }
