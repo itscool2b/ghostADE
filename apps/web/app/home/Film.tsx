@@ -209,43 +209,66 @@ interface Take {
 interface Reel {
   readonly on: Take;
   readonly moment: number;
-  /** What was seen before it, which stays until its pictures are here. */
+  /** Whether it shows: its pictures are here. */
+  readonly come: boolean;
+  /** What was seen before it, which stays until then. */
   readonly last: (Take & { readonly moment: number }) | null;
   /** The one after, its pictures fetched and out of sight. */
   readonly next: Take;
 }
-/** `seen` says whether the one that is on had come by then. */
-type Act = "tick" | { readonly go: number; readonly seen: boolean };
+/** A moment is over, somebody asks for a chapter, or the pictures of the take with this id are here. */
+type Act = "tick" | { readonly go: number } | { readonly here: number };
 
-const FIRST: Reel = {
-  on: { id: 0, chapter: 0 },
-  moment: 0,
-  last: null,
-  next: { id: 1, chapter: 1 },
-};
-
-const begin = (on: Take, last: Reel["last"]): Reel => ({
+const begin = (on: Take, last: Reel["last"], come: boolean): Reel => ({
   on,
   moment: 0,
+  come,
   last,
   next: { id: on.id + 1, chapter: (on.chapter + 1) % STORY.length },
 });
+const FIRST = begin({ id: 0, chapter: 0 }, null, false);
 
-function step({ on, moment, last, next }: Reel, act: Act): Reel {
+function step(reel: Reel, act: Act): Reel {
+  const { on, moment, come, last, next } = reel;
   const now = { ...on, moment };
-  if (act !== "tick")
-    return begin({ id: next.id + 1, chapter: act.go, asked: true }, act.seen ? now : last);
-  if (moment + 1 < (STORY[on.chapter]?.moments.length ?? 0))
-    return { on, moment: moment + 1, last, next };
-  return begin(next, now);
+  if (act === "tick")
+    return moment + 1 < (STORY[on.chapter]?.moments.length ?? 0)
+      ? { ...reel, moment: moment + 1 }
+      : begin(next, now, true);
+  if ("go" in act)
+    return begin({ id: next.id + 1, chapter: act.go, asked: true }, come ? now : last, false);
+  return act.here === on.id ? { ...reel, come: true } : reel;
 }
 
-/** The parts a chapter begins with: what is there, and what its first moment brings. */
-const BEGINS = '[data-from="-1"], [data-from="0"]';
+/** The one before, the one that shows, one that was asked for and is on its way, and the one after. */
+type State = "last" | "on" | "comes" | "next";
+/** The pictures a chapter begins with: what is there, and what its first moment brings. */
+const begins = (state: State) =>
+  `[data-state="${state}"] :is([data-from="-1"], [data-from="0"]) img`;
+/** All that shows, and what is still seen going. */
+const SHOWS = ':is([data-state="last"], [data-state="on"]) :is([data-in], [data-out]) img';
 
-/** Settles once these pictures can be drawn. One that cannot be fetched must not hold up the rest. */
-const drawable = (pictures: Iterable<HTMLImageElement> = []) =>
-  Promise.allSettled(Array.from(pictures, (picture) => picture.decode()));
+/**
+ * Settles once these pictures of the film can be drawn. One that cannot be fetched must not hold up
+ * the rest, and a file that shows already is not asked for again: Safari leaves a picture out of what
+ * it draws while the same file is being decoded for another place, and the camera may be about to
+ * come to it.
+ */
+function drawable(frame: Element | null, which: string) {
+  const all = (which: string) => Array.from(frame?.querySelectorAll<HTMLImageElement>(which) ?? []);
+  const shown = new Set(all(SHOWS).map(({ src }) => src));
+  return Promise.allSettled(
+    all(which)
+      .filter(({ src }) => !shown.has(src))
+      .map((picture) => picture.decode()),
+  );
+}
+
+/**
+ * How long before a moment its pictures are decoded, in ms. No earlier: what nobody has looked at for
+ * a second a browser may have thrown away again.
+ */
+const AHEAD = 700;
 
 /**
  * Tells when each moment is over while `running`, and the pictures of the next one can be drawn. The
@@ -265,21 +288,23 @@ function useClock(
     spent.current = mine;
     const began = performance.now() - mine.ms;
     const times = OVER[on.chapter] ?? [];
-    const next = drawable(
-      frame.current?.querySelectorAll<HTMLImageElement>(
+    const left = () => began + (times[moment] ?? 0) - performance.now();
+    let gone = false;
+    let timer = setTimeout(() => {
+      const next = drawable(
+        frame.current,
         moment + 1 < times.length
           ? `[data-state="on"] [data-from="${moment + 1}"] img`
-          : `[data-state="next"] :is(${BEGINS}) img`,
-      ),
-    );
-    let gone = false;
-    const timer = setTimeout(
-      () =>
-        next.then(() => {
-          if (!gone) tick();
-        }),
-      began + (times[moment] ?? 0) - performance.now(),
-    );
+          : begins("next"),
+      );
+      timer = setTimeout(
+        () =>
+          next.then(() => {
+            if (!gone) tick();
+          }),
+        left(),
+      );
+    }, left() - AHEAD);
     return () => {
       gone = true;
       clearTimeout(timer);
@@ -505,38 +530,26 @@ function LayerPart({
   );
 }
 
-/** A chapter's pictures over one another. It says when those it begins with can be shown. */
+/** A chapter's pictures over one another. */
 const Pictures = memo(function Pictures({
   take,
   moment,
   state,
   running,
   size,
-  onReady,
 }: {
   take: Take;
   moment: number;
-  state: "last" | "on" | "next";
+  state: State;
   running: boolean;
   size: Size;
-  onReady: (id: number) => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
   const layers = LAYERS[take.chapter] ?? [];
   // One shade lies under every page over the window, however many of them there are.
   const under = layers.findIndex(({ name }) => PARTS[name].over);
   const page = layers.findLast(
     ({ name, from, until }) => PARTS[name].over && moment >= from && moment < until,
   );
-  useEffect(() => {
-    let gone = false;
-    drawable(box.current?.querySelectorAll<HTMLImageElement>(`:is(${BEGINS}) img`)).then(() => {
-      if (!gone) onReady(take.id);
-    });
-    return () => {
-      gone = true;
-    };
-  }, [take.id, onReady]);
   const drawn = (list: readonly Layer[]) =>
     list.map((layer) => (
       <LayerPart
@@ -549,7 +562,7 @@ const Pictures = memo(function Pictures({
       />
     ));
   return (
-    <div className="film-take" data-state={state} ref={box}>
+    <div className="film-take" data-state={state}>
       {drawn(under < 0 ? layers : layers.slice(0, under))}
       {under < 0 ? null : (
         <>
@@ -602,19 +615,21 @@ export function Film() {
   const [awake, setAwake] = useState(false);
   const [begun, setBegun] = useState(false);
   const [held, setHeld] = useState(false);
-  const [ready, setReady] = useState<readonly number[]>([]);
 
   useEffect(() => {
     if (near && !reduced) setAwake(true);
   }, [near, reduced]);
   const plays = awake && !reduced && size.width > 0;
   const { on, moment, last, next } = now;
-  /** The chapter that shows: the one before, until the pictures of this one are here. */
-  const come = plays && ready.includes(on.id);
+  /** Whether the chapter that is on shows, or still the one before it. */
+  const come = plays && now.come;
   const running = come && well && visible && !held;
   const tick = useCallback(() => act("tick"), []);
   useClock(running, frame, now, tick);
-  const onReady = useCallback((id: number) => setReady((all) => [...all.slice(-3), id]), []);
+  // A chapter that follows by itself has its pictures by then. One that is asked for waits for them.
+  useEffect(() => {
+    if (plays && !come) drawable(frame.current, begins("comes")).then(() => act({ here: on.id }));
+  }, [plays, come, on.id]);
   // The printed picture goes once the film stands over it.
   useEffect(() => {
     if (come) setBegun(true);
@@ -651,14 +666,14 @@ export function Film() {
   }, [on.id]);
 
   const go = (chapter: number) => {
-    act({ go: chapter, seen: come });
+    act({ go: chapter });
     setHeld(false);
   };
   const takes = [
     ...(last && !come ? [{ take: last, moment: last.moment, state: "last" as const }] : []),
     come
       ? { take: on, moment, state: "on" as const }
-      : { take: on, moment: on.asked ? 0 : -1, state: "next" as const },
+      : { take: on, moment: on.asked ? 0 : -1, state: "comes" as const },
     { take: next, moment: -1, state: "next" as const },
   ];
 
@@ -703,7 +718,6 @@ export function Film() {
                       state={state}
                       running={state === "on" ? running : true}
                       size={size}
-                      onReady={onReady}
                     />
                   ))}
                   {come && beat?.lit ? (

@@ -114,7 +114,7 @@
   position: absolute;
   inset: 0;
 }
-.film-take[data-state="next"] {
+.film-take:is([data-state="comes"], [data-state="next"]) {
   visibility: hidden;
 }
 

@@ -169,11 +169,57 @@ async function holds(page, when) {
   );
 }
 
+/** Writes down each picture the film asks to be decoded, and what the film showed at that moment. */
+const decodes = (page) =>
+  page.evaluate(() => {
+    window.decodes = [];
+    const { decode } = HTMLImageElement.prototype;
+    HTMLImageElement.prototype.decode = function () {
+      const take = this.closest(".film-take");
+      if (take) {
+        const { chapter, moment } = document.querySelector(".film-frame").dataset;
+        const shown = document.querySelectorAll(
+          '.film-take:is([data-state="on"], [data-state="last"]) [data-in] img',
+        );
+        window.decodes.push({
+          file: new URL(this.src).pathname,
+          of: take.dataset.state,
+          chapter,
+          moment: Number(moment),
+          shows: [...shown].some(({ src }) => src === this.src),
+        });
+      }
+      return decode.call(this);
+    };
+  });
+
+/**
+ * A picture was decoded for the moment that was to come next, and never one that showed. Safari
+ * leaves a picture out while its file is being decoded for another place: as a chapter began the
+ * sidebar was missing for a tenth of a second (iPad mini, iOS 26.5; no engine here does so).
+ */
+async function decodesAhead(page) {
+  const all = await page.evaluate(() => window.decodes);
+  const next = all.filter(({ of }) => of === "next");
+  assert.ok(next.length > 0, "a chapter that follows by itself has its pictures decoded before it");
+  assert.deepEqual(
+    all.filter(({ shows }) => shows),
+    [],
+    "nothing that shows is decoded once more",
+  );
+  assert.deepEqual(
+    next.filter(({ chapter, moment }) => moment !== chapterOf(chapter).moments.length - 1),
+    [],
+    "a chapter that waits is decoded in the last moment before it",
+  );
+}
+
 /**
  * The film plays by itself while it can be seen, one chapter after another, holds whenever it
  * cannot or is told to, and goes to the chapter whose name is pressed.
  */
 export async function filmPlays(page) {
+  await decodes(page);
   await bring(page, ".film");
   await page.locator(".film-frame[data-plays]").waitFor({ timeout: 2 * PATIENT });
   await until(
@@ -241,6 +287,7 @@ export async function filmPlays(page) {
     "the day begins again",
     long(NAMES.at(-1)) + PATIENT,
   );
+  await decodesAhead(page);
 }
 
 /**
