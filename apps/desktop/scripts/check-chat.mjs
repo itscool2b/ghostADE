@@ -1528,6 +1528,9 @@ async function longChatMoves(context, engine) {
   await openWork(page);
   await page.getByTestId("tool-group").click();
   await rests(page);
+  // From the chat's end, where "Latest" does not stand over the button: it came up between its press
+  // and its release once.
+  await arrives("the end of a chat with a change", () => log.press("End"), "below");
   await page.getByRole("button", { name: "Show 26 more lines", exact: true }).click();
   await page.getByRole("button", { name: "Show fewer lines", exact: true }).waitFor();
   await rests(page);
