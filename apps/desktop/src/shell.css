@@ -4011,7 +4011,7 @@ details.setup-install-review[open] > summary::before {
     border-bottom-color: Canvas;
   }
 
-  :root .chat-permission-dock[data-held] .chat-answers {
+  :root .chat-permission-dock .chat-answers {
     border-top: 1px solid Canvas;
   }
 

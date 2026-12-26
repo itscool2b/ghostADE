@@ -195,7 +195,7 @@ export function PlanCard({
   const sections = planSections(parts.body);
   const edited = planEdited(approval.plan, draft);
 
-  /** Runs one of the card's ways on; a failure is said under the card and the card stays. */
+  /** Runs one of the card's ways on; a failure is said over the buttons and the card stays. */
   const run = async (what: "hand" | "send" | "accept", action: () => Promise<void>) => {
     setWorking(what);
     setFailure(null);
@@ -314,6 +314,21 @@ export function PlanCard({
           : permissionResolutionLabel(resolution, ask.options);
   const canChange = onAddToPlan !== undefined || onAcceptEdited !== undefined;
   const title = parts.title ?? "The plan";
+  // Over the buttons, which stay where they were pressed.
+  const failures = (
+    <>
+      {request?.error ? (
+        <span role="alert" className="ui-error" data-testid="permission-error">
+          {request.error}
+        </span>
+      ) : null}
+      {failure ? (
+        <span role="alert" className="ui-error" data-testid="plan-build-error">
+          {failure}
+        </span>
+      ) : null}
+    </>
+  );
   const panel = (
     <section
       ref={card}
@@ -455,8 +470,11 @@ export function PlanCard({
           {sent}
         </blockquote>
       ) : null}
-      {outcome !== null ? null : (
+      {outcome !== null ? (
+        failures
+      ) : (
         <footer className="chat-plan-foot">
+          {failures}
           {mode === "noting" ? (
             <form
               className="chat-plan-note"
@@ -612,16 +630,6 @@ export function PlanCard({
           )}
         </footer>
       )}
-      {request?.error ? (
-        <span role="alert" className="ui-error" data-testid="permission-error">
-          {request.error}
-        </span>
-      ) : null}
-      {failure ? (
-        <span role="alert" className="ui-error" data-testid="plan-build-error">
-          {failure}
-        </span>
-      ) : null}
     </section>
   );
   return expanded ? (

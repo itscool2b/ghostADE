@@ -1,10 +1,13 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 import { markEdges } from "../../lib/edges";
 
+/** What is left over the answers of a dock they fill half of: a title and the first lines. */
+const ROOM = 120;
+
 /**
  * Where a request waits, in the message box's place. It takes half the window at most and scrolls
  * inside, so its answers (`.chat-answers`) are held at its foot: a long command, or a change, never
- * pushes them out of sight. Answers that would fill half of it stand after the rest instead.
+ * pushes them out of sight. Answers that would leave no room to read it stand after the rest.
  */
 export function RequestDock({
   dock,
@@ -18,7 +21,8 @@ export function RequestDock({
     if (!node) return;
     const update = () => {
       const answers = node.querySelector<HTMLElement>(".chat-answers");
-      const held = answers !== null && answers.offsetHeight <= node.clientHeight / 2;
+      const height = node.clientHeight;
+      const held = answers !== null && answers.offsetHeight <= Math.max(height / 2, height - ROOM);
       node.toggleAttribute("data-held", held);
       markEdges(node, held ? answers : null);
     };

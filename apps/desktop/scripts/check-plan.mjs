@@ -357,7 +357,18 @@ async function inspect(engine, launcher) {
       // Rejecting a role change must never approve a different model or
       // change the planning model after the workflow itself was refused.
       await page.goto(`${url}/?preview=plan&roles=1&refuse=model`);
-      await waiting.getByRole("button", { name: /Accept and build with/ }).click();
+      const build = waiting.getByRole("button", { name: /Accept and build with/ });
+      await build.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every(
+            (one) => one.playState !== "running" || one.effect?.getTiming().iterations === Infinity,
+          ),
+      );
+      const pressed = await build.boundingBox();
+      await build.click();
       await page
         .locator(
           '[data-testid="plan-build-error"],[data-kind="plan-approval"][data-resolved="true"]',
@@ -369,6 +380,11 @@ async function inspect(engine, launcher) {
         await waiting.getByTestId("plan-build-error").textContent(),
         /refused this model/,
       );
+      // The failure stands over the buttons: under them it lay on the card's rim, and pushed up
+      // the very button that was pressed.
+      assert.deepEqual(await build.boundingBox(), pressed, what("a failure moves the buttons"));
+      const said = await waiting.getByTestId("plan-build-error").boundingBox();
+      assert.ok(said.y + said.height < pressed.y, what("the failure is under the buttons"));
       await page.goto(`${url}/?preview=settled&roles=1&refuse=workflow`);
       await page.locator(".chat-workflow-popover > summary").first().click();
       await page

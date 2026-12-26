@@ -20,7 +20,7 @@ const settled = (page) =>
  * What a request shows is what would be done, to its last character: the agent's own words for it
  * stand over its whole input, a long text says how much there is and opens in place, only a
  * beginning says so, and a character nobody would see is written out. Its answers stay in view
- * wherever it is scrolled. In the smallest window.
+ * wherever it is scrolled, and what became of one that failed with them. In the smallest window.
  */
 async function requestsWhole(page, url, out, engine, theme) {
   await page.setViewportSize({ width: 960, height: 640 });
@@ -38,8 +38,8 @@ async function requestsWhole(page, url, out, engine, theme) {
       );
   const command = (ask) => REQUESTS[ask].raw_input.command;
   const allow = card.getByRole("button", { name: "Allow once", exact: true });
-  const open = async (ask) => {
-    await page.goto(`${url}/?preview=permission&ask=${ask}`);
+  const open = async (ask, more = "") => {
+    await page.goto(`${url}/?preview=permission&ask=${ask}${more}`);
     await card.waitFor();
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
@@ -85,7 +85,8 @@ async function requestsWhole(page, url, out, engine, theme) {
       }, part);
       const where = `${ask}, scrolled ${part} of ${seen.most}px`;
       assert.ok(seen.most > 0, `${ask}: all of it fits, so nothing is proven`);
-      assert.deepEqual(seen.reached, [true, true], `${where}: its answers are out of view`);
+      assert.ok(seen.reached.length > 1, `${where}: it has no answers`);
+      assert.ok(seen.reached.every(Boolean), `${where}: its answers are out of view`);
       assert.ok(seen.ground, `${where}: something shows under its answers`);
       if (part < 1) assert.ok(seen.under <= 1.01, `${where}: ${seen.under}px under its answers`);
     }
@@ -181,6 +182,32 @@ async function requestsWhole(page, url, out, engine, theme) {
     /^Always allow Bash\(.+… in this project$/,
   );
   assert.equal(await card.getByTestId("tool-text").textContent(), REQUESTS.rules.content[0].text);
+  // Whether its answers are held goes by their height, which being held must not change: near the
+  // limit every scroll would put them away and bring them back.
+  await answers("rules");
+  const height = () => card.locator(".chat-answers").evaluate((row) => row.offsetHeight);
+  const held = await height();
+  await dock.evaluate((node) => node.removeAttribute("data-held"));
+  assert.equal(await height(), held, "answers that are held are higher than those that are not");
+
+  // An answer that does not get through says so with the answers, and moves none of them.
+  await open("script", "&refuse=answer");
+  const before = await allow.boundingBox();
+  // Pressed as a hand does: a locator's click scrolls to where the answers would stand unheld.
+  await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+  const failure = card.getByRole("alert");
+  await failure.waitFor();
+  assert.equal(await dock.evaluate((node) => node.scrollTop), 0);
+  assert.ok(
+    await failure.evaluate((line) => {
+      const box = line.getBoundingClientRect();
+      const dock = line.closest(".chat-permission-dock").getBoundingClientRect();
+      const over = document.elementFromPoint(box.x + 8, box.y + box.height / 2);
+      return box.top >= dock.top && box.bottom <= dock.bottom && line.contains(over);
+    }),
+    "an answer that failed says so out of view",
+  );
+  assert.deepEqual(await allow.boundingBox(), before, "a failure moves the answers");
 
   // Only the agent's own words for a command give way to the title, not what reads as they do.
   await open("sandbox");

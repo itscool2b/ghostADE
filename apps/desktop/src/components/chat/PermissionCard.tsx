@@ -179,6 +179,11 @@ export function PermissionCard({
         </p>
       ) : (
         <div className="ui-row chat-answers">
+          {request?.error ? (
+            <span role="alert" className="ui-error" data-testid="permission-error">
+              {request.error}
+            </span>
+          ) : null}
           {ask.options.map((option) => (
             <button
               key={option.option_id}
@@ -206,11 +211,6 @@ export function PermissionCard({
           ) : null}
         </div>
       )}
-      {request?.error ? (
-        <span role="alert" className="ui-error" data-testid="permission-error">
-          {request.error}
-        </span>
-      ) : null}
     </div>
   );
 }

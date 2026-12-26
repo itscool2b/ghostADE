@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { UiAnswer } from "../../bindings";
 import { askedPrompt } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
@@ -73,13 +73,20 @@ export function QuestionCard({
           This question is no longer waiting for an answer.
         </p>
       ) : prompt.type === "notify" ? null : (
-        <Answers key={item.request.request_id} prompt={prompt} busy={busy} onRespond={onRespond} />
+        <Answers
+          key={item.request.request_id}
+          prompt={prompt}
+          busy={busy}
+          failure={
+            request?.error ? (
+              <span role="alert" className="ui-error" data-testid="question-error">
+                {request.error}
+              </span>
+            ) : null
+          }
+          onRespond={onRespond}
+        />
       )}
-      {request?.error ? (
-        <span role="alert" className="ui-error" data-testid="question-error">
-          {request.error}
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -87,10 +94,13 @@ export function QuestionCard({
 function Answers({
   prompt,
   busy,
+  failure,
   onRespond,
 }: {
   readonly prompt: Exclude<QuestionItem["request"]["prompt"], { type: "notify" }>;
   readonly busy: boolean;
+  /** The last answer did not get through: said over the answers, where they are held in view. */
+  readonly failure: ReactNode;
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
   const [text, setText] = useState("");
@@ -108,23 +118,38 @@ function Answers({
   );
   switch (prompt.type) {
     case "questions":
-      return <QuestionGroup questions={prompt.questions} busy={busy} onRespond={onRespond} />;
+      return (
+        <QuestionGroup
+          questions={prompt.questions}
+          busy={busy}
+          failure={failure}
+          onRespond={onRespond}
+        />
+      );
     case "form":
       return (
         <FormAnswers
           source={prompt.source}
           fields={prompt.fields}
           busy={busy}
+          failure={failure}
           onRespond={onRespond}
         />
       );
     case "link":
       return (
-        <LinkAnswers source={prompt.source} url={prompt.url} busy={busy} onRespond={onRespond} />
+        <LinkAnswers
+          source={prompt.source}
+          url={prompt.url}
+          busy={busy}
+          failure={failure}
+          onRespond={onRespond}
+        />
       );
     case "confirm":
       return (
         <div className="ui-row chat-answers">
+          {failure}
           <button
             type="button"
             className="g-button g-button-primary"
@@ -149,6 +174,7 @@ function Answers({
     case "select":
       return (
         <div className="ui-row chat-answers">
+          {failure}
           {prompt.options.map((option, index) => (
             <button
               // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the choice's index.
@@ -175,6 +201,7 @@ function Answers({
             if (!busy) onRespond({ type: "input", text });
           }}
         >
+          {failure}
           <label htmlFor={inputId} className="sr-only">
             Your answer
           </label>

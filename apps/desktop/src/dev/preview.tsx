@@ -1842,6 +1842,8 @@ function Preview() {
         },
         respondPermission: async (_chatId, requestId, optionId) => {
           planCalls.push(`respond:${optionId}`);
+          if (new URLSearchParams(location.search).get("refuse") === "answer")
+            throw new Error("Your answer did not get through. Try again.");
           publish([ev.permissionResolved(requestId, optionId)]);
         },
         acceptPlan: async (_chatId, requestId, optionId, plan) =>

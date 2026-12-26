@@ -2772,6 +2772,11 @@ ul.chat-user-memory-changed {
   overflow-wrap: anywhere;
 }
 
+/* An answer that did not get through says so over them, so it is in view wherever they are. */
+.chat-answers > .ui-error {
+  flex: 0 0 100%;
+}
+
 /* A request's title keeps the lines it was sent in. */
 .chat-block[data-kind="permission"] .chat-block-title {
   white-space: pre-wrap;
@@ -2936,14 +2941,18 @@ ul.chat-user-memory-changed {
 /*
  * The answers stay in view however long the request is (RequestDock.tsx): held at the dock's foot
  * on its own ground, with a hairline over them while there is more behind. Opaque, so their words
- * are smoothed as the rest of the dock's.
+ * are smoothed as the rest of the dock's. Whether they are held goes by the height of their box, so
+ * it is the same box where they are not.
  */
+.chat-permission-dock .chat-answers {
+  margin: calc(var(--g-space-12) * -1) calc(1px - var(--g-space-16)) calc(var(--g-space-16) * -1);
+  padding: var(--g-space-12) calc(var(--g-space-16) - 1px) var(--g-space-16);
+}
+
 .chat-permission-dock[data-held] .chat-answers {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  margin: calc(var(--g-space-12) * -1) calc(1px - var(--g-space-16)) calc(var(--g-space-16) * -1);
-  padding: var(--g-space-12) calc(var(--g-space-16) - 1px) var(--g-space-16);
   background-color: var(--g-glass-pop);
 }
 

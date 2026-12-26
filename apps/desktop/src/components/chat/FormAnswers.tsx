@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { UiAnswer, UiField } from "../../bindings";
 import { seen } from "../../lib/chat/asked";
 import {
@@ -34,11 +34,14 @@ export function FormAnswers({
   source,
   fields,
   busy,
+  failure,
   onRespond,
 }: {
   readonly source: string | null;
   readonly fields: readonly UiField[];
   readonly busy: boolean;
+  /** The last answer did not get through: said over the buttons. */
+  readonly failure: ReactNode;
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
   const formId = useId();
@@ -89,6 +92,7 @@ export function FormAnswers({
         );
       })}
       <div className="ui-row chat-answers">
+        {failure}
         <button
           type="submit"
           className="g-button g-button-primary"
@@ -265,11 +269,13 @@ export function LinkAnswers({
   source,
   url,
   busy,
+  failure,
   onRespond,
 }: {
   readonly source: string | null;
   readonly url: string;
   readonly busy: boolean;
+  readonly failure: ReactNode;
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
   const href = safeHref(url);
@@ -297,6 +303,7 @@ export function LinkAnswers({
         )}
       </p>
       <div className="ui-row chat-answers">
+        {failure}
         {href ? (
           <a
             className="g-button g-button-primary"

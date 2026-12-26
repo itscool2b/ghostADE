@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { UiAnswer, UiQuestion } from "../../bindings";
 import {
   chooseQuestionOption,
@@ -13,10 +13,13 @@ import {
 export function QuestionGroup({
   questions,
   busy,
+  failure = null,
   onRespond,
 }: {
   readonly questions: readonly UiQuestion[];
   readonly busy: boolean;
+  /** The last answer did not get through: said over the buttons. */
+  readonly failure?: ReactNode;
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
   const [drafts, setDrafts] = useState<QuestionDrafts>(() => new Map());
@@ -28,6 +31,7 @@ export function QuestionGroup({
       questionIndex={questionIndex}
       onNavigate={setQuestionIndex}
       busy={busy}
+      failure={failure}
       onRespond={onRespond}
       onChange={(id, draft) => setDrafts((current) => new Map(current).set(id, draft))}
     />
@@ -41,6 +45,7 @@ export function QuestionGroupForm({
   questionIndex,
   onNavigate,
   busy,
+  failure = null,
   onChange,
   onRespond,
 }: {
@@ -49,6 +54,7 @@ export function QuestionGroupForm({
   readonly questionIndex: number;
   readonly onNavigate: (index: number) => void;
   readonly busy: boolean;
+  readonly failure?: ReactNode;
   readonly onChange: (id: string, draft: QuestionDraft) => void;
   readonly onRespond: (answer: UiAnswer | null) => void;
 }) {
@@ -158,6 +164,7 @@ export function QuestionGroupForm({
           })()
         : null}
       <div className="ui-row chat-answers">
+        {failure}
         {index > 0 ? (
           <button
             type="button"
