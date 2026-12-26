@@ -422,7 +422,8 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(sent.frame.minY, place, accuracy: 1)
         keep(app, "A worker's assignment, open")
         closes(sent, body)
-        sent.tap()
+        // A finger that lands beside its small words hits them too.
+        sent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: 9)).tap()
         XCTAssertTrue(body.waitForExistence(timeout: 5))
         body.press(forDuration: 1.2)
         // The first menu of a simulator that has just started now and then does not come (iOS 26, seen

@@ -145,6 +145,7 @@ struct SentEventRow: View {
                         .multilineTextAlignment(.leading)
                     if !sent.isEmpty { Chevron(open: open) }
                 }
+                .fingerRoom()
             }
             .buttonStyle(.plain)
             .disabled(sent.isEmpty)
@@ -513,10 +514,15 @@ struct ErrorCard: View {
             }
             .ghostFont(.chat)
             if let detail = error.detail, !detail.isEmpty {
-                Button(open ? "Hide the detail" : "Show the detail") { $open.toggle() }
-                    .ghostFont(.small)
-                    .foregroundStyle(style.fg2)
-                    .buttonStyle(.plain)
+                Button {
+                    $open.toggle()
+                } label: {
+                    Text(open ? "Hide the detail" : "Show the detail")
+                        .ghostFont(.small)
+                        .foregroundStyle(style.fg2)
+                        .fingerRoom()
+                }
+                .buttonStyle(.plain)
                 if open {
                     Text(detail).ghostFont(.mono(12)).foregroundStyle(style.fg2).copyMenu(detail)
                 }

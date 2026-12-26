@@ -227,11 +227,13 @@ struct QuestionCard: View {
                 WaitingLine()
                 Text(prompt.message).ghostFont(.prose).foregroundStyle(style.fg1)
                 controls(prompt)
-                Button("Dismiss") { send(nil) }
-                    .ghostFont(.ui(14))
-                    .foregroundStyle(style.fg3)
-                    .buttonStyle(.plain)
-                    .disabled(busy)
+                Button {
+                    send(nil)
+                } label: {
+                    Text("Dismiss").ghostFont(.ui(14)).foregroundStyle(style.fg3).fingerRoom()
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
             }
             .padding(14)
             .askingCard()

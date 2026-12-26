@@ -102,6 +102,12 @@ struct WorkLine<Words: View, Mark: View>: View {
     }
 }
 
+extension View {
+    /// Small words that are pressed keep their own height among what stands around them. What a finger
+    /// hits reaches past them, to the 44 points it needs.
+    func fingerRoom() -> some View { contentShape(Rectangle().inset(by: -13)) }
+}
+
 /// Things beside one another that stand under one another in large text, where they have no room.
 struct Beside<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

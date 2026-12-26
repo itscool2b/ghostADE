@@ -261,6 +261,7 @@ private struct ChatContent: View {
                 .ghostFont(.meta)
                 .foregroundStyle(style.fg3)
                 .frame(maxWidth: .infinity)
+                .fingerRoom()
             }
             .buttonStyle(.plain)
             .onAppear { Task { await chat.loadEarlier() } }
