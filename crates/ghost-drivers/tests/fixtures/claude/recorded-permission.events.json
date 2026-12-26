@@ -1651,7 +1651,7 @@
         "request": {
           "request_id": "c87b1baf-c174-406f-a665-778a889a3e76",
           "tool_call_id": "toolu_017ohCmA85cLbibKjwBLTY5x",
-          "title": "aura-perm.txt",
+          "title": "Write aura-perm.txt",
           "kind": null,
           "raw_input": {
             "file_path": "<CWD>\\aura-perm.txt",

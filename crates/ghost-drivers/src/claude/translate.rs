@@ -725,7 +725,7 @@ pub(super) fn tool_title(name: &str, input: Option<&Value>) -> String {
 
 /// A built-in tool's title from its input, or `None` when the input does not say enough yet (a
 /// call streams `{}` first and its input later).
-fn builtin_title(name: &str, input: Option<&Value>) -> Option<String> {
+pub(super) fn builtin_title(name: &str, input: Option<&Value>) -> Option<String> {
     let field = |key: &str| {
         input
             .and_then(|input| string(input, key))

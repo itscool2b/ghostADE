@@ -1417,12 +1417,7 @@ impl Session {
             );
             return;
         }
-        let title = request["title"]
-            .as_str()
-            .or(request["description"].as_str())
-            .or(request["display_name"].as_str())
-            .unwrap_or("Claude asks for permission")
-            .to_owned();
+        let title = called(&request);
         let mut options = vec![
             PermissionOption {
                 option_id: "allow".into(),
@@ -1990,6 +1985,34 @@ impl Session {
     }
 }
 
+/// What a request is called: Claude's own title for it, a command by what Claude says it is for or
+/// by itself, and any other tool as its call reads in the transcript ("Write a.txt") or by its name.
+/// Claude's words for such a tool may be a file's name and no more, and nobody could tell from them
+/// what would be done with it.
+fn called(request: &Value) -> String {
+    let said = |key: &str| {
+        let text = request[key].as_str()?.trim();
+        (!text.is_empty()).then_some(text)
+    };
+    let (tool, words) = (said("tool_name").unwrap_or_default(), said("description"));
+    if let Some(title) = said("title") {
+        return title.into();
+    }
+    if let ("Bash" | "PowerShell", Some(command)) = (tool, request["input"]["command"].as_str()) {
+        return words.unwrap_or(command).into();
+    }
+    if let Some(title) = translate::builtin_title(tool, request.get("input")) {
+        return title;
+    }
+    match (said("display_name").or(said("tool_name")), words) {
+        (Some(name), Some(words)) if !words.starts_with(name) => format!("{name}: {words}"),
+        (name, words) => words
+            .or(name)
+            .unwrap_or("Claude asks for permission")
+            .into(),
+    }
+}
+
 /// The answer that lasts, by the rule Claude suggests and where it would hold. One that names no
 /// rule as Claude writes them stays unnamed: nothing here is guessed.
 fn lasting(suggestion: &Value) -> String {
@@ -2316,6 +2339,54 @@ mod metadata_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_says_what_would_be_done() {
+        let file = json!({"file_path":"C:\\work\\a.txt","content":""});
+        let ask = |tool: &str, name: &str, words: &str, input: &Value| json!({"tool_name":tool,"display_name":name,"description":words,"input":input});
+        let command = json!({"command":"touch a.txt\ntouch b.txt"});
+        let remote = json!({"command":"rm -rf build","host":"db1"});
+        for (request, title) in [
+            // As Claude Code sends them: its words are the same whether it would read or write.
+            (ask("Write", "Write", "a.txt", &file), "Write a.txt"),
+            (ask("Read", "Read", "a.txt", &file), "Read a.txt"),
+            (
+                ask("Bash", "Bash", "Create two files", &command),
+                "Create two files",
+            ),
+            (
+                ask("Bash", "Bash", " ", &command),
+                "touch a.txt\ntouch b.txt",
+            ),
+            (
+                ask("Bash", "Bash", "Nothing to run", &json!({})),
+                "Bash: Nothing to run",
+            ),
+            // Another tool's command runs somewhere else.
+            (
+                ask(
+                    "mcp__prod__run",
+                    "prod - run (MCP)",
+                    "Run it over SSH",
+                    &remote,
+                ),
+                "prod - run (MCP): Run it over SSH",
+            ),
+            (
+                ask("Skill", "Skill", "Skill review", &json!({})),
+                "Skill review",
+            ),
+            (ask("Edit", "", "a.txt", &json!({})), "Edit: a.txt"),
+            (ask("mcp__docs__find", "", "", &remote), "mcp__docs__find"),
+            (
+                json!({"title":"Claude wants to read a.txt","tool_name":"Read","description":"a.txt","input":file}),
+                "Claude wants to read a.txt",
+            ),
+            (json!({"title":" "}), "Claude asks for permission"),
+        ] {
+            assert_eq!(called(&request), title, "{request}");
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn resetting_effort_sends_null_and_reports_default_after_an_explicit_choice() {
