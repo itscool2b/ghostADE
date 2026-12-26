@@ -32,7 +32,7 @@ struct DraftTests {
         ("Add the check|", ""),
         ("Add the check|Add the |Add the t|Add the test", "Add the test"),
         ("Add the check|Add the test", "Add the test"),
-        ("Fix the release|Fix the regression", "Fix the regression"),
+        ("Add the check|Add the chart", "Add the chart"),
         ("Add the check|Add a check", "Add a check"),
         ("Add the check|Please add the check", "Please add the check"),
         ("Really?|Really|Really!", "Really!"),

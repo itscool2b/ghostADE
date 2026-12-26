@@ -5,6 +5,7 @@ import SwiftUI
 /// queues the message, and Stop sits beside it.
 struct Composer: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var text: String
     @Binding var photos: [PickedPhoto]
     /// The photo library and the camera, presented by the screen.
@@ -25,6 +26,12 @@ struct Composer: View {
     var onChip: () -> Void = {}
     @FocusState private var focused: Bool
     @Namespace private var glass
+
+    private var hint: String {
+        running
+            ? dynamicTypeSize.hint("Add to the queue", or: "Queue")
+            : dynamicTypeSize.hint("Message the agent", or: "Message")
+    }
 
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty }
 
@@ -62,7 +69,7 @@ struct Composer: View {
                                 .padding(.leading, 4)
                                 .padding(.bottom, 1)
                         }
-                        TextField(running ? "Add to the queue" : "Message the agent", text: $text, axis: .vertical)
+                        TextField(hint, text: $text, axis: .vertical)
                             .ghostFont(.composer)
                             .foregroundStyle(style.fg1)
                             .tint(style.accentLine)

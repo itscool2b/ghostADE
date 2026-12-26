@@ -90,14 +90,11 @@ struct SearchView: View {
         .navigationTitle("Search")
         .overlay {
             if nothing {
-                if query.isEmpty {
-                    EmptyState(
-                        drawing: scope.drawing, title: scope.empty,
-                        line: scope == .archived ? "Archived chats show here." : nil)
-                } else {
-                    EmptyState(
-                        drawing: .search, title: "No results for \u{201C}\(query)\u{201D}",
-                        line: "Check the spelling or try a new search.")
+                // Over the keyboard there is little room for large text.
+                ViewThatFits(in: .vertical) {
+                    empty(bare: false)
+                    empty(bare: true)
+                    ScrollView { empty(bare: true) }
                 }
             }
         }
@@ -122,6 +119,18 @@ struct SearchView: View {
                     archived[computer.hostId] = page.chats
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func empty(bare: Bool) -> some View {
+        if query.isEmpty {
+            EmptyState(
+                drawing: scope.drawing, title: scope.empty,
+                line: scope == .archived ? "Archived chats show here." : nil, bare: bare)
+        } else {
+            EmptyState(
+                drawing: .search, title: "No results for \u{201C}\(query)\u{201D}",
+                line: "Check the spelling or try a new search.", bare: bare)
         }
     }
 

@@ -262,13 +262,17 @@ struct EmptyState: View {
     var line: String?
     var actionTitle: String?
     var actionImage = "plus"
+    /// Words alone, where there is no room for more.
+    var bare = false
     var action: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 6) {
-            HandDrawing(drawing)
-                .frame(width: GhostDrawing.width)
-                .padding(.bottom, 12)
+            if !bare {
+                HandDrawing(drawing)
+                    .frame(width: GhostDrawing.width)
+                    .padding(.bottom, 12)
+            }
             Text(title)
                 .ghostFont(.ui(15, weight: .medium, relativeTo: .subheadline))
                 .foregroundStyle(style.fg1)
@@ -289,6 +293,11 @@ struct EmptyState: View {
         .padding(.vertical, 40)
         .padding(.horizontal, 24)
     }
+}
+
+extension DynamicTypeSize {
+    /// What an empty field asks for. It shows one line of it, and from here on that is a word.
+    func hint(_ words: String, or word: String) -> String { self < .accessibility3 ? words : word }
 }
 
 /// The grounds things stand on in the pane, all of them flat: a colour and a thin edge, no shadow.

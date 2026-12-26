@@ -4,7 +4,8 @@ import XCTest
 /// Every theme, light and dark, at the usual text size and a large one, on every main screen: the
 /// welcome, pairing and what follows it, Search and a search that finds nothing; the Inbox, New
 /// work, Settings, Projects and a project, Tonight, a chat, its changes, a request, answered and opened
-/// again, and an answered question. The screenshots are kept in the test results. Run on purpose only
+/// again, and an answered question. The first theme's light screens come at the largest text size too. The
+/// screenshots are kept in the test results. Run on purpose only
 /// (`TEST_RUNNER_GHOST_SCREENSHOTS=1`, or the iPhone app workflow's screenshots input): each theme is eight
 /// launches, minutes in all.
 /// `TEST_RUNNER_GHOST_SCREENSHOT_THEMES=aura,obsidian,claude` narrows the themes (the workflow's
@@ -21,21 +22,42 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testEveryThemeOnTheMainScreens() throws {
+        for theme in try chosenThemes() {
+            for appearance in ["light", "dark"] {
+                for (size, category) in Self.sizes { screens(theme, appearance, size, category) }
+            }
+        }
+    }
+
+    /// Words that are whole at the largest size of all are whole at every other. This one is to be looked at: a
+    /// row that stands too far down there to be found is only missing among the pictures.
+    func testTheLargestText() throws {
+        let theme = try chosenThemes()[0]
+        XCTExpectFailure("A row may stand too far down to be found.", strict: false)
+        screens(theme, "light", "largest", "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    private func chosenThemes() throws -> [String] {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["GHOST_SCREENSHOTS"] == "1", "Screenshots run on purpose: GHOST_SCREENSHOTS=1.")
         let chosen = (environment["GHOST_SCREENSHOT_THEMES"] ?? "")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        for theme in chosen.isEmpty ? Self.themes : chosen {
-            for appearance in ["light", "dark"] {
-                for (size, category) in Self.sizes {
-                    let name = "\(theme) \(appearance) \(size)"
-                    let look = [
-                        "-themeOverride", theme, "-appearance", appearance, "-UIPreferredContentSizeCategoryName", category,
-                    ]
-                    firstRun(name, look)
-                    mainScreens(name, look)
-                }
-            }
+        return chosen.isEmpty ? Self.themes : chosen
+    }
+
+    private func screens(_ theme: String, _ appearance: String, _ size: String, _ category: String) {
+        let name = "\(theme) \(appearance) \(size)"
+        let look = ["-themeOverride", theme, "-appearance", appearance, "-UIPreferredContentSizeCategoryName", category]
+        firstRun(name, look)
+        mainScreens(name, look)
+    }
+
+    /// Scrolls until a row can be pressed: the larger the text, the further it stands, and a list has no row it
+    /// never showed.
+    private func reach(_ row: XCUIElement, in app: XCUIApplication, _ scroll: (XCUIApplication) -> Void) {
+        for _ in 1...6 where !(row.exists && row.isHittable) {
+            scroll(app)
+            sleep(1)
         }
     }
 
@@ -181,6 +203,7 @@ final class ScreenshotTests: XCTestCase {
         // The row starts under the strip above the tabs; the list scrolls it clear.
         app.swipeUp()
         let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        reach(row, in: app) { $0.swipeUp() }
         guard row.waitForExistence(timeout: 5) else {
             XCTFail("\(name): the chat's row did not show")
             return
@@ -239,6 +262,8 @@ final class ScreenshotTests: XCTestCase {
 
         app.navigationBars.buttons.firstMatch.tap()
         let asked = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Tidy the changelog'")).firstMatch
+        XCTAssertTrue(app.buttons["New work"].firstMatch.waitForExistence(timeout: 10))
+        reach(asked, in: app) { $0.swipeDown() }
         guard asked.waitForExistence(timeout: 10) else {
             XCTFail("\(name): the Inbox did not come back from the new chat")
             return
@@ -251,7 +276,7 @@ final class ScreenshotTests: XCTestCase {
         }
         // In large text it stands above what is seen of the chat's end.
         sleep(1)
-        if !question.isHittable { app.swipeDown() }
+        reach(question, in: app) { $0.swipeDown() }
         sleep(1)
         shoot(app, "\(name): question")
         question.tap()

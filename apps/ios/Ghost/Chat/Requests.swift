@@ -240,6 +240,7 @@ private struct ClosedQuestion: View {
 /// only informs has nothing to answer.
 struct QuestionCard: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let card: QuestionItem
     let chat: ChatStore
     @State private var text = ""
@@ -320,7 +321,7 @@ struct QuestionCard: View {
                         .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
                     if question.allowFreeText {
-                        TextField("Something else", text: Binding(
+                        TextField(dynamicTypeSize.hint("Something else", or: "Other"), text: Binding(
                             get: { drafts[question.id, default: emptyQuestionDraft].text },
                             set: { drafts[question.id] = writeQuestionText(question, drafts[question.id, default: emptyQuestionDraft], $0) }))
                             .ghostFont(.chat)
