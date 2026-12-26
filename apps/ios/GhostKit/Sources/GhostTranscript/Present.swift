@@ -96,43 +96,60 @@ private func typed(_ text: String?) -> String? {
     return text
 }
 
+/// What one thing that was asked was given.
+private enum Given {
+    case words(String), nothing
+    /// A newer computer's answer, of a kind this copy does not know: that there was one is all it can say.
+    case unread
+
+    init(_ words: String?) { self = words.map(Given.words) ?? .nothing }
+
+    var words: String? { if case .words(let words) = self { words } else { nil } }
+    var isUnread: Bool { if case .unread = self { true } else { false } }
+}
+
 /// What a form's field was given, where the form was sent.
-private func given(_ field: UiField, in answer: UiAnswer?) -> String? {
+private func given(_ field: UiField, in answer: UiAnswer?) -> Given {
     guard case .form(true, .array(let values))? = answer,
         let value = values.first(where: { $0["id"]?.string?.same(as: field.id) == true })?["value"]
-    else { return nil }
+    else { return .nothing }
     switch UiValue(json: value) {
-    case .text(let text): return typed(text)
-    case .number(let number): return number.map(JS.numberString) ?? "null"
-    case .boolean(let flag): return flag ? "Yes" : "No"
+    case .text(let text): return Given(typed(text))
+    case .number(let number): return .words(number.map(JS.numberString) ?? "null")
+    case .boolean(let flag): return .words(flag ? "Yes" : "No")
     case .choices(let selected):
         var options: [String] = []
         if case .choice(let offered, _, _, _, _) = field.kind { options = offered }
-        return picked(selected.map { choice($0, of: options) })
-    case nil: return nil
+        return Given(picked(selected.map { choice($0, of: options) }))
+    case nil: return .unread
     }
 }
 
 /// What was asked, part by part: the agent's choices as they were read, the person's own as typed.
-private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?) -> [Answered] {
+private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?) -> [(asked: String, given: Given)] {
+    let parts: [(asked: String, given: Given)]
     switch prompt {
-    case .notify, .link, .unknown: return []
+    case .notify, .link, .unknown: parts = []
     case .form(_, _, let fields):
-        return UiField.fields(fields).map { Answered(asked: $0.label, answer: given($0, in: answer)) }
-    case .questions(_, let questions):
+        parts = UiField.fields(fields).map { ($0.label, given($0, in: answer)) }
+    case .questions(let message, let questions):
+        // Until December 2026 one thing Oh My Pi asked had only its field's name ("value") for words.
+        let nameless = questions.count == 1 && hasOwnWords(message)
         var answers: [UiQuestionAnswer] = []
         if case .questions(let all)? = answer { answers = all }
-        return questions.map { question in
-            let given = answers.first { $0.questionId.same(as: question.id) }
+        parts = questions.map { question in
+            let its = answers.first { $0.questionId.same(as: question.id) }
             let labels = question.options.map(\.label)
-            var values = (given?.selected ?? []).map { choice($0, of: labels) }
-            if let own = typed(given?.text) { values.append(own) }
-            return Answered(
-                asked: question.question.isEmpty ? question.header : question.question, answer: picked(values))
+            var values = (its?.selected ?? []).map { choice($0, of: labels) }
+            if let own = typed(its?.text) { values.append(own) }
+            let words = question.question.isEmpty ? question.header : question.question
+            return (nameless && question.question.same(as: question.id) ? message : words, Given(picked(values)))
         }
     case .confirm, .select, .input:
-        return [Answered(asked: prompt.message, answer: answer.flatMap { plainAnswer(prompt, $0) })]
+        parts = [(prompt.message, Given(answer.flatMap { plainAnswer(prompt, $0) }))]
     }
+    guard case .unknown? = answer else { return parts }
+    return parts.map { ($0.asked, .unread) }
 }
 
 private func plainAnswer(_ prompt: UiPrompt, _ answer: UiAnswer) -> String? {
@@ -147,30 +164,52 @@ private func plainAnswer(_ prompt: UiPrompt, _ answer: UiAnswer) -> String? {
     }
 }
 
-private func questionOutcome(_ prompt: UiPrompt, _ resolution: QuestionResolution?, _ rows: [Answered]) -> String {
+private func questionOutcome(_ prompt: UiPrompt, _ resolution: QuestionResolution?, _ parts: [Given]) -> String {
     guard let resolution else { return "No longer waiting for an answer" }
     guard let answer = resolution.answer else { return closedBy(resolution.by) ?? "Dismissed" }
     if case .link = prompt, case .confirm(let yes) = answer { return yes ? "Opened in the browser" : "You declined" }
     if case .form(false, _) = answer { return "You declined" }
-    let given = rows.compactMap(\.answer)
-    if given.isEmpty { return resolution.by == .user ? "You left it empty" : "Left empty" }
-    return "\(resolution.by == .user ? "You answered" : "Answered"): \(given.joined(separator: " · "))"
+    let given = parts.compactMap(\.words), answered = resolution.by == .user ? "You answered" : "Answered"
+    if !given.isEmpty { return "\(answered): \(given.joined(separator: " · "))" }
+    switch (prompt, answer) {
+    case (.unknown, _), (_, .unknown): return answered
+    default: break
+    }
+    if parts.contains(where: \.isUnread) { return answered }
+    return resolution.by == .user ? "You left it empty" : "Left empty"
 }
 
-/// `/^\w+ needs your input$/`: what a driver writes over questions when their agent says nothing
-/// over them itself.
+/// `/^(?:(?:\w+|Oh My Pi) needs your input|Answer \d+ questions)$/`: what stands over questions whose
+/// agent says nothing over them: its driver's words, or how many they are, as Oh My Pi's were titled
+/// until December 2026.
 private func untitled(_ message: String) -> Bool {
-    let words = message.units, rest = " needs your input".units
-    let agent = words.dropLast(rest.count)
-    return !agent.isEmpty && agent.allSatisfy(JS.isWord) && JS.endsWith(words, rest)
+    let words = message.units
+    /// What stands between the two, where the message is nothing else.
+    func between(_ start: String, _ end: String) -> Units? {
+        let start = start.units, end = end.units
+        guard words.count >= start.count + end.count, JS.startsWith(words, start), JS.endsWith(words, end) else {
+            return nil
+        }
+        return JS.slice(words, start.count, words.count - end.count)
+    }
+    if let agent = between("", " needs your input") {
+        return agent == "Oh My Pi".units || !agent.isEmpty && agent.allSatisfy(JS.isWord)
+    }
+    guard let count = between("Answer ", " questions") else { return false }
+    return !count.isEmpty && count.allSatisfy(JS.isDigit)
 }
 
-/// An agent's own words over what it asks. A plain question is all there is: nothing stands over it.
-private func wordsOver(_ prompt: UiPrompt) -> String? {
+private func hasOwnWords(_ message: String) -> Bool { !JS.trim(message.units).isEmpty && !untitled(message) }
+
+/// An agent's own words over what it asks. A plain question is all there is, and so is one that begins
+/// with them: nothing stands over it.
+private func wordsOver(_ prompt: UiPrompt, _ rows: [Answered]) -> String? {
     switch prompt {
-    case .form(let message, _, _), .link(let message, _, _): message
-    case .questions(let message, _): untitled(message) ? nil : message
-    default: nil
+    case .form(let message, _, _), .link(let message, _, _): return message
+    case .questions(let message, _):
+        guard hasOwnWords(message) else { return nil }
+        return rows.count == 1 && JS.startsWith(rows[0].asked.units, message.units) ? nil : message
+    default: return nil
     }
 }
 
@@ -178,8 +217,9 @@ private func wordsOver(_ prompt: UiPrompt) -> String? {
 /// the line it leaves in the chat, and what that opens to.
 public func settledQuestion(_ sent: UiPrompt, _ resolution: QuestionResolution?) -> SettledQuestion {
     let prompt = askedPrompt(sent)
-    let rows = answered(prompt, resolution?.answer)
-    let over = wordsOver(prompt)
+    let all = answered(prompt, resolution?.answer)
+    let rows = all.map { Answered(asked: $0.asked, answer: $0.given.isUnread ? "Answered" : $0.given.words) }
+    let over = wordsOver(prompt, rows)
     var parts = "", from: String?, address: String?
     switch prompt {
     case .questions: parts = rows.map(\.asked).joined(separator: " ")
@@ -188,7 +228,7 @@ public func settledQuestion(_ sent: UiPrompt, _ resolution: QuestionResolution?)
     default: break
     }
     return SettledQuestion(
-        words: questionOutcome(prompt, resolution, rows),
+        words: questionOutcome(prompt, resolution, all.map(\.given)),
         title: over ?? (parts.isEmpty ? prompt.message : parts), over: over, source: from,
         address: address, rows: rows)
 }

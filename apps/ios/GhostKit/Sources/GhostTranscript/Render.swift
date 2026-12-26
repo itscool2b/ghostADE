@@ -79,6 +79,15 @@ private func asks(_ call: ToolItem, _ words: String?) -> Bool {
     return first.string?.same(as: words) == true
 }
 
+/// Whether `words` are the beginning of the first thing Claude's call asks: the core cuts a long
+/// question for its card, and says so.
+private func asks(_ call: ToolItem, beginningWith words: String?) -> Bool {
+    guard let words, words.utf16.last == 0x2026, case .array(let questions)? = call.rawInput?["questions"],
+        let whole = questions.first?["question"]?.string
+    else { return false }
+    return JS.startsWith(whole.units, JS.slice(words.units, 0, -1))
+}
+
 /// The calls among a turn's items whose card stands beside them: the question, or the plan and what
 /// became of it. A line for the call as well would say it twice, once by the tool's own name.
 ///
@@ -93,9 +102,10 @@ private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
         case .tool(let tool) where tool.toolName?.same(as: "AskUserQuestion") == true: asking.append(tool)
         case .question(let card):
             guard case .questions(_, let questions) = card.request.prompt else { break }
-            let left = asking.filter { !calls.contains($0.id) }
+            let left = asking.filter { !calls.contains($0.id) }, first = questions.first?.question
             let call =
-                left.last { asks($0, questions.first?.question) } ?? left.last { asks($0, nil) }
+                left.last { asks($0, first) } ?? left.last { asks($0, beginningWith: first) }
+                ?? left.last { asks($0, nil) }
             if let call { calls.insert(call.id) }
         case .permission(let card):
             if let call = card.request.toolCallId { calls.insert(call) }

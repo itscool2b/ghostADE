@@ -80,6 +80,35 @@ struct PermissionCard: View {
     }
 }
 
+/// What an agent asks. Of several paragraphs the first is its heading, and what follows is text to read,
+/// in the lines it was sent in.
+private struct AskedWords: View {
+    @Environment(\.style) private var style
+    let words: String
+    let font: GhostTextStyle
+    /// What the paragraphs after the first are set in.
+    var text = GhostTextStyle.prose
+
+    var body: some View {
+        let (asked, rest) = askedParts(words)
+        if let rest {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(asked).ghostFont(heading)
+                Text(rest).ghostFont(text)
+            }
+            .foregroundStyle(style.fg1)
+        } else if !asked.isEmpty {
+            Text(asked).ghostFont(font).foregroundStyle(style.fg1)
+        }
+    }
+
+    private var heading: GhostTextStyle {
+        var heading = font
+        heading.weight = .medium
+        return heading
+    }
+}
+
 /// What no longer waits for an answer, as one line among the steps around it: a symbol where a step has
 /// its own, what became of it, then what was asked.
 private struct ClosedLine: View {
@@ -151,7 +180,7 @@ private struct ClosedQuestion: View {
     var body: some View {
         let line = ClosedLine(
             symbol: "questionmark.bubble",
-            words: AttributedString("\(settled.words) · \(settled.title)"),
+            words: AttributedString(inOneLine("\(settled.words) · \(settled.title)")),
             open: isEmpty ? nil : open)
         VStack(alignment: .leading, spacing: 10) {
             if isEmpty {
@@ -191,7 +220,8 @@ private struct ClosedQuestion: View {
             Text(address).ghostFont(.mono(12)).foregroundStyle(style.fg2).copyMenu(address)
         }
         ForEach(Array(settled.rows.enumerated()), id: \.offset) { _, row in
-            VStack(alignment: .leading, spacing: 2) {
+            // After several paragraphs the answer keeps its distance.
+            VStack(alignment: .leading, spacing: askedParts(row.asked).rest == nil ? 2 : 8) {
                 asked(row.asked)
                 Text(row.answer ?? "No answer")
                     .ghostFont(.ui(14))
@@ -202,7 +232,7 @@ private struct ClosedQuestion: View {
     }
 
     private func asked(_ words: String) -> some View {
-        Text(words).ghostFont(.ui(14, weight: .medium)).foregroundStyle(style.fg1)
+        AskedWords(words: words, font: .ui(14, weight: .medium), text: .ui(14))
     }
 }
 
@@ -225,7 +255,7 @@ struct QuestionCard: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 WaitingLine()
-                Text(prompt.message).ghostFont(.prose).foregroundStyle(style.fg1)
+                AskedWords(words: prompt.message, font: .prose)
                 controls(prompt)
                 Button {
                     send(nil)
@@ -265,7 +295,7 @@ struct QuestionCard: View {
         case .questions(_, let questions):
             ForEach(questions) { question in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(question.question).ghostFont(.ui(15, weight: .medium)).foregroundStyle(style.fg1)
+                    AskedWords(words: question.question, font: .ui(15, weight: .medium))
                     ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
                         let chosen = drafts[question.id, default: emptyQuestionDraft].selected.contains(index)
                         Button {

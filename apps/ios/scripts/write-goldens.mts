@@ -1009,6 +1009,8 @@ function transcriptTestCases(): void {
   const failed = (id: string) => ev.toolUpdate(id, { status: "failed" });
   const steps = (...events: GhostEvent[]) =>
     built(numbered([ev.turnStarted("t1"), ...events].map((event) => ["t1", event])));
+  const long = `Which of these? ${"\u00e9".repeat(1100)}`;
+  const cut = card("q", `${long.slice(0, 1000)}\u2026`);
   transcriptCase("scenario/carded-question", `${CARDED}: on its way, there, and answered`, [
     ...steps(asks("a")),
     ...steps(asks("a", "Which?"), card("q", "Which?")),
@@ -1023,6 +1025,25 @@ function transcriptTestCases(): void {
     ...steps(asks("a", "Which?"), card("q", "Which?"), ev.turnEnded("t1", "cancelled")),
     // One whose input was too long to keep.
     ...steps(asks("a"), card("q", "Which?"), done("a")),
+    // One the core cut for its card, among others that begin otherwise or say just that.
+    ...steps(
+      ...[asks("a", "Which of these?"), asks("c", "Which\u2026"), asks("d", "Where?")],
+      ...[asks("b", long), asks("e", `${long.slice(0, 999)}?`)],
+      cut,
+      ...["a", "b", "c", "d", "e"].map(failed),
+    ),
+    ...steps(asks("a", long), asks("b", `${long}!`), cut, done("a"), done("b")),
+    ...steps(asks("a", [long]), asks("b"), cut, done("a"), done("b")),
+    ...steps(
+      asks("a", "Go on\u2026"),
+      asks("b", "Go on with this?"),
+      card("q", "Go on\u2026"),
+      done("b"),
+    ),
+    // Nothing came before the cut, so anything may have.
+    ...steps(asks("a", "Which?"), asks("b"), card("q", "\u2026"), done("a"), done("b")),
+    // Not cut: another question that only begins like it.
+    ...steps(asks("a", "Which one?"), card("q", "Which"), done("a")),
   ]);
   transcriptCase("scenario/carded-plan", `${CARDED}: a plan by the call its request names`, [
     ...steps(plans("p")),
@@ -3322,6 +3343,15 @@ function askedCalls(): void {
   ];
   for (const text of ["Keep it?", "Keep \u202eit?"])
     for (const prompt of prompts(text)) r.call("askedPrompt", requests.askedPrompt, prompt);
+  // A question of several paragraphs, and what only looks like one.
+  for (const words of [
+    ...["Delete the snapshots?\n\n38 files.\n\nThey come back.", "Keep it?\nNow?", "", " \n\n"],
+    ...["\nEdit it:\nnow\n \t\n\n    one\n  two\n", "\n\nKeep it?\n\n \n"],
+    // The lines of Windows, and spaces that are some to JavaScript or none.
+    ...["Keep it?\r\n\r\nNow?\r\n", "Keep it?\n\u00a0\ufeff\n\u2003Now?", "a\n\u0085\nb\n\u200b\n"],
+    ...["Keep it? \u2028\u2028 Now?", "Cafe\u0301?\n\n\u{1f469}\u200d\u{1f4bb}\n\n"],
+  ])
+    r.call("askedParts", requests.askedParts, words);
   callsCase(
     "asked",
     "chat/asked.ts: what a request says and all it would act on (asked.test.ts and more).",
@@ -3878,7 +3908,52 @@ function presentCalls(): void {
       "",
     ],
     ...["Claude needs your input: approve the plan?", "Claude Needs Your Input", "Claude\u200b"],
+    ...["Pi Pi needs your input", "Oh My Pi needs your input.", "The Oh My Pi needs your input"],
+    // How many they are, as Oh My Pi's were titled until December 2026.
+    ...["Answer 2 questions", "Answer 12 questions", "Answer two questions", "Answer 2 questions."],
+    ...[
+      "Answer  questions",
+      "Answer \u0662 questions",
+      "Answer 2 questions\n",
+      "Answer 2 3 questions",
+    ],
+    ...["Answer needs your input", "Answer 2 needs your input", " \n", "\u00a0", "\u0085"],
   ].map((message) => ({ ...questionsPrompt, message }));
+  // One thing alone is said once, whichever way its agent sent it: the same words over it and in it,
+  // those and more, or only what its field goes by.
+  const plan = "Approve the plan?\n\n1. The table";
+  const alone = (message: string, question: string, id: string, header: string, more: number) => ({
+    type: "questions",
+    message,
+    questions: [question, ...Array.from({ length: more }, () => "And?")].map((words, at) => ({
+      id: at === 0 ? id : `q${at}`,
+      header: at === 0 ? header : "",
+      question: words,
+      options: [{ label: "Approve", description: "" }],
+      multi_select: false,
+      allow_free_text: false,
+    })),
+  });
+  const once = [
+    ...[plan, `${plan}\n\nPlan`, "value", "Value", "Approve", "", "1. The table"].map((q) => [
+      plan,
+      q,
+    ]),
+    ...[
+      "Claude needs your input",
+      "Oh My Pi needs your input",
+      "Answer 1 questions",
+      " \n",
+      "",
+    ].map((message) => [message, "value"]),
+    ...[
+      ["value", "value"],
+      ["value", "value of it"],
+      ["Oh My Pi needs your input", plan],
+      ["Cafe\u0301", "Caf\u00e9?"],
+      ["Keep\u202e it?", "Keep\u202e it? Now?"],
+    ],
+  ];
   const answers = [
     { type: "confirm", yes: true },
     { type: "confirm", yes: false },
@@ -3962,6 +4037,23 @@ function presentCalls(): void {
   for (const prompt of over)
     for (const answer of [null, answers.find((item) => item.type === "questions")])
       r.call("settledQuestion", present.settledQuestion, prompt, { answer, by: "user" });
+  const approved = [{ question_id: "value", selected: [0], text: null }];
+  for (const [message = "", question = ""] of once)
+    for (const more of [0, 1])
+      for (const answer of [null, { type: "questions", answers: approved }])
+        r.call(
+          "settledQuestion",
+          present.settledQuestion,
+          alone(message, question, "value", "", more),
+          { answer, by: "user" },
+        );
+  // Its short name stands for it where it has no words, and what nobody would see is no id.
+  for (const [question = "", id = "", header = ""] of [
+    ["", "value", "value"],
+    ["", "", ""],
+    ["v\u202e", "v\u202e", "Short"],
+  ])
+    r.call("settledQuestion", present.settledQuestion, alone(plan, question, id, header, 0), null);
   // Left empty, by the person and by somebody else.
   const empty = [
     [input, { type: "input", text: " " }],

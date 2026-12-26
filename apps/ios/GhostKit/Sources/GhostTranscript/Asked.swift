@@ -481,6 +481,25 @@ public func askedRest(_ ask: InboxSnapshot.Request) -> (rows: [AskedRow], missin
     return (rows, ask.partial == nil ? "There may be more to it." : "This is not all of it.")
 }
 
+/// A question's first paragraph, and what follows it. Agents put a heading, an empty line and what it is
+/// about (a plan, a file) into one text: the first is what is asked, the rest is read under it. Empty
+/// lines around either say nothing and go.
+public func askedParts(_ words: String) -> (asked: String, rest: String?) {
+    let lines = JS.split(JS.trimEnd(words.units), [0x0A])
+    func empty(_ line: Units) -> Bool { line.allSatisfy(JS.isSpace) }
+    func text(_ lines: ArraySlice<Units>) -> String { String(units: JS.join(Array(lines), [0x0A])) }
+    guard let start = lines.firstIndex(where: { !empty($0) }) else { return ("", nil) }
+    guard let end = lines[start...].firstIndex(where: empty) else { return (text(lines[start...]), nil) }
+    // The last line holds something, so there is one.
+    let next = lines[end...].firstIndex { !empty($0) } ?? lines.endIndex
+    return (text(lines[start..<end]), text(lines[next...]))
+}
+
+/// Words that stand in one line with others: a line break in them is a space.
+public func inOneLine(_ words: String) -> String {
+    words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}
+
 /// A question as it is read, every character nobody would see written out. What its answer goes by
 /// (ids, positions, a field's limits and its first value) stays as it came.
 public func askedPrompt(_ prompt: UiPrompt) -> UiPrompt {

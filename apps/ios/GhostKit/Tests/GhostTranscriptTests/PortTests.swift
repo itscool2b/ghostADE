@@ -115,6 +115,62 @@ struct InboxRequestTests {
     }
 }
 
+@Suite("A question from a newer computer")
+struct NewerQuestionTests {
+    private func settled(_ prompt: String, _ answer: String, by: ResolvedBy = .user) throws -> SettledQuestion {
+        let read = JSONDecoder()
+        return settledQuestion(
+            try read.decode(UiPrompt.self, from: Data(prompt.utf8)),
+            QuestionResolution(answer: try read.decode(UiAnswer.self, from: Data(answer.utf8)), by: by))
+    }
+
+    @Test(arguments: [
+        (#"{"type":"confirm","message":"Keep it?"}"#, #"{"type":"rating","stars":4}"#, ["Answered"]),
+        (#"{"type":"rating","message":"Keep it?"}"#, #"{"type":"confirm","yes":true}"#, []),
+        (#"{"type":"rating","message":"Keep it?"}"#, #"{"type":"rating","stars":4}"#, []),
+        (
+            #"{"type":"questions","message":"Two things","questions":[{"id":"a","header":"","question":"Which?","options":[],"multi_select":false,"allow_free_text":true},{"id":"b","header":"","question":"When?","options":[],"multi_select":false,"allow_free_text":true}]}"#,
+            #"{"type":"voice"}"#, ["Answered", "Answered"]
+        ),
+    ])
+    func anAnswerItCannotReadWasGiven(_ prompt: String, _ answer: String, _ rows: [String]) throws {
+        let own = try settled(prompt, answer)
+        #expect(own.words == "You answered")
+        #expect(own.rows.map(\.answer) == rows)
+        #expect(try settled(prompt, answer, by: .other).words == "Answered")
+    }
+
+    /// A field of a kind it does not know, and one it cannot read at all, take nothing from the rest.
+    @Test func oneFieldTakesNothingFromTheRest() throws {
+        let form = #"""
+            {"type":"form","message":"Who?","source":"crm","fields":[
+              {"id":"name","label":"Name","required":true,"kind":{"type":"text"}},
+              {"id":"when","label":"When","kind":{"type":"date_range","default":{"from":1}}},
+              {"label":"No id","kind":{"type":"text"}},
+              {"id":"note","label":"Note","kind":{"type":"text"}}]}
+            """#
+        let some = try settled(
+            form,
+            #"""
+            {"type":"form","accept":true,"values":[{"id":"name","value":{"type":"text","text":"Ada"}},
+              {"id":"when","value":{"type":"range","from":1}},{"id":"note","value":{"type":"text","text":" "}}]}
+            """#)
+        #expect(some.words == "You answered: Ada")
+        #expect(some.rows == [
+            Answered(asked: "Name", answer: "Ada"), Answered(asked: "When", answer: "Answered"),
+            Answered(asked: "Note", answer: nil),
+        ])
+        let one = #"{"type":"form","accept":true,"values":[{"id":"when","value":{"type":"range","from":1}}]}"#
+        #expect(try settled(form, one).words == "You answered")
+        #expect(try settled(form, #"{"type":"form","accept":true,"values":[]}"#).words == "You left it empty")
+        #expect(try settled(form, #"{"type":"form","accept":false,"values":[]}"#).words == "You declined")
+    }
+
+    @Test func itsLineHoldsNoLineBreak() {
+        #expect(inOneLine("You answered: Yes · Plan mode\n\n1. One\r\n\t2. Two ") == "You answered: Yes · Plan mode 1. One 2. Two")
+    }
+}
+
 @Suite("Value semantics")
 struct PurityTests {
     @Test func theModelGivenStaysAsItWas() {

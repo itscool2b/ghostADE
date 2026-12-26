@@ -36,9 +36,11 @@ public struct UiField: Sendable, Hashable, Identifiable {
         self.kind = kind
     }
 
-    /// A form prompt's fields, as `UiPrompt.form` keeps them.
+    /// A form prompt's fields, as `UiPrompt.form` keeps them. One this copy cannot read takes none of the
+    /// others with it.
     public static func fields(_ json: JSONValue) -> [UiField] {
-        (try? json.decode([UiField].self)) ?? []
+        guard case .array(let all) = json else { return [] }
+        return all.compactMap { try? $0.decode(UiField.self) }
     }
 }
 
@@ -61,6 +63,13 @@ extension UiField: Codable {
         required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
         let kind = try container.nestedContainer(keyedBy: KindKeys.self, forKey: .kind)
         switch try kind.decode(String.self, forKey: .type) {
+        case "text":
+            // A format this copy does not know is read as none.
+            self.kind = .text(
+                format: try? kind.decodeIfPresent(UiTextFormat.self, forKey: .format),
+                minLength: try kind.decodeIfPresent(Int.self, forKey: .minLength),
+                maxLength: try kind.decodeIfPresent(Int.self, forKey: .maxLength),
+                defaultText: try kind.decodeIfPresent(String.self, forKey: .defaultValue))
         case "number":
             self.kind = .number(
                 integer: try kind.decodeIfPresent(Bool.self, forKey: .integer) ?? false,
@@ -77,12 +86,8 @@ extension UiField: Codable {
                 maxItems: try kind.decodeIfPresent(Int.self, forKey: .maxItems),
                 defaultSelected: try kind.decodeIfPresent([Int].self, forKey: .defaultValue) ?? [])
         default:
-            // A format this copy does not know is read as none.
-            self.kind = .text(
-                format: try? kind.decodeIfPresent(UiTextFormat.self, forKey: .format),
-                minLength: try kind.decodeIfPresent(Int.self, forKey: .minLength),
-                maxLength: try kind.decodeIfPresent(Int.self, forKey: .maxLength),
-                defaultText: try kind.decodeIfPresent(String.self, forKey: .defaultValue))
+            // A kind this copy does not know: what it is called and whether it was answered can be read.
+            self.kind = .text(format: nil, minLength: nil, maxLength: nil, defaultText: nil)
         }
     }
 
