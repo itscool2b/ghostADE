@@ -29,16 +29,23 @@ export const until = (page, ask, argument, what, patient) =>
 
 /**
  * Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load, and
- * where scripts are off Playwright's Firefox never answers one: there a loaded picture will do.
+ * gives one up when it throws the picture out of its memory meanwhile: then it is asked again. Where
+ * scripts are off Playwright's Firefox never answers one: there a loaded picture will do.
  */
 export async function decoded(photo) {
+  const picture = await photo.elementHandle();
+  await until(photo.page(), (el) => el.complete && el.naturalWidth > 0, picture, "a picture loads");
   await until(
     photo.page(),
-    (el) => el.complete && el.naturalWidth > 0,
-    await photo.elementHandle(),
-    "a picture loads",
+    (el) =>
+      !document.documentElement.hasAttribute("data-ready") ||
+      el.decode().then(
+        () => true,
+        () => false,
+      ),
+    picture,
+    "a picture is decoded",
   );
-  await photo.evaluate((el) => document.documentElement.hasAttribute("data-ready") && el.decode());
 }
 
 /**

@@ -230,12 +230,9 @@ async function inspect(browser, name, theme, appearance) {
     await viewed.locator("summary").click();
     await viewed.getByRole("button", { name: "Open Frame pacing" }).click();
     const full = page.getByRole("dialog", { name: "Frame pacing" });
-    await full.locator("img").waitFor();
-    assert.ok(
-      await full.locator("img").evaluate(async (image) => {
-        await image.decode();
-        return image.naturalWidth > 0;
-      }),
+    await page.waitForFunction(
+      (image) => image.complete && image.naturalWidth > 0,
+      await full.locator("img").elementHandle(),
     );
     await shot("viewed");
     await full.getByRole("button", { name: "Done" }).click();

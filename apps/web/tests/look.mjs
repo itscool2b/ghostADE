@@ -334,13 +334,20 @@ export async function neverEnlarged(page, where) {
         /\/product\//.test(one.currentSrc || one.src) &&
         one.checkVisibility({ visibilityProperty: true }),
     );
+    const loaded = (one) =>
+      new Promise((done, broken) => {
+        const tell = () =>
+          one.naturalWidth > 0 ? done() : broken(new Error(`no picture: ${one.src}`));
+        if (one.complete) tell();
+        else for (const end of ["load", "error"]) one.addEventListener(end, tell, { once: true });
+      });
     return Promise.all(
       pictures.map(async (one) => {
         one.loading = "eager";
-        await one.decode();
+        await loaded(one);
         // The file itself: one chosen by its width tells the page another size.
         const file = Object.assign(new Image(), { src: one.currentSrc });
-        await file.decode();
+        await loaded(file);
         const dots = one.getBoundingClientRect().width * devicePixelRatio;
         return { name: one.currentSrc.split("/").at(-1), has: file.naturalWidth, dots };
       }),
