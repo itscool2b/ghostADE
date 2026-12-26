@@ -5095,14 +5095,14 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             "asking": [
                 { "chat_id": "a1", "request": {
                     "id": "p1", "kind": "permission", "title": "Run the tests",
-                    "command": "npm ci\nnpm test",
+                    "command": "npm ci\nnpm test", "partial": false,
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
                     ],
                 } },
                 { "chat_id": "a2", "request": {
-                    "id": "q1", "kind": "question", "title": "Which branch?",
+                    "id": "q1", "kind": "question", "title": "Which branch?", "partial": false,
                     "prompt": { "type": "select", "message": "Which branch?", "options": ["main", "dev"] },
                 } },
                 { "chat_id": "a3", "request": null },
@@ -5125,7 +5125,7 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                     ],
                 } },
                 { "chat_id": "a4", "request": {
-                    "id": "p6", "kind": "permission", "title": "Read `a.txt`",
+                    "id": "p6", "kind": "permission", "title": "Read `a.txt`", "partial": false,
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
