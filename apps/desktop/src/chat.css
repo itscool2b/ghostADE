@@ -2885,9 +2885,29 @@ ul.chat-user-memory-changed {
   flex: 0 0 100%;
 }
 
-/* A request's title keeps the lines it was sent in. */
-.chat-block[data-kind="permission"] .chat-block-title {
+/* What is asked keeps the lines it was sent in. */
+.chat-block:is([data-kind="permission"], [data-kind="question"]) .chat-block-title,
+.chat-question-legend {
   white-space: pre-wrap;
+}
+
+/* What follows a question's first paragraph (a plan, a file) is text to read, not a heading. */
+.chat-asked-rest {
+  display: block;
+  margin-top: var(--g-space-8);
+  font-size: var(--g-text-chat);
+  line-height: var(--g-leading-chat);
+  font-weight: var(--g-weight-regular);
+}
+
+.chat-settled .chat-asked-rest {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* After several paragraphs what comes next keeps its distance. */
+:is(.chat-question-legend, .chat-answered) .chat-asked-rest {
+  margin-bottom: var(--g-space-8);
 }
 
 .chat-question-option-copy {

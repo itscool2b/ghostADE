@@ -185,8 +185,11 @@ function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[
         asked: field.label,
         answer: fieldAnswer(field, answer),
       }));
-    case "questions":
-      return prompt.questions.map(({ id, header, question, options }) => {
+    case "questions": {
+      // Until December 2026 one thing Oh My Pi asked had only its field's name ("value") for words.
+      const { message, questions } = prompt;
+      const nameless = questions.length === 1 && hasOwnWords(message);
+      return questions.map(({ id, header, question, options }) => {
         const given =
           answer?.type === "questions"
             ? answer.answers.find((item) => item.question_id === id)
@@ -196,8 +199,10 @@ function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[
         );
         const own = typed(given?.text);
         if (own !== null) values.push(own);
-        return { asked: question || header, answer: values.join(", ") || null };
+        const asked = nameless && question === id ? message : question || header;
+        return { asked, answer: values.join(", ") || null };
       });
+    }
     case "confirm":
     case "select":
     case "input":
@@ -237,13 +242,23 @@ function questionOutcome(
   return `${by === "user" ? "You answered" : "Answered"}: ${given.join(" · ")}`;
 }
 
-/** What a driver writes over questions when their agent says nothing over them itself. */
-const UNTITLED = /^\w+ needs your input$/;
+/**
+ * What stands over questions whose agent says nothing over them: its driver's words, or how many
+ * they are, as Oh My Pi's were titled until December 2026.
+ */
+const UNTITLED = /^(?:(?:\w+|Oh My Pi) needs your input|Answer \d+ questions)$/;
 
-/** An agent's own words over what it asks. A plain question is all there is: nothing stands over it. */
-function wordsOver(prompt: UiPrompt): string | null {
-  if (prompt.type === "form" || prompt.type === "link") return prompt.message;
-  return prompt.type === "questions" && !UNTITLED.test(prompt.message) ? prompt.message : null;
+const hasOwnWords = (message: string): boolean => message.trim() !== "" && !UNTITLED.test(message);
+
+/**
+ * An agent's own words over what it asks. A plain question is all there is, and so is one that
+ * begins with them: nothing stands over it.
+ */
+function wordsOver(prompt: UiPrompt, rows: readonly Answered[]): string | null {
+  const { message } = prompt;
+  if (prompt.type === "form" || prompt.type === "link") return message;
+  if (prompt.type !== "questions" || !hasOwnWords(message)) return null;
+  return rows.length === 1 && rows[0]?.asked.startsWith(message) ? null : message;
 }
 
 /**
@@ -257,7 +272,7 @@ export function settledQuestion(
   const prompt = askedPrompt(sent);
   const rows = answered(prompt, resolution?.answer ?? null);
   const parts = prompt.type === "questions" ? rows.map((row) => row.asked).join(" ") : "";
-  const over = wordsOver(prompt);
+  const over = wordsOver(prompt, rows);
   return {
     words: questionOutcome(prompt, resolution, rows),
     title: over ?? (parts || prompt.message),

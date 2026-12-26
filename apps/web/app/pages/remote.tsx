@@ -32,7 +32,13 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
-import { type AskedRow, asked, askedContent, seen } from "../../../desktop/src/lib/chat/asked";
+import {
+  type AskedRow,
+  asked,
+  askedContent,
+  askedParts,
+  seen,
+} from "../../../desktop/src/lib/chat/asked";
 import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
 import { permissionResolutionLabel, settledQuestion } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
@@ -1971,7 +1977,11 @@ function QuestionCard({
           </span>
           <Asked />
         </summary>
-        {over === null ? null : <p className="remote-answered-over">{over}</p>}
+        {over === null ? null : (
+          <p className="remote-answered-over">
+            <Paragraphs words={over} />
+          </p>
+        )}
         {source === null ? null : <p>From the {source} MCP server.</p>}
         {address === null ? null : <p className="remote-answered-address">{address}</p>}
         {rows.length > 0 ? (
@@ -1979,7 +1989,9 @@ function QuestionCard({
             {rows.map((row, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a question's parts are positional.
               <div key={at}>
-                <dt>{row.asked}</dt>
+                <dt>
+                  <Paragraphs words={row.asked} />
+                </dt>
                 <dd data-none={row.answer === null ? "" : undefined}>
                   {row.answer ?? "No answer"}
                 </dd>
@@ -2005,7 +2017,9 @@ function QuestionCard({
         <StatusDot tone="volt" size={7} />
         Waiting on you
       </p>
-      <p className="remote-card-title">{words}</p>
+      <p className="remote-card-title">
+        <Paragraphs words={words} />
+      </p>
       {prompt.type === "confirm" ? (
         <div className="remote-card-actions">
           <button
@@ -2080,6 +2094,18 @@ function QuestionCard({
   );
 }
 
+/** What an agent asks: its first paragraph as a heading, and what follows it as text to read. */
+function Paragraphs({ words }: { readonly words: string }) {
+  const [head, rest] = askedParts(words);
+  if (rest === null) return head;
+  return (
+    <>
+      {head}
+      <span className="remote-asked-rest">{rest}</span>
+    </>
+  );
+}
+
 function Questions({
   questions,
   onAnswer,
@@ -2119,7 +2145,9 @@ function Questions({
     >
       {questions.map((question) => (
         <fieldset key={question.id}>
-          <legend>{seen(question.question)}</legend>
+          <legend>
+            <Paragraphs words={seen(question.question)} />
+          </legend>
           <div className="g-choices">
             {question.options.map((option, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.

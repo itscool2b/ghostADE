@@ -561,7 +561,7 @@ pub fn asked(items: &[HistoryItem]) -> Vec<Ask> {
 }
 
 /// What a question asks, as the agent wrote it: its message, or a grouped prompt's first
-/// question.
+/// question, which goes by its short name where it has no words.
 pub fn question(prompt: &UiPrompt) -> String {
     match prompt {
         UiPrompt::Confirm { message }
@@ -571,8 +571,11 @@ pub fn question(prompt: &UiPrompt) -> String {
         | UiPrompt::Link { message, .. }
         | UiPrompt::Select { message, .. } => message.clone(),
         UiPrompt::Questions { message, questions } => questions
-            .first()
-            .map_or_else(|| message.clone(), |first| first.question.clone()),
+            .iter()
+            .flat_map(|asked| [&asked.question, &asked.header])
+            .find(|words| !words.trim().is_empty())
+            .unwrap_or(message)
+            .clone(),
     }
 }
 
@@ -655,6 +658,15 @@ pub fn last_turn(items: &[HistoryItem]) -> LastTurn {
     last
 }
 
+/// Whether a call wrote the plan Claude Code keeps for itself, which is no file of the project's.
+/// Its driver says so in the title, as the window reads it (`apps/desktop/src/lib/chat/toolWords.ts`).
+fn wrote_plan(call: &ToolCall) -> bool {
+    matches!(
+        call.tool_name.as_deref(),
+        Some("Write" | "Edit" | "MultiEdit")
+    ) && matches!(call.title.as_str(), "Write the plan" | "Edit the plan")
+}
+
 /// What a page's last turn changed with its edits, for an inbox: the files, as the window's card
 /// under the answer lists them (the paths of each edit, deletion or move that did not fail), and
 /// the lines those edits added and removed, as each edit's own +/− counts them. The lines are
@@ -689,6 +701,7 @@ pub fn last_turn_edits(items: &[HistoryItem]) -> Edits {
                     | ghost_protocol::ToolKind::Delete
                     | ghost_protocol::ToolKind::Move
             )
+            || wrote_plan(call)
         {
             continue;
         }
@@ -1916,6 +1929,33 @@ mod tests {
         );
     }
 
+    /// Several questions go by the first that says something, or by what stands over them.
+    #[test]
+    fn a_group_of_questions_goes_by_the_first_that_says_something() {
+        let named = |parts: &[(&str, &str)]| {
+            question(&UiPrompt::Questions {
+                message: "Claude needs your input".into(),
+                questions: parts
+                    .iter()
+                    .map(|(words, header)| ghost_protocol::UiQuestion {
+                        id: "q".into(),
+                        header: (*header).into(),
+                        question: (*words).into(),
+                        options: Vec::new(),
+                        multi_select: false,
+                        allow_free_text: true,
+                    })
+                    .collect(),
+            })
+        };
+        let which = ("Which color?", "Color");
+        assert_eq!(named(&[which, ("Which size?", "Size")]), "Which color?");
+        assert_eq!(named(&[(" ", "Size"), which]), "Size");
+        assert_eq!(named(&[("", ""), which]), "Which color?");
+        assert_eq!(named(&[("", "")]), "Claude needs your input");
+        assert_eq!(named(&[]), "Claude needs your input");
+    }
+
     /// A question is its agent's words too: what draws nothing in them is written out, as in a
     /// command, or two choices could read the same.
     #[test]
@@ -2292,6 +2332,24 @@ mod tests {
             }
         );
         assert_eq!(last_turn_edits(&[]), Edits::default());
+
+        // The plan Claude keeps for itself is nobody's changed file. Another agent's step, or
+        // another title, is one whatever it says.
+        let titled = |tool: &str, title: &str| {
+            let GhostEvent::ToolCall(mut call) =
+                edit("p", "plans/owl.md", None, "a\n", ToolStatus::Completed)
+            else {
+                unreachable!()
+            };
+            (call.tool_name, call.title) = (Some(tool.into()), title.into());
+            last_turn_edits(&items(vec![started("t1"), GhostEvent::ToolCall(call)])).files
+        };
+        for tool in ["Write", "Edit", "MultiEdit"] {
+            assert_eq!(titled(tool, "Write the plan"), 0, "{tool}");
+            assert_eq!(titled(tool, "Edit the plan"), 0, "{tool}");
+        }
+        assert_eq!(titled("write_file", "Write the plan"), 1);
+        assert_eq!(titled("Write", "Write plans/owl.md"), 1);
 
         // A path an update names counts; a diff too large to compare makes the lines unknown
         // rather than wrong.

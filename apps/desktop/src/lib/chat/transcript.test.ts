@@ -636,6 +636,18 @@ describe("what a tool's status mark shows", () => {
     expect(steps(true, asks("a", "Which?"), card("q", "Which?"), done("a"))).toEqual(["question"]);
     // One whose input was too long to keep.
     expect(steps(true, asks("a"), card("q", "Which?"), done("a"))).toEqual(["question"]);
+    // One the core cut for its card, among others that begin otherwise or say just that.
+    const long = `Which of these? ${"é".repeat(2000)}`;
+    const cut = card("q", `${long.slice(0, 1000)}…`);
+    const others = [asks("a", "Which of these?"), asks("c", "Which…"), asks("d", "Where?")];
+    const all = [...others, asks("b", long), asks("e", `${long.slice(0, 999)}?`), cut];
+    const over = ["a", "b", "c", "d", "e"].map((id) => ev.toolUpdate(id, { status: "failed" }));
+    expect(steps(true, ...all, ...over)).toEqual(["a", "c", "d", "e", "question"]);
+    const dots = [asks("a", "Go on…"), asks("b", "Go on with this?"), card("q", "Go on…")];
+    expect(steps(true, ...dots, done("a"), done("b"))).toEqual(["b", "question"]);
+    // Not cut: another question that only begins like it.
+    const like = [asks("a", "Which one?"), card("q", "Which"), done("a")];
+    expect(steps(true, ...like)).toEqual(["a", "question"]);
     expect(steps(true, plans("p"))).toEqual([]);
     expect(steps(true, plans("p"), planned("p"), done("p"))).toEqual(["permission"]);
 

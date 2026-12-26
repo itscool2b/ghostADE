@@ -5,6 +5,7 @@ import { askedPrompt } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
 import { type SettledQuestion, settledQuestion } from "../../lib/chat/present";
 import type { QuestionItem } from "../../lib/chat/transcript";
+import { AskedWords } from "./AskedWords";
 import { FormAnswers, LinkAnswers, Source } from "./FormAnswers";
 import { QuestionGroup } from "./QuestionGroup";
 import { SettledRow } from "./SettledRow";
@@ -79,7 +80,7 @@ export function QuestionCard({
     <div className="chat-block" data-notify={prompt.type === "notify" ? "" : undefined} {...marks}>
       <div className="chat-block-head">
         <span className="chat-block-title" data-testid="question-prompt">
-          {prompt.message}
+          {prompt.type === "notify" ? prompt.message : <AskedWords words={prompt.message} />}
         </span>
       </div>
       {prompt.type === "notify" ? null : (
@@ -105,7 +106,11 @@ export function QuestionCard({
 function Answered({ over, source, address, rows }: SettledQuestion) {
   return (
     <>
-      {over === null ? null : <p className="chat-block-title">{over}</p>}
+      {over === null ? null : (
+        <p className="chat-block-title">
+          <AskedWords words={over} />
+        </p>
+      )}
       <Source source={source} />
       {address === null ? null : <p className="chat-resolution ui-mono">{address}</p>}
       {rows.length > 0 ? (
@@ -113,7 +118,9 @@ function Answered({ over, source, address, rows }: SettledQuestion) {
           {rows.map((row, at) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a question's parts are positional.
             <div key={at}>
-              <dt>{row.asked}</dt>
+              <dt>
+                <AskedWords words={row.asked} />
+              </dt>
               <dd data-none={row.answer === null ? "" : undefined}>{row.answer ?? "No answer"}</dd>
             </div>
           ))}

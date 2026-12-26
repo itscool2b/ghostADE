@@ -8,6 +8,7 @@ import {
   questionsAnswer,
   writeQuestionText,
 } from "../../lib/chat/questions";
+import { AskedWords } from "./AskedWords";
 
 /** One question at a time; the agent receives the complete group in one response. */
 export function QuestionGroup({
@@ -94,7 +95,7 @@ export function QuestionGroupForm({
               >
                 <legend className="chat-question-legend">
                   <span ref={heading} tabIndex={-1}>
-                    {question.question}
+                    <AskedWords words={question.question} />
                   </span>
                 </legend>
                 <p className="ui-muted chat-question-hint">

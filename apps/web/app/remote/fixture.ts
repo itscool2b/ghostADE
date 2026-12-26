@@ -3,8 +3,9 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission), `chat-questions` (one that waits on a question), `chat-idle`,
- * `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
+ * waits on a permission), `chat-questions` (one that waits on a question; `&ask=plan` and
+ * `&ask=confirm` on one of several paragraphs), `chat-idle`, `chat-live`, `chat-error`,
+ * `chat-images`, `chat-empty`, and
  * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer;
  * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts), and
  * `chat-outcomes` (one whose agent asked before each step, with what became of every request).
@@ -24,6 +25,7 @@ import type {
   UiPrompt,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
+import { LONG_CONFIRM, PLAN_QUESTION } from "../../../desktop/src/dev/requests";
 import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
 import { ev, numbered, snapshot } from "../../../desktop/src/lib/chat/testing";
 import { applyEntries, emptyTranscript } from "../../../desktop/src/lib/chat/transcript";
@@ -229,7 +231,7 @@ function openChat(empty: boolean): OpenChat {
 }
 
 /** The same chat, waiting on a question with choices instead, after five that wait no longer. */
-function questionsChat(): OpenChat {
+function questionsChat(ask: string | null): OpenChat {
   const summary = CHATS[0]?.chat as ChatSummary;
   const asked = (id: string, what: string | UiPrompt, ...end: [UiAnswer | null, ResolvedBy]) => {
     const prompt = typeof what === "string" ? { type: "confirm", message: what } : what;
@@ -281,7 +283,7 @@ function questionsChat(): OpenChat {
     {
       type: "ui_request",
       request_id: "q1",
-      prompt: {
+      prompt: { plan: PLAN_QUESTION, confirm: LONG_CONFIRM }[ask ?? ""] ?? {
         type: "questions",
         message: "One choice before I start",
         questions: [
@@ -477,7 +479,7 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       : view === "chat-factory"
         ? factoryChat()
         : view === "chat-questions"
-          ? questionsChat()
+          ? questionsChat(search.get("ask"))
           : view === "chat-asking" || view === "chat-answered"
             ? sidebarChat(
                 view === "chat-answered",

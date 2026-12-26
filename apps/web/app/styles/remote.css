@@ -117,6 +117,11 @@ body:has(.remote) {
   outline-offset: 2px;
 }
 
+/* Bold is as heavy as on the desktop: the browser's own is heavier than any word of the app's. */
+.remote :where(b, strong) {
+  font-weight: var(--g-weight-semibold);
+}
+
 /* A touch-sized pill, from the shared button. */
 .remote :is(.remote-button, .g-button-44) {
   --g-button-h: var(--remote-press);
@@ -1180,10 +1185,31 @@ p.remote-settled > svg,
   border: 0;
 }
 
+/* Its marks stand under the title's: a legend brings 2px of its own on either side. */
 .remote-card-form legend {
   margin-bottom: 4px;
+  padding: 0;
   font-size: var(--remote-text);
   font-weight: var(--g-weight-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What follows a question's first paragraph (a plan, a file) is text to read, not a heading. */
+.remote-asked-rest {
+  display: block;
+  margin-top: 8px;
+  font-weight: var(--g-weight-regular);
+}
+
+:is(.remote-card-title, .remote-card-form legend) > .remote-asked-rest {
+  font-size: var(--remote-text);
+  line-height: var(--remote-leading);
+}
+
+/* After several paragraphs the answers keep their distance. */
+:is(.remote-card-form, .remote-answered) .remote-asked-rest {
+  margin-bottom: 8px;
 }
 
 .remote-choice {
@@ -1208,6 +1234,10 @@ p.remote-settled > svg,
 .remote-choice span {
   display: grid;
   gap: 2px;
+}
+
+.remote-choice strong {
+  font-weight: var(--g-weight-medium);
 }
 
 .remote-choice span span {

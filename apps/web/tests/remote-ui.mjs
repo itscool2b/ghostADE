@@ -564,6 +564,19 @@ async function asksWhole(browser, name) {
       ...["Sign in to publish the preview.", "From the deploy MCP server."],
       "https://example.com/login/device",
     ]);
+    // Several paragraphs in one question: the first asks, the rest is read under it in its lines.
+    for (const [ask, where, lines] of [
+      ["plan", ".remote-card-form legend", 6],
+      ["confirm", ".remote-card-title", 2],
+    ]) {
+      await page.goto(`${base}remote?fixture&view=chat-questions&ask=${ask}`, { timeout: 45_000 });
+      const drawn = await page.locator(where).evaluate((element) => {
+        const rest = element.querySelector(".remote-asked-rest");
+        const weight = (part) => Number(getComputedStyle(part).fontWeight);
+        return [rest.innerText.split("\n").length, weight(rest) < weight(element)];
+      });
+      assert.deepEqual(drawn, [lines, true], `a question of several paragraphs (${ask})`);
+    }
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;

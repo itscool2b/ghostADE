@@ -793,6 +793,15 @@ function firstAsked({ rawInput }: ToolItem): Value | null {
   return Array.isArray(questions) ? inputOf(questions[0], "question") : null;
 }
 
+/** Whether a card's words are the beginning of these: the core cuts a long question, and says so. */
+function begins(words: string | null, whole: Value | null): boolean {
+  return (
+    words?.endsWith("…") === true &&
+    typeof whole === "string" &&
+    whole.startsWith(words.slice(0, -1))
+  );
+}
+
 /**
  * The calls among a turn's items whose card stands beside them: the question, or the plan and what
  * became of it. A line for the call as well would say it twice, once by the tool's own name.
@@ -807,10 +816,13 @@ function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   for (const item of items) {
     if (item.kind === "tool" && item.toolName === "AskUserQuestion") asking.push(item);
     if (item.kind === "question" && item.request.prompt.type === "questions") {
-      const newest = (first: Value | null) =>
-        asking.findLast((call) => !calls.has(call.id) && firstAsked(call) === first);
+      const newest = (its: (asked: Value | null) => boolean) =>
+        asking.findLast((call) => !calls.has(call.id) && its(firstAsked(call)));
       const first = item.request.prompt.questions[0]?.question ?? null;
-      const call = newest(first) ?? newest(null);
+      const call =
+        newest((asked) => asked === first) ??
+        newest((asked) => begins(first, asked)) ??
+        newest((asked) => asked === null);
       if (call !== undefined) calls.add(call.id);
     }
     if (item.kind === "permission" && item.request.tool_call_id !== null)

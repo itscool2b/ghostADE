@@ -589,7 +589,7 @@ button.r-pill:disabled {
   font-size: calc(13 * var(--pt));
 }
 .r-past li > b {
-  font-weight: 700;
+  font-weight: 600;
 }
 .r-past pre {
   margin: 0;

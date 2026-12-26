@@ -1,4 +1,4 @@
-import type { PermissionRequest, UiQuestion } from "../bindings";
+import type { PermissionRequest, UiPrompt, UiQuestion } from "../bindings";
 
 /**
  * Requests as agents really send them, by name: `?preview=permission&ask=script` in the app, and
@@ -214,6 +214,41 @@ export const CUT_REQUEST = JSON.stringify({
     content: "The whole file, as its agent wrote it.",
   },
 });
+
+/** What Oh My Pi asks before it begins: its plan's first lines come with the question, in one text. */
+export const PLAN_QUESTION: UiPrompt = {
+  type: "questions",
+  message: "Oh My Pi needs your input",
+  questions: [
+    {
+      id: "value",
+      header: "",
+      question: [
+        'Approve plan "Move the sessions to Postgres" and start implementation?',
+        "",
+        "# Move the sessions to Postgres",
+        "",
+        "1. Add a `sessions` table with the same keys.",
+        "2. Write to both for a week, and read from the old one.",
+        "3. Compare them, then read from the new one.",
+        "…",
+      ].join("\n"),
+      options: [
+        { label: "Approve", description: "" },
+        { label: "Refine plan", description: "" },
+      ],
+      multi_select: false,
+      allow_free_text: false,
+    },
+  ],
+};
+
+/** A yes or no with what it is about under it, as Pi's extensions ask one. */
+export const LONG_CONFIRM: UiPrompt = {
+  type: "confirm",
+  message:
+    "Delete the old snapshots?\n\n38 files no test reads any more.\nThe next run writes them again.",
+};
 
 /** What the agent wants to know before it begins, through the tool Claude Code asks with. */
 export const CHOICES: UiQuestion[] = [

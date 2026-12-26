@@ -205,12 +205,54 @@ describe("a question that no longer waits", () => {
       over: "Approve the plan?",
       rows: [{ asked: "value", answer: "Green" }],
     });
-    // What a driver writes where the agent said nothing stands over nothing.
-    for (const agent of ["Claude", "Codex", "Cursor"])
-      expect(by({ ...approve, message: `${agent} needs your input` }, null)).toMatchObject({
-        title: "value",
+    // What a driver writes where the agent said nothing stands over nothing, nor does a blank
+    // title (Cursor's), nor how many they are (Oh My Pi's until December 2026).
+    const drivers = ["Claude", "Codex", "Cursor", "Oh My Pi"].map((it) => `${it} needs your input`);
+    for (const message of [...drivers, "", " \n", "Answer 2 questions", "Answer 12 questions"])
+      expect(by({ ...approve, message }, null)).toMatchObject({ title: "value", over: null });
+    for (const message of ["Pi Pi needs your input", "Answer two questions", "Answer 2 questions."])
+      expect(by({ ...approve, message }, null)).toMatchObject({ title: message, over: message });
+  });
+
+  it("says one question once, whichever way its agent sent it", () => {
+    const one = (message: string, question: string, more = 0) =>
+      by(
+        {
+          type: "questions",
+          message,
+          questions: [question, ...Array.from({ length: more }, () => "And?")].map((words, at) => ({
+            id: at === 0 ? "value" : `q${at}`,
+            header: "",
+            question: words,
+            options: [{ label: "Approve", description: "" }],
+            multi_select: false,
+            allow_free_text: false,
+          })),
+        },
+        { type: "questions", answers: [{ question_id: "value", selected: [0], text: null }] },
+      );
+    const plan = "Approve the plan?\n\n1. The table";
+    // The same words over it and in it, those and its short name, or only what its field goes by.
+    for (const [question, asked] of [
+      [plan, plan],
+      [`${plan}\n\nPlan`, `${plan}\n\nPlan`],
+      ["value", plan],
+    ] as const)
+      expect(one(plan, question)).toMatchObject({
+        words: "You answered: Approve",
+        title: asked,
         over: null,
+        rows: [{ asked, answer: "Approve" }],
       });
+    // A field's name is all there is where nothing else says anything.
+    expect(one("Claude needs your input", "value")).toMatchObject({ title: "value", over: null });
+    // Of several each has its own words, under what stands over them all.
+    expect(one("value", "value", 1)).toMatchObject({
+      title: "value",
+      over: "value",
+      rows: [{ asked: "value" }, { asked: "And?" }],
+    });
+    expect(one(plan, "value", 1)).toMatchObject({ over: plan, rows: [{ asked: "value" }, {}] });
   });
 
   it("says that nothing was sent where the answer was empty", () => {

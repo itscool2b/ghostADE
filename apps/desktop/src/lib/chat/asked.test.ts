@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolContent, ToolKind, ToolLocation, UiPrompt, Value } from "../../bindings";
-import { asked, askedContent, askedPrompt, repeated, seen } from "./asked";
+import { asked, askedContent, askedParts, askedPrompt, repeated, seen } from "./asked";
 
 const ask = (
   title: string,
@@ -476,6 +476,26 @@ describe("a question", () => {
       },
     ];
     expect(prompts("Keep \u202eit?").map(askedPrompt)).toEqual(prompts("Keep <U+202E>it?"));
+  });
+});
+
+describe("a question of several paragraphs", () => {
+  it("is asked by the first, and the rest is read under it in the lines it was sent in", () => {
+    expect(askedParts("Delete the snapshots?\n\n38 files.\n\nThey come back.")).toEqual([
+      "Delete the snapshots?",
+      "38 files.\n\nThey come back.",
+    ]);
+    // What an editor holds begins with its own spaces, and an empty line may hold some too.
+    expect(askedParts("\nEdit it:\nnow\n \t\n\n    one\n  two\n")).toEqual([
+      "Edit it:\nnow",
+      "    one\n  two",
+    ]);
+  });
+
+  it("is one where nothing follows, without the empty lines around it", () => {
+    expect(askedParts("Keep it?\nNow?")).toEqual(["Keep it?\nNow?", null]);
+    expect(askedParts("\n\nKeep it?\n\n \n")).toEqual(["Keep it?", null]);
+    for (const nothing of ["", " \n\n"]) expect(askedParts(nothing)).toEqual(["", null]);
   });
 });
 

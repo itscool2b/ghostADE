@@ -506,6 +506,34 @@ async function questionsIn(theme, browser, url, out, engine) {
     await page.getByRole("button", { name: "Resolve answer", exact: true }).click();
     await dock.waitFor({ state: "detached" });
 
+    // Several paragraphs in one question (Oh My Pi's plan, Pi's confirm): the first asks, and the
+    // rest is read under it in the lines it was sent in. They ran together as one heading.
+    for (const [scenario, where, lines, answers] of [
+      ["plan", ".chat-question-legend > span", 6, ["Approve", "Refine plan"]],
+      ["confirm", '[data-testid="question-prompt"]', 2, ["Yes", "No"]],
+    ]) {
+      await open(scenario);
+      await page.getByRole("button", { name: "Ask question", exact: true }).click();
+      await question.waitFor();
+      const drawn = await question.locator(where).evaluate((element) => {
+        const rest = element.querySelector(".chat-asked-rest");
+        const weight = (part) => Number(getComputedStyle(part).fontWeight);
+        return {
+          asks: element.firstChild.textContent,
+          lines: rest.innerText.split("\n").length,
+          under: rest.getBoundingClientRect().top - element.getBoundingClientRect().top > 20,
+          lighter: weight(rest) < weight(element),
+        };
+      });
+      assert.equal(drawn.asks.endsWith("?"), true, `${scenario} is asked by ${drawn.asks}`);
+      assert.deepEqual([drawn.lines, drawn.under, drawn.lighter], [lines, true, true], scenario);
+      for (const name of answers) {
+        const role = scenario === "plan" ? "radio" : "button";
+        assert.equal(await question.getByRole(role, { name, exact: true }).count(), 1, name);
+      }
+      await page.screenshot({ path: resolve(out, `${engine}-${theme}-${scenario}-question.png`) });
+    }
+
     await open("mixed");
     await page.getByRole("button", { name: "Ask question", exact: true }).click();
     await question.waitFor();

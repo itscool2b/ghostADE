@@ -424,6 +424,23 @@ export function askedContent(request: Asks): readonly AskedRow[] {
 }
 
 /**
+ * A question's first paragraph, and what follows it. Agents put a heading, an empty line and what
+ * it is about (a plan, a file) into one text: the first is what is asked, the rest is read under it.
+ * Empty lines around either say nothing and go.
+ */
+export function askedParts(words: string): readonly [string, string | null] {
+  const said = words.trimEnd();
+  if (said === "") return ["", null];
+  const lines = said.split("\n");
+  const empty = (line: string | undefined) => line?.trim() === "";
+  const start = lines.findIndex((line) => !empty(line));
+  const end = lines.findIndex((line, at) => at > start && empty(line));
+  if (end < 0) return [lines.slice(start).join("\n"), null];
+  const next = lines.findIndex((line, at) => at > end && !empty(line));
+  return [lines.slice(start, end).join("\n"), lines.slice(next).join("\n")];
+}
+
+/**
  * A question as it is read, every character nobody would see written out. What its answer goes by
  * (ids, positions, a field's limits and its first value) stays as it came.
  */

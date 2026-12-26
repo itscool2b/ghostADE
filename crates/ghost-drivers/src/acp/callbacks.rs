@@ -249,7 +249,7 @@ fn cursor_questions(params: &Value) -> Result<UiCall, &'static str> {
     }
     let mut seen = HashSet::new();
     let mut ids = Vec::new();
-    let mut questions = Vec::new();
+    let mut questions: Vec<UiQuestion> = Vec::new();
     for question in raw.questions {
         let mut choices = HashSet::new();
         if question.id.is_empty()
@@ -288,13 +288,14 @@ fn cursor_questions(params: &Value) -> Result<UiCall, &'static str> {
             allow_free_text: false,
         });
     }
+    // It sends an empty title as readily as none, and one question may have it for its words.
+    let again = |title: &str| matches!(questions.as_slice(), [only] if only.question == title);
+    let message = raw
+        .title
+        .filter(|title| !title.trim().is_empty() && !again(title))
+        .unwrap_or_else(|| "Cursor needs your input".into());
     Ok(UiCall {
-        prompt: UiPrompt::Questions {
-            message: raw
-                .title
-                .unwrap_or_else(|| "Cursor needs your input".into()),
-            questions,
-        },
+        prompt: UiPrompt::Questions { message, questions },
         context: None,
         response: Response::CursorQuestions(ids),
     })
@@ -425,6 +426,12 @@ fn form(params: &Value) -> Result<UiCall, &'static str> {
         key.strip_suffix("__other")
             .is_some_and(|base| properties.contains_key(base))
     };
+    // OMP asks one thing as a message over one field, which has no title or that message for one.
+    // The message is the question then: what the field goes by ("value") is no word to read.
+    let alone =
+        !message.trim().is_empty() && properties.keys().filter(|key| !is_other(key)).count() == 1;
+    let mut said = message.trim().is_empty();
+    let mut placeholder = None;
     for (key, value) in properties {
         if is_other(key) {
             continue;
@@ -468,20 +475,37 @@ fn form(params: &Value) -> Result<UiCall, &'static str> {
                 ..
             } => (options.clone(), *multiple, other_key.is_some()),
         };
+        let words = |name: &str| {
+            property
+                .get(name)
+                .and_then(Value::as_str)
+                .filter(|words| !words.trim().is_empty())
+        };
+        // A dialog without choices is one field for "Other (type your own)", other than nothing.
+        let title =
+            words("title").filter(|title| !alone || (title != key && !key.ends_with("__other")));
+        let asked = title.unwrap_or(if alone { &message } else { key });
+        said |= alone && asked == message;
+        let short = |words: &str| words.chars().count() <= CHOICE_CHARS && !words.contains('\n');
+        let mut header = String::new();
+        let question = match words("description") {
+            None => asked.to_owned(),
+            // An ask dialog's short name for its question, where Claude's goes too.
+            Some(name) if !options.is_empty() && allow_free_text && short(name) => {
+                name.clone_into(&mut header);
+                asked.to_owned()
+            }
+            // An input's example: OMP has no other place for it.
+            Some(example) if alone && kind == FieldKind::Text && short(example) => {
+                placeholder = Some(example.to_owned());
+                asked.to_owned()
+            }
+            Some(more) => format!("{asked}\n\n{more}"),
+        };
         questions.push(UiQuestion {
             id: key.clone(),
-            header: String::new(),
-            question: match property.get("description").and_then(Value::as_str) {
-                Some(description) if !description.is_empty() => format!(
-                    "{}\n\n{description}",
-                    property.get("title").and_then(Value::as_str).unwrap_or(key)
-                ),
-                _ => property
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or(key)
-                    .into(),
-            },
+            header,
+            question,
             options,
             multi_select,
             allow_free_text,
@@ -495,16 +519,26 @@ fn form(params: &Value) -> Result<UiCall, &'static str> {
         return Err("Too many form questions.");
     }
     let prompt = if fields.len() == 1 && fields[0].kind == FieldKind::Text {
+        let question = questions.remove(0).question;
         UiPrompt::Input {
-            message: if questions[0].question == message || questions[0].question == fields[0].key {
-                message
+            message: if said {
+                question
             } else {
-                format!("{message}\n\n{}", questions[0].question)
+                format!("{message}\n\n{question}")
             },
-            placeholder: None,
+            placeholder,
         }
     } else {
-        UiPrompt::Questions { message, questions }
+        // Of several it says only how many they are.
+        let counted = message == format!("Answer {} questions", questions.len());
+        UiPrompt::Questions {
+            message: if said || counted {
+                "Oh My Pi needs your input".into()
+            } else {
+                message
+            },
+            questions,
+        }
     };
     Ok(UiCall {
         prompt,

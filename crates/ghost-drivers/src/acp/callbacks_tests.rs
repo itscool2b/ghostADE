@@ -175,6 +175,171 @@ fn omp_ask_dialog_pairs_other_text_and_preserves_multi_select_values() {
     );
 }
 
+/// What a form of OMP's asks, as its source builds it (`acp-agent.ts`): the words over it, its
+/// questions with their short names, and the words an input shows until something is typed.
+fn asked(message: &str, properties: Value) -> (String, Vec<(String, String)>, Option<String>) {
+    let params = json!({"mode":"form","sessionId":"s","message":message,
+        "requestedSchema":{"type":"object","properties":properties}});
+    match call("elicitation/create", params, false).prompt {
+        UiPrompt::Questions { message, questions } => {
+            let questions = questions.into_iter().map(|one| (one.question, one.header));
+            (message, questions.collect(), None)
+        }
+        UiPrompt::Input {
+            message,
+            placeholder,
+        } => (message, Vec::new(), placeholder),
+        other => panic!("{other:?}"),
+    }
+}
+
+const UNTITLED: &str = "Oh My Pi needs your input";
+
+/// One thing is asked as a message over one field. The field has no title, or the message for one,
+/// so its words are the message's and stand there once: "value" is no question.
+#[test]
+fn one_thing_omp_asks_is_asked_in_its_message() {
+    let plan = "Approve plan \"Move the sessions\" and start implementation?\n\n1. The table";
+    let once = |message: &str, header: &str| {
+        let question = (message.to_owned(), header.to_owned());
+        (UNTITLED.to_owned(), vec![question], None)
+    };
+    let choice = json!({"type":"string","enum":["Approve","Refine"]});
+    assert_eq!(asked(plan, json!({ "value": choice })), once(plan, ""));
+    let yes_or_no = json!({"value":{"type":"boolean"}});
+    assert_eq!(asked("Go on?", yes_or_no), once("Go on?", ""));
+    // Its ask dialog: the question's short name is where Claude's is.
+    let dialog = |title: &str, name: &str| {
+        json!({
+            "q0":{"type":"string","title":title,"description":name,"default":"Postgres",
+                "oneOf":[{"const":"Postgres","title":"Postgres"}]},
+            "q0__other":{"type":"string","title":"Other (type your own)"}
+        })
+    };
+    let which = "Which database?";
+    assert_eq!(
+        asked(which, dialog(which, "Database")),
+        once(which, "Database")
+    );
+    // A name too long for one, or of several lines, stays with the question.
+    for name in ["n".repeat(257), "In\nlines".into()] {
+        let all = format!("{which}\n\n{name}");
+        assert_eq!(asked(which, dialog(which, &name)), once(&all, ""));
+    }
+    // A field that says something else has its own words, under the form's.
+    let own = asked("Fill in the form", dialog("Where to?", ""));
+    assert_eq!(own.0, "Fill in the form");
+    assert_eq!(own.1, [("Where to?".to_owned(), String::new())]);
+    // Nothing over it, and nothing but a key to go by.
+    let nothing = asked(" ", json!({ "value": choice }));
+    assert_eq!(nothing.0, UNTITLED);
+    assert_eq!(nothing.1, [("value".to_owned(), String::new())]);
+}
+
+/// Of several it says only how many they are.
+#[test]
+fn several_questions_of_omp_are_not_titled_by_their_number() {
+    let two = json!({
+        "q0":{"type":"boolean","title":"Keep the old table?","description":"Table"},
+        "q1":{"type":"array","title":"Which places?","description":"Places",
+            "items":{"anyOf":[{"const":"Home"}]}},
+        "q1__other":{"type":"string","title":"Other (type your own)"}
+    });
+    let questions = vec![
+        ("Keep the old table?\n\nTable".to_owned(), String::new()),
+        ("Which places?".to_owned(), "Places".to_owned()),
+    ];
+    let titled = |message: &str| (message.to_owned(), questions.clone(), None);
+    assert_eq!(asked("Answer 2 questions", two.clone()), titled(UNTITLED));
+    for own in [
+        "Answer 3 questions",
+        "Answer 2 questions.",
+        "Before I start",
+    ] {
+        assert_eq!(asked(own, two.clone()), titled(own));
+    }
+    // Fields of a form without a label go by their names, which is all there is.
+    let fields = json!({"name":{"type":"string","title":"name"},"value":{"type":"boolean"}});
+    let names = asked("Fill in the form", fields).1;
+    assert_eq!(names[0].0, "name");
+    assert_eq!(names[1].0, "value");
+}
+
+/// An input's example comes as its field's description, and is what the input shows while empty.
+#[test]
+fn an_input_of_omp_shows_its_example() {
+    let input = |message: &str, field: Value| {
+        let (message, questions, example) = asked(message, field);
+        assert!(questions.is_empty());
+        (message, example)
+    };
+    let field = |property: Value| json!({ "value": property });
+    assert_eq!(
+        input("Name the branch", field(json!({"type":"string"}))),
+        ("Name the branch".to_owned(), None)
+    );
+    assert_eq!(
+        input(
+            "Name the branch",
+            field(json!({"type":"string","description":"pi/fix"}))
+        ),
+        ("Name the branch".to_owned(), Some("pi/fix".to_owned()))
+    );
+    for long in ["n".repeat(257), "One\nTwo".into()] {
+        assert_eq!(
+            input(
+                "Name it",
+                field(json!({"type":"string","description":long}))
+            ),
+            (format!("Name it\n\n{long}"), None)
+        );
+    }
+    // A form's only field has a label of its own.
+    let labelled = json!({"type":"string","title":"Your name","description":"Ada"});
+    assert_eq!(
+        input("Fill in the form", field(labelled)),
+        (
+            "Fill in the form\n\nYour name".to_owned(),
+            Some("Ada".to_owned())
+        )
+    );
+    // A dialog without choices has only the field for another answer: another than what?
+    let other = json!({"q0__other":{"type":"string","title":"Other (type your own)"}});
+    assert_eq!(
+        input("What shall it be called?", other.clone()).0,
+        "What shall it be called?"
+    );
+    let call = call(
+        "elicitation/create",
+        json!({"mode":"form","sessionId":"s","message":"What shall it be called?",
+        "requestedSchema":{"type":"object","properties":other}}),
+        false,
+    );
+    assert_eq!(
+        call.answer(&UiAnswer::Input {
+            text: "Orbit".into()
+        }),
+        Some(json!({"action":"accept","content":{"q0__other":"Orbit"}}))
+    );
+}
+
+/// Cursor sends an empty title as readily as none, and then nothing is said over its questions.
+#[test]
+fn cursor_questions_without_a_title_say_who_asks() {
+    let title = |title: Value| {
+        let params = json!({"toolCallId":"c","title":title,"questions":[
+            {"id":"q","prompt":"Which color?","options":[{"id":"o","label":"Green"}]}]});
+        match call("cursor/ask_question", params, true).prompt {
+            UiPrompt::Questions { message, .. } => message,
+            other => panic!("{other:?}"),
+        }
+    };
+    for none in [json!(null), json!(""), json!(" \n"), json!("Which color?")] {
+        assert_eq!(title(none.clone()), "Cursor needs your input", "{none}");
+    }
+    assert_eq!(title(json!("The new theme")), "The new theme");
+}
+
 /// A choice is shown whole or not at all, and a long one is still shown.
 #[test]
 fn a_choice_is_whole_up_to_what_a_window_shows() {
