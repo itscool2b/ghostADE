@@ -1,5 +1,5 @@
-import { ChevronRight, Shield, ShieldCheck, ShieldX } from "lucide-react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { Shield, ShieldCheck, ShieldX } from "lucide-react";
+import { useEffect, useMemo } from "react";
 import type { PermissionDecision } from "../../bindings";
 import { asked, repeated, seen } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
@@ -7,7 +7,7 @@ import { permissionResolutionLabel } from "../../lib/chat/present";
 import { outcome, type PermissionItem } from "../../lib/chat/transcript";
 import { AskedRows } from "./AskedRows";
 import { longPlanBlob, type PlanApproval, PlanCard, planApproval, withStored } from "./PlanCard";
-import { useReveal } from "./useReveal";
+import { SettledRow } from "./SettledRow";
 
 /** Handing an accepted plan to the chat's Build with (lib/roles.ts). */
 export interface PlanBuild {
@@ -24,70 +24,6 @@ export function decisionMark(decision: PermissionDecision): string {
 }
 
 const OUTCOME_ICON = { allowed: ShieldCheck, refused: ShieldX, closed: Shield } as const;
-
-/**
- * A request that no longer waits, as one line among the steps around it: what became of it, then
- * what it was for. It opens to all that was asked.
- */
-function Settled({
-  id,
-  as,
-  words,
-  title,
-  children,
-}: {
-  readonly id: string;
-  readonly as: keyof typeof OUTCOME_ICON;
-  /** What became of it: the choice made, or who closed it. */
-  readonly words: string;
-  readonly title: ReactNode;
-  /** What was asked; `null` where its title says all of it. */
-  readonly children: ReactNode;
-}) {
-  const { details, summary, reveal } = useReveal(`permission:${id}`, "settled");
-  const Icon = OUTCOME_ICON[as];
-  const line = (
-    <>
-      <span className="chat-gutter">
-        {children ? (
-          <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
-        ) : null}
-      </span>
-      <Icon className="chat-settled-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
-      <span className="chat-settled-words" data-testid="permission-resolution">
-        {words}
-      </span>
-      <span className="chat-settled-title" data-testid="permission-title">
-        {title}
-      </span>
-    </>
-  );
-  if (!children)
-    return (
-      <div className="chat-tool-head chat-settled-head" data-static="">
-        {line}
-      </div>
-    );
-  return (
-    <details {...details}>
-      <summary
-        className="chat-tool-head chat-settled-head"
-        data-testid="permission-toggle"
-        {...summary}
-      >
-        {line}
-      </summary>
-      <div className="chat-reveal" {...reveal}>
-        <div className="chat-reveal-clip">
-          <div className="chat-tool-well">
-            <p className="chat-block-title">{title}</p>
-            {children}
-          </div>
-        </div>
-      </div>
-    </details>
-  );
-}
 
 /**
  * The agent asks before it acts: title, input, content, one button per option, or Dismiss when
@@ -244,18 +180,24 @@ export function PermissionCard({
       ask.content.some((content) => !again(content));
     return (
       <div className="chat-settled" {...marks}>
-        <Settled
+        <SettledRow
           id={ask.request_id}
-          as={outcome(item)}
+          kind="permission"
+          icon={OUTCOME_ICON[outcome(item)]}
           words={
             resolution === null
-              ? "This request is no longer waiting for an answer."
+              ? "No longer waiting for an answer"
               : permissionResolutionLabel(resolution, ask.options)
           }
           title={words}
         >
-          {more ? held : null}
-        </Settled>
+          {more ? (
+            <>
+              <p className="chat-block-title">{words}</p>
+              {held}
+            </>
+          ) : null}
+        </SettledRow>
       </div>
     );
   }

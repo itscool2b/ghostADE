@@ -142,8 +142,11 @@ describe("grouped question cards", () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(resolved).toContain("Which sections should I include?: Tests, Risks, Next steps too");
-    expect(resolved).toContain("How should I format the output?: Detailed");
+    expect(resolved).toContain("You answered: Detailed · Tests, Risks, Next steps too<");
+    expect(resolved).toContain("<dt>How should I format the output?</dt><dd>Detailed</dd>");
+    expect(resolved).toContain(
+      "<dt>Which sections should I include?</dt><dd>Tests, Risks, Next steps too</dd>",
+    );
     expect(resolved).not.toContain("<input");
     const gone = renderToStaticMarkup(
       <QuestionCard
@@ -152,7 +155,8 @@ describe("grouped question cards", () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(gone).toContain("no longer waiting for an answer");
+    expect(gone).toContain("No longer waiting for an answer");
+    expect(gone).toContain('<dd data-none="">No answer</dd>');
     expect(gone).not.toContain("<input");
   });
 });

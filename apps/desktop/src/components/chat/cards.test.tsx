@@ -277,7 +277,7 @@ describe("the permission card", () => {
 
     const gone = permissionCard(permission(), { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
-    expect(gone).toContain("no longer waiting for an answer");
+    expect(gone).toContain("No longer waiting for an answer");
     const failed = permissionCard(permission(), {
       busy: false,
       gone: false,
@@ -387,7 +387,7 @@ describe("the question card", () => {
     expect(dismissed).toContain("Dismissed");
     const gone = questionCard(item, { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
-    expect(gone).toContain("no longer waiting for an answer");
+    expect(gone).toContain("No longer waiting for an answer");
   });
 
   it("writes out what nobody sees in every kind of question, and in the answer it got", () => {

@@ -184,12 +184,12 @@ export function Transcript({
     },
     [followRef],
   );
-  // Their own words go in at the end. Whoever has only opened something above is there with them.
+  // Their own words go in at the end, and take whoever sent them there, however far up they read.
   const said = useRef(state.said);
   useLayoutEffect(() => {
     if (said.current === state.said) return;
     said.current = state.said;
-    if (stick.current?.held) moves.current?.goTo("end");
+    moves.current?.goTo("end");
   }, [state.said]);
   const first = segments[0];
   const last = segments.at(-1);

@@ -129,8 +129,8 @@ export interface ChatState {
   readonly blobs: ReadonlyMap<string, BlobState>;
   /**
    * How often the person's words went to the agent from here: sent, steered, or let out of the
-   * queue. Not words that wait behind a turn. Whoever has only opened something in the chat is at
-   * its end again with each (Transcript.tsx).
+   * queue. Not words that wait behind a turn. Each takes them to the chat's end, where their words
+   * are (Transcript.tsx).
    */
   readonly said: number;
   /** The last failed send, shown under the composer. */

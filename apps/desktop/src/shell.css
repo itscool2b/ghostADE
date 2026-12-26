@@ -2208,6 +2208,7 @@ details.setup-install-review[open] > summary::before {
 
 /* It cuts off a long title and keeps room for the focus ring of the project's name in it. */
 .chat-header-who {
+  container: chat-who / inline-size;
   display: flex;
   flex: 1 1 auto;
   align-items: baseline;
@@ -2229,10 +2230,38 @@ details.setup-install-review[open] > summary::before {
   text-overflow: ellipsis;
 }
 
-/* The folder gives way first, to the last pixel: a title is cut only once the folder is gone. */
+/*
+ * What stands after the title: the folder, then what the chat is doing. They are laid from the
+ * right, so that the folder is the one that goes: where not even a few letters of it have room it
+ * wraps under the line, out of sight, and the status stands beside the title. A title is cut only
+ * once the folder is gone, and only for what a status needs.
+ */
+.chat-header-about {
+  display: flex;
+  flex: 1 0 auto;
+  flex-flow: row-reverse wrap;
+  align-items: baseline;
+  align-content: flex-start;
+  justify-content: flex-end;
+  gap: var(--g-space-8);
+  height: 20px;
+}
+
+/* A reason that came with the status is cut before it takes the title's last third. */
+.chat-header-about[data-detail] {
+  max-width: 68%;
+}
+
+/* What went wrong stands beside the status, in the folder's place. */
+.chat-header-about[data-error] {
+  flex-grow: 0;
+}
+
 .chat-header-folder {
-  flex: 0 9999 auto;
+  flex: 1 1 40px;
+  width: 0;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   color: var(--g-fg-3);
   text-overflow: ellipsis;
@@ -2263,8 +2292,7 @@ details.setup-install-review[open] > summary::before {
 
 /* The status speaks only when it says something: working, waiting, failed, a sign-in. */
 .chat-status {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   max-width: 320px;
   overflow: hidden;
   color: var(--g-fg-3);
@@ -2277,10 +2305,9 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-3);
 }
 
+/* Said to a screen reader alone. It holds the line, as high as one, that the folder can leave. */
 .chat-status[data-quiet] {
-  position: absolute;
   width: 1px;
-  height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
 }
@@ -2339,6 +2366,34 @@ details.setup-install-review[open] > summary::before {
   [data-status="auth_required"]
 ):not([data-quiet])::before {
   content: none;
+}
+
+.chat-header-about[data-detail] > .chat-status:not([data-quiet]) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/*
+ * Beside a pane there may be room for little more than the title: the mark alone says it then, and
+ * a word without a mark goes without its reason.
+ */
+@container chat-who (max-width: 240px) {
+  .chat-status-mark ~ .chat-status-word,
+  .chat-status-detail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .chat-status-mark {
+    margin-right: 0;
+  }
+
+  .chat-status:not([data-quiet])::before {
+    content: none;
+  }
 }
 
 .chat-header-error {

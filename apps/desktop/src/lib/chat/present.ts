@@ -11,6 +11,7 @@ import type {
   SlashCommand,
   TokenUsage,
   UiAnswer,
+  UiField,
   UiPrompt,
   UsageInfo,
 } from "../../bindings";
@@ -190,6 +191,132 @@ export function questionResolutionLabel(resolution: QuestionResolution, prompt: 
   }
   if (resolution.answer !== null) return answerLabel(resolution.answer, prompt);
   return closedBy(resolution.by) ?? "Closed";
+}
+
+/** One thing that was asked, and the answer it got; `null` where it got none. */
+export interface Answered {
+  readonly asked: string;
+  readonly answer: string | null;
+}
+
+/** A question that no longer waits, as it is read. */
+export interface SettledQuestion {
+  /** What became of it: "You answered: Green", "Dismissed", "Withdrawn by the agent". */
+  readonly words: string;
+  /** What it was about. */
+  readonly title: string;
+  /** What stands over the parts, where they do not say it: a form's or a link's own words. */
+  readonly over: string | null;
+  /** The MCP server whose form or link it was. */
+  readonly source: string | null;
+  /** The address a link asked to open. */
+  readonly address: string | null;
+  /** Each thing that was asked, with its answer. */
+  readonly rows: readonly Answered[];
+}
+
+function fieldAnswer(field: UiField, answer: UiAnswer | null): string | null {
+  const given =
+    answer?.type === "form" && answer.accept
+      ? answer.values.find((item) => item.id === field.id)?.value
+      : undefined;
+  switch (given?.type) {
+    case undefined:
+      return null;
+    case "text":
+      return given.text;
+    case "number":
+      return String(given.number);
+    case "boolean":
+      return given.value ? "Yes" : "No";
+    case "choices": {
+      const options = field.kind.type === "choice" ? field.kind.options : [];
+      return given.selected.map((index) => options[index] ?? `Choice ${index + 1}`).join(", ");
+    }
+  }
+}
+
+/** What was asked, part by part: the agent's choices as they were read, the person's own as typed. */
+function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[] {
+  switch (prompt.type) {
+    case "notify":
+    case "link":
+      return [];
+    case "form":
+      return prompt.fields.map((field) => ({
+        asked: field.label,
+        answer: fieldAnswer(field, answer),
+      }));
+    case "questions":
+      return prompt.questions.map(({ id, header, question, options }) => {
+        const given =
+          answer?.type === "questions"
+            ? answer.answers.find((item) => item.question_id === id)
+            : undefined;
+        const values = given?.selected.map(
+          (index) => options[index]?.label ?? `Choice ${index + 1}`,
+        );
+        if (given?.text) values?.push(given.text);
+        return { asked: question || header, answer: values?.join(", ") ?? null };
+      });
+    case "confirm":
+    case "select":
+    case "input":
+      return [{ asked: prompt.message, answer: answer && plainAnswer(prompt, answer) }];
+  }
+}
+
+function plainAnswer(prompt: UiPrompt, answer: UiAnswer): string | null {
+  switch (answer.type) {
+    case "confirm":
+      return answer.yes ? "Yes" : "No";
+    case "select":
+      return (
+        (prompt.type === "select" ? prompt.options[answer.index] : undefined) ??
+        `Choice ${answer.index + 1}`
+      );
+    case "input":
+      return answer.text;
+    default:
+      return null;
+  }
+}
+
+function questionOutcome(
+  prompt: UiPrompt,
+  resolution: QuestionResolution | null,
+  rows: readonly Answered[],
+): string {
+  if (resolution === null) return "No longer waiting for an answer";
+  const { answer, by } = resolution;
+  if (answer === null) return closedBy(by) ?? "Dismissed";
+  if (prompt.type === "link" && answer.type === "confirm")
+    return answer.yes ? "Opened in the browser" : "You declined";
+  if (answer.type === "form" && !answer.accept) return "You declined";
+  const given = rows.flatMap((row) => (row.answer === null ? [] : [row.answer]));
+  const told = by === "user" ? "You answered" : "Answered";
+  return given.length > 0 ? `${told}: ${given.join(" · ")}` : told;
+}
+
+/**
+ * A question once it is answered, or closed without an answer (`null` where nobody knows how it
+ * went): the line it leaves in the chat, and what that opens to.
+ */
+export function settledQuestion(
+  sent: UiPrompt,
+  resolution: QuestionResolution | null,
+): SettledQuestion {
+  const prompt = askedPrompt(sent);
+  const rows = answered(prompt, resolution?.answer ?? null);
+  const parts = prompt.type === "questions" ? rows.map((row) => row.asked).join(" ") : "";
+  return {
+    words: questionOutcome(prompt, resolution, rows),
+    title: parts || prompt.message,
+    over: prompt.type === "form" || prompt.type === "link" ? prompt.message : null,
+    source: prompt.type === "form" || prompt.type === "link" ? prompt.source : null,
+    address: prompt.type === "link" ? prompt.url : null,
+    rows,
+  };
 }
 
 /** The buttons an error card offers. */

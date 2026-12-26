@@ -192,52 +192,64 @@ export function Header({
         <span className="chat-header-title" title={chat?.title ?? "New chat"}>
           {chat?.title ?? "New chat"}
         </span>
-        {chat && onProject && projectLabel ? (
-          <button
-            type="button"
-            className="chat-header-folder chat-header-project"
-            title={`${chat.folder}\nOpen ${projectLabel}: its chats, variables and settings`}
-            data-testid="chat-header-project"
-            onClick={(event) => {
-              // WebKit does not focus a clicked button; the page hands focus back to it on close.
-              event.currentTarget.focus();
-              onProject();
-            }}
-          >
-            {location}
-            {folderState !== null ? <span className="chat-row-flag"> · {folderState}</span> : null}
-          </button>
-        ) : chat ? (
-          <span className="chat-header-folder" title={chat.folder}>
-            {location}
-            {folderState !== null ? <span className="chat-row-flag"> · {folderState}</span> : null}
-          </span>
-        ) : null}
-        <span
-          className="chat-status"
-          data-status={status}
-          data-activity={activity}
-          data-quiet={quiet ? "" : undefined}
-          data-testid="chat-status"
-          data-test-status={status}
-          aria-live="polite"
+        {/* The folder is what goes where there is no room for both (shell.css), so it comes second. */}
+        <div
+          className="chat-header-about"
+          data-detail={session?.detail && !inTerminal ? "" : undefined}
+          data-error={state.actionError !== null ? "" : undefined}
         >
-          {/* The live mark rides with the status it shows, so the title never moves (Grok). */}
-          {activity !== "idle" ? (
-            <span className="chat-status-mark" aria-hidden="true">
-              <AgentMark
-                agent={chat?.agent_id ?? agent?.id ?? "generic"}
-                state={activity}
-                size={16}
-                label={`${name}, ${session?.detail ?? statusLabel}`}
-              />
+          <span
+            className="chat-status"
+            data-status={status}
+            data-activity={activity}
+            data-quiet={quiet ? "" : undefined}
+            data-testid="chat-status"
+            data-test-status={status}
+            title={inTerminal ? undefined : (session?.detail ?? undefined)}
+            aria-live="polite"
+          >
+            {/* The live mark rides with the status it shows, so the title never moves (Grok). */}
+            {activity !== "idle" ? (
+              <span className="chat-status-mark" aria-hidden="true">
+                <AgentMark
+                  agent={chat?.agent_id ?? agent?.id ?? "generic"}
+                  state={activity}
+                  size={16}
+                  label={`${name}, ${session?.detail ?? statusLabel}`}
+                />
+              </span>
+            ) : null}
+            <span className="chat-status-word">{statusLabel}</span>
+            {session?.detail && !inTerminal ? (
+              <span className="chat-status-detail">{statusMore(statusLabel, session.detail)}</span>
+            ) : null}
+          </span>
+          {chat && onProject && projectLabel ? (
+            <button
+              type="button"
+              className="chat-header-folder chat-header-project"
+              title={`${chat.folder}\nOpen ${projectLabel}: its chats, variables and settings`}
+              data-testid="chat-header-project"
+              onClick={(event) => {
+                // WebKit does not focus a clicked button; the page hands focus back to it on close.
+                event.currentTarget.focus();
+                onProject();
+              }}
+            >
+              {location}
+              {folderState !== null ? (
+                <span className="chat-row-flag"> · {folderState}</span>
+              ) : null}
+            </button>
+          ) : chat ? (
+            <span className="chat-header-folder" title={chat.folder}>
+              {location}
+              {folderState !== null ? (
+                <span className="chat-row-flag"> · {folderState}</span>
+              ) : null}
             </span>
           ) : null}
-          {statusLabel}
-          {session?.detail && !inTerminal ? (
-            <span className="chat-status-detail">{statusMore(statusLabel, session.detail)}</span>
-          ) : null}
-        </span>
+        </div>
         {state.actionError !== null ? (
           <span
             role="alert"

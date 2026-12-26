@@ -11,7 +11,7 @@ import {
 import { safeHref } from "../../lib/markdown";
 
 /** Says which MCP server asks, under the request's own heading. */
-function Source({ source }: { readonly source: string | null }) {
+export function Source({ source }: { readonly source: string | null }) {
   return source ? (
     <p className="ui-muted chat-question-hint" data-testid="form-source">
       From the {source} MCP server.

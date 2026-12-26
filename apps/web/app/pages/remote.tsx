@@ -34,10 +34,7 @@ import {
 } from "../../../desktop/src/components/art/Drawings";
 import { type AskedRow, asked, askedContent, seen } from "../../../desktop/src/lib/chat/asked";
 import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
-import {
-  permissionResolutionLabel,
-  questionResolutionLabel,
-} from "../../../desktop/src/lib/chat/present";
+import { permissionResolutionLabel, settledQuestion } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
@@ -1274,7 +1271,6 @@ function ChatBody({
   useLayoutEffect(() => {
     if (heard.current === said) return;
     heard.current = said;
-    if (!held.current) return;
     letBe();
     held.current = false;
     pinned.current = true;
@@ -1951,6 +1947,7 @@ function PermissionCard({
   );
 }
 
+/** What an agent asks, and once it is answered, one line that opens to each part and its answer. */
 function QuestionCard({
   prompt,
   resolution,
@@ -1963,12 +1960,36 @@ function QuestionCard({
   const [text, setText] = useState("");
   const words = seen(prompt.message);
   if (prompt.type === "notify") return <p className="remote-notice">{words}</p>;
-  if (resolution !== null)
+  if (resolution !== null) {
+    const { words, title, over, source, address, rows } = settledQuestion(prompt, resolution);
     return (
-      <p className="remote-notice">
-        {seen(questionResolutionLabel(resolution, prompt))} · {words}
-      </p>
+      <details className="remote-steps remote-settled" data-kind="question">
+        <summary>
+          <Chevron />
+          <span>
+            {words} · {title}
+          </span>
+          <Asked />
+        </summary>
+        {over === null ? null : <p className="remote-answered-over">{over}</p>}
+        {source === null ? null : <p>From the {source} MCP server.</p>}
+        {address === null ? null : <p className="remote-answered-address">{address}</p>}
+        {rows.length > 0 ? (
+          <dl className="remote-answered">
+            {rows.map((row, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a question's parts are positional.
+              <div key={at}>
+                <dt>{row.asked}</dt>
+                <dd data-none={row.answer === null ? "" : undefined}>
+                  {row.answer ?? "No answer"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </details>
     );
+  }
   const dismiss = (
     <button
       type="button"
@@ -2358,6 +2379,22 @@ function Shield({ as }: { readonly as: ReturnType<typeof outcome> }) {
     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
       <path
         d={`M8 14.2c3-1 5-2.8 5-6V4.1C11.2 4 9.5 3 8 1.8 6.5 3 4.8 4 3 4.1v4.1c0 3.2 2 5 5 6Z${as === "closed" ? "" : mark[as]}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** A question in a bubble, as the desktop marks one that no longer waits. */
+function Asked() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M5.1 12.8a5.9 5.9 0 1 0-2.2-2.2L2 13.7ZM6.3 6.1a1.8 1.8 0 0 1 3.5.5c0 1.2-1.8 1.7-1.8 1.7M8 10.5h.01"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.3"

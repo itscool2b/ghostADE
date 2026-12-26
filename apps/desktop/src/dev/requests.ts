@@ -1,4 +1,4 @@
-import type { PermissionRequest } from "../bindings";
+import type { PermissionRequest, UiQuestion } from "../bindings";
 
 /**
  * Requests as agents really send them, by name: `?preview=permission&ask=script` in the app, and
@@ -214,3 +214,30 @@ export const CUT_REQUEST = JSON.stringify({
     content: "The whole file, as its agent wrote it.",
   },
 });
+
+/** What the agent wants to know before it begins, through the tool Claude Code asks with. */
+export const CHOICES: UiQuestion[] = [
+  {
+    id: "which",
+    header: "Snapshots",
+    question: "Which snapshots should go?",
+    options: [
+      { label: "All of them", description: "The next run writes them again." },
+      { label: "Only the old ones", description: "Those no test reads any more." },
+    ],
+    multi_select: false,
+    allow_free_text: true,
+  },
+  {
+    id: "where",
+    header: "Browsers",
+    question: "Where should the tests run?",
+    options: [
+      { label: "Chromium", description: "" },
+      { label: "WebKit", description: "" },
+      { label: "Firefox", description: "" },
+    ],
+    multi_select: true,
+    allow_free_text: true,
+  },
+];

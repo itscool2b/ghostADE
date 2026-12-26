@@ -592,6 +592,47 @@ describe("what a tool's status mark shows", () => {
     expect(turn("completed", ["reject"])).toBe("completed");
   });
 
+  it("draws no step for a call that has a card of its own", () => {
+    const steps = (live: boolean, ...events: GhostEvent[]) =>
+      renderTranscript(
+        build(numbered([ev.turnStarted("t"), ...events].map((event) => ["t", event] as const))),
+        live,
+      ).flatMap(({ items }) =>
+        items.flatMap((item) =>
+          item.kind === "tool" ? [item.id] : item.kind === "user" ? [] : [item.kind],
+        ),
+      );
+    const asks = (id: string) => ev.toolCall(id, { tool_name: "AskUserQuestion" });
+    const plans = (id: string) => ev.toolCall(id, { tool_name: "ExitPlanMode" });
+    const planned = (id: string) =>
+      ({ ...ev.permission(`ask-${id}`), tool_call_id: id }) as GhostEvent;
+    const done = (id: string) => ev.toolUpdate(id, { status: "completed" });
+
+    // Its card is on its way, then stands there, then says how it went.
+    expect(steps(true, asks("a"))).toEqual([]);
+    expect(steps(true, asks("a"), ev.question("q"))).toEqual(["question"]);
+    expect(steps(true, asks("a"), ev.question("q"), done("a"))).toEqual(["question"]);
+    expect(steps(true, plans("p"))).toEqual([]);
+    expect(steps(true, plans("p"), planned("p"), done("p"))).toEqual(["permission"]);
+
+    // Two at once each have theirs. One that ended without a card is a step like any other.
+    const two = [asks("a"), asks("b"), ev.question("q1"), ev.question("q2")];
+    expect(steps(true, ...two, done("a"), done("b"))).toEqual(["question", "question"]);
+    expect(steps(true, asks("a"), done("a"))).toEqual(["a"]);
+    expect(steps(true, asks("a"), done("a"), asks("b"), ev.question("q"), done("b"))).toEqual([
+      "a",
+      "question",
+    ]);
+    expect(steps(true, plans("p"), done("p"))).toEqual(["p"]);
+    expect(steps(false, asks("a"))).toEqual(["a"]);
+
+    // Any other call is a step beside its request.
+    expect(steps(true, ev.toolCall("run"), planned("run"), done("run"))).toEqual([
+      "run",
+      "permission",
+    ]);
+  });
+
   it("knows what became of a request by the kind of the answer, whatever it is called", () => {
     const kinds: PermissionOption["kind"][] = [
       "allow_once",

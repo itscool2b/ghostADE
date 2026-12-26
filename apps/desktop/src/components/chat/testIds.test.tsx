@@ -321,7 +321,7 @@ describe("the automation attributes of the chat screens", () => {
     expect(marked(html, "turn-footer")).toHaveLength(1);
     expect(marked(html, "turn-resume")).toHaveLength(1);
     expect(marked(html, "error-message")).toHaveLength(1);
-    expect(marked(html, "question-prompt")).toHaveLength(1);
+    expect(marked(html, "question-title")).toHaveLength(1);
     expect(marked(html, "permission-title")).toHaveLength(1);
   });
 

@@ -458,17 +458,29 @@ async function pressedLineStays(context, engine) {
       what("a part that was opened and closed leaves the chat's end behind"),
     );
 
-    // Their own words take whoever has only opened something to the end with them.
-    await page.goto(`${url}/?preview=settled`);
-    await page.locator('[data-test-phase="live"]').waitFor();
-    await end();
-    await film(fold);
-    const box = page.getByTestId("composer-input");
-    await box.fill("One more thing.");
-    await box.press("Enter");
-    await page.getByText("No prompt was sent to an agent.", { exact: false }).waitFor();
-    await rests(page);
-    assert.equal(await below(), 0, what("a message sent under an open part is out of sight"));
+    // Their own words take them to the end: whoever has only opened something, and whoever reads
+    // further up.
+    for (const [mode, from] of [
+      ["settled", "under an open part"],
+      ["outcomes", "from further up"],
+    ]) {
+      await page.goto(`${url}/?preview=${mode}`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      await end();
+      await film(fold);
+      if (mode === "outcomes") {
+        await page.getByTestId("transcript").evaluate((log) => log.scrollTo(0, 0));
+        await page.locator(".chat-latest").waitFor();
+        await rests(page);
+        assert.ok((await below()) > 200, what("the reader is not further up"));
+      }
+      const box = page.getByTestId("composer-input");
+      await box.fill("One more thing.");
+      await box.press("Enter");
+      await page.getByText("No prompt was sent to an agent.", { exact: false }).waitFor();
+      await rests(page);
+      assert.equal(await below(), 0, what(`a message sent ${from} is out of sight`));
+    }
 
     // An agent at work, whose end is followed past the stretch it is in.
     await page.goto(`${url}/?preview=working-long`);
@@ -745,6 +757,84 @@ async function headerIsWhole(context, engine) {
     chats.map((chat) => `${chat}: ${names}`),
     `${engine}: what a chat's header offers, from its first frame on`,
   );
+  await page.close();
+}
+
+/**
+ * The title, the folder and what the chat is doing share the header at every width a window or a
+ * pane beside it leaves them, with all the controls the app has. The status is whole; under 240
+ * pixels its mark says it alone. The folder is read or gone, never a sliver of its first letter, and
+ * the title is cut only without it. Until 26 December 2026 a long title cut "Working" in every
+ * window under about 1100 pixels, and "Waiting on you" beside a browser.
+ */
+async function headerHasRoom(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 1600, height: 700 });
+  const starting = { status: "starting", detail: "Starting Claude Code" };
+  for (const [preview, session] of [
+    ["working-long"],
+    ["permission"],
+    ["settled"],
+    ["settled", starting],
+  ]) {
+    await page.goto(`${url}/?preview=${preview}`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    if (session) {
+      await page.evaluate(async (session) => {
+        const { ev } = await import("/src/lib/chat/testing.ts");
+        dispatchEvent(new CustomEvent("ghost-preview-events", { detail: [ev.session(session)] }));
+      }, session);
+      await page.locator(`.chat-status:has-text("${session.detail}")`).waitFor();
+    }
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+    const wrong = await page.evaluate(() => {
+      const [header, controls, who, title, folder, status] = [
+        ".chat-header",
+        ".chat-header-controls",
+        ".chat-header-who",
+        ".chat-header-title",
+        ".chat-header-folder",
+        ".chat-status",
+      ].map((part) => document.querySelector(part));
+      controls.style.minWidth = "324px";
+      const quiet = status.hasAttribute("data-quiet");
+      const pill = Number.parseFloat(getComputedStyle(status).marginLeft);
+      const cut = (part) => part.scrollWidth > part.clientWidth + 1;
+      const wrong = [];
+      for (const words of ["Fix it", "Make the sidebar easier to scan", "A long title. ".repeat(9)])
+        for (const name of ["api", "auracode", "auracode \u00b7 a-worktree-with-a-long-name"]) {
+          title.textContent = words;
+          folder.textContent = name;
+          const range = document.createRange();
+          range.selectNodeContents(folder);
+          for (let width = 1200; width >= 450; width -= 5) {
+            header.style.width = `${width}px`;
+            const [w, t, f, s] = [who, title, folder, status].map((part) =>
+              part.getBoundingClientRect(),
+            );
+            const read = f.top < t.bottom - 4;
+            const titleCut = cut(title) && t.width < 419.5;
+            const says = [
+              read && f.width < Math.min(40, range.getBoundingClientRect().width) - 0.6 && "sliver",
+              read && titleCut && "title cut beside its folder",
+              read && Math.abs(f.left - t.right - 8) > 0.6 && "folder off its title",
+              !quiet && Math.abs(s.left - (read ? f : t).right - 8 - pill) > 0.6 && "status off",
+              !quiet && (cut(status) || s.right > w.right + 0.6) && w.width > 280 && "status cut",
+              t.width < Math.min(60, w.width / 4) - 0.6 && words.length > 9 && "no title",
+            ].filter(Boolean);
+            if (says.length) wrong.push(`${words.slice(0, 9)}, ${name} at ${width}: ${says}`);
+          }
+        }
+      return wrong;
+    });
+    assert.deepEqual(
+      wrong.slice(0, 5),
+      [],
+      `${engine}, ${preview}${session ? `, ${session.detail}` : ""}: ${wrong.length} headers`,
+    );
+  }
   await page.close();
 }
 
@@ -3216,6 +3306,7 @@ async function inspect(engine, launcher) {
     if (runs("1")) {
       await chatsTakeTurns(context, engine);
       await headerIsWhole(context, engine);
+      await headerHasRoom(context, engine);
       await keysGoAhead(context, engine);
       await wordsWaitForTheirChat(context, engine);
       await longChatOpens(context, engine);

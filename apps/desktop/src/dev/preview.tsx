@@ -1032,11 +1032,18 @@ function synthetic(mode: string): GhostEvent[] {
   if (mode === "outcomes") return [...events, ...outcomesTurn()];
   events.push(ev.turnStarted("next"), ev.user("u2", LAYOUT_REQUEST));
   if (mode === "streaming") return events;
-  if (mode === "plan")
+  if (mode === "plan") {
+    events.push(
+      ev.toolCall("hands-in", {
+        kind: "switch_mode",
+        title: "Exit plan mode",
+        tool_name: "ExitPlanMode",
+      }),
+    );
     events.push({
       type: "permission_requested",
       request_id: "exit-plan",
-      tool_call_id: null,
+      tool_call_id: "hands-in",
       title: "ExitPlanMode",
       kind: "switch_mode",
       raw_input: {
@@ -1091,7 +1098,7 @@ function synthetic(mode: string): GhostEvent[] {
       ],
       truncated: null,
     });
-  else if (mode === "error")
+  } else if (mode === "error")
     events.push(
       ev.error(
         "agent_exited",
@@ -1634,13 +1641,13 @@ function Preview() {
             {
               value: "execute",
               name: "Execute",
-              description: "Make changes using the chosen access level.",
+              description: "Starts right away, with the access you chose.",
               legacy_autonomy: null,
             },
             {
               value: "plan",
               name: "Plan",
-              description: "Review the work before implementation.",
+              description: "Plans first and waits for your OK.",
               legacy_autonomy: null,
             },
           ],

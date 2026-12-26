@@ -1,11 +1,13 @@
+import { MessageCircleQuestionMark } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type { UiAnswer } from "../../bindings";
 import { askedPrompt } from "../../lib/chat/asked";
 import type { RequestState } from "../../lib/chat/chatStore";
-import { questionResolutionLabel } from "../../lib/chat/present";
+import { type SettledQuestion, settledQuestion } from "../../lib/chat/present";
 import type { QuestionItem } from "../../lib/chat/transcript";
-import { FormAnswers, LinkAnswers } from "./FormAnswers";
+import { FormAnswers, LinkAnswers, Source } from "./FormAnswers";
 import { QuestionGroup } from "./QuestionGroup";
+import { SettledRow } from "./SettledRow";
 
 /**
  * An answer as `data-test-answer` carries it: `confirm:yes`, `confirm:no`, `select:<index>`,
@@ -30,8 +32,9 @@ export function answerMark(answer: UiAnswer | null): string {
 
 /**
  * The agent asks the user something: Yes and No, one button per choice, or a text field and
- * Submit, with Dismiss. Never answered automatically. A resolved question shows its answer; one
- * that only informs (`notify`) has nothing to answer.
+ * Submit, with Dismiss. Never answered automatically. Once it is answered, or nobody waits for it
+ * any more, it is one line that says so and opens to each question with its answer. One that only
+ * informs (`notify`) has nothing to answer.
  */
 export function QuestionCard({
   item,
@@ -46,33 +49,40 @@ export function QuestionCard({
   const prompt = useMemo(() => askedPrompt(item.request.prompt), [item.request.prompt]);
   const closed = item.resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
+  const marks = {
+    "data-kind": "question",
+    "data-resolved": closed,
+    "data-testid": "item",
+    "data-test-kind": "question",
+    "data-test-request-id": item.request.request_id,
+    "data-test-resolved-by": item.resolution?.by ?? "",
+    "data-test-answer": item.resolution === null ? "" : answerMark(item.resolution.answer),
+    "data-test-gone": String(request?.gone === true),
+  };
+  if (closed && prompt.type !== "notify") {
+    const settled = settledQuestion(item.request.prompt, item.resolution);
+    return (
+      <div className="chat-settled" {...marks}>
+        <SettledRow
+          id={item.request.request_id}
+          kind="question"
+          icon={MessageCircleQuestionMark}
+          words={settled.words}
+          title={settled.title}
+        >
+          <Answered {...settled} />
+        </SettledRow>
+      </div>
+    );
+  }
   return (
-    <div
-      className="chat-block"
-      data-kind="question"
-      data-notify={prompt.type === "notify" ? "" : undefined}
-      data-resolved={closed}
-      data-testid="item"
-      data-test-kind="question"
-      data-test-request-id={item.request.request_id}
-      data-test-resolved-by={item.resolution?.by ?? ""}
-      data-test-answer={item.resolution === null ? "" : answerMark(item.resolution.answer)}
-      data-test-gone={String(request?.gone === true)}
-    >
+    <div className="chat-block" data-notify={prompt.type === "notify" ? "" : undefined} {...marks}>
       <div className="chat-block-head">
         <span className="chat-block-title" data-testid="question-prompt">
           {prompt.message}
         </span>
       </div>
-      {item.resolution !== null ? (
-        <p className="chat-resolution" data-testid="question-resolution">
-          {questionResolutionLabel(item.resolution, prompt)}
-        </p>
-      ) : request?.gone ? (
-        <p className="chat-resolution" data-testid="question-resolution">
-          This question is no longer waiting for an answer.
-        </p>
-      ) : prompt.type === "notify" ? null : (
+      {prompt.type === "notify" ? null : (
         <Answers
           key={item.request.request_id}
           prompt={prompt}
@@ -88,6 +98,28 @@ export function QuestionCard({
         />
       )}
     </div>
+  );
+}
+
+/** All that was asked, each part with its answer. */
+function Answered({ over, source, address, rows }: SettledQuestion) {
+  return (
+    <>
+      {over === null ? null : <p className="chat-block-title">{over}</p>}
+      <Source source={source} />
+      {address === null ? null : <p className="chat-resolution ui-mono">{address}</p>}
+      {rows.length > 0 ? (
+        <dl className="chat-answered" data-testid="question-answers">
+          {rows.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a question's parts are positional.
+            <div key={at}>
+              <dt>{row.asked}</dt>
+              <dd data-none={row.answer === null ? "" : undefined}>{row.answer ?? "No answer"}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </>
   );
 }
 

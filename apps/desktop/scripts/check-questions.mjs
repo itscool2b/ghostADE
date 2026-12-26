@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { REQUESTS } from "../src/dev/requests.ts";
+import { CHOICES, REQUESTS } from "../src/dev/requests.ts";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
@@ -262,9 +262,10 @@ async function requestsWhole(page, url, out, engine, theme) {
 }
 
 /**
- * Requests that no longer wait, among the steps they were for (`?preview=outcomes`): one line each,
- * which says what became of it and then what it was for, and opens to all that was asked. A step the
- * person refused was declined; nothing failed. In the smallest window.
+ * Requests and a question that no longer wait, among the steps they were for (`?preview=outcomes`):
+ * one line each, which says what became of it and then what it was for, and opens to all that was
+ * asked. A step the person refused was declined; nothing failed. The tool an agent asks its
+ * questions with is no step beside them. In the smallest window.
  */
 async function requestsAnswered(page, url, out, engine, theme) {
   await page.setViewportSize({ width: 960, height: 640 });
@@ -276,7 +277,10 @@ async function requestsAnswered(page, url, out, engine, theme) {
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
   const always = REQUESTS.rule.options[1].label;
+  const [which, where] = CHOICES;
+  const answers = "You answered: Only the old ones \u00b7 Chromium, WebKit";
   const expected = [
+    [answers, `${which.question} ${where.question}`, true, "question"],
     ["You chose: Allow once", "Run this command", true],
     [`You chose: ${always}`, "Test the sidebar in WebKit", true],
     ["You chose: Reject", "Edit src/index.css", true],
@@ -295,11 +299,11 @@ async function requestsAnswered(page, url, out, engine, theme) {
     await one.scrollIntoViewIfNeeded();
     return one;
   };
-  for (const [at, [words, title, opens]] of expected.entries()) {
+  for (const [at, [words, title, opens, kind = "permission"]] of expected.entries()) {
     const one = await line(at);
-    assert.equal(await one.getByTestId("permission-resolution").textContent(), words);
-    assert.equal(await one.getByTestId("permission-title").first().textContent(), title);
-    assert.equal(await one.getByTestId("permission-toggle").count(), opens ? 1 : 0, words);
+    assert.equal(await one.getByTestId(`${kind}-resolution`).textContent(), words);
+    assert.equal(await one.getByTestId(`${kind}-title`).first().textContent(), title);
+    assert.equal(await one.getByTestId(`${kind}-toggle`).count(), opens ? 1 : 0, words);
     const { height, wide } = await one.evaluate((node) => ({
       height: node.getBoundingClientRect().height,
       wide: node.scrollWidth - node.clientWidth,
@@ -330,10 +334,10 @@ async function requestsAnswered(page, url, out, engine, theme) {
       .filter({ hasText: title })
       .locator(".chat-tool-group-result")
       .evaluate((end) => [end.textContent, end.dataset.tone, getComputedStyle(end).color]);
-  await line(2);
+  await line(3);
   const [declined, declinedTone, quiet] = await result("src/index.css");
   assert.deepEqual([declined, declinedTone], ["Declined", "declined"]);
-  await line(4);
+  await line(5);
   const [failed, failedTone, red] = await result("src/components/Sidebar.tsx");
   assert.deepEqual([failed, failedTone], ["Failed", "failed"]);
   assert.notEqual(quiet, red, "a declined step is as red as a failed one");
@@ -341,7 +345,7 @@ async function requestsAnswered(page, url, out, engine, theme) {
 
   // Opened from the keyboard: an answer that was cut with a rule in it is read whole, and all that
   // was asked stands under it, once.
-  const rule = await line(1);
+  const rule = await line(2);
   const toggle = rule.getByTestId("permission-toggle");
   const room = () =>
     rule
@@ -375,6 +379,22 @@ async function requestsAnswered(page, url, out, engine, theme) {
   await page.keyboard.press("Enter");
   await rule.locator(".chat-tool-well").waitFor({ state: "hidden" });
   assert.ok((await room()) > 20);
+
+  // A question opens to each of its parts and the answer it got.
+  const question = await line(0);
+  assert.equal(await page.getByText(/ask(ed|ing)? 2 questions/i).count(), 0, "said twice");
+  await question.getByTestId("question-toggle").press("Enter");
+  await question.locator(".chat-tool-well").waitFor();
+  await settled(page);
+  assert.deepEqual(
+    await question
+      .getByTestId("question-answers")
+      .locator("dt, dd")
+      .evaluateAll((all) => all.map((part) => part.textContent)),
+    [which.question, "Only the old ones", where.question, "Chromium, WebKit"],
+  );
+  assert.equal(await question.getByRole("button").count(), 0, "an answered question asks again");
+  await page.screenshot({ path: resolve(out, `${engine}-${theme}-answered-question.png`) });
 }
 
 /** Light and dark each in a tab of its own: Chromium strands a tab's load at about its 45th page. */
@@ -659,7 +679,21 @@ async function questionsIn(theme, browser, url, out, engine) {
     ]);
     await page.getByRole("button", { name: "Resolve answer", exact: true }).click();
     await dock.waitFor({ state: "detached" });
-    await page.getByText("Project name: aura-web", { exact: false }).waitFor();
+    // In the chat, one line that opens to every field with what it got, and to whose form it was.
+    const became = page.locator('.chat-settled[data-test-request-id="question-1"]');
+    const words = became.getByTestId("question-resolution");
+    await words.waitFor();
+    assert.equal(
+      await words.textContent(),
+      "You answered: aura-web · Virginia · 2 · Yes · ops@example.com · Logs, Tracing",
+    );
+    await became.getByTestId("question-toggle").click();
+    await became.getByText("From the deploy MCP server.").waitFor();
+    assert.deepEqual(await became.locator("dt, dd").allTextContents(), [
+      ...["Project name", "aura-web", "Region", "Virginia", "Replicas", "2"],
+      ...["Email me when it is live", "Yes", "Email", "ops@example.com"],
+      ...["Features", "Logs, Tracing"],
+    ]);
 
     // A step in the browser: where it leads, set apart; Decline refuses.
     await open("link");
@@ -682,6 +716,11 @@ async function questionsIn(theme, browser, url, out, engine) {
     ]);
     await page.getByRole("button", { name: "Resolve answer", exact: true }).click();
     await dock.waitFor({ state: "detached" });
+    // It still says where it would have led.
+    await words.waitFor();
+    assert.equal(await words.textContent(), "You declined");
+    await became.getByTestId("question-toggle").click();
+    await became.getByText("https://github.com/login/device?code=AB12").waitFor();
 
     await open("turn");
     await page.setViewportSize({ width: 390, height: 844 });

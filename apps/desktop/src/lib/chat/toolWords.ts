@@ -14,6 +14,7 @@ const FORMS: Readonly<Record<string, readonly [past: string, progressive: string
   add: ["added", "adding"],
   analyze: ["analyzed", "analyzing"],
   apply: ["applied", "applying"],
+  ask: ["asked", "asking"],
   build: ["built", "building"],
   call: ["called", "calling"],
   check: ["checked", "checking"],

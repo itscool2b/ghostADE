@@ -1,6 +1,6 @@
 import type { GhostEvent, PermissionRequest, ResolvedBy, ToolCall, ToolUpdate } from "../bindings";
 import { ev } from "../lib/chat/testing";
-import { REQUESTS } from "./requests";
+import { CHOICES, REQUESTS } from "./requests";
 
 const TESTS = "pnpm test -- sidebar";
 
@@ -88,8 +88,8 @@ export function layoutTurn(answered: boolean, ask?: string | null): GhostEvent[]
 }
 
 /**
- * A turn whose agent asked before each of its steps, done: what became of every request
- * (`?preview=outcomes`, and `/remote?fixture&view=chat-outcomes` on the phone's page).
+ * A turn whose agent asked before each of its steps, done: what became of every question and every
+ * request (`?preview=outcomes`, and `/remote?fixture&view=chat-outcomes` on the phone's page).
  */
 export function outcomesTurn(): GhostEvent[] {
   const step = (
@@ -111,6 +111,24 @@ export function outcomesTurn(): GhostEvent[] {
   return [
     ev.turnStarted("outcomes"),
     ev.user("u3", "Clear the old snapshots, then run the sidebar tests again."),
+    ev.toolCall("choices", {
+      kind: "other",
+      title: "Ask 2 questions",
+      tool_name: "AskUserQuestion",
+    }),
+    {
+      type: "ui_request",
+      request_id: "ask-choices",
+      prompt: { type: "questions", message: "Claude needs your input", questions: CHOICES },
+    },
+    ev.questionResolved("ask-choices", {
+      type: "questions",
+      answers: [
+        { question_id: "which", selected: [1], text: null },
+        { question_id: "where", selected: [0, 1], text: null },
+      ],
+    }),
+    ev.toolUpdate("choices", { status: "completed" }),
     ...step(
       "snapshots",
       { kind: "execute", title: "Get-ChildItem -Recurse -Filter *.snap | …" },

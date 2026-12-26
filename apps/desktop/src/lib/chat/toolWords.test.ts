@@ -25,6 +25,8 @@ describe("a call's line", () => {
     expect(search("stopped").verb).toBe("Search for");
     expect(toolPhrase("Write todo.md", "edit", "completed").verb).toBe("Wrote");
     expect(toolPhrase("Find **/*.tsx", "search", "completed").verb).toBe("Found");
+    expect(toolPhrase("Ask 2 questions", "other", "completed").verb).toBe("Asked");
+    expect(toolPhrase("Ask 2 questions", "other", "in_progress").verb).toBe("Asking");
   });
 
   it("sets code in mono and words in sans", () => {

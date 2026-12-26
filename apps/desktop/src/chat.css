@@ -1568,6 +1568,38 @@ ul.chat-user-memory-changed {
   box-shadow: inset 0 1px var(--g-line);
 }
 
+/* A question's answer stands whole under it once it is open: the line keeps to one. */
+.chat-settled[data-kind="question"] details[open] > summary .chat-settled-words {
+  white-space: nowrap;
+}
+
+/* Each thing that was asked, and its answer under it. */
+.chat-answered {
+  display: grid;
+  gap: var(--g-space-12);
+  margin: 0;
+}
+
+.chat-answered :is(dt, dd) {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-answered dt {
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
+}
+
+.chat-answered dd {
+  margin-top: var(--g-space-2);
+  color: var(--g-fg-2);
+}
+
+.chat-answered dd[data-none] {
+  color: var(--g-fg-3);
+}
+
 /* The mark: three dots, the middle one raised, rippling in turn while the agent thinks. */
 .chat-thought-mark {
   flex: none;

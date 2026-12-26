@@ -92,7 +92,7 @@ async function agentControls(page, url) {
         .waitFor();
       assert.equal(await controls.getAttribute("data-test-effective"), target, connection);
     } else {
-      await mode.getByText("Native Plan mode is not available on this connection.").waitFor();
+      await mode.getByText("Plan mode is not available on this connection.").waitFor();
       assert.equal(await mode.getByRole("button", { name: /^Plan/ }).count(), 0, connection);
       await page.keyboard.press("Escape");
     }
@@ -142,7 +142,12 @@ async function inspect(engine, launcher) {
       await waiting.getByRole("heading", { name: "Keep the active chat visible" }).waitFor();
       const text = await waiting.textContent();
       assert.match(text, /Claude Code's plan · 3 steps/, what("whose plan, and how much"));
-      for (const gone of ["Plan ready for review", "ExitPlanMode", "Allow once"])
+      for (const gone of [
+        "Plan ready for review",
+        "ExitPlanMode",
+        "Exiting plan mode",
+        "Allow once",
+      ])
         assert.ok(!text.includes(gone), what(`no "${gone}"`));
       assert.equal(
         await waiting.evaluate((node) => node.classList.contains("chat-block")),

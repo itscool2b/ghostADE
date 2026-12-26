@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright";
 import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
-import { REQUESTS } from "../../desktop/src/dev/requests.ts";
+import { CHOICES, REQUESTS } from "../../desktop/src/dev/requests.ts";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
@@ -457,7 +457,9 @@ async function asksWhole(browser, name) {
     await page.locator(".remote-work > summary").last().click();
     const settled = page.locator("p.remote-settled, .remote-settled > summary");
     await settled.last().waitFor();
+    const [which, where] = CHOICES;
     assert.deepEqual(await settled.allTextContents(), [
+      `You answered: Only the old ones · Chromium, WebKit · ${which.question} ${where.question}`,
       "You chose: Allow once · Run this command",
       `You chose: ${REQUESTS.rule.options[1].label} · ${REQUESTS.rule.title}`,
       "You chose: Reject · Edit src/index.css",
@@ -514,14 +516,22 @@ async function asksWhole(browser, name) {
       ["You chose: Allow once · Open fonts.example.com"],
       "what an answered request asked for cannot be read again",
     );
-    const answered = page.locator("details.remote-settled").first();
+    const answered = page.locator('details.remote-settled:not([data-kind="question"])').first();
     await answered.locator("summary").click();
     assert.deepEqual(await rows(answered), windows);
+    const question = page.locator('.remote-settled[data-kind="question"]');
+    await question.locator("summary").click();
+    assert.deepEqual(await question.locator("dt, dd").allTextContents(), [
+      which.question,
+      "Only the old ones",
+      where.question,
+      "Chromium, WebKit",
+    ]);
 
     // A question that waits no longer says the same of itself: not each of them was answered.
     await page.goto(`${base}remote?fixture&view=chat-questions`, { timeout: 45_000 });
     await page.getByText("In a shared clock").waitFor();
-    assert.deepEqual(await page.locator(".remote-notice").allTextContents(), [
+    assert.deepEqual(await page.locator(".remote-settled > summary").allTextContents(), [
       "You answered: Yes · Run the frame tests after the fix?",
       "Dismissed · Change the scroll bar as well?",
       "Withdrawn by the agent · Keep the old pacer beside it?",
@@ -638,6 +648,15 @@ async function keepsItsEnd(browser, name) {
     await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
     await page.getByRole("button", { name: "Send" }).click();
     await atItsEnd("a message sent from under an open part");
+    await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
+    await work.waitFor();
+    await keyboard(true);
+    await atItsEnd("the keyboard comes");
+    await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));
+    await page.getByRole("button", { name: "Latest" }).waitFor();
+    await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await atItsEnd("a message sent from further up");
 
     // Further up: the view stays, and "Latest" says that there is more, until a fold brings the end.
     await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });

@@ -777,6 +777,28 @@ function refusedCalls(items: readonly Item[]): ReadonlySet<string> {
   return calls;
 }
 
+/** Claude asks its questions and hands in its plan with these: each gets a card of its own. */
+const CARDED: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode"]);
+
+/**
+ * The calls among a turn's items whose card stands beside them: the question, or the plan and what
+ * became of it. A line for the call as well would say it twice, once by the tool's own name.
+ */
+function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
+  const calls = new Set<string>();
+  const asking: string[] = [];
+  for (const item of items) {
+    if (item.kind === "tool" && item.toolName === "AskUserQuestion") asking.push(item.id);
+    if (item.kind === "question") {
+      const call = asking.pop();
+      if (call !== undefined) calls.add(call);
+    }
+    if (item.kind === "permission" && item.request.tool_call_id !== null)
+      calls.add(item.request.tool_call_id);
+  }
+  return calls;
+}
+
 /** Why a turn ended, as its footer says it. */
 export function stopReasonLabel(end: TurnEnd): string {
   switch (end.stopReason) {
@@ -860,6 +882,7 @@ function itemsOf(model: Transcript, segment: Segment, live: boolean): Item[] {
 
 function renderSegment(segment: Segment, items: readonly Item[], live: boolean): RenderedSegment {
   const refused = refusedCalls(items);
+  const carded = cardedCalls(items);
   return {
     key: segment.key,
     turnId: segment.turnId,
@@ -867,20 +890,20 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
     plan: segment.plan,
     usage: segment.usage,
     end: segment.end,
-    items: items.map(
-      (item): RenderedItem =>
-        item.kind === "tool"
-          ? {
-              ...item,
-              display:
-                item.status === "failed" && refused.has(item.id)
-                  ? "declined"
-                  : toolDisplayStatus(item, segment.end, live),
-            }
-          : item.kind === "thought"
-            ? { ...item, thinking: thinkingNow(item, segment.end, live) }
-            : item,
-    ),
+    items: items.flatMap((item): RenderedItem[] => {
+      if (item.kind === "thought")
+        return [{ ...item, thinking: thinkingNow(item, segment.end, live) }];
+      if (item.kind !== "tool") return [item];
+      const display =
+        item.status === "failed" && refused.has(item.id)
+          ? "declined"
+          : toolDisplayStatus(item, segment.end, live);
+      // While such a call runs its card is on its way, and the working line is there.
+      const running = display === "pending" || display === "in_progress";
+      return CARDED.has(item.toolName ?? "") && (running || carded.has(item.id))
+        ? []
+        : [{ ...item, display }];
+    }),
   };
 }
 
