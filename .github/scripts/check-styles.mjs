@@ -41,7 +41,8 @@
  * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
  * browser leaves out silently, and on what Windows' high contrast leaves unsaid, which draws neither
  * our shadows nor our fills: a part that takes its focus ring away and gives it none, an edge that
- * is only a shadow, a choice that is only a fill and a mark filled with an ink.
+ * is only a shadow, a choice that is only a fill, a mark filled with an ink, a tone that has no shape
+ * and words on a fill that keep no ink of their own.
  *
  * The website's own sheets (apps/web/app/styles) keep to the site's system, which its base.css
  * defines (docs/design/visual-language.md, "Website"). The sheets that lay its pages out fail on:
@@ -73,6 +74,8 @@ import { fileURLToPath } from "node:url";
  * Justified exceptions: the file, a fragment of the declaration (or of the line, in a component),
  * and why it stays. Desktop stylesheets are named from apps/desktop/src, as the reports name them;
  * everything else from the repository's root. An entry without a fragment covers its whole file.
+ * One that rests on a line of high contrast names the selector which draws it, `by`, and is none
+ * without that line.
  */
 export const ALLOWLIST = [
   {
@@ -251,6 +254,7 @@ export const ALLOWLIST = [
   {
     file: "apps/web/app/styles/base.css",
     fragment: ".btn-quiet",
+    by: ".btn",
     reason: "Always a .btn too, which has a border of its own in high contrast.",
   },
   {
@@ -258,6 +262,24 @@ export const ALLOWLIST = [
     fragment: ".agents-split .agent-row-toggle::before",
     reason:
       'Clear until its row is [aria-selected="true"], which is on the list of what is chosen.',
+  },
+  {
+    file: "apps/web/app/styles/chrome.css",
+    fragment: ".nav-panel .wrap",
+    by: ".nav-bar > .nav-links .nav-panel .wrap",
+    reason:
+      "A menu only in the bar, where it has its line: in a narrow window's sheet it has no edge.",
+  },
+  {
+    file: "shell.css",
+    fragment: '.chat-inbox-bell[data-attention="error"] > .chat-inbox-count',
+    reason: "A count, not a mark: in the list it opens, what failed wears its cross.",
+  },
+  {
+    file: "packages/ui/src/graphite/graphite.css",
+    fragment: ".g-px-red",
+    reason:
+      "The light that walks round a loader: what failed has stopped, and has a mark of its own.",
   },
   {
     file: "components/settings/settings.css",
@@ -1020,6 +1042,19 @@ function heldBy(selector) {
   );
 }
 
+/** Whether a box shows a part's focus: by the part's name, or, for a tag alone, by standing round it. */
+const isHeld = (part, boxes) => {
+  const last = compoundsOf(part).at(-1) ?? "";
+  const asking = boxes.filter((box) => heldBy(box).includes(last)).flatMap(waysOf);
+  return /^[a-z]/.test(last)
+    ? waysOf(part).every(({ around }) =>
+        asking.some(({ asked }) =>
+          asked.every((one) => one.startsWith(":has(") || around.includes(one)),
+        ),
+      )
+    : asking.length > 0;
+};
+
 /** The parts of one stylesheet that take their ring away and leave high contrast none. */
 export function lintRingless(css, file, allowlist = ALLOWLIST) {
   const text = stripComments(css);
@@ -1033,14 +1068,13 @@ export function lintRingless(css, file, allowlist = ALLOWLIST) {
     });
   const given = rules.filter(({ body }) => RING_GIVEN.test(body)).map(({ selector }) => selector);
   const ringed = new Set(given.filter((one) => FOCUS.test(statesOf(one))).map(partOf));
-  const held = new Set(given.flatMap(heldBy));
   return rules
     .filter(({ selector, body }) => {
       if (!RING_TAKEN.test(body) || selector.includes("::")) return false;
       const states = statesOf(selector);
       if (/:focus(?![\w-])/.test(states) && !SHOWN.test(body)) return false;
       const part = partOf(selector);
-      if (ringed.has(part) || held.has(compoundsOf(part).at(-1) ?? "")) return false;
+      if (ringed.has(part) || isHeld(part, given)) return false;
       // The whole selector: ".tour" is no exception for what stands inside the tour.
       const entry = allowlist.find((one) => one.file === sheet && one.fragment === selector);
       if (entry) usedEntries.add(entry);
@@ -1061,13 +1095,17 @@ export function lintRingless(css, file, allowlist = ALLOWLIST) {
  * (docs/developing-in-ghost.md, "Looks"):
  *
  * - a part whose edge is a shadow (a ring, a hairline, a token that holds one) takes a line: the
- *   lists are at the ends of graphite.css and shell.css, and in the website's own sheets;
- * - what paints --g-chosen is in a state on the one list of what is chosen, in graphite.css;
- * - an element filled with an ink or a tone is among the marks. A pseudo-element always is.
+ *   lists are at the ends of graphite.css and shell.css, and in the website's own sheets. A line it
+ *   has in one place, in one state or in a wide window is none in another;
+ * - what paints --g-chosen or wears its rim is in a state on the one list of what is chosen, in
+ *   graphite.css, or has a line or a ground for that very state: one it always has says nothing;
+ * - an element filled with an ink or a tone is among the marks. A pseudo-element always is;
+ * - what waits or failed has a shape for that very state, for there is no amber and no red;
+ * - words on a fill of the accent, which is painted, keep both inks (forced-color-adjust: none).
  *
  * Until December 2026 it drew no switch, no chosen row and no edge of a menu, a dialog or a card.
  */
-const FORCED = /^@media\b[^{]*\bforced-colors\s*:\s*active\b/;
+const FORCED = /^\(forced-colors\s*:\s*active\)$/;
 /** Drawings keep their own colours there: a theme's window, the tour's scenes, the app on the site. */
 const DRAWN = new Set([
   "apps/desktop/src/components/settings/theme-window.css",
@@ -1087,6 +1125,12 @@ const INKED =
   /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-(?:fg-\d|volt|green|warning|red)\)\s*(?:;|$)/;
 /** The ink of the words around it, which it takes from a pseudo-element's fill too. */
 const WORDED = /(?:^|;)\s*background(?:-color)?\s*:\s*currentcolor\s*(?:;|$)/i;
+/** A mark in the tone of what waits or failed. A meter's is how far it is, which its length says. */
+const TONED = /(?:^|;)\s*(?:background(?:-color)?|fill)\s*:\s*var\(--g-(?:warning|red)(?:-line)?\)/;
+const METER = /\.g-meter(?![\w-])/;
+/** Words on a fill that it paints, for the tokens hold the system's own mark (tokens.css, its end). */
+const PAINTED = /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-(?:primary|accent|accent-line)\)/;
+const WORDS = /(?:^|;)\s*color\s*:/;
 const CHOSEN = /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-chosen\)/;
 const LINED =
   /(?:^|;)\s*(?:outline|border(?:-(?:top|right|bottom|left|block|inline))?)\s*:(?!\s*(?:0|none|unset|initial|inherit)(?![\w.]))/;
@@ -1096,38 +1140,77 @@ const MARKED =
 const KEPT = /(?:^|;)\s*forced-color-adjust\s*:\s*none\b/;
 const PASSING = /:(?:focus(?:-visible|-within)?|hover|active)(?![\w-])/;
 
-/** What a compound asks for, one list for each way through its `:is()` and `:where()`. */
-function waysOf(compound) {
-  let ways = [[]];
-  const own = turned(compound, ({ kind, start, end, choices }) => {
-    if (kind === "has") ways = ways.map((way) => [...way, compound.slice(start, end)]);
-    if (kind !== "is" && kind !== "where") return "";
-    const inner = choices.flatMap((one) => waysOf(compoundsOf(one).at(-1) ?? ""));
-    ways = ways.flatMap((way) => inner.map((more) => [...way, ...more]));
+/**
+ * Every way through a selector, its `:is()` and `:where()` laid out: what its last part asks for,
+ * what `:not()` says it is not, and what the parts around it ask for.
+ */
+function waysOf(selector) {
+  const compounds = compoundsOf(selector);
+  const last = compounds.pop() ?? "";
+  let ways = [{ asked: [], not: [], around: [] }];
+  const each = (more) => {
+    ways = ways.flatMap((way) =>
+      more.map(({ asked = [], not = [], around = [] }) => ({
+        asked: [...way.asked, ...asked],
+        not: [...way.not, ...not],
+        around: [...way.around, ...around],
+      })),
+    );
+  };
+  const outside = ({ asked, not, around }) => ({
+    asked: [],
+    not: not.map(outside),
+    around: [...around, ...asked],
+  });
+  for (const one of compounds) each(waysOf(one).map(outside));
+  const own = turned(last, ({ kind, start, end, choices }) => {
+    if (kind === "has") each([{ asked: [last.slice(start, end)] }]);
+    else if (kind === "not") each([{ not: choices.flatMap(waysOf) }]);
+    else each(choices.flatMap(waysOf));
     return "";
   }).match(/::?[\w-]+(?:\([^)]*\))?|[.#][\w-]+|\[[^\]]*\]|^[a-z][\w-]*/g);
-  return ways.map((way) => [...(own ?? []), ...way]);
+  return ways.map((way) => ({ ...way, asked: [...(own ?? []), ...way.asked] }));
 }
 
-const pseudoOf = (way) => way.find((one) => one.startsWith("::"));
+const pseudoOf = ({ asked }) => asked.find((one) => one.startsWith("::"));
+
+/** Whether a part has something asked of it: `[aria-current]` is asked of `[aria-current="page"]`. */
+const has = (parts, asked) =>
+  parts.includes(asked) || parts.some((one) => one.startsWith(`${asked.slice(0, -1)}=`));
 
 /**
- * Whether a list names a part: the part has all that one entry's last part asks for, and stands where
- * the entry says if that is a tag alone, as in `.git-worktrees > li + li`. What is chosen is filled
- * whole, whichever of its pseudo-elements paints it otherwise.
+ * Whether an entry of a list names a part wherever and whenever it is drawn: the part has all that
+ * the entry asks for, stands in all that the entry stands in, is none of what `:not()` leaves out,
+ * and is drawn only while the entry's own conditions hold. What is chosen is filled whole, whichever
+ * of its pseudo-elements paints it otherwise.
  */
-const namedBy = (list, way, selector) =>
-  list.some(
-    ({ asked, under, whole }) =>
-      (asked.length > 0 || way.length === 0) &&
-      (whole || pseudoOf(asked) === pseudoOf(way)) &&
-      asked.every(
-        (one) => way.includes(one) || way.some((own) => own.startsWith(`${one.slice(0, -1)}=`)),
-      ) &&
-      under.every((name) => selector.includes(name)),
+const names = (entry, way) =>
+  (entry.asked.length > 0 || way.asked.length === 0) &&
+  (entry.whole || pseudoOf(entry) === pseudoOf(way)) &&
+  entry.asked.every((one) => has(way.asked, one)) &&
+  entry.around.every((one) => one === ":root" || has(way.around, one)) &&
+  entry.when.every((one) => way.when.includes(one)) &&
+  !entry.not.some(
+    ({ asked, around }) =>
+      asked.every((one) => has(way.asked, one)) && around.every((one) => has(way.around, one)),
   );
 
-/** The rules of one stylesheet, one for each selector, and whether high contrast alone reads it. */
+const isState = (one) => /^(?:\[|:(?!:|root\b))/.test(one);
+
+/**
+ * Whether an entry is for the very state a part is told by: it asks for each of its names and states,
+ * or, where the part has no state of its own, for the states of what it stands in.
+ */
+const tells = (entry, way) =>
+  names(entry, way) &&
+  [...way.asked, ...(way.asked.some(isState) ? [] : way.around.filter(isState))].every(
+    (one) => /^[a-z]/.test(one) || [...entry.asked, ...entry.around].includes(one),
+  );
+
+/**
+ * The rules of one stylesheet, one for each selector: whether high contrast alone reads it, and the
+ * other conditions it stands under, `(min-width: 1200px)` for instance.
+ */
 function rulesOf({ css, file }) {
   const text = stripComments(css);
   const blocks = blocksOf(text);
@@ -1136,15 +1219,21 @@ function rulesOf({ css, file }) {
     .flatMap(({ open, close, prelude }) => {
       const line = text.slice(0, open).split("\n").length;
       const body = text.slice(open + 1, close).replace(/[^;{}]*\{[^{}]*\}/g, "");
-      const forced = blocks.some(
-        (block) => block.open < open && open < block.close && FORCED.test(block.prelude),
-      );
+      const conditions = blocks
+        .filter((block) => block.open < open && open < block.close && block.prelude[0] === "@")
+        .flatMap((block) =>
+          block.prelude
+            .replace(/^@[\w-]+\s*|\s+/g, " ")
+            .trim()
+            .split(" and "),
+        );
       return splitTop(prelude.replace(/\s+/g, " ")).map((selector) => ({
         file,
         line,
         selector,
         body: body.replace(/\s+/g, " "),
-        forced,
+        forced: conditions.some((one) => FORCED.test(one)),
+        when: conditions.filter((one) => !FORCED.test(one)),
       }));
     });
 }
@@ -1153,19 +1242,11 @@ function rulesOf({ css, file }) {
 export function lintUnsaid(sheets, allowlist = ALLOWLIST) {
   const rules = sheets.flatMap(rulesOf);
   const list = (pick, whole = false) =>
-    rules.filter(pick).flatMap(({ selector }) => {
-      const compounds = compoundsOf(selector);
-      return waysOf(compounds.at(-1) ?? "").map((asked) => ({
-        whole,
-        asked,
-        under: asked.some((one) => /^[.#[]/.test(one))
-          ? []
-          : (compounds
-              .slice(0, -1)
-              .join(" ")
-              .match(/\.[\w-]+/g) ?? []),
-      }));
-    });
+    rules
+      .filter(pick)
+      .flatMap(({ selector, when }) =>
+        waysOf(selector).map((entry) => ({ ...entry, when, whole })),
+      );
   const kept = list(({ forced, body }) => forced && KEPT.test(body));
   const lines = [
     ...kept,
@@ -1175,6 +1256,7 @@ export function lintUnsaid(sheets, allowlist = ALLOWLIST) {
   const choices = list(({ forced, body }) => forced && /--g-chosen\s*:/.test(body), true);
   const filled = list(({ forced, body }) => forced && /(?:^|;)\s*background/.test(body));
   const said = [...filled, ...list(({ forced, body }) => forced && LINED.test(body))];
+  const shapes = [...said, ...list(({ forced, body }) => forced && /clip-path\s*:/.test(body))];
 
   // The tokens that hold an edge, and those that hold one of these.
   const tokens = rules.flatMap(({ body }) => [...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)]);
@@ -1190,27 +1272,45 @@ export function lintUnsaid(sheets, allowlist = ALLOWLIST) {
     for (const [, name, value] of tokens) if (drawsEdge(value)) edged.add(name);
   }
 
-  return rules.flatMap(({ file, line, selector, body, forced }) => {
+  return rules.flatMap(({ file, line, selector, body, forced, when }) => {
     if (forced || DRAWN.has(file) || PASSING.test(selector)) return [];
+    const missing = (entries, says = names, part = selector) =>
+      waysOf(part).some((way) => !entries.some((entry) => says(entry, { ...way, when })));
+    // What is chosen is on the one list, with all that stands in it.
     const compounds = compoundsOf(selector);
-    const last = compounds.at(-1) ?? "";
-    const missing = (...lists) =>
-      waysOf(last).some((way) => !lists.some((one) => namedBy(one, way, selector)));
-    if (!compounds.every((one) => waysOf(one).some((way) => !namedBy(choices, way, selector))))
-      return [];
+    const parts = compounds.map((_, at) => compounds.slice(0, at + 1).join(" "));
+    if (parts.some((part) => !missing(choices, names, part))) return [];
+    const element = !selector.includes("::");
     const shadow = /(?:^|;)\s*box-shadow\s*:\s*([^;]+)/.exec(body)?.[1] ?? "";
-    const problem =
-      drawsEdge(shadow) && missing(lines)
-        ? "an edge that is only a shadow, which high contrast does not draw"
-        : CHOSEN.test(body) && missing(said)
-          ? "a choice that is only a fill, which high contrast does not know as one"
-          : (INKED.test(body) && !last.includes("::") && missing(marks)) ||
-              (WORDED.test(body) && missing(filled))
-            ? "a mark that is only a fill, which high contrast paints over"
-            : null;
+    const problem = [
+      [
+        drawsEdge(shadow) && missing(lines),
+        "an edge that is only a shadow, which high contrast does not draw",
+      ],
+      [
+        (CHOSEN.test(body) || shadow.includes("var(--g-chosen-rim)")) && missing(said, tells),
+        "a choice that is only a fill, which high contrast does not know as one",
+      ],
+      [
+        (INKED.test(body) && element && missing(marks)) || (WORDED.test(body) && missing(filled)),
+        "a mark that is only a fill, which high contrast paints over",
+      ],
+      [
+        TONED.test(body) && !METER.test(selector) && missing(shapes, tells),
+        "a tone that only its colour tells, and high contrast has no such colour",
+      ],
+      [
+        PAINTED.test(body) && WORDS.test(body) && element && missing(kept),
+        "words on a fill that high contrast paints, in an ink that it takes away",
+      ],
+    ].find(([unsaid]) => unsaid)?.[1];
     if (!problem) return [];
     const sheet = file.replace(/^apps\/desktop\/src\//, "");
-    const entry = allowlist.find((one) => one.file === sheet && one.fragment === selector);
+    const draws = (by) =>
+      rules.some((one) => one.selector === by && one.forced && LINED.test(one.body));
+    const entry = allowlist.find(
+      (one) => one.file === sheet && one.fragment === selector && (!one.by || draws(one.by)),
+    );
     if (entry) usedEntries.add(entry);
     return entry ? [] : [{ file, line, declaration: selector, problem }];
   });
