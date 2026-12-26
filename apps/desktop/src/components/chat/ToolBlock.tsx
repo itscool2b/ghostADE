@@ -43,6 +43,7 @@ import {
   SEARCH_SHOWN,
   searchQuery,
   searchResults,
+  setOutJson,
   type ToolView,
   tidyReply,
   todoEntries,
@@ -1008,12 +1009,8 @@ export function EventDetails({
   if (sha === null) return null;
   const blob = blobs.get(sha);
   if (blob?.eof) {
-    let pretty = blob.text;
-    try {
-      pretty = JSON.stringify(JSON.parse(blob.text), null, 2);
-    } catch {
-      // Not JSON after all: shown as it is.
-    }
+    // Not JSON after all: shown as it is.
+    const pretty = setOutJson(blob.text) ?? blob.text;
     return <pre className="ui-pre">{(asked ? seen : diagnosticText)(pretty)}</pre>;
   }
   return (

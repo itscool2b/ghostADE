@@ -3062,6 +3062,8 @@ function toolDetailsCalls(): void {
     "{}",
     "[ ]",
     "[1, 2] x",
+    '{"id":1234567890123456789,"price":1.10,"of":{ "a\\"b\\\\" : [ 12345678901234567890.5,"c: {, [" ] } }',
+    `${"[".repeat(101)}1${"]".repeat(101)}`,
   ]) {
     r.call("prettyJson", toolDetails.prettyJson, text);
   }

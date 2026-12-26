@@ -72,6 +72,7 @@ describe("a tool's text output", () => {
     expect(prettyJson('{"ok":true,"items":[1,2]}')).toBe(
       '{\n  "ok": true,\n  "items": [\n    1,\n    2\n  ]\n}',
     );
+    expect(prettyJson('{"id":1234567890123456789}')).toBe('{\n  "id": 1234567890123456789\n}');
     expect(prettyJson("[]")).toBeNull();
     expect(prettyJson('{\n  "ok": true\n}')).toBeNull();
     expect(prettyJson("{not json}")).toBeNull();

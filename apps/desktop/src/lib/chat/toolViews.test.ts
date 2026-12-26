@@ -14,6 +14,7 @@ import {
   searchMarker,
   searchQuery,
   searchResults,
+  setOutJson,
   tidyReply,
   todoEntries,
   toolView,
@@ -377,6 +378,41 @@ describe("a reply", () => {
     expect(tidyReply(result)).toMatchObject({ kind: "json" });
     const image = JSON.stringify({ content: [{ type: "image", data: "…" }] });
     expect(tidyReply(image, true)).toEqual({ kind: "text", text: "[image]" });
+  });
+
+  it("sets JSON out as JavaScript does", () => {
+    const names = { 'a"b\\': 'c: {, ["]\\', "é\u2028": "\ud800\n", constructor: null };
+    for (const value of [
+      {},
+      [],
+      [[]],
+      [{}, []],
+      { a: {}, b: [{ c: [] }] },
+      names,
+      [true, [2.5]],
+      "",
+      5,
+    ])
+      for (const spaces of [undefined, 3, "\t"])
+        expect(setOutJson(JSON.stringify(value, null, spaces))).toBe(
+          JSON.stringify(value, null, 2),
+        );
+    expect(setOutJson('[ "\\u00e9\\/" , { } ]\n')).toBe('[\n  "é/",\n  {}\n]');
+    for (const none of ["", "[1,]", "{a:1}", '{"a":01}', '"a', "[1] x"])
+      expect(setOutJson(none)).toBeNull();
+  });
+
+  it("keeps every number as it was written, and both of two values by one name", () => {
+    expect(tidyReply('{"id":1234567890123456789,"price":1.10,"all":[1e400, -0],"id":2}').text).toBe(
+      '{\n  "id": 1234567890123456789,\n  "price": 1.10,\n  "all": [\n    1e400,\n    -0\n  ],\n  "id": 2\n}',
+    );
+  });
+
+  it("leaves what is nested too deep to be read as it came", () => {
+    const nested = (depth: number) => `${"[".repeat(depth)}1${"]".repeat(depth)}`;
+    expect(tidyReply(nested(100)).kind).toBe("json");
+    for (const deep of [nested(101), nested(90_000)])
+      expect(tidyReply(deep)).toEqual({ kind: "text", text: deep });
   });
 });
 

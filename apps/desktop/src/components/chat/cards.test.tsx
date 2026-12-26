@@ -920,9 +920,9 @@ describe("tool blocks and full outputs", () => {
       [
         sha,
         {
-          text: '{"title":"Run"}',
-          nextOffset: 15,
-          total: 15,
+          text: '{"title":"Run","id":1234567890123456789}',
+          nextOffset: 40,
+          total: 40,
           eof: true,
           loading: false,
           error: null,
@@ -930,8 +930,10 @@ describe("tool blocks and full outputs", () => {
       ],
     ]);
     const shown = renderToStaticMarkup(
-      <EventDetails truncation={{ total_bytes: 15, blob: sha }} blobs={loaded} onLoadBlob={noop} />,
+      <EventDetails truncation={{ total_bytes: 40, blob: sha }} blobs={loaded} onLoadBlob={noop} />,
     );
     expect(shown).toContain("&quot;title&quot;: &quot;Run&quot;");
+    // As it was kept: an id that a double cannot hold is not another one here.
+    expect(shown).toContain("&quot;id&quot;: 1234567890123456789");
   });
 });

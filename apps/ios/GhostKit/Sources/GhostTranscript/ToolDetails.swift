@@ -48,15 +48,59 @@ public func toolInput(_ tool: ToolItem) -> [InputField] {
     return fields
 }
 
+/// Nested deeper than this, JSON would stand further in than any screen is wide.
+private let maxDepth = 100
+
+/// `toolViews.ts`'s `setOutJson`: a JSON text over lines with two-space indents, and nothing else of
+/// it changed, since an id of 19 digits read as a number would be another one. Nil when it is not
+/// JSON, or is nested too deep to be read.
+private func setOutJson(_ text: Units) -> Units? {
+    if JSValue.parse(text) == nil { return nil }
+    var out: Units = []
+    var depth = 0
+    func line() -> Units { [0x0A] + Units(repeating: 0x20, count: depth * 2) }
+    func isBlank(_ at: Int) -> Bool { [0x20, 0x09, 0x0A, 0x0D].contains(text[at]) }
+    var at = 0
+    while at < text.count {
+        let char = text[at]
+        switch char {
+        case 0x22:
+            let from = at
+            at += 1
+            while text[at] != 0x22 { at += text[at] == 0x5C ? 2 : 1 }
+            guard let words = JSValue.parse(JS.slice(text, from, at + 1)) else { return nil }
+            out += words.stringified()
+        case 0x7B, 0x5B:
+            while isBlank(at + 1) { at += 1 }
+            // Each closes with the sign two after its own.
+            if text[at + 1] == char + 2 {
+                at += 1
+                out += [char, text[at]]
+            } else {
+                depth += 1
+                if depth > maxDepth { return nil }
+                out += [char] + line()
+            }
+        case 0x7D, 0x5D:
+            depth -= 1
+            out += line() + [char]
+        case 0x2C: out += [char] + line()
+        case 0x3A: out += [char, 0x20]
+        default: if !isBlank(at) { out.append(char) }
+        }
+        at += 1
+    }
+    return out
+}
+
 /// A JSON text set out over lines with two-space indents (an MCP server's reply, mostly), or nil
-/// when it is not JSON, already set out that way, or too large to reformat.
+/// when it is not JSON, already set out that way, or too large or too deep to reformat.
 public func prettyJson(_ text: String) -> String? {
     let trimmed = JS.trim(text.units)
     if trimmed.count < 2 || trimmed.count > 200_000 { return nil }
     let pair = [trimmed[0], trimmed[trimmed.count - 1]]
     if pair != "{}".units && pair != "[]".units { return nil }
-    guard let parsed = JSValue.parse(trimmed) else { return nil }
-    let pretty = parsed.stringified(indent: 2)
+    guard let pretty = setOutJson(trimmed) else { return nil }
     return pretty == trimmed ? nil : String(units: pretty)
 }
 

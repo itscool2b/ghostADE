@@ -1,7 +1,7 @@
 import { diffLines } from "../diff";
 import { safeHref } from "../markdown";
 import { withoutBinary } from "./stepText";
-import { callArguments, isImageTool, parsePatch, patchKinds } from "./toolViews";
+import { callArguments, isImageTool, parsePatch, patchKinds, setOutJson } from "./toolViews";
 import type { ToolItem } from "./transcript";
 
 /**
@@ -69,19 +69,15 @@ export function toolInput(tool: ToolItem, omit: ReadonlySet<string> = NOTHING): 
 
 /**
  * A JSON text set out over lines with two-space indents (an MCP server's reply, mostly), or
- * `null` when it is not JSON, already set out that way, or too large to reformat.
+ * `null` when it is not JSON, already set out that way, or too large or too deep to reformat.
  */
 export function prettyJson(text: string): string | null {
   const trimmed = text.trim();
   if (trimmed.length < 2 || trimmed.length > 200_000) return null;
   const pair = `${trimmed[0]}${trimmed[trimmed.length - 1]}`;
   if (pair !== "{}" && pair !== "[]") return null;
-  try {
-    const pretty = JSON.stringify(JSON.parse(trimmed), null, 2);
-    return pretty === trimmed ? null : pretty;
-  } catch {
-    return null;
-  }
+  const pretty = setOutJson(trimmed);
+  return pretty === trimmed ? null : pretty;
 }
 
 /** The JSON array starting at `start` in `text`, read to its matching bracket. */

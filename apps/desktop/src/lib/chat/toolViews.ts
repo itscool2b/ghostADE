@@ -667,6 +667,46 @@ export interface Reply {
 }
 
 const MAX_REPLY_CHARS = 200_000;
+/** Nested deeper than this, JSON would stand further in than any window is wide. */
+const MAX_DEPTH = 100;
+
+const isBlank = (char: string | undefined) =>
+  char === " " || char === "\n" || char === "\r" || char === "\t";
+
+/**
+ * A JSON text over lines with two-space indents, and nothing else of it changed: read as values and
+ * written again, an id of 19 digits would be another one, and of two values by one name the first
+ * would be gone. `null` when it is not JSON, or is nested too deep to be read.
+ */
+export function setOutJson(text: string): string | null {
+  try {
+    JSON.parse(text);
+  } catch {
+    return null;
+  }
+  let out = "";
+  let depth = 0;
+  const line = () => `\n${"  ".repeat(depth)}`;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at] as string;
+    if (char === '"') {
+      const from = at++;
+      while (text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+      out += JSON.stringify(JSON.parse(text.slice(from, at + 1)));
+    } else if (char === "{" || char === "[") {
+      while (isBlank(text[at + 1])) at++;
+      if (text[at + 1] === (char === "{" ? "}" : "]")) out += char + text[++at];
+      else if (++depth > MAX_DEPTH) return null;
+      else out += char + line();
+    } else if (char === "}" || char === "]") {
+      depth--;
+      out += line() + char;
+    } else if (char === ",") out += char + line();
+    else if (char === ":") out += ": ";
+    else if (!isBlank(char)) out += char;
+  }
+  return out;
+}
 
 /** The text of an MCP result's content blocks, or `null` when `value` is not such a result. */
 function resultText(value: unknown): string | null {
@@ -694,17 +734,13 @@ export function tidyReply(text: string, envelope = false): Reply {
   if (trimmed.length < 2 || trimmed.length > MAX_REPLY_CHARS) return { kind: "text", text };
   const pair = `${trimmed[0]}${trimmed[trimmed.length - 1]}`;
   if (pair !== "{}" && pair !== "[]") return { kind: "text", text };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { kind: "text", text };
-  }
+  const json = setOutJson(trimmed);
+  if (json === null) return { kind: "text", text };
   if (envelope) {
-    const inner = resultText(parsed);
+    const inner = resultText(JSON.parse(trimmed));
     if (inner !== null) return tidyReply(inner);
   }
-  return { kind: "json", text: JSON.stringify(parsed, null, 2) };
+  return { kind: "json", text: json };
 }
 
 /* ---------- A patch ---------- */
