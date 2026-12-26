@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright";
+import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
 import { REQUESTS } from "../../desktop/src/dev/requests.ts";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -679,36 +680,29 @@ try {
     if (Date.now() > deadline) throw new Error("The paired browser server did not start");
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  // Every look at once: each has a window of its own, and most of the time goes into waiting.
-  await Promise.all(
-    asked.map(async (name) => {
-      const browser = await engines[name].launch();
-      try {
-        const themes = name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"];
-        const looks = themes.flatMap((theme) =>
-          ["dark", "light"].map((appearance) => [theme, appearance]),
-        );
-        await Promise.all([
-          ...looks.map(async ([theme, appearance]) => {
-            await inspect(browser, name, theme, appearance);
-            console.log(`Remote chat: ${name} ${theme} ${appearance} passed`);
-          }),
-          small(browser, name).then(() => console.log(`Remote chat: ${name} small passed`)),
-          asksWhole(browser, name).then(() =>
-            console.log(`Remote chat: ${name} shows a whole request passed`),
-          ),
-          keepsItsEnd(browser, name).then(() =>
-            console.log(`Remote chat: ${name} keeps its end passed`),
-          ),
-          opensInLook(browser, name).then(() =>
-            console.log(`Remote chat: ${name} opens in its look passed`),
-          ),
-        ]);
-      } finally {
-        await browser.close();
-      }
-    }),
-  );
+  const browsers = await Promise.all(asked.map((name) => engines[name].launch()));
+  try {
+    const checks = asked.flatMap((name, index) => [
+      ...(name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"]).flatMap((theme) =>
+        ["dark", "light"].map((appearance) => [
+          `${name} ${theme} ${appearance}`,
+          () => inspect(browsers[index], name, theme, appearance),
+        ]),
+      ),
+      [`${name} small`, () => small(browsers[index], name)],
+      [`${name} shows a whole request`, () => asksWhole(browsers[index], name)],
+      [`${name} keeps its end`, () => keepsItsEnd(browsers[index], name)],
+      [`${name} opens in its look`, () => opensInLook(browsers[index], name)],
+    ]);
+    // Each has a window of its own. On CI's Macs, with four cores, sixteen at once were too many: a
+    // page had not come back half a minute after it was asked for again.
+    await fewAtOnce(checks, async ([what, check]) => {
+      await check();
+      console.log(`Remote chat: ${what} passed`);
+    });
+  } finally {
+    await Promise.all(browsers.map((browser) => browser.close()));
+  }
 } finally {
   server.kill();
 }

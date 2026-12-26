@@ -381,12 +381,18 @@ jobs:
       # step's 15: the suite runs in parts. By 30 November the second of two parts alone ran past 15
       # (the Game pane takes four and a half minutes, seven and a half on a slow runner), so there
       # were three. By 10 December the second took 12 minutes on an ordinary runner and ran out of
-      # its 15 on a slower one, and the third took 9 to 11, so those two are halved: five parts, of
-      # about 10, 6, 6, 6 and 4 minutes on an ordinary runner.
-      - name: Check dictation, images, the Dashboard, typing, update notices, terminal chats and Canvas
+      # its 15 on a slower one, and the third took 9 to 11, so those two were halved. By 25 December
+      # the first took over 14 on a slow runner and is halved as well: six parts, of 3 to 10 minutes on
+      # an ordinary one.
+      - name: Check dictation, images and the Dashboard
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-1' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 1
+
+      - name: Check typing, update notices, terminal chats and Canvas
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-1' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 2
 
       - name: Check the Plugin library, instructions, folders, publication and agent accounts
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-1' }}
@@ -403,12 +409,12 @@ jobs:
       - name: Check the browser and the Device pane
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-2' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 2
+        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 3
 
       - name: Check the Game pane
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-2' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 3
+        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 4
 
       - name: Check the app update button
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-2' }}
@@ -418,12 +424,12 @@ jobs:
       - name: Check web games, opening and the tour
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-3' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 4
+        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 5
 
       - name: Check plans, reading aloud and the larger dictation model
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-3' }}
         timeout-minutes: 15
-        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 5
+        run: pnpm --filter @ghost/desktop exec node scripts/check-fixture-suite.mjs --part 6
 
       - name: Check What's new
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'fixtures-3' }}
@@ -507,6 +513,13 @@ jobs:
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/web test:browser webkit moves
+
+      # Until 25 December 2026 the fixture suite's fifth part ran it too, which then took 13 minutes
+      # and 40 seconds of its 15.
+      - name: Check a paired phone's page in Chromium and WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'website' }}
+        timeout-minutes: 10
+        run: pnpm --filter @ghost/web exec node tests/remote-ui.mjs
 
       # Evidence only, so an upload that fails does not fail a job whose checks passed: on 12
       # December 2026 GitHub's Macs twice lost DNS mid-upload (ENOTFOUND) after every check had

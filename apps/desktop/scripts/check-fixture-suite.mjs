@@ -4,12 +4,12 @@
  * browser beside the chat, the sidebar while the app opens, the tour, the plan card, reading aloud,
  * the larger dictation model, the panes that slide and a press while the window turns) against one
  * owned Vite server, as CI's browser jobs do. Each check covers both browser engines itself.
- * `--part 1` runs the first seven, `--part 2` the browser and the Device pane, `--part 3` the Game
- * pane, `--part 4` web games, the opening sidebar and the tour, and `--part 5` the rest, so each of
- * CI's five steps takes well under its 15 minutes on an ordinary runner and fits them on a slow one.
- * Part 5 also opens paired chat on the website's own fixture server.
- * Usage: node scripts/check-fixture-suite.mjs [--server URL] [--part 1|2|3|4|5]
- *        node scripts/check-fixture-suite.mjs --only images,browser,remote-ui
+ * `--part 1` runs the first three, `--part 2` the four after them, `--part 3` the browser and the
+ * Device pane, `--part 4` the Game pane, `--part 5` web games, the opening sidebar and the tour, and
+ * `--part 6` the rest, so each of CI's six steps takes well under its 15 minutes on an ordinary runner
+ * and fits them on a slow one.
+ * Usage: node scripts/check-fixture-suite.mjs [--server URL] [--part 1|2|3|4|5|6]
+ *        node scripts/check-fixture-suite.mjs --only images,browser,tour
  */
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -20,9 +20,9 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: { server: { type: "string" }, part: { type: "string" }, only: { type: "string" } },
 });
-const PARTS = { 1: [0, 7], 2: [7, 9], 3: [9, 10], 4: [10, 13], 5: [13, Infinity] };
+const PARTS = { 1: [0, 3], 2: [3, 7], 3: [7, 9], 4: [9, 10], 5: [10, 13], 6: [13, Infinity] };
 if (values.part !== undefined && !Object.hasOwn(PARTS, values.part))
-  throw new Error(`--part is 1 to 5, not ${values.part}`);
+  throw new Error(`--part is 1 to 6, not ${values.part}`);
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const url = values.server ?? "http://127.0.0.1:1476";
@@ -73,7 +73,6 @@ try {
     "check-dictation-larger.mjs",
     "check-panes.mjs",
     "check-turn.mjs",
-    "../../web/tests/remote-ui.mjs",
   ];
   const part = values.part === undefined ? scripts : scripts.slice(...PARTS[values.part]);
   const checks =

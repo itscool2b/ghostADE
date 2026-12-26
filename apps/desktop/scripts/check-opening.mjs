@@ -233,8 +233,17 @@ async function dialogsHoldTheirPlace(browser, what) {
     await context.close();
   });
   const waiting = ["Git workspace", "Delete all Ghost data", "Fork", "a project's page"];
+  // A computer that draws no frame between a slow answer's words and the answer (CI's Macs, now and
+  // then) shows them to nobody: there the answer takes longer.
+  const waits = async (name) => {
+    for (const late of [900, 3000, 9000]) {
+      const seen = await opened(cases[name], `=${late}`, late + 800);
+      if (late === 9000 || seen.drawn.some(({ says }) => says)) return seen;
+      await seen.context.close();
+    }
+  };
   await fewAtOnce(waiting, async (name) => {
-    const { context, drawn, ways, page } = await opened(cases[name], "=900", 1700);
+    const { context, drawn, ways, page } = await waits(name);
     const [first, last] = [drawn[0], drawn.at(-1)];
     assert.ok(first.height < last.height, what(`${name} is drawn before a slow answer`));
     assert.deepEqual(
