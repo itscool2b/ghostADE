@@ -10,7 +10,7 @@ that changes the app adds its own line in the same pull request; see "Changelog"
 [docs/developing-in-ghost.md](docs/developing-in-ghost.md). `node .github/scripts/check-changelog.mjs`
 checks the format, and with `--dates` checks each day against the time GitHub says it merged.
 
-## 2026-12-25
+## 2026-12-26
 
 - Ghost has a new look, and a ghost of its own. It leads a new tour where you try things yourself, and cheers when an agent finishes. Light mode is true white, and the font is new. Requests show the whole command. In Annotate, Escape no longer stops the agent. Search shows results on Mac and Linux. The deb and rpm packages open on a fresh Linux. A Mac no longer changes what you type. Home and End work in long chats. New installs use the Ghost theme and follow your system. If you were on the old default, Gruvbox Dark, Ghost switches once and stays dark. What's new can undo it. Other themes stay. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
 
