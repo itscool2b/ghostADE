@@ -35,9 +35,19 @@ final class ChatList {
         var left: CGFloat { total - bottom }
     }
 
-    /// Where a line that opens stands in the list, with what it holds open.
-    final class Place {
+    /// Where a line that opens stands, with what it holds open.
+    nonisolated struct Stand: Equatable {
+        /// In the list.
         var frame = CGRect.zero
+        /// Where its top is on the screen, in the measure `frame` is in; told only of what is open.
+        var seen: CGFloat = 0
+    }
+
+    final class Place {
+        fileprivate(set) var stand = Stand()
+        /// How high the part was before it opened.
+        fileprivate(set) var closed: CGFloat = 0
+        var frame: CGRect { stand.frame }
     }
 
     /// Whoever scrolls this near to the end follows it, and has no way back to it to be offered.
@@ -48,6 +58,8 @@ final class ChatList {
     /// So often SwiftUI moves a list that changed without anybody's doing: to its new end, back to where
     /// it stood, and only then on its way there.
     private static let own = 3
+    /// So often the list goes after rows that come to their real height as it gets to them.
+    private static let after = 12
 
     private(set) var position = ScrollPosition(edge: .bottom)
     /// The end is in view or close by, or was as something began to open: "Latest" waits until that has
@@ -85,8 +97,9 @@ final class ChatList {
         let line: CGRect
         /// Something opens under the line, and the list may go along with it.
         let along: Bool
-        /// The part closes from its foot with its head out of view, and is not known to be closed yet.
-        var away: Bool
+        /// Where the list goes before the part closes, and how often it went.
+        var back: Back?
+        var times = 0
         /// How long the chat was.
         let length: CGFloat
         /// What was seen of the list.
@@ -96,6 +109,13 @@ final class ChatList {
         /// Where the list began before it went along with anything.
         let from: CGFloat
         let animation: Animation?
+    }
+
+    /// To the head of a part that closes from its foot: how far below the top of what is seen the head
+    /// goes, where that top is on the screen, and the closing that is left to do.
+    private struct Back {
+        let head, top: CGFloat
+        let close: () -> Void
     }
 
     func toEnd() {
@@ -178,32 +198,54 @@ final class ChatList {
         _ place: Place, opens: Bool, from edge: VerticalEdge, _ animation: Animation?, _ change: @escaping () -> Void
     ) {
         guard let window else { return withAnimation(animation, change) }
-        // Closed from its foot with its head out of view, what comes after it stays under the finger. That
-        // is done at once: a list cannot glide back over rows whose height it only guesses.
-        let away = !opens && edge == .bottom && place.frame.minY < window.top
-        let animation = away ? nil : animation
+        // Another part that is about to close still does.
+        if turning?.place !== place { fold() }
+        if opens { place.closed = place.frame.height }
+        let away = !opens && edge == .bottom && place.closed > 0 && place.frame.minY < window.top
         let turning = Turning(
-            place: place, line: place.frame, along: opens && edge == .top, away: away, length: length,
+            place: place, line: place.frame, along: opens && edge == .top, length: length,
             window: window, followed: follows, stayed: follows || turning?.stayed ?? holds,
-            from: window.top - went, animation: animation)
+            from: window.top - went, animation: away ? nil : animation)
         self.turning = turning
         follows = false
         holds = true
         // Sent to the end last, SwiftUI goes on to it now and then as the list grows, whatever the anchor
         // says. So it is sent to where it stands.
         withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
-        withAnimation(animation, completionCriteria: .removed, change) { self.rest(turning.id) }
+        guard away else {
+            return withAnimation(animation, completionCriteria: .removed, change) { self.rest(turning.id) }
+        }
+        // Closed from its foot with its head out of view, what comes after it stays under the finger. How high
+        // the rows above it are SwiftUI only guesses, and it guesses anew as a part of many screens closes:
+        // sent to where it has to be by then, a list lands elsewhere, on iOS 26 now and then on nothing. So it
+        // goes back to the head first, to where that will stand, and the part closes under it, all at once.
+        let head = place.frame.maxY - place.closed - window.top
+        self.turning?.back = Back(head: head, top: place.stand.seen - (place.frame.minY - window.top), close: change)
+        withTransaction(Self.atOnce) { position.scrollTo(y: place.frame.minY - head) }
+        Task {
+            // There may not be as much above it: it closes where it is then.
+            try? await Task.sleep(for: .milliseconds(80))
+            if self.turning?.id == turning.id { fold() }
+        }
     }
 
-    /// A part of the chat came to stand elsewhere in it, or to another height.
-    fileprivate func placed(_ place: Place) {
-        guard let turning, turning.place === place, turning.away else { return }
-        let shorter = turning.line.height - place.frame.height
-        guard shorter != 0 else { return }
-        // Once, and by its height alone: the rows above it come to theirs as the list goes there, and to go
-        // after each of them never ends.
-        self.turning?.away = false
-        withTransaction(Self.atOnce) { position.scrollTo(y: turning.window.top - shorter) }
+    /// A part of the chat came to stand elsewhere, or to another height.
+    fileprivate func placed(_ place: Place, _ stand: Stand) {
+        place.stand = stand
+        guard let turning, turning.place === place, let back = turning.back else { return }
+        if abs(stand.seen - back.top - back.head) <= 0.5 { return fold() }
+        guard turning.times < Self.after else { return }
+        // The rows above it, guessed until now, come to their real height as the list gets there.
+        self.turning?.times += 1
+        withTransaction(Self.atOnce) { position.scrollTo(y: stand.frame.minY - back.head) }
+    }
+
+    /// Closes the part to whose head the list went back.
+    private func fold() {
+        guard let turning, let back = turning.back else { return }
+        self.turning?.back = nil
+        withTransaction(Self.atOnce, back.close)
+        Task { rest(turning.id) }
     }
 
     /// What opened has its height: the list goes with it from here, if it must.
@@ -239,7 +281,9 @@ final class ChatList {
             settle()
             holds = turning.stayed
             // Words may have arrived meanwhile, or the keyboard come up, over an end that would be in view.
-            let turned = turning.place.frame.height - turning.line.height
+            // What the chat holds after the part tells of words. All of its length does not: that is a guess
+            // as long as there are rows nobody has seen.
+            let turned = turning.place.frame.maxY - turning.line.maxY
             let since = max(0, length - turning.length - turned) + max(0, window.covered - turning.window.covered)
             if holds, since > 0, window.left - since <= Self.there {
                 return withAnimation(turning.animation) { toEnd() }
@@ -249,6 +293,7 @@ final class ChatList {
     }
 
     private func settle() {
+        fold()
         turning = nil
         went = 0
         withTransaction(Self.atOnce) { gone = 0 }
@@ -279,9 +324,13 @@ extension View {
 
     /// The part of a chat that opens and closes, the line that is pressed with what it holds.
     func unfolds(_ one: Unfolds) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChatList.space)) } action: {
-            one.place.frame = $0
-            one.list?.placed(one.place)
+        let open = one.wrappedValue
+        return onGeometryChange(for: ChatList.Stand.self) {
+            ChatList.Stand(
+                frame: $0.frame(in: .named(ChatList.space)),
+                seen: open ? $0.frame(in: .scrollView(axis: .vertical)).minY : 0)
+        } action: {
+            if let list = one.list { list.placed(one.place, $0) } else { one.place.stand = $0 }
         }
     }
 }
