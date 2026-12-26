@@ -53,6 +53,10 @@ const ROW_GAP = 8;
 /** The rows drawn beyond each end of what shows. */
 const OVERSCAN = 3;
 
+/** How far a browser scrolls for an arrow key, and which part of the pane it goes for a page key. */
+const LINE = 40;
+const PAGE = 0.875;
+
 /**
  * The height of a row that glides open or closed. The space after it comes and goes in the same
  * measure: whole from the first frame to the last, it would move the rows below at both ends.
@@ -458,11 +462,23 @@ export function VirtualRows({
         comingTimer.current = setTimeout(() => setComing(null), 1000);
         own.stir();
       },
+      // Not by the browser: its scroll for a key ends where the page writes a place, and on a Mac
+      // the place of a jump made just before the key can come after that scroll has begun.
+      goOn: (towards, by) =>
+        own.goOn(() => {
+          const element = scroller.current;
+          if (!element) return;
+          const height = element.clientHeight;
+          const far = by === "line" ? LINE : Math.max(height * PAGE, height - LINE);
+          if (towards < 0) flushSync(() => stick.current?.release());
+          virtual.scrollToOffset(element.scrollTop + towards * far);
+          sayMoved();
+        }),
     };
     return () => {
       moves.current = null;
     };
-  }, [moves, stick, virtual, sayMoved, settleRows, own]);
+  }, [moves, stick, virtual, scroller, sayMoved, settleRows, own]);
   useEffect(
     () => () => {
       own.drop();

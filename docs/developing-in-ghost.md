@@ -355,7 +355,8 @@ Before a change that people can see is merged:
    goes to and is there in one step, and before a page key scrolls, the rows it brings are drawn. That
    scroll is the browser's own, and nothing writes a place while it runs: Chromium goes what is left
    of the way from there, and a Mac stops there. So a jump asked for meanwhile waits until the log is
-   at rest (`lib/ownScroll.ts`). On a Mac a page only asks the system to scroll, and macOS 26 forgets
+   at rest (`lib/ownScroll.ts`), and a key pressed while it waits goes on from there in the same step.
+   On a Mac a page only asks the system to scroll, and macOS 26 forgets
    it when the content changes at the same time, so the chat goes on asking until the system answers
    or its reader moves it, who always goes first (`lib/askAgain.ts`). `check-chat.mjs` asks for this
    (`longChatMoves`, `readerGoesFirst`); what the window of a Mac shows meanwhile no script in the

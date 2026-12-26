@@ -90,8 +90,8 @@ export function useModeEscape(
 }
 
 /**
- * Whether Home or End is for something inside the log: a field, or a part with its own scroll and
- * room left on that way.
+ * Whether a key that scrolls towards an end is for something inside the log: a field, or a part with
+ * its own scroll and room left on that way.
  */
 function answersInside(target: EventTarget | null, log: HTMLElement, edge: "start" | "end") {
   if (!(target instanceof HTMLElement)) return false;
@@ -171,7 +171,18 @@ export function useStickToBottom<T extends HTMLElement>(
         if (!scrolledBy(event)) return;
         const edge = edgeKey(event);
         const towards = edge === null ? stepKey(event) : null;
-        if (towards !== null) moves?.current?.ready(towards);
+        if (towards !== null) {
+          // A space on a button in the log presses it.
+          const inside =
+            (event.key === " " && event.target !== element && inLog(event.target)) ||
+            answersInside(event.target, element, towards < 0 ? "start" : "end");
+          const by = event.key.startsWith("Arrow") ? "line" : "page";
+          if (!inside && moves?.current?.goOn(towards, by)) {
+            event.preventDefault();
+            return;
+          }
+          moves?.current?.ready(towards);
+        }
         letBe(element);
         if (!moves?.current || edge === null || answersInside(event.target, element, edge)) return;
         event.preventDefault();

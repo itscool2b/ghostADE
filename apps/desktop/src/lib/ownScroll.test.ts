@@ -155,6 +155,30 @@ describe("OwnScroll", () => {
     expect(made).toHaveLength(1);
   });
 
+  it("goes on from a jump that waits, in the same step", () => {
+    const page = () => made.push({ from: -1, at: time });
+    expect(own.goOn(page)).toBe(false);
+    own.stir(); // PageUp
+    frame(-100);
+    jump(); // End
+    expect(own.goOn(page)).toBe(true); // PageUp, twice
+    expect(own.goOn(page)).toBe(true);
+    frame(-100);
+    expect(made).toEqual([]);
+    for (let turn = 0; turn < 40; turn += 1) frame();
+    expect(made.map(({ from }) => from)).toEqual([4_800, -1, -1]);
+    expect(new Set(made.map(({ at }) => at)).size).toBe(1);
+    expect(own.goOn(page)).toBe(false);
+
+    // A later jump leaves out the one before it and what went on from there.
+    own.stir();
+    jump();
+    own.goOn(page);
+    jump();
+    for (let turn = 0; turn < 40; turn += 1) frame();
+    expect(made.map(({ from }) => from)).toEqual([4_800, -1, -1, 4_800]);
+  });
+
   it("has the steps of the page's own in one frame, once a scroll from before them is over", () => {
     own.stir(); // the wheel
     frame(-100);

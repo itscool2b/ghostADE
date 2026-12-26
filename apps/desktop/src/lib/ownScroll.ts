@@ -124,6 +124,20 @@ export class OwnScroll {
     return true;
   }
 
+  /**
+   * What its reader does while a jump still waits goes on from the place they had asked for: it is
+   * made right after the jump, in the same step. Says whether there is one.
+   */
+  goOn(make: () => void): boolean {
+    const jump = this.#jump;
+    if (jump === null) return false;
+    this.#jump = () => {
+      jump();
+      make();
+    };
+    return true;
+  }
+
   /** Leaves out a jump that still waits. */
   drop(): void {
     this.#jump = null;

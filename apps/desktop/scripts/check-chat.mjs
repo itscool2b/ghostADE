@@ -96,6 +96,25 @@ const behindSettings = async (page, meanwhile) => {
 };
 
 /**
+ * Until the chat has neither moved nor grown for `frames` frames; false after eight seconds of it. A
+ * press goes into it only then: "Latest" can come up under the pointer between press and release,
+ * faster than a hand would be, and takes the release.
+ */
+const rests = (page, frames = 12) =>
+  page.getByTestId("transcript").evaluate(async (log, frames) => {
+    const began = performance.now();
+    let last = "";
+    for (let still = 0; still < frames; still += 1) {
+      if (performance.now() - began > 8000) return false;
+      await new Promise(requestAnimationFrame);
+      const now = `${log.scrollTop} ${log.scrollHeight}`;
+      if (now !== last) still = 0;
+      last = now;
+    }
+    return true;
+  }, frames);
+
+/**
  * While `act` gives a row another height, the rows below go along (VirtualRows.tsx): in every
  * painted frame each stands eight pixels under the one before it, and under one that glides open or
  * closed by as much of the eight as it shows of itself, so that nothing jumps at either end.
@@ -170,6 +189,7 @@ async function rowsMakeRoom(page) {
   await page.goto(`${url}/?preview=diff`);
   await openWork(page);
   await page.getByTestId("tool-group").click();
+  await rests(page);
   for (const name of ["Show 26 more lines", "Show fewer lines"])
     await rowsGoAlong(page, () => page.getByRole("button", { name, exact: true }).click(), name);
 }
@@ -234,6 +254,14 @@ async function chatsTakeTurns(context, engine) {
   if (engine === "chromium") await withoutCache(page);
   const reading = () => {
     window.__pane = [];
+    // Whether a frame is painted after the press: Command alone is none.
+    window.__pressed = false;
+    window.addEventListener("click", () => (window.__pressed = true), true);
+    window.addEventListener(
+      "keydown",
+      ({ key }) => (window.__pressed ||= !/^(Control|Meta|Shift|Alt)$/.test(key)),
+      true,
+    );
     return () => {
       const main = document.querySelector(".chat-main");
       if (!main) return;
@@ -259,6 +287,7 @@ async function chatsTakeTurns(context, engine) {
         // What does not fit into the disc runs out of it.
         spills: send ? send.scrollWidth - send.offsetWidth : 0,
         keyboard: field === document.body ? "nothing" : (field?.dataset.testid ?? field?.tagName),
+        pressed: window.__pressed,
       };
       const last = window.__pane.at(-1);
       if (JSON.stringify(frame) !== JSON.stringify(last)) window.__pane.push(frame);
@@ -270,6 +299,7 @@ async function chatsTakeTurns(context, engine) {
   const to = async (chat, act) => {
     await page.evaluate(() => {
       window.__pane.length = 0;
+      window.__pressed = false;
     });
     await act();
     await page
@@ -303,8 +333,10 @@ async function chatsTakeTurns(context, engine) {
       const shown = steps(frames, "shown");
       if (shown[0] !== before) shown.unshift(before);
       assert.deepEqual(shown, [before, ...between, chat], what(`the pane on the way to ${chat}`));
+      // From the first frame on: a slow computer may have painted none before the answer.
+      const pressed = frames.filter((frame) => frame.pressed);
       assert.ok(
-        frames.some((frame) => frame.shown === before && frame.row === chat),
+        pressed.length > 0 && pressed.every((frame) => frame.row === chat),
         what(`the row of ${chat} is not the chosen one until it is there`),
       );
       if (keyboard) {
@@ -662,14 +694,33 @@ async function longChatMoves(context, engine) {
       if (side === "below")
         assert.equal(await latest.count(), 0, `${engine}: ${what}, does not follow the chat again`);
     }
-  // What the reader does next has the last word: the jump that waits is made before it, never after.
-  const hurried = await film("PageUp, End and PageUp in a hurry", async () => {
-    for (const key of ["PageUp", "End", "PageUp"]) await page.keyboard.press(key);
-  });
-  assert.ok(
-    hurried.at(-1).below > height * 0.7,
-    `${engine}: End takes a reader back who has pressed PageUp since, to ${hurried.at(-1).below}px`,
-  );
+  // What the reader does next has the last word, and goes on from the place they had asked for: a
+  // page or a line from the end, in one step with the jump that waited. Until 25 December 2026 the
+  // jump was made and the key left to the browser, whose scroll the jump then ended on a slow Mac.
+  for (const [keys, side, least, most] of [
+    [["PageDown", "Home", "PageDown"], "above", height * 0.7, height],
+    [["PageUp", "End", "ArrowUp"], "below", 39, 41],
+    [["PageUp", "End", "PageUp"], "below", height * 0.7, height],
+  ]) {
+    const what = `${keys.join(", ")} in a hurry`;
+    await arrives(
+      `the way before ${what}`,
+      () => to(keys[1] === "Home" ? "End" : "Home"),
+      {
+        above: "below",
+        below: "above",
+      }[side],
+    );
+    const frames = await film(what, async () => {
+      for (const key of keys) await page.keyboard.press(key);
+    });
+    const left = Math.round(frames.at(-1)[side]);
+    assert.ok(left >= least && left <= most, `${engine}: ${what}, stands ${left}px from the end`);
+    assert.ok(
+      frames.every((frame) => frame[side] > 1),
+      `${engine}: ${what}, shows the end on its way`,
+    );
+  }
   await latest.waitFor();
 
   // The words a prompt's own line leads back to, from the end of a turn of a thousand calls.
@@ -736,7 +787,10 @@ async function longChatMoves(context, engine) {
   await page.goto(`${url}/?preview=diff`);
   await openWork(page);
   await page.getByTestId("tool-group").click();
+  await rests(page);
   await page.getByRole("button", { name: "Show 26 more lines", exact: true }).click();
+  await page.getByRole("button", { name: "Show fewer lines", exact: true }).waitFor();
+  await rests(page);
   const lines = log.locator(".chat-diff-scroll").first();
   await arrives("the start of a chat with a change", () => log.press("Home"), "above");
   // The keyboard on it brings it into view, and the chat then stays where that took it.
@@ -898,13 +952,16 @@ async function readerGoesFirst(context, engine) {
     const went = await log.evaluate(
       (node, [type, init]) =>
         new Promise((done) => {
+          // By the words on the screen: rows above them that turn out higher move the place as well.
+          const words = () =>
+            -node.querySelector('[data-row-key*="written-answer"]').getBoundingClientRect().top;
           requestAnimationFrame(() => {
             const Kind = { wheel: WheelEvent, pointerdown: PointerEvent }[type] ?? Event;
-            const stood = node.scrollTop;
+            const stood = words();
             node.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, ...init }));
             const last = [...node.querySelectorAll("[data-row-key]")].at(-1).firstElementChild;
             last.style.paddingBottom = `${last.clientHeight + 60}px`;
-            setTimeout(() => done(node.scrollTop - stood), 200);
+            setTimeout(() => done(words() - stood), 200);
           });
         }),
       [type, init],
@@ -919,13 +976,6 @@ async function readerGoesFirst(context, engine) {
     ["the wheel", () => letsGo("the wheel", "wheel", { deltaY: -1 })],
     ["a finger", () => letsGo("a finger", "touchmove", {})],
     ["the scroll bar", () => letsGo("the scroll bar", "pointerdown", { button: 0 })],
-    // The jump of an End pressed just before is made first, and holds nobody either.
-    [
-      "PageUp, End and an arrow key in a hurry",
-      async () => {
-        for (const key of ["PageUp", "End", "ArrowUp"]) await page.keyboard.press(key);
-      },
-    ],
   ]) {
     await log.press("End");
     await latest.waitFor({ state: "detached" });
@@ -939,6 +989,27 @@ async function readerGoesFirst(context, engine) {
     );
     assert.equal(await latest.count(), 1, `${engine}: the chat holds its end after ${what}`);
   }
+  // An End pressed just before goes along with the key, and holds nobody either: the answer grows
+  // by a line twenty times a second, and the chat stands.
+  await log.press("End");
+  await latest.waitFor({ state: "detached" });
+  for (const key of ["PageUp", "End", "ArrowUp"]) await page.keyboard.press(key);
+  const stands = await log.evaluate(async (node) => {
+    let since = performance.now();
+    for (let last = -1, began = since; performance.now() - began < 5000; ) {
+      await new Promise(requestAnimationFrame);
+      if (node.scrollTop !== last) since = performance.now();
+      else if (performance.now() - since > 400) return true;
+      last = node.scrollTop;
+    }
+    return false;
+  });
+  assert.ok(stands, `${engine}: the chat holds its end after PageUp, End and an arrow key`);
+  assert.equal(
+    await latest.count(),
+    1,
+    `${engine}: no way back after PageUp, End and an arrow key`,
+  );
 
   // The list puts itself right as rows come up that are higher or lower than was thought. While its
   // reader moves it, it asks for none of that again: each ask would hold them back.
@@ -967,8 +1038,16 @@ async function readerGoesFirst(context, engine) {
   ]) {
     await page.goto(`${url}/?preview=history&os=macos`);
     await page.locator('[data-test-phase="live"]').waitFor();
-    await page.waitForTimeout(700);
     await count();
+    // Nobody answers here, so it asks thirty times for the place it opened at. Those are over first.
+    await page.evaluate(async () => {
+      for (let still = 0, last = -1; still < 12; still += 1) {
+        await new Promise(requestAnimationFrame);
+        if (window.__asked !== last) still = 0;
+        last = window.__asked;
+      }
+      window.__asked = 0;
+    });
     await log.evaluate((node, name) => {
       const scrollTo = node.scrollTo.bind(node);
       window.__righted = 0;

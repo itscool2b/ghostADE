@@ -208,6 +208,11 @@ export interface LogMoves {
   goTo(place: number | "start" | "end"): void;
   /** A key is about to move it by a line or a page: the rows on that way are drawn before it does. */
   ready(towards: -1 | 1): void;
+  /**
+   * The same key while a jump still waits: the list goes on from there by itself, in the step that
+   * makes the jump, and the browser is to leave the key alone. Says whether there is one.
+   */
+  goOn(towards: -1 | 1, by: "line" | "page"): boolean;
 }
 
 /** The end of the log a key goes to: Home and End, and Command with an arrow on a Mac. */
