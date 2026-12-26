@@ -117,8 +117,9 @@ const CODEX: Prompts = Prompts {
 
 /// Dialects whose agent drops an interrupted turn's partial answer from its own context: recorded
 /// with Codex 0.164.0 through codex-acp 2.2.2, whose resumed thread holds every completed turn
-/// (the resume check passes) but not the interrupted one's output.
-const FORGETS_INTERRUPTED: &[&str] = &["codex-acp"];
+/// (the resume check passes) but not the interrupted one's output, and with Oh My Pi 19.8.14, which
+/// sends its model the interrupted prompt and the next one with nothing between them.
+const FORGETS_INTERRUPTED: &[&str] = &["codex-acp", "omp"];
 
 /// The files the real scenarios ask for.
 const PERM_FILE: &str = "aura-perm.txt";
