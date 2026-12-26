@@ -30,6 +30,8 @@ interface Found extends SearchResults {
   readonly files: readonly FileMention[];
 }
 const NOTHING = { chats: [], projects: [], files: [] };
+/** A search waits for the keys to pause so long. */
+const TYPING_MS = 120;
 type Result = {
   id: string;
   title: string;
@@ -67,6 +69,7 @@ export function CommandPalette({
   const ask = JSON.stringify([scope === "Files" && chatId, archived, query]);
   const answered = found.ask === ask;
   const busy = !answered && scope !== "Commands";
+  const searched = useRef(query);
   useEffect(() => {
     setError(null);
     if (scope === "Commands") return;
@@ -74,7 +77,9 @@ export function CommandPalette({
     const answer = (rows: Partial<Found>) => {
       if (!stale) setFound({ ...NOTHING, ...rows, ask });
     };
-    const timer = setTimeout(() => {
+    const typing = searched.current !== query;
+    searched.current = query;
+    const search = () => {
       const work: Promise<Partial<Found>> | undefined =
         scope === "Files"
           ? chatId
@@ -85,7 +90,8 @@ export function CommandPalette({
         answer({});
         if (!stale) setError(errorMessage(failure));
       });
-    }, 120);
+    };
+    const timer = setTimeout(search, typing ? TYPING_MS : 0);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -193,6 +199,8 @@ export function CommandPalette({
       size="lg"
       className="command-palette"
       scroll="own"
+      // The chats stand before the commands: drawn without them, the list went down as they came.
+      waits={found.ask === ""}
       onClose={onClose}
     >
       <div className="palette-input">
@@ -224,7 +232,8 @@ export function CommandPalette({
                 );
             } else if (event.key === "Enter") {
               event.preventDefault();
-              results[current]?.run();
+              // Nobody has seen yet what it would run.
+              if (!event.currentTarget.closest("[data-waits]")) results[current]?.run();
             }
           }}
         />

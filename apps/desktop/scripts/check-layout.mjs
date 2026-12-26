@@ -357,7 +357,10 @@ const OPENERS = {
     await showRow(await openAgent(page, "Claude Code"));
   },
   picker: (page) => page.keyboard.press("Control+."),
-  palette: (page) => page.keyboard.press("Control+k"),
+  palette: async (page) => {
+    await page.keyboard.press("Control+k");
+    await page.locator("dialog[open]:not([data-waits])").waitFor();
+  },
   "chat-menu": (page) => page.locator('summary[aria-label="Chat details and controls"]').click(),
   changes: (page) => page.getByRole("button", { name: "Changes", exact: true }).click(),
   "task-panel": async (page) => {

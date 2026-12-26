@@ -1881,6 +1881,7 @@ function Preview() {
     const conversation = context.conversation;
     let asked: string | null = null;
     Object.assign(context, {
+      search: late(context.search),
       conversation: late({
         ...conversation,
         preview: async (...args: Parameters<typeof conversation.preview>) => {

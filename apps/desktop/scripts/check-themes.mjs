@@ -392,7 +392,7 @@ async function checkContrast(browser, url, out) {
       ]);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Control+k");
-      await page.locator("dialog[open]").waitFor();
+      await page.locator("dialog[open]:not([data-waits])").waitFor();
       await look("dialog", [["edge", "a dialog", "dialog[open]"]]);
 
       await page.goto(`${url}/?preview=permission&theme=${theme}`);

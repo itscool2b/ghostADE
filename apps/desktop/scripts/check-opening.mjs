@@ -187,6 +187,10 @@ function busy(ms) {
  */
 async function dialogsHoldTheirPlace(browser, what) {
   const fork = (page) => page.getByRole("button", { name: "Fork", exact: true }).first().click();
+  const search = async (page) => {
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+  };
   const cases = {
     "Git workspace": { at: "preview=git" },
     "Project tools": { at: "preview=project-tools" },
@@ -194,6 +198,8 @@ async function dialogsHoldTheirPlace(browser, what) {
     "a project's page": { at: "preview=project" },
     "a project's variables": { at: "preview=project&tab=variables" },
     Fork: { at: "preview=settled", open: fork },
+    // The chats come before the commands: they pushed those down, and the box grew by them.
+    Search: { at: "preview=settled", open: search },
   };
   // The longest a dialog waits begins with its first frame: a slow computer reaches that one late, and
   // used to draw the dialog without the answers that were there by then.
@@ -215,7 +221,7 @@ async function dialogsHoldTheirPlace(browser, what) {
   };
   const every = [
     ...Object.entries(cases),
-    ...["Git workspace", "Delete all Ghost data", "a project's page"].map(onSlow),
+    ...["Git workspace", "Delete all Ghost data", "a project's page", "Search"].map(onSlow),
   ];
   await fewAtOnce(every, async ([name, one]) => {
     const { context, drawn, ways } = await opened(one, "", 700);
