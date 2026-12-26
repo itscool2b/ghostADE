@@ -13,6 +13,11 @@ test("what the model hears is one line", () => {
     heardOf({ content: said('User answers:\n{\n  "db": "my"\n}') }),
     'User answers: { "db": "my" }',
   );
+  // A command's row holds its terminal.
+  const terminal = [{ type: "terminal", terminalId: "t" }];
+  const rawOutput = { content: [{ type: "text", text: "Plan approved.\n" }] };
+  assert.equal(heardOf({ content: terminal, rawOutput }), "Plan approved.");
+  assert.equal(heardOf({ rawOutput }), "Plan approved.");
   assert.equal(heardOf({}), "");
 });
 

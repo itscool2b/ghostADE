@@ -65,7 +65,8 @@ const ASKED = [
         region: "eu",
         notes: "Keep it small.\nThanks.",
       }),
-      accept({ name: "orbit" }),
+      // Everything it takes out again: a checkbox says so, the rest is left out.
+      accept({ name: "orbit", tests: false }),
     ],
   },
   {
@@ -84,11 +85,12 @@ const ASKED = [
   },
 ];
 
-/** What its model hears: a result's text on one line. */
+/** What its model hears: a result's text on one line. A command's is only in its raw output. */
 export function heardOf(update) {
-  const parts = Array.isArray(update?.content) ? update.content : [];
-  const text = parts.map((part) => part?.content?.text ?? "").join("\n");
-  return text.replace(/\s+/gu, " ").trim();
+  const texts = (list, textOf) => (Array.isArray(list) ? list.map(textOf).filter(Boolean) : []);
+  const shown = texts(update?.content, (part) => part?.content?.text);
+  const heard = shown.length > 0 ? shown : texts(update?.rawOutput?.content, (part) => part?.text);
+  return heard.join("\n").replace(/\s+/gu, " ").trim();
 }
 
 /**

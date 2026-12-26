@@ -989,3 +989,98 @@ fn a_choice_too_long_for_a_question_is_a_forms() {
         DialectReply::Error { message, .. } if message.contains("exceeds the display limits")
     ));
 }
+
+/// The daily watch gives the newest Oh My Pi these answers and records what its model hears of each
+/// (docs/harness-watch.md). This is the other half: everything it was recorded to ask is shown, and
+/// the answers the watch gives are the ones a person's become here.
+#[test]
+fn what_omp_was_recorded_to_ask_is_shown_and_answered_as_the_watch_does() {
+    /// A whole number is the same one however it is written.
+    fn plain(value: Value) -> Value {
+        match value {
+            Value::Number(number) => json!(number.as_f64()),
+            Value::Array(values) => values.into_iter().map(plain).collect(),
+            Value::Object(fields) => (fields.into_iter())
+                .map(|(key, value)| (key, plain(value)))
+                .collect(),
+            other => other,
+        }
+    }
+    let contract = include_str!("../../../../.github/harness/contract-omp.json");
+    let contract: Value = serde_json::from_str(contract).unwrap();
+    let facts: Vec<_> = (contract["facts"].as_array().unwrap().iter())
+        .map(|fact| fact.as_str().unwrap())
+        .collect();
+    // What stands after a fact's beginning, up to where its JSON ends.
+    let after = |beginning: String| -> Vec<Value> {
+        (facts.iter())
+            .filter_map(|fact| fact.strip_prefix(&beginning))
+            .filter_map(|rest| {
+                serde_json::Deserializer::from_str(rest)
+                    .into_iter()
+                    .next()?
+                    .ok()
+            })
+            .collect()
+    };
+    let text = |text: &str| UiValue::Text { text: text.into() };
+    let chosen = |at: u32| UiValue::Choices { selected: vec![at] };
+    let cases = [
+        (
+            "a choice",
+            [
+                pick(&[("db", &[1], None)]),
+                pick(&[("db", &[], Some("SQLite"))]),
+            ],
+        ),
+        (
+            "several kinds",
+            [
+                filled(vec![
+                    ("name", text("orbit")),
+                    ("workers", UiValue::Number { number: 3.0 }),
+                    ("places", chosen(1)),
+                    ("places__other", text("Garage")),
+                    ("tests", UiValue::Boolean { value: true }),
+                    ("region", chosen(0)),
+                    ("notes", text("Keep it small.\nThanks.")),
+                ]),
+                filled(vec![
+                    ("name", text("orbit")),
+                    ("tests", UiValue::Boolean { value: false }),
+                ]),
+            ],
+        ),
+        (
+            "a deck",
+            [
+                pick(&[("keep", &[0], None), ("ship", &[1], None)]),
+                pick(&[("keep", &[2], None), ("ship", &[2], None)]),
+            ],
+        ),
+        (
+            "a plan",
+            [
+                pick(&[("value", &[0], None)]),
+                pick(&[("value", &[1], None)]),
+            ],
+        ),
+    ];
+    let asked = (facts.iter()).filter(|fact| fact.starts_with("asks ("));
+    assert_eq!(asked.count(), cases.len());
+    for (name, answers) in cases {
+        let mut params = after(format!("asks ({name}): ")).remove(0);
+        params["sessionId"] = json!("s");
+        let card = call("elicitation/create", params, false);
+        let given: Vec<_> = (after(format!("hears ({name}) ")).into_iter())
+            .map(plain)
+            .collect();
+        assert_eq!(given.len(), answers.len(), "{name}");
+        for answer in answers {
+            let mut sent = card.answer(&answer).unwrap();
+            assert_eq!(sent["action"], "accept", "{name}");
+            let content = plain(sent["content"].take());
+            assert!(given.contains(&content), "{name}: {content}");
+        }
+    }
+}
