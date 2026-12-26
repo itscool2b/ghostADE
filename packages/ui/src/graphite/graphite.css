@@ -775,6 +775,14 @@
   color: var(--g-fg-3);
 }
 
+/* High contrast: it has a ground there, as every mark does, so it reads in a chosen row too. */
+@media (forced-colors: active) {
+  .g-agent-mark:where([data-ghost]) {
+    outline-color: CanvasText;
+    background-color: var(--g-surface-3);
+  }
+}
+
 /* Vendor-supplied white marks keep their original artwork on a contrasting plate in both themes. */
 .g-agent-mark:where(
   [data-logo][data-agent="codex"],
@@ -2456,6 +2464,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     --g-green: HighlightText;
     --g-warning: HighlightText;
     --g-red: HighlightText;
+    --g-red-hover: HighlightText;
     --g-primary: HighlightText;
     --g-accent: HighlightText;
     --g-accent-line: HighlightText;
@@ -2602,12 +2611,17 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     outline-offset: -1px;
   }
 
-  /* How something stands, by shape: a disc works, a triangle waits, a cross failed, a ring is off. */
+  /*
+   * How something stands, by shape: a disc works, a triangle waits, a cross failed, a ring is off.
+   * The triangle and the cross are cut out of a square: a disc has no corners to give them.
+   */
   .g-status-dot:where([data-tone="amber"]) {
+    border-radius: 0;
     clip-path: var(--g-shape-waits);
   }
 
   .g-status-dot:where([data-tone="red"]) {
+    border-radius: 0;
     clip-path: var(--g-shape-failed);
   }
 
@@ -2671,10 +2685,15 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     forced-color-adjust: none;
   }
 
-  /* An agent's and a model's mark are pictures: they keep their colours, and a white one its plate. */
+  /*
+   * An agent's and a model's mark are pictures: they keep their colours, and a white one its plate.
+   * What is drawn on the others' ground takes the page's inks, in a chosen row as anywhere else.
+   */
   .g-agent-mark,
   .g-model-mark {
     --g-mark: CanvasText;
+    --g-accent-line: Highlight;
+    --g-red-line: CanvasText;
     --g-fg-2: CanvasText;
     --g-fg-3: CanvasText;
     --g-surface-3: Canvas;
