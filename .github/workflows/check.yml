@@ -194,7 +194,7 @@ jobs:
         if: ${{ !cancelled() && env.BROWSER != 'none' && steps.js.outcome == 'success' }}
         timeout-minutes: 60
         run: |
-          pnpm --filter @ghost/desktop exec playwright install --with-deps chromium webkit
+          bash .github/scripts/install-browsers.sh @ghost/desktop chromium webkit
           failed=0
           IFS=';' read -r -a checks <<< "$BROWSER"
           for check in "${checks[@]}"; do

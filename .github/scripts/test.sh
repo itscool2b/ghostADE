@@ -1309,6 +1309,60 @@ test_smoke_agent_is_refused_under_ci() {
   assert_status 0
 }
 
+# --- install-browsers.sh -------------------------------------------------------------------------
+
+# A `pnpm` whose first $1 tries end as $2 says, `stuck` or `failed`; the ones after them install.
+fake_pnpm() {
+  cat >"$tmp/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_TRIES"
+[ "$(wc -l <"$FAKE_TRIES")" -le "$FAKE_BAD" ] || exit 0
+[ "$FAKE_END" = stuck ] || exit 7
+sleep 60 &
+echo $! >"$FAKE_TRIES.child"
+wait
+EOF
+  chmod +x "$tmp/bin/pnpm"
+  : >"$tmp/tries"
+  export FAKE_TRIES="$tmp/tries" FAKE_BAD=$1 FAKE_END=$2 INSTALL_SECONDS=1
+}
+
+tries() {
+  wc -l <"$tmp/tries" | tr -d ' '
+}
+
+test_browsers_are_installed_in_one_try() {
+  fake_pnpm 0 failed
+  run install-browsers.sh @ghost/desktop chromium webkit
+  assert_status 0
+  assert_eq "--filter @ghost/desktop exec playwright install --with-deps chromium webkit" \
+    "$(cat "$tmp/tries")" "what is installed"
+}
+
+test_browsers_a_try_that_is_stuck_ends_with_all_it_started() {
+  fake_pnpm 1 stuck
+  run install-browsers.sh @ghost/web firefox
+  assert_status 0
+  assert_out "::warning::The browsers were not there in time (try 1 of 3)."
+  assert_eq 2 "$(tries)" "the number of tries"
+  if kill -0 "$(cat "$tmp/tries.child")" 2>/dev/null; then fail "a stuck download goes on"; fi
+}
+
+test_browsers_are_given_up_after_three_tries() {
+  fake_pnpm 9 failed
+  run install-browsers.sh @ghost/web firefox
+  assert_status 1
+  assert_eq 3 "$(tries)" "the number of tries"
+  assert_out "::error::The browsers could not be installed in three tries."
+}
+
+test_browsers_need_a_package_and_an_engine() {
+  fake_pnpm 0 failed
+  run install-browsers.sh @ghost/web
+  assert_status 1
+  assert_eq 0 "$(tries)" "the number of tries"
+}
+
 # --- Runner. -------------------------------------------------------------------------------------
 
 filter=${1:-}

@@ -156,6 +156,19 @@ test("browser gates have explicit deadlines and retain standalone evidence", () 
   }
 });
 
+// A Mac that got stuck in the download took the job's 45 minutes with it (26 December 2026).
+test("no workflow installs browsers but by the script that ends a stuck download", () => {
+  const files = readdirSync(resolve(root, ".github/workflows")).filter((name) =>
+    name.endsWith(".yml"),
+  );
+  const texts = files.map((name) => [name, read(`.github/workflows/${name}`)]);
+  assert.deepEqual(
+    texts.filter(([, text]) => text.includes("playwright install")).map(([name]) => name),
+    [],
+  );
+  assert.ok(texts.some(([, text]) => text.includes(".github/scripts/install-browsers.sh")));
+});
+
 test("the app is local-only: no account crate, feature, encrypted store or API build remains", () => {
   const workspace = read("Cargo.toml");
   assert.doesNotMatch(workspace, /aura-sync|apps\/api/u);

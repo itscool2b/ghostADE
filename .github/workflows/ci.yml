@@ -245,7 +245,7 @@ jobs:
       - name: Install Firefox
         id: firefox
         if: ${{ !cancelled() }}
-        run: pnpm --filter @ghost/web exec playwright install --with-deps firefox
+        run: bash .github/scripts/install-browsers.sh @ghost/web firefox
 
       - name: Check the website in Firefox
         if: ${{ !cancelled() && steps.firefox.outcome == 'success' }}
@@ -316,7 +316,7 @@ jobs:
 
       - name: Install browser test engines
         id: browsers
-        run: pnpm --filter @ghost/desktop exec playwright install --with-deps chromium webkit
+        run: bash .github/scripts/install-browsers.sh @ghost/desktop chromium webkit
 
       # One part per step, so each fits its deadline: by 25 December 2026 the whole took over 17
       # minutes in either engine, and GitHub's Macs differ by half in their speed.
@@ -602,7 +602,7 @@ jobs:
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
       - name: Install browser test engine
-        run: pnpm --filter @ghost/desktop exec playwright install --with-deps ${{ matrix.engine }}
+        run: bash .github/scripts/install-browsers.sh @ghost/desktop ${{ matrix.engine }}
       - name: Check every preview's layout
         timeout-minutes: 20
         run: >-
