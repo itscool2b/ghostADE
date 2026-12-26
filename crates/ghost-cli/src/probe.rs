@@ -1281,8 +1281,8 @@ impl Probe<'_> {
             }
             return;
         }
-        let original = match chat.lists().await {
-            Ok(lists) => lists.autonomy.requested,
+        let (original, own_mode) = match chat.lists().await {
+            Ok(lists) => (lists.autonomy.requested, current_mode(&lists.options)),
             Err(error) => {
                 self.report.fail(step, error);
                 return;
@@ -1330,7 +1330,10 @@ impl Probe<'_> {
             if state.requested != level {
                 self.report
                     .fail(step, format!("asked for {}, got {text}", level_name(level)));
-            } else if expected.contains(&state.native_mode) {
+            } else if expected.contains(&state.native_mode)
+                // A level that changes no mode leaves the session in its own, which it may name.
+                || (expected.contains(&None) && state.native_mode == own_mode)
+            {
                 self.report.pass(step, text);
             } else {
                 self.report.fail(
@@ -2699,6 +2702,15 @@ pub fn offered_modes(
         .collect()
 }
 
+/// The mode a session is in, by its Mode option.
+fn current_mode(options: &[ConfigOption]) -> Option<String> {
+    let mode = (options.iter()).find(|option| option.category == ConfigCategory::Mode)?;
+    match &mode.kind {
+        ConfigKind::Select { current, .. } => Some(current.clone()),
+        _ => None,
+    }
+}
+
 fn level_name(level: Autonomy) -> &'static str {
     match level {
         Autonomy::FullAuto => "Full auto",
@@ -2924,6 +2936,9 @@ mod tests {
             offered_modes(expected_modes(&hermes, Autonomy::FullAuto), None),
             [Some("dont_ask".to_owned())]
         );
+        assert_eq!(current_mode(&[model("a", &[("a", "A")])]), None);
+        let options = [model("a", &[("a", "A")]), option];
+        assert_eq!(current_mode(&options).as_deref(), Some("ask"));
     }
 
     #[test]

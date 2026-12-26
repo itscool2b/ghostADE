@@ -7,8 +7,9 @@ mod common;
 
 #[cfg(test)]
 mod binary {
+    use std::io::Write as _;
     use std::path::Path;
-    use std::process::{Command, Output};
+    use std::process::{Command, Output, Stdio};
 
     use crate::common::fixture_root;
 
@@ -54,6 +55,31 @@ mod binary {
             "{stdout}"
         );
         assert_eq!(text(&cli(&["--help"], |_| {}).stdout), stdout);
+    }
+
+    /// An agent starts Ghost's tools from the program its session runs in, which is this one in a
+    /// probe or a smoke run: without an answer it tells its model that they failed.
+    #[test]
+    fn it_is_the_helper_that_a_sessions_tools_name() {
+        for (flag, tool) in [
+            ("--ghost-memory-helper", "ghost_memory_read"),
+            ("--ghost-terminal-helper", "terminal_run"),
+        ] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_ghost-cli"))
+                .args([flag, "--mcp"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("run ghost-cli");
+            let mut asks = child.stdin.take().expect("its input");
+            writeln!(asks, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}"#).expect("ask");
+            drop(asks);
+            let output = child.wait_with_output().expect("its answer");
+            assert_eq!(output.status.code(), Some(0), "{flag}");
+            let answer = text(&output.stdout);
+            assert!(answer.contains(tool), "{flag}: {answer}");
+        }
     }
 
     /// Without `--spend`, smoke stops at the command line: no run folder, no data root, no

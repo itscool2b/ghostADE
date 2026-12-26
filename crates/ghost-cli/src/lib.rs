@@ -92,8 +92,24 @@ pub(crate) fn unknown_agent(headless: &Headless, id: &str) -> CliError {
     ))
 }
 
+/// Ghost's own tools for an agent, which it starts from the program its session runs in
+/// (`ghost_core::paths::helper_program`): here this one, as the app answers the same flags. A chat
+/// without a window gets these two.
+fn helper(flag: Option<&OsString>) -> Option<fn()> {
+    match flag?.to_str()? {
+        "--ghost-memory-helper" => Some(ghost_core::memory_service::run_helper),
+        "--ghost-terminal-helper" => Some(ghost_core::terminal_service::run_helper),
+        _ => None,
+    }
+}
+
 /// Runs one command line (without the program name) and returns the process's exit status.
 pub fn main_with(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args: Vec<OsString> = args.into_iter().collect();
+    if let Some(run) = helper(args.first()) {
+        run();
+        return ExitCode::SUCCESS;
+    }
     init_tracing();
     let invocation = match args::parse(args) {
         Ok(invocation) => invocation,
