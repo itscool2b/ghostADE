@@ -381,7 +381,7 @@ impl Translator {
         }
         block.partial_json.push_str(partial);
         // Keep incomplete JSON visible as a string; replace it with the object as soon as it parses.
-        let input = serde_json::from_str(&block.partial_json)
+        let input = crate::json_line::read(&block.partial_json)
             .unwrap_or_else(|_| Value::String(block.partial_json.clone()));
         if let Some(tool) = self.tools.values_mut().find(|tool| tool.id == block.id) {
             tool.input_dirty = true;
@@ -1659,6 +1659,24 @@ mod tests {
         ] {
             assert_eq!(tool_title(name, input.as_ref()), name);
         }
+    }
+
+    #[test]
+    fn a_streamed_input_with_half_an_emoji_is_an_object_like_any_other() {
+        let mut translator = Translator::new();
+        translator.ingest(&stream(
+            "m",
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Bash","input":{}}}),
+        ));
+        let events = translator.ingest(&stream(
+            "m",
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"echo \\ud83d\"}"}}),
+        ));
+        assert!(
+            matches!(events.as_slice(), [GhostEvent::ToolUpdate(update)]
+                if update.raw_input == Some(json!({"command":"echo \u{fffd}"}))),
+            "{events:?}"
+        );
     }
 
     #[test]

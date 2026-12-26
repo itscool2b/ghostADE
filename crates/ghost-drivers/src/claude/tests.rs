@@ -725,6 +725,40 @@ fn launch_preserves_harness_and_uses_unambiguous_resume_values() {
     );
 }
 
+/// A command cut inside an emoji ends in half of one, which no Rust string can hold. The request is
+/// shown all the same, and what was shown is what runs.
+#[tokio::test(start_paused = true)]
+async fn a_request_with_half_an_emoji_is_asked_and_answered_as_it_was_shown() {
+    use crate::driver::PermissionOutcome;
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    h.end
+        .to_client
+        .send(FakeLine::Line(
+            r#"{"type":"control_request","request_id":"half","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo \ud83d"}}}"#.into(),
+        ))
+        .expect("stdout");
+    let input = json!({"command":"echo \u{fffd}"});
+    loop {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            assert_eq!(request.raw_input, Some(input.clone()));
+            break;
+        }
+    }
+    h.tx.send(DriverCommand::RespondPermission {
+        request_id: "half".into(),
+        outcome: PermissionOutcome::Selected("allow".into()),
+    })
+    .expect("allow");
+    assert_eq!(
+        h.wire().await["response"]["response"]["updatedInput"],
+        input
+    );
+    h.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn permissions_preserve_input_and_withdrawal_ignores_late_answers() {
     use crate::driver::PermissionOutcome;

@@ -70,7 +70,7 @@ pub fn approval(
     known: impl Fn(&str) -> bool,
 ) -> Option<ghost_protocol::PermissionRequest> {
     use ghost_protocol::{PermissionOption, PermissionOptionKind, PermissionRequest, ToolLocation};
-    let question: Value = serde_json::from_str(frame["message"].as_str()?).ok()?;
+    let question = crate::json_line::read(frame["message"].as_str()?).ok()?;
     let tool = text(&question, "toolName").filter(|name| name.chars().count() <= 128)?;
     let input = question.get("input").cloned().unwrap_or(Value::Null);
     let path = text(&input, "path").or_else(|| text(&input, "file_path"));
@@ -350,6 +350,13 @@ mod tests {
         assert_eq!(
             approval("c", &cut, |_| true).unwrap().title,
             "Write a.txt (shortened; the call holds more)"
+        );
+        // It cuts by UTF-16 units, so half an emoji can stand before its mark.
+        let half = json!({"id":"h","method":"confirm","title":"ghost-approval:tok",
+            "message":"{\"toolName\":\"bash\",\"input\":{\"command\":\"echo \\ud83d [cut]\"},\"cut\":true}"});
+        assert_eq!(
+            approval("h", &half, |_| true).unwrap().title,
+            "Run echo \u{fffd} [cut] (shortened; the call holds more)"
         );
         // So is what its title has no room for, and neither takes the other's place.
         let ask = |tool: &str, input: Value| {

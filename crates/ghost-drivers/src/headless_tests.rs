@@ -216,6 +216,48 @@ async fn grok_starts_only_for_visible_prompts_and_does_not_dispatch_a_queue_afte
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_answer_with_half_an_emoji_does_not_end_the_turn() {
+    let (fake, mut ends) = FakeSpawner::new();
+    let (tx, commands) = mpsc::unbounded_channel();
+    let (events, mut receive) = event_channel();
+    let run = tokio::spawn(Box::new(HeadlessDriver).run(DriverContext {
+        commands,
+        events,
+        spawner: Arc::new(Quiet(fake)),
+        setup: setup(Family::Grok),
+    }));
+    while !matches!(next(&mut receive).await, DriverEvent::Ready(_)) {}
+    tx.send(DriverCommand::Prompt {
+        turn: TurnRef {
+            turn_id: "T".into(),
+        },
+        parts: vec![PromptPart::Text {
+            text: "visible".into(),
+        }],
+    })
+    .unwrap();
+    let mut end = ends.recv().await.unwrap();
+    end.to_client
+        .send(FakeLine::Line(
+            r#"{"type":"text","data":"Done \ud83d"}"#.into(),
+        ))
+        .unwrap();
+    send(
+        &end,
+        json!({"type":"end","stopReason":"end_turn","sessionId":SESSION}),
+    );
+    exit(&mut end);
+    loop {
+        if let DriverEvent::TurnEnded { error, .. } = next(&mut receive).await {
+            assert_eq!(error, None);
+            break;
+        }
+    }
+    tx.send(DriverCommand::Interrupt).unwrap();
+    assert_eq!(run.await.unwrap(), DriverExit::Closed);
+}
+
+#[tokio::test(start_paused = true)]
 async fn agy_waits_for_its_identity_then_sends_the_documented_stdin_shape() {
     let (fake, mut ends) = FakeSpawner::new();
     let (tx, commands) = mpsc::unbounded_channel();

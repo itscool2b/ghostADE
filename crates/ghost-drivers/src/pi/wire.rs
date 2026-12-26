@@ -16,7 +16,7 @@ pub enum Incoming {
 }
 
 pub fn parse_line(line: &str) -> Incoming {
-    let Ok(mut value) = serde_json::from_str::<Value>(line) else {
+    let Ok(mut value) = crate::json_line::read(line) else {
         return Incoming::Invalid("not JSON");
     };
     match text(&value, "type") {
