@@ -20,6 +20,7 @@ use ghost_protocol::{UiAnswer, UiPrompt, UiQuestion, UiQuestionOption, UiRequest
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
+    path::Path,
     sync::Arc,
     time::Duration,
 };
@@ -1462,7 +1463,7 @@ impl Session {
             );
             return;
         }
-        let title = called(&request);
+        let title = called(&request, self.translator.plans());
         let mut options = vec![
             PermissionOption {
                 option_id: "allow".into(),
@@ -2045,7 +2046,7 @@ impl Session {
 /// Claude's words for such a tool may be a file's name and no more, and nobody could tell from them
 /// what would be done with it. What a command is for stands in its input too, and for PowerShell
 /// nowhere else.
-fn called(request: &Value) -> String {
+fn called(request: &Value, plans: Option<&Path>) -> String {
     fn words_of(value: &Value) -> Option<&str> {
         value
             .as_str()
@@ -2062,7 +2063,7 @@ fn called(request: &Value) -> String {
         let words = words.or_else(|| words_of(&input["description"]));
         return words.unwrap_or(command).into();
     }
-    if let Some(title) = translate::builtin_title(tool, request.get("input")) {
+    if let Some(title) = translate::builtin_title(tool, request.get("input"), plans) {
         return title;
     }
     match (said("display_name").or(said("tool_name")), words) {
@@ -2243,6 +2244,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         log_command(&process.log, command);
     }
     let rule_files = super::rules::sources(&setup);
+    let translator = translate::Translator::with_prefix(&process.spawn_id)
+        .with_config_dir(super::rules::config_dir(&setup));
     let mut s = Session {
         sink: process.io.stdin,
         log: process.log,
@@ -2253,7 +2256,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         next_id: 0,
         pending: BTreeMap::new(),
         approvals: BTreeMap::new(),
-        translator: translate::Translator::with_prefix(&process.spawn_id),
+        translator,
         outbox: early,
         held,
         init: Value::Null,
@@ -2470,7 +2473,7 @@ mod tests {
             ),
             (json!({"title":" "}), "Claude asks for permission"),
         ] {
-            assert_eq!(called(&request), title, "{request}");
+            assert_eq!(called(&request, None), title, "{request}");
         }
     }
 

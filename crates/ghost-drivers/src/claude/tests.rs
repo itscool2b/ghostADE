@@ -8,7 +8,7 @@ use ghost_process::{
     EnvMap, EnvSource, LaunchSpec, ProcessCwd, ProcessSpawner, ProtocolLog, ResolvedEnv,
     ShutdownPlan, SpawnError, SpawnSpec, SpawnedProcess,
 };
-use ghost_protocol::{Autonomy, CHOICE_CHARS, PromptPart, StopReason, ToolContent};
+use ghost_protocol::{Autonomy, CHOICE_CHARS, GhostEvent, PromptPart, StopReason, ToolContent};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -1134,6 +1134,67 @@ fn with_settings(mut setup: SessionSetup, config: &std::path::Path) -> SessionSe
         .set_env
         .push(("CLAUDE_CONFIG_DIR".into(), config.as_os_str().to_owned()));
     setup
+}
+
+/// The plan Claude keeps has a name of chance words, so it is called the plan, by its call, by a
+/// request for it and by a subagent that reads it. It is where this chat's Claude keeps its
+/// settings, which on an added account is a folder of another name. A project's own folder of
+/// plans holds files like any other.
+#[tokio::test(start_paused = true)]
+async fn the_plan_claude_keeps_is_known_by_where_this_chats_claude_keeps_it() {
+    let account = tempfile::tempdir().expect("an account's folder");
+    let plan = account.path().join("plans").join("a-quiet-owl.md");
+    let mut h = Harness::start_with(with_settings(setup(), account.path())).await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    let write = json!({"file_path":plan,"content":"# Ship it"});
+    let theirs = json!({"file_path":"/repo/.claude/plans/feature.md","content":""});
+    h.send(json!({"type":"assistant","uuid":"u1","message":{"id":"m1","role":"assistant","content":[
+        {"type":"tool_use","id":"own","name":"Write","input":write},
+        {"type":"tool_use","id":"theirs","name":"Write","input":theirs},
+        {"type":"tool_use","id":"task","name":"Task","input":{"description":"Look it over","prompt":"..."}}
+    ]}}))
+    .await;
+    h.send(json!({"type":"assistant","uuid":"u2","parent_tool_use_id":"task","message":{"id":"m2","role":"assistant","content":[
+        {"type":"tool_use","id":"reads","name":"Read","input":{"file_path":plan}}
+    ]}}))
+    .await;
+    h.send(
+        json!({"type":"control_request","request_id":"asks","request":{
+            "subtype":"can_use_tool","tool_name":"Write","display_name":"Write","input":write
+        }}),
+    )
+    .await;
+    let mut called = Vec::new();
+    loop {
+        match h.event().await {
+            DriverEvent::Event {
+                event: GhostEvent::ToolCall(call),
+                ..
+            } => called.push(call.title),
+            DriverEvent::Event {
+                event: GhostEvent::TaskStep { step, .. },
+                ..
+            } => called.push(step.title),
+            DriverEvent::Permission { request, .. } => {
+                called.push(request.title);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        called,
+        [
+            "Write the plan",
+            "Write feature.md",
+            "Look it over",
+            "Read the plan",
+            "Write the plan"
+        ]
+    );
+    h.stop().await;
 }
 
 /// Where the person's settings cannot be found, an ask rule cannot be ruled out: a command made

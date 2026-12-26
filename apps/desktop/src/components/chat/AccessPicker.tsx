@@ -247,7 +247,11 @@ export function AccessPicker({
                 <strong>
                   {planning && choice.value === "execute" ? "Approve and execute" : choice.name}
                 </strong>
-                <small>{choice.description}</small>
+                <small>
+                  {planning && choice.value === "execute"
+                    ? "Leaves Plan mode. Your next message starts the work."
+                    : choice.description}
+                </small>
               </span>
               {workflow?.effective === choice.value ? (
                 <Check size={14} aria-label="Selected" />

@@ -1562,6 +1562,11 @@ ul.chat-user-memory-changed {
   white-space: pre-wrap;
 }
 
+/* A link's address is one long word. */
+.chat-settled .chat-resolution {
+  overflow-wrap: anywhere;
+}
+
 /* The well closes what was asked: no line of its own under the last of it. */
 .chat-settled .chat-kv:last-child {
   padding-bottom: 0;

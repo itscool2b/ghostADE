@@ -76,6 +76,8 @@ describe("native access and planning", () => {
     expect(html).toContain("Review every action");
     expect(html).not.toContain("Full access");
     expect(html).toContain("Approve and execute");
+    // Leaving Plan starts nothing by itself.
+    expect(html).toContain("Leaves Plan mode. Your next message starts the work.");
     expect(html).toContain("Approve execution before changing access.");
   });
   it("keeps an unavailable native setting visible without a legacy full-access fallback", () => {

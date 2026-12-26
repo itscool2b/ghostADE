@@ -146,29 +146,32 @@ describe("a stretch of calls", () => {
   });
 
   it("counts what Claude Code does for itself as what it is", () => {
-    const call = (toolKind: ToolKind, toolName: string, ...paths: string[]): GroupedTool => ({
+    const call = (toolKind: ToolKind, toolName: string, title: string): GroupedTool => ({
       toolKind,
       display: "completed",
       toolName,
-      locations: paths.map((path) => ({ path, line: null })),
+      title,
     });
-    const plan = "/Users/me/.claude/plans/a-quiet-owl.md";
-    const search = call("search", "ToolSearch");
-    expect(toolsSummary([call("edit", "Write", plan), search])).toBe(
-      "Wrote the plan and looked up tools",
+    const plan = call("edit", "Write", "Write the plan");
+    const search = call("search", "ToolSearch", "Load a tool");
+    expect(toolsSummary([plan, search])).toBe("Wrote the plan and looked up tools");
+    expect(toolsSummary([plan, call("edit", "Edit", "Edit the plan")])).toBe(
+      "Wrote the plan 2 times",
     );
     // Beside what it did to the folder, which is counted as before.
-    const work = [call("edit", "Edit", "src/a.ts"), call("search", "Grep")];
-    expect(toolsSummary([search, call("edit", "Write", plan), ...work, search])).toBe(
+    const work = [call("edit", "Edit", "Edit a.ts"), call("search", "Grep", "Search for a")];
+    expect(toolsSummary([search, plan, ...work, search])).toBe(
       "Looked up tools 2 times, wrote the plan, edited 1 file and searched for 1 pattern",
     );
-    expect(toolsSummary([call("edit", "MultiEdit", plan, "src/a.ts"), search])).toBe(
-      "Edited 1 file and looked up tools",
-    );
-    expect(toolsSummary([call("edit", "Write"), call("read", "Read", plan)])).toBe(
-      "Edited 1 file and read 1 file",
-    );
-    expect(toolsSummary([call("edit", "Write", plan), { ...search, display: "pending" }])).toBe(
+    // A plan of the project's own is a file, and reading Claude's is no writing it.
+    expect(
+      toolsSummary([
+        call("edit", "Write", "Write plan.md"),
+        call("read", "Read", "Read the plan"),
+        call("edit", "write_file", "Write the plan"),
+      ]),
+    ).toBe("Edited 2 files and read 1 file");
+    expect(toolsSummary([plan, { ...search, display: "pending" }])).toBe(
       "Writing the plan and looking up tools",
     );
   });

@@ -2206,7 +2206,11 @@ details.setup-install-review[open] > summary::before {
   padding: 0 var(--g-space-8) 0 var(--g-space-16);
 }
 
-/* It cuts off a long title and keeps room for the focus ring of the project's name in it. */
+/*
+ * It cuts off a long title and keeps room for the focus ring of the project's name in it. Clipped
+ * and not hidden: a hiding box scrolls to what takes the focus, and the folder under its line took
+ * the title and the status out of sight.
+ */
 .chat-header-who {
   container: chat-who / inline-size;
   display: flex;
@@ -2216,7 +2220,7 @@ details.setup-install-review[open] > summary::before {
   min-width: 0;
   margin: calc(-1 * var(--g-space-4));
   padding: var(--g-space-4);
-  overflow: hidden;
+  overflow: clip;
   white-space: nowrap;
 }
 
@@ -2265,6 +2269,25 @@ details.setup-install-review[open] > summary::before {
   overflow: hidden;
   color: var(--g-fg-3);
   text-overflow: ellipsis;
+}
+
+/*
+ * Reached with the keyboard the folder is there to be seen, whole, also where it had gone: the
+ * title gives way to it meanwhile.
+ */
+.chat-header-title:has(+ .chat-header-about > .chat-header-project:focus-visible) {
+  flex-shrink: 99;
+}
+
+.chat-header-about:has(> .chat-header-project:focus-visible) {
+  flex-shrink: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.chat-header-about > .chat-header-project:focus-visible {
+  flex: 0 1 auto;
+  width: auto;
 }
 
 /* The project beside the title opens its page: quiet text that answers the hand. */

@@ -1,4 +1,4 @@
-import type { ToolKind, ToolLocation } from "../../bindings";
+import type { ToolKind } from "../../bindings";
 import type { ToolDisplayStatus } from "./transcript";
 
 /**
@@ -191,17 +191,22 @@ const KIND_PHRASE: Readonly<Record<ToolKind, Phrase>> = {
 const LOOKED_UP: Phrase = ["looked up tools", "looking up tools", "", ""];
 const PLANNED: Phrase = ["wrote the plan", "writing the plan", "", ""];
 
-/** Whether a file is a plan Claude Code keeps: its own notes, not a change to anybody's files. */
-export function isPlanFile(path: string): boolean {
-  return /[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/.test(path);
+/**
+ * Whether a call wrote the plan Claude Code keeps for itself: its own notes, not a change to
+ * anybody's files. Where it keeps them only the driver knows, and its title says so (translate.rs):
+ * a project may well have a `.claude/plans` folder of its own.
+ */
+export function wrotePlan({ toolName, title }: Pick<GroupedTool, "toolName" | "title">): boolean {
+  return (
+    ["Write", "Edit", "MultiEdit"].includes(toolName ?? "") &&
+    (title === "Write the plan" || title === "Edit the plan")
+  );
 }
 
 /** What a call counts as: its kind, but for what is no pattern sought and no file edited. */
-function phraseOf({ toolKind, toolName, locations = [] }: GroupedTool): Phrase {
-  if (toolName === "ToolSearch") return LOOKED_UP;
-  if (toolKind === "edit" && locations.length > 0 && locations.every((at) => isPlanFile(at.path)))
-    return PLANNED;
-  return KIND_PHRASE[toolKind];
+function phraseOf(tool: GroupedTool): Phrase {
+  if (tool.toolName === "ToolSearch") return LOOKED_UP;
+  return wrotePlan(tool) ? PLANNED : KIND_PHRASE[tool.toolKind];
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -215,7 +220,7 @@ export interface GroupedTool {
   readonly toolKind: ToolKind;
   readonly display: ToolDisplayStatus;
   readonly toolName?: string | null;
-  readonly locations?: readonly ToolLocation[];
+  readonly title?: string;
 }
 
 function running(tool: GroupedTool): boolean {

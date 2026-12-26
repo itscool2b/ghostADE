@@ -139,15 +139,18 @@ export interface SettledQuestion {
   readonly words: string;
   /** What it was about. */
   readonly title: string;
-  /** What stands over the parts, where they do not say it: a form's or a link's own words. */
+  /** What stands over the parts, where they do not say it: a form's, a link's or an agent's words. */
   readonly over: string | null;
   /** The MCP server whose form or link it was. */
   readonly source: string | null;
-  /** The address a link asked to open. */
+  /** The address a link asked to open, as it is read. */
   readonly address: string | null;
   /** Each thing that was asked, with its answer. */
   readonly rows: readonly Answered[];
 }
+
+/** Words as the person typed them; `null` where they sent none. */
+const typed = (text: string | null | undefined): string | null => (text?.trim() ? text : null);
 
 function fieldAnswer(field: UiField, answer: UiAnswer | null): string | null {
   const given =
@@ -158,14 +161,15 @@ function fieldAnswer(field: UiField, answer: UiAnswer | null): string | null {
     case undefined:
       return null;
     case "text":
-      return given.text;
+      return typed(given.text);
     case "number":
       return String(given.number);
     case "boolean":
       return given.value ? "Yes" : "No";
     case "choices": {
       const options = field.kind.type === "choice" ? field.kind.options : [];
-      return given.selected.map((index) => options[index] ?? `Choice ${index + 1}`).join(", ");
+      const picked = given.selected.map((index) => options[index] ?? `Choice ${index + 1}`);
+      return picked.join(", ") || null;
     }
   }
 }
@@ -187,11 +191,12 @@ function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[
           answer?.type === "questions"
             ? answer.answers.find((item) => item.question_id === id)
             : undefined;
-        const values = given?.selected.map(
+        const values = (given?.selected ?? []).map(
           (index) => options[index]?.label ?? `Choice ${index + 1}`,
         );
-        if (given?.text) values?.push(given.text);
-        return { asked: question || header, answer: values?.join(", ") ?? null };
+        const own = typed(given?.text);
+        if (own !== null) values.push(own);
+        return { asked: question || header, answer: values.join(", ") || null };
       });
     case "confirm":
     case "select":
@@ -210,7 +215,7 @@ function plainAnswer(prompt: UiPrompt, answer: UiAnswer): string | null {
         `Choice ${answer.index + 1}`
       );
     case "input":
-      return answer.text;
+      return typed(answer.text);
     default:
       return null;
   }
@@ -228,8 +233,17 @@ function questionOutcome(
     return answer.yes ? "Opened in the browser" : "You declined";
   if (answer.type === "form" && !answer.accept) return "You declined";
   const given = rows.flatMap((row) => (row.answer === null ? [] : [row.answer]));
-  const told = by === "user" ? "You answered" : "Answered";
-  return given.length > 0 ? `${told}: ${given.join(" · ")}` : told;
+  if (given.length === 0) return by === "user" ? "You left it empty" : "Left empty";
+  return `${by === "user" ? "You answered" : "Answered"}: ${given.join(" · ")}`;
+}
+
+/** What a driver writes over questions when their agent says nothing over them itself. */
+const UNTITLED = /^\w+ needs your input$/;
+
+/** An agent's own words over what it asks. A plain question is all there is: nothing stands over it. */
+function wordsOver(prompt: UiPrompt): string | null {
+  if (prompt.type === "form" || prompt.type === "link") return prompt.message;
+  return prompt.type === "questions" && !UNTITLED.test(prompt.message) ? prompt.message : null;
 }
 
 /**
@@ -243,12 +257,13 @@ export function settledQuestion(
   const prompt = askedPrompt(sent);
   const rows = answered(prompt, resolution?.answer ?? null);
   const parts = prompt.type === "questions" ? rows.map((row) => row.asked).join(" ") : "";
+  const over = wordsOver(prompt);
   return {
     words: questionOutcome(prompt, resolution, rows),
-    title: parts || prompt.message,
-    over: prompt.type === "form" || prompt.type === "link" ? prompt.message : null,
+    title: over ?? (parts || prompt.message),
+    over,
     source: prompt.type === "form" || prompt.type === "link" ? prompt.source : null,
-    address: prompt.type === "link" ? prompt.url : null,
+    address: prompt.type === "link" ? seen(prompt.url) : null,
     rows,
   };
 }

@@ -149,14 +149,19 @@ describe("the Worked for fold", () => {
   });
 
   it("counts no plan the agent wrote for itself among them", () => {
-    const plans = [
-      "/Users/me/.claude/plans/a-quiet-owl.md",
-      "C:\\Users\\me\\.claude\\plans\\owl.md",
-    ];
-    // A file of the person's own, whatever it is called.
-    const theirs = ["docs/plans/owl.md", ".claude/plans.md", ".claude/plans/owl/notes.md"];
-    const turn = segment([...plans, ...theirs].map((path, at) => tool(`t${at}`, "edit", path)));
-    expect(changedFiles(turn)).toEqual(theirs);
+    // The driver knows where Claude keeps them, which may be anywhere, and says so in the title.
+    const own = "/Users/me/accounts/work/plans/a-quiet-owl.md";
+    const call = (id: string, toolName: string, title: string, path: string) =>
+      ({ ...tool(id, "edit", path), toolName, title }) as RenderedItem;
+    // A file of the person's own, wherever it is and whatever it is called.
+    const theirs = "/Users/me/orbit/.claude/plans/feature.md";
+    const turn = segment([
+      call("a", "Write", "Write the plan", own),
+      call("b", "Edit", "Edit the plan", own),
+      call("c", "Write", "Write feature.md", theirs),
+      call("d", "write_file", "Write the plan", "the plan"),
+    ]);
+    expect(changedFiles(turn)).toEqual([theirs, "the plan"]);
   });
 
   it("says how long the work took and how many steps it was", () => {

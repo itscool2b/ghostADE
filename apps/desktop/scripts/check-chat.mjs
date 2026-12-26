@@ -846,6 +846,41 @@ async function headerHasRoom(context, engine) {
       `${engine}, ${preview}${session ? `, ${session.detail}` : ""}: ${wrong.length} headers`,
     );
   }
+
+  // Gone, the folder is still reached with the keyboard. It is there to be seen then, the title
+  // gives way to it, and the line never scrolls away under them.
+  await page.goto(`${url}/?preview=tour&open`);
+  await page.locator(".chat-header-project").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+  await page.evaluate(() => {
+    document.querySelector(".chat-header-controls").style.minWidth = "324px";
+    document.querySelector(".chat-header-title").textContent = "A long title. ".repeat(9);
+    document.querySelector(".chat-header").style.width = "700px";
+  });
+  const line = () =>
+    page.evaluate(() => {
+      const [title, folder, who] = ["title", "project", "who"].map((part) =>
+        document.querySelector(`.chat-header-${part}`),
+      );
+      return {
+        scrolled: who.scrollTop,
+        title: title.getBoundingClientRect().top,
+        folder: folder.getBoundingClientRect().top - title.getBoundingClientRect().top,
+        cut: folder.scrollWidth > folder.clientWidth + 1,
+      };
+    });
+  const gone = await line();
+  assert.ok(gone.folder > 20, `${engine}: the folder had room beside a long title: ${gone.folder}`);
+  await page.keyboard.press("Shift");
+  await page.locator(".chat-header-project").evaluate((folder) => folder.focus());
+  assert.deepEqual(
+    await line(),
+    { scrolled: 0, title: gone.title, folder: 0, cut: false },
+    `${engine}: the folder that has the keyboard is out of sight`,
+  );
+  await page.evaluate(() => document.activeElement.blur());
+  assert.deepEqual(await line(), gone, `${engine}: the header is another once the keyboard went`);
   await page.close();
 }
 

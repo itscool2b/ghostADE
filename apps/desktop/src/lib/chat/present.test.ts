@@ -186,6 +186,62 @@ describe("a question that no longer waits", () => {
     );
   });
 
+  it("keeps an agent's own words over its questions, whose parts may be mere names", () => {
+    const approve: UiPrompt = {
+      type: "questions",
+      message: "Approve the plan?",
+      questions: [
+        { ...(questions.type === "questions" && questions.questions[0]), question: "value" },
+      ],
+    } as UiPrompt;
+    expect(
+      by(approve, {
+        type: "questions",
+        answers: [{ question_id: "q0", selected: [1], text: null }],
+      }),
+    ).toMatchObject({
+      words: "You answered: Green",
+      title: "Approve the plan?",
+      over: "Approve the plan?",
+      rows: [{ asked: "value", answer: "Green" }],
+    });
+    // What a driver writes where the agent said nothing stands over nothing.
+    for (const agent of ["Claude", "Codex", "Cursor"])
+      expect(by({ ...approve, message: `${agent} needs your input` }, null)).toMatchObject({
+        title: "value",
+        over: null,
+      });
+  });
+
+  it("says that nothing was sent where the answer was empty", () => {
+    const input: UiPrompt = { type: "input", message: "Name?", placeholder: null };
+    const empty = by(input, { type: "input", text: " \n" });
+    expect(empty.words).toBe("You left it empty");
+    expect(empty.rows).toEqual([{ asked: "Name?", answer: null }]);
+    expect(settledQuestion(input, { answer: { type: "input", text: "" }, by: "auto" }).words).toBe(
+      "Left empty",
+    );
+    // A part that was left empty is no part of what was answered.
+    const values = [
+      { id: "name", value: { type: "text" as const, text: "orbit" } },
+      { id: "places", value: { type: "choices" as const, selected: [] } },
+    ];
+    const some = by(form, { type: "form", accept: true, values });
+    expect(some.words).toBe("You answered: orbit");
+    expect(some.rows.at(-1)).toEqual({ asked: "The places", answer: null });
+    const answers = [
+      { question_id: "q0", selected: [0], text: " " },
+      { question_id: "q1", selected: [], text: "" },
+    ];
+    expect(by(questions, { type: "questions", answers })).toMatchObject({
+      words: "You answered: Red",
+      rows: [
+        { asked: "Which color?", answer: "Red" },
+        { asked: "Sizes", answer: null },
+      ],
+    });
+  });
+
   it("reads a form field by field, under what it was for", () => {
     const sent = by(form, {
       type: "form",
@@ -212,7 +268,7 @@ describe("a question that no longer waits", () => {
     });
     // Sent with nothing filled in, and not sent at all.
     const none = by(form, { type: "form", accept: true, values: [] });
-    expect(none.words).toBe("You answered");
+    expect(none.words).toBe("You left it empty");
     expect(none.rows.map((row) => row.answer)).toEqual([null, null, null, null]);
     const values = [{ id: "name", value: { type: "text" as const, text: "orbit" } }];
     const declined = by(form, { type: "form", accept: false, values });
@@ -235,6 +291,11 @@ describe("a question that no longer waits", () => {
       rows: [],
     });
     expect(by(link, { type: "confirm", yes: false }).words).toBe("You declined");
+    // Its address is read as it was while it waited.
+    const hidden = { ...link, url: "https://ships.example.com/\u202eni" };
+    expect(by(hidden, { type: "confirm", yes: true }).address).toBe(
+      "https://ships.example.com/<U+202E>ni",
+    );
   });
 
   it("says whose doing it was where nobody here answered", () => {

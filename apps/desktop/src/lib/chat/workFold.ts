@@ -1,4 +1,4 @@
-import { isPlanFile } from "./toolWords";
+import { wrotePlan } from "./toolWords";
 import type { RenderedItem, RenderedSegment } from "./transcript";
 
 /**
@@ -62,8 +62,8 @@ export function changedFiles(segment: RenderedSegment): readonly string[] {
   const seen = new Set<string>();
   for (const item of segment.items) {
     if (item.kind !== "tool" || !CHANGES.has(item.toolKind)) continue;
-    if (item.display === "failed" || item.display === "declined") continue;
-    for (const { path } of item.locations) if (path && !isPlanFile(path)) seen.add(path);
+    if (item.display === "failed" || item.display === "declined" || wrotePlan(item)) continue;
+    for (const { path } of item.locations) if (path) seen.add(path);
   }
   return [...seen];
 }

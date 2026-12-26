@@ -92,7 +92,7 @@ pub(super) fn sources(setup: &SessionSetup) -> Option<Vec<PathBuf>> {
 /// (`CLAUDE_CONFIG_DIR`, which a chat on an added account has), else the one the agent's
 /// environment names, else `.claude` in the home folder. A folder that is named but not in full
 /// is not guessed at.
-fn config_dir(setup: &SessionSetup) -> Option<PathBuf> {
+pub(super) fn config_dir(setup: &SessionSetup) -> Option<PathBuf> {
     let named = |name: &str| -> Option<OsString> {
         setup
             .launch

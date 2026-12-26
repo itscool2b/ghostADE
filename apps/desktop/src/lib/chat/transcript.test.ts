@@ -602,7 +602,27 @@ describe("what a tool's status mark shows", () => {
           item.kind === "tool" ? [item.id] : item.kind === "user" ? [] : [item.kind],
         ),
       );
-    const asks = (id: string) => ev.toolCall(id, { tool_name: "AskUserQuestion" });
+    const asks = (id: string, ...about: string[]) =>
+      ev.toolCall(id, {
+        tool_name: "AskUserQuestion",
+        raw_input: about.length > 0 ? { questions: about.map((question) => ({ question })) } : null,
+      });
+    const card = (id: string, ...about: string[]) =>
+      ({
+        ...ev.question(id),
+        prompt: {
+          type: "questions",
+          message: "Claude needs your input",
+          questions: about.map((question, at) => ({
+            id: `q${at}`,
+            header: "",
+            question,
+            options: [],
+            multi_select: false,
+            allow_free_text: true,
+          })),
+        },
+      }) as GhostEvent;
     const plans = (id: string) => ev.toolCall(id, { tool_name: "ExitPlanMode" });
     const planned = (id: string) =>
       ({ ...ev.permission(`ask-${id}`), tool_call_id: id }) as GhostEvent;
@@ -612,19 +632,37 @@ describe("what a tool's status mark shows", () => {
     expect(steps(true, asks("a"))).toEqual([]);
     const waits = ev.toolCall("a", { tool_name: "AskUserQuestion", status: "pending" });
     expect(steps(true, waits)).toEqual([]);
-    expect(steps(true, asks("a"), ev.question("q"))).toEqual(["question"]);
-    expect(steps(true, asks("a"), ev.question("q"), done("a"))).toEqual(["question"]);
+    expect(steps(true, asks("a", "Which?"), card("q", "Which?"))).toEqual(["question"]);
+    expect(steps(true, asks("a", "Which?"), card("q", "Which?"), done("a"))).toEqual(["question"]);
+    // One whose input was too long to keep.
+    expect(steps(true, asks("a"), card("q", "Which?"), done("a"))).toEqual(["question"]);
     expect(steps(true, plans("p"))).toEqual([]);
     expect(steps(true, plans("p"), planned("p"), done("p"))).toEqual(["permission"]);
 
-    // Two at once each have theirs. One that ended without a card is a step like any other.
-    const two = [asks("a"), asks("b"), ev.question("q1"), ev.question("q2")];
-    expect(steps(true, ...two, done("a"), done("b"))).toEqual(["question", "question"]);
-    expect(steps(true, asks("a"), done("a"))).toEqual(["a"]);
-    expect(steps(true, asks("a"), done("a"), asks("b"), ev.question("q"), done("b"))).toEqual([
+    // Two at once each have theirs, also while only the first has come.
+    const two = [asks("a", "Which?", "Where?"), asks("b", "When?"), card("q1", "Which?", "Where?")];
+    expect(steps(true, ...two, done("a"), done("b"))).toEqual(["b", "question"]);
+    expect(steps(true, ...two, card("q2", "When?"), done("a"), done("b"))).toEqual([
+      "question",
+      "question",
+    ]);
+    // One that ended without a card is a step like any other: Claude asks again in the same words.
+    const failed = ev.toolUpdate("a", { status: "failed" });
+    expect(steps(true, asks("a", "Which?"), failed)).toEqual(["a"]);
+    const again = [
+      asks("a", "Which?"),
+      failed,
+      asks("b", "Which?"),
+      card("q", "Which?"),
+      done("b"),
+    ];
+    expect(steps(true, ...again)).toEqual(["a", "question"]);
+    // What a server asks, or a question about something else, is no card of a call's.
+    expect(steps(true, asks("a", "Which?"), failed, ev.question("form"))).toEqual([
       "a",
       "question",
     ]);
+    expect(steps(true, asks("a", "Which?"), failed, card("q", "Why?"))).toEqual(["a", "question"]);
     expect(steps(true, plans("p"), done("p"))).toEqual(["p"]);
     expect(steps(false, asks("a"))).toEqual(["a"]);
 

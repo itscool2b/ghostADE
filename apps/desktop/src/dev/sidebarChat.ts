@@ -115,6 +115,7 @@ export function outcomesTurn(): GhostEvent[] {
       kind: "other",
       title: "Ask 2 questions",
       tool_name: "AskUserQuestion",
+      raw_input: { questions: CHOICES.map(({ question, header }) => ({ question, header })) },
     }),
     {
       type: "ui_request",
