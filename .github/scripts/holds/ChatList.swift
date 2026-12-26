@@ -1,0 +1,247 @@
+import SwiftUI
+
+/// A chat's list, as its reader moves in it.
+///
+/// Whoever is at its end keeps the end in view as words arrive; nobody else is moved by them. What a
+/// press opens comes under the line that was pressed, and that line stays where it was: the list goes
+/// along only as far as it takes to show what opens, and never carries the line into the upper quarter
+/// of what is seen, for from there on there is something to read, and more of it below. The rule and
+/// its measures are the desktop's (`opening.ts`, `stick.ts`).
+@Observable
+final class ChatList {
+    /// The list's content, in which its lines say where they are.
+    nonisolated static let space = "chat list"
+
+    /// What is seen of the list, between its bars.
+    nonisolated struct Window: Equatable {
+        /// Where it begins and ends in the list.
+        let top, bottom: CGFloat
+        /// The whole list, seen or not.
+        let total: CGFloat
+        /// How much of the screen stands over the list's foot: the message box, the keyboard.
+        let covered: CGFloat
+
+        init(_ geometry: ScrollGeometry) {
+            // Not `visibleRect`, which reaches under the bars.
+            top = geometry.contentOffset.y + geometry.contentInsets.top
+            bottom = top + geometry.containerSize.height
+            total = geometry.contentSize.height
+            covered = geometry.contentInsets.bottom
+        }
+
+        /// How much of the list comes after what is seen.
+        var left: CGFloat { total - bottom }
+    }
+
+    /// Where a line that opens stands in the list, with what it holds open.
+    final class Place {
+        var frame = CGRect.zero
+        /// Its height as it opened.
+        var closed: CGFloat = 0
+    }
+
+    /// Whoever scrolls this near to the end follows it, and has no way back to it to be offered.
+    private static let near: CGFloat = 64
+    /// Nearer than this is at the end: heights are rounded, each for itself.
+    private static let there: CGFloat = 2.5
+
+    var position = ScrollPosition(edge: .bottom)
+    /// The end is in view or close by, or was as something began to open: "Latest" waits until that has
+    /// come to rest.
+    private(set) var atEnd = true
+    /// Its reader follows the end.
+    private(set) var follows = true
+    /// The list keeps its place as it grows: something in it opens or closes, or its reader has opened
+    /// something at the end and gone nowhere since. The end is theirs again once all of it is in view.
+    private(set) var holds = false
+    /// How far the list has gone along with what opens or closes. SwiftUI animates it in step with that.
+    private(set) var gone: CGFloat = 0
+    /// The agent is at work, and writes on at the end.
+    @ObservationIgnored var working = false
+
+    @ObservationIgnored private var window: Window?
+    @ObservationIgnored private var turning: Turning?
+    /// As much of `gone` as the list has come so far.
+    @ObservationIgnored private var went: CGFloat = 0
+
+    /// Something that opens or closes, as it stood when it was pressed.
+    private struct Turning {
+        let id = UUID()
+        /// What was seen of the list.
+        let window: Window
+        /// Its reader followed the end, or has only opened things there since.
+        let followed, stayed: Bool
+        /// Where the list began before it went along with anything.
+        let from: CGFloat
+        /// The line something opens under; nil where the list only holds still.
+        let line: CGRect?
+        let animation: Animation?
+    }
+
+    func toEnd() {
+        settle()
+        holds = false
+        follows = true
+        position.scrollTo(edge: .bottom)
+    }
+
+    /// The list was scrolled, changed its length, or something came to stand over its foot.
+    func moved(from before: Window, to now: Window) {
+        window = now
+        if let turning {
+            if now.total > before.total { goAlong(with: turning, to: now.total) }
+            return
+        }
+        // The end's anchor follows the list's length and the screen's size, not what stands over its
+        // foot. As that grows (a longer message, photos, the keyboard), an end in view stays in view.
+        if follows, now.covered > before.covered { return toEnd() }
+        // Words that arrive, rows that come to their real height and the keyboard take nobody from the
+        // end. A finger does: it moves the list and changes nothing else.
+        let scrolled = now.total == before.total && now.covered == before.covered
+            && abs(now.bottom - now.top - before.bottom + before.top) < 1 && now.top != before.top
+        if scrolled { holds = false }
+        look(at: now, leaves: scrolled && now.top < before.top)
+    }
+
+    /// Reads off what is seen whether its reader is at the end.
+    private func look(at window: Window, leaves: Bool) {
+        if window.left <= (holds ? Self.there : Self.near) {
+            follows = true
+            holds = false
+        } else if leaves {
+            follows = false
+        }
+        atEnd = follows || window.left <= Self.near
+    }
+
+    /// Opens or closes what a line holds. `edge` is where the control stands: over what it opens, or at
+    /// its foot, as "Show all" and "Fold the work" do.
+    func turn(
+        _ place: Place, opens: Bool, from edge: VerticalEdge, _ animation: Animation?, _ change: @escaping () -> Void
+    ) {
+        guard let window else { return withAnimation(animation, change) }
+        let turning = Turning(
+            window: window, followed: follows, stayed: follows || turning?.stayed ?? holds,
+            from: window.top - went, line: opens && edge == .top ? place.frame : nil, animation: animation)
+        self.turning = turning
+        follows = false
+        holds = true
+        // A position at an edge keeps to it as well.
+        hold(window)
+        if opens { place.closed = place.frame.height }
+        // Closed from its foot with its head out of view, what comes after stays under the finger.
+        let back = !opens && edge == .bottom && place.frame.minY < window.top ? place.closed - place.frame.height : 0
+        withAnimation(animation, completionCriteria: .removed) {
+            change()
+            gone = back
+        } completion: {
+            self.rest(turning.id)
+        }
+    }
+
+    /// What opened has its height: the list goes with it from here, if it must.
+    private func goAlong(with turning: Turning, to total: CGFloat) {
+        guard let line = turning.line else { return }
+        let window = turning.window
+        // Nobody sees a line below what is seen, though VoiceOver may press it.
+        guard line.minY < window.bottom else { return }
+        let below = window.total - line.maxY
+        // So little after the line is a turn's last words and the space under them: they stay in view too.
+        // And whoever follows an agent at work goes on doing so past something small.
+        let small: CGFloat = 96
+        let last = turning.followed && (below <= small || working && total - window.total <= small)
+        let end = last ? total : total - below + 16
+        let most = line.minY - window.top - (window.bottom - window.top) / 4
+        let far = min(end - window.bottom, most) + window.top - turning.from
+        if far > gone { withAnimation(turning.animation) { gone = far } }
+    }
+
+    /// Goes as far as the animation has come.
+    fileprivate func go(_ far: CGFloat) {
+        guard let turning else { return }
+        went = far
+        withTransaction(Self.atOnce) { position.scrollTo(y: turning.from + far) }
+    }
+
+    /// What was pressed has come to rest.
+    private func rest(_ id: UUID) {
+        guard let turning, turning.id == id, let window else { return }
+        if went != gone { go(gone) }
+        settle()
+        holds = turning.stayed
+        // The keyboard may have come up meanwhile, over an end that would be in view.
+        let rose = max(0, window.covered - turning.window.covered)
+        if holds, rose > 0, window.left - rose <= Self.there { return toEnd() }
+        look(at: window, leaves: false)
+    }
+
+    private func settle() {
+        turning = nil
+        went = 0
+        withTransaction(Self.atOnce) { gone = 0 }
+    }
+
+    private static var atOnce: Transaction {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        return transaction
+    }
+}
+
+extension View {
+    /// A scroll view that holds a chat.
+    func scrolls(_ list: ChatList) -> some View { modifier(ChatScroll(list: list)) }
+
+    /// The part of a chat that opens and closes, the line that is pressed with what it holds.
+    func unfolds(_ one: Unfolds) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChatList.space)) } action: { one.place.frame = $0 }
+    }
+}
+
+private struct ChatScroll: ViewModifier {
+    @Bindable var list: ChatList
+
+    func body(content: Content) -> some View {
+        content
+            .environment(list)
+            .scrollPosition($list.position)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(list.holds ? nil : .bottom, for: .sizeChanges)
+            .onScrollGeometryChange(for: ChatList.Window.self, of: ChatList.Window.init) { list.moved(from: $0, to: $1) }
+            .modifier(GoingAlong(far: list.gone, go: list.go))
+    }
+}
+
+/// Tells how far an animated distance has come, in every frame of it.
+private struct GoingAlong: ViewModifier, Animatable {
+    var far: CGFloat
+    let go: (CGFloat) -> Void
+
+    var animatableData: CGFloat {
+        get { far }
+        set { far = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: far) { go(far) }
+    }
+}
+
+/// Whether something in a chat is open: `@Unfolds private var open`. `$open.toggle()` opens or closes it
+/// as the chat's list does, and the part that opens wears `.unfolds($open)` to say where it stands.
+@propertyWrapper
+struct Unfolds: DynamicProperty {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(ChatList.self) private var list: ChatList?
+    @State private var open = false
+    @State fileprivate var place = ChatList.Place()
+
+    var wrappedValue: Bool { open }
+    var projectedValue: Unfolds { self }
+
+    func toggle(from edge: VerticalEdge = .top) {
+        let animation: Animation? = reduceMotion ? nil : .snappy
+        guard let list else { return withAnimation(animation) { open.toggle() } }
+        list.turn(place, opens: !open, from: edge, animation) { open.toggle() }
+    }
+}
