@@ -353,7 +353,8 @@ Before a change that people can see is merged:
    later and never more than 150 ms after the first frame they could be drawn in, which a slow
    computer reaches late (`components/whole.tsx`). A part says `useWhole(ready)`,
    `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
-   `Modal` `waits`. Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
+   `Modal` `waits` and asks at once (Search used to wait for a pause in the typing before anything
+   was typed). Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
    What only the network knows stands last, with nothing under it. A chat's words wait the same way
    for the pictures and files that stand over them, and a sent picture's place has its shape before
    the picture is here (`ChatImage.width` and `height`).
@@ -362,6 +363,14 @@ Before a change that people can see is merged:
    under it glide too (`data-reveal`). At most 40 rows of a stretch glide, and the rest are there at
    once: rows without a height would all count as in view, and a thousand of them would be mounted.
    `check-chat.mjs` asks it of every frame (`rowsGoAlong`).
+   What a press opens there comes under the line that was pressed, and that line stays. Where the
+   list goes meanwhile is worked out in `lib/chat/opening.ts`, for the app and the remote page
+   alike: from the place of the line in its part, from how much came after it and from whether its
+   reader followed the end. `StickToBottom` lets go of the end for that (`hold`) and takes it up
+   again once the log stands there. What opens something is a `summary` or carries
+   `aria-expanded`; a button that shows more in its own place carries `data-more`.
+   `check-chat.mjs` asks for this in every frame (`pressedLineStays`), and `remote-ui.mjs` on the
+   phone's page (`keepsItsEnd`).
    What moves a long chat goes by `LogMoves` (`lib/stick.ts`). A jump draws the rows of the place it
    goes to and is there in one step, and before a page key scrolls, the rows it brings are drawn. That
    scroll is the browser's own, and nothing writes a place while it runs: Chromium goes what is left
