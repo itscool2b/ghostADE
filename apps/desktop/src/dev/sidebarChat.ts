@@ -113,7 +113,7 @@ export function outcomesTurn(): GhostEvent[] {
     ev.user("u3", "Clear the old snapshots, then run the sidebar tests again."),
     ...step(
       "snapshots",
-      { kind: "execute", title: "Get-ChildItem -Recurse -Filter *.snap |" },
+      { kind: "execute", title: "Get-ChildItem -Recurse -Filter *.snap | …" },
       REQUESTS.windows,
       ["allow", "user"],
       printed("14 files removed"),
