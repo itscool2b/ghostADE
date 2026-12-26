@@ -132,7 +132,11 @@ reproduce. Give the owner a way to try the finished change before any remote run
 - **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
   `patience` (`apps/desktop/scripts/patience.mjs`): on CI it waits half a minute for anything,
-  however short a time the check names. Let a page finish loading before it is loaded
+  however short a time the check names, and everywhere a minute for a page, since the first one from
+  a new server compiles the app. Judge whether a chat moved by the words on the screen, not by its
+  `scrollTop`, and press into it once it rests (`rests` in `check-chat.mjs`): Playwright scrolls to
+  reach a button, "Latest" comes up under its pointer and takes the release. A check that begins
+  with "this comes late" measures that it did. Let a page finish loading before it is loaded
   again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
   its list is whole: a press and a release on two different rows click neither. Read what a script
   does about a changed preference after the page's next frame, and ask for the end of a transition
@@ -438,7 +442,10 @@ Before a change that people can see is merged:
     until the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying
     the list in an effect comes a moment after the letter, which is too late for a quick Enter, and
     makes it blink. What gives a view the keyboard or its place in a scroller runs as the view
-    appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. The system
+    appears (`useLayoutEffect`), never a frame later: what is typed in between is lost. What is typed
+    for a chat on its way goes into that chat's own draft (`components/chat/keysAhead.ts`), and where
+    no message box can come, the button that asks again is a `TypingAgain`
+    (`components/chat/TypingAgain.tsx`): it has the keyboard and passes it on. The system
     corrects no field of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and
     a box of paths, arguments or commands says `spellCheck={false}` itself. A ring runs around its
     control, and whatever cuts its children cuts the ring: a control that fills its box, or stands at
