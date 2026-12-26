@@ -145,6 +145,7 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     // chat/asked.ts
     case "asked": return try .golden(asked(try a[0].arg(PermissionRequest.self)))
     case "askedContent": return try .golden(askedContent(try a[0].arg(PermissionRequest.self)))
+    case "askedPrompt": return try .golden(askedPrompt(try a[0].arg(UiPrompt.self)))
     case "seen": return .string(seen(try a[0].text))
 
     // chat/toolDetails.ts

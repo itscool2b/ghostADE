@@ -2,7 +2,8 @@ public import GhostWire
 
 // What a request says, and everything it would act on (`asked.ts`). A person allows what they read,
 // so what they read is what will be done: no mark leaves a command, nothing is cut without saying
-// how much there is, and a character nobody would see is written out.
+// how much there is, a character nobody would see is written out, and a value stays away only where
+// what stands beside it says it in full.
 
 /// A stretch of a request's title: words, or the code its agent wrote between backticks.
 public struct TitlePart: Sendable, Hashable, Codable {
@@ -208,7 +209,9 @@ public func titleParts(_ title: String, kind: ToolKind?, command: String? = nil)
 
 // MARK: What it holds
 
-private func row(_ key: String, _ text: Units, saying: ExactSet = ExactSet(), change: Bool = false) -> AskedRow {
+private func row(
+    _ key: String, _ text: Units, change: Bool = false, said: (String) -> Bool = { _ in false }
+) -> AskedRow {
     let shown = seen(String(units: text))
     let words = shown.units
     let lines = JS.trimEnd(words).count { $0 == 0x0A } + 1
@@ -216,8 +219,7 @@ private func row(_ key: String, _ text: Units, saying: ExactSet = ExactSet(), ch
         lines > foldLines
         ? "Show all \(grouped(lines)) lines"
         : words.count > foldChars ? "Show all \(grouped(words.count)) characters" : nil
-    return AskedRow(
-        key: seen(key), text: shown, more: more, said: saying.contains(String(units: JS.trim(words))), change: change)
+    return AskedRow(key: seen(key), text: shown, more: more, said: said(String(units: JS.trim(words))), change: change)
 }
 
 /// `number.toLocaleString()` in the English the app is written in: 1,204.
@@ -231,10 +233,48 @@ private func grouped(_ number: Int) -> String {
     return out
 }
 
-/// Beside a command: what its agent files the request under, and the answers drawn as buttons.
-private let filed = ExactSet(
-    ["thread", "turn", "item", "call", "request", "session", "approval"].flatMap { ["\($0)id", "\($0)_id"] }
-        + ["uuid", "startedatms", "availabledecisions", "commandactions", "proposedexecpolicyamendment"])
+private func trimmed(_ text: String) -> String { String(units: JS.trim(text.units)) }
+
+/// How agents name the file they would edit, and its texts, without their underscores.
+private let fileNames = ExactSet([
+    "path", "file", "filename", "filepath", "notebookpath", "abspath", "absolutepath", "targetfile",
+])
+private let oldNames = ExactSet(["oldstring", "oldtext", "oldstr"])
+private let newNames = ExactSet(["newstring", "newtext", "newstr"])
+
+/// Whether `old` replaced by `next`, once or everywhere, is what makes a text another.
+private func makes(_ before: Units, _ after: Units, _ old: Units, _ next: Units) -> Bool {
+    if old.isEmpty { return before.isEmpty && after == next }
+    let at = JS.indexOf(before, old)
+    return at >= 0
+        && (JS.slice(before, 0, at) + next + JS.slice(before, at + old.count) == after
+            || JS.join(JS.split(before, old), next) == after)
+}
+
+/// The names of an input whose values a change below it says in full: its file, the whole text it
+/// leaves there, and the two that make it. A change too long to travel comes without its texts and
+/// says neither of them, nor does one that shows as no change or is too long to be set out in lines.
+private func inTheChange(_ held: JSObject, _ content: [ToolContent]) -> ExactSet {
+    let texts = held.entries.compactMap { key, value -> (name: String, value: Units, plain: String)? in
+        guard case .string(let text) = value else { return nil }
+        let name = String(units: key)
+        return (name, text, JS.lowercased(String(units: key.filter { $0 != 0x5F })))
+    }
+    let old = texts.first { oldNames.contains($0.plain) }
+    let next = texts.first { newNames.contains($0.plain) }
+    var names = ExactSet()
+    for case .diff(let path, let before, let after, let truncated) in content {
+        for text in texts where text.value == path.units && fileNames.contains(text.plain) { names.insert(text.name) }
+        let diff = diffLines(before, after)
+        if truncated != nil || diff.truncated || diff.added + diff.removed == 0 { continue }
+        if held["content".units] == .string(after.units) { names.insert("content") }
+        if let old, let next, makes((before ?? "").units, after.units, old.value, next.value) {
+            names.insert(old.name)
+            names.insert(next.name)
+        }
+    }
+    return names
+}
 
 private func written(_ value: JSValue) -> Units {
     if case .string(let text) = value { return text.isEmpty ? "\"\"".units : text }
@@ -264,68 +304,172 @@ public func asked(_ request: PermissionRequest) -> Asked {
     if let cut = beginning(held) {
         return Asked(title: title, rows: [row("input", cut.preview.units + "…".units)], cut: Int(exactly: cut.bytes))
     }
-    let saying = ExactSet([title.map(\.text).joined()] + title.filter(\.code).map(\.text))
-    // What the agent says beside its input, and the file it would change, stand below the rows.
-    var beside = ExactSet()
-    var changes = false
-    for entry in request.content {
-        switch entry {
-        case .text(let text, _): beside.insert(String(units: JS.trim(text.units)))
-        case .diff(let path, _, _, _):
-            beside.insert(path)
-            changes = true
-        case .terminal, .unknown: break
-        }
-    }
     let runs = "command".units
-    let entries = held.entries.filter { key, value in
-        if value == .null { return false }
-        if key == runs { return true }
-        let name = String(units: key)
-        if held[runs] != nil && filed.contains(String(units: key.map(JS.foldAscii))) { return false }
-        if changes && inTheDiff.contains(name) { return false }
-        let text = written(value)
-        return !beside.contains(String(units: JS.trim(text))) && !beside.contains("\(name): \(String(units: text))")
-    }
+    let drawn = inTheChange(held, request.content)
+    let given = held.entries.filter { $0.value != .null }
+    let entries = given.filter { !drawn.contains(String(units: $0.key)) }
     let ordered = entries.filter { $0.key == runs } + entries.filter { $0.key != runs }
     if ordered.count > maxRows {
         var all = JSObject()
         for (key, value) in ordered { all.set(key, value) }
         return Asked(title: title, rows: [row("input", JSValue.object(all).stringified(indent: 2))], cut: nil)
     }
-    return Asked(title: title, rows: ordered.map { row(String(units: $0.key), written($0.value), saying: saying) }, cut: nil)
+    let words = title.map(\.text).joined()
+    let codes = title.filter(\.code)
+    // A title says a command, the words for one, or the only value there is. Of several nobody could
+    // tell which it names ("Move `a` to `b`").
+    func names(_ text: String) -> Bool { text.same(as: words) || (codes.count == 1 && text.same(as: codes[0].text)) }
+    let describes = held[runs] != nil && command.map { words.same(as: seen(trimmed($0))) } != true
+    let rows = ordered.map { key, value in
+        row(String(units: key), written(value)) { text in
+            key == runs || given.count == 1 ? names(text) : describes && text.same(as: words)
+        }
+    }
+    return Asked(title: title, rows: rows, cut: nil)
+}
+
+/// How a change's lines are read. The `\r` before every line end of a Windows file is none of its
+/// words, but where one line has it and another has not, the change may be nothing else.
+private func changedLine(_ before: String?, _ after: String) -> (String) -> String {
+    let texts = [before ?? "", after].map(\.units).filter { !$0.isEmpty }
+    let windows =
+        texts.allSatisfy { text in
+            JS.includes(text, [0x0D, 0x0A])
+                && text.indices.allSatisfy { text[$0] != 0x0A || ($0 > 0 && text[$0 - 1] == 0x0D) }
+        } && Set(texts.map { $0.last == 0x0A }).count == 1
+    return { line in
+        let units = line.units
+        return seen(windows && units.last == 0x0D ? String(units: units.dropLast()) : line)
+    }
 }
 
 /// A change as its lines, each behind its sign, with three around it.
 private func changed(_ before: String?, _ after: String) -> String {
+    let read = changedLine(before, after)
     let diff = diffLines(before, after)
     let rows = numberLines(diff.lines)
     var out = changeParts(rows, context: 3).flatMap { part in
         switch part {
         case .fold(let from, let to): ["⋯ \(to - from) lines as they are"]
         case .change(let from, let to, _, _, _):
-            rows[from..<to].map { "\($0.op == .add ? "+" : $0.op == .remove ? "-" : " ") \($0.text)" }
+            rows[from..<to].map { "\($0.op == .add ? "+" : $0.op == .remove ? "-" : " ") \(read($0.text))" }
         }
     }
     if diff.truncated { out.append("⋯ and more than can be shown here") }
     return out.joined(separator: "\n")
 }
 
-/// What the agent sent along to be read: its words, a terminal's output and a change's lines.
-public func askedContent(_ request: PermissionRequest) -> [AskedRow] {
-    let saying = ExactSet([seen(String(units: JS.trim(request.title.units)))])
-    func whole(_ text: String, _ truncated: Truncation?) -> Units {
-        text.units + (truncated.map { "\n⋯ cut here, \(grouped(Int($0.totalBytes))) bytes in all" } ?? "").units
+/// Whether a note that came along says nothing, or only again what stands above it: the title, or a
+/// value beside its name (Codex sends `reason: …` with an input that holds the reason).
+private func repeated(_ request: PermissionRequest) -> (ToolContent) -> Bool {
+    let values = asked(request).rows.flatMap { row in
+        let value = trimmed(row.text)
+        return [value, "\(row.key): \(value)"]
     }
-    return request.content.compactMap { entry in
+    let above = ExactSet(["", seen(trimmed(request.title))] + values)
+    return { entry in
+        switch entry {
+        case .text(let text, nil), .terminal(let text, _, nil): above.contains(seen(trimmed(text)))
+        default: false
+        }
+    }
+}
+
+/// Whether a text names the place at `path`: all of it, and not as a part of a longer one.
+private func placed(_ text: String, _ path: String) -> Bool {
+    func slashed(_ text: String) -> Units { seen(text).units.map { $0 == 0x5C ? 0x2F : $0 } }
+    // `[\p{Alphabetic}\p{N}/_.~-]`
+    func goesOn(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return false }
+        switch scalar.properties.generalCategory {
+        case .decimalNumber, .letterNumber, .otherNumber: return true
+        default: return scalar.properties.isAlphabetic || "/_.~-".unicodeScalars.contains(scalar)
+        }
+    }
+    let words = slashed(text)
+    let place = slashed(path)
+    var at = JS.indexOf(words, place)
+    while at >= 0 {
+        let before = String(units: JS.slice(words, 0, at)).unicodeScalars.last
+        let after = String(units: JS.slice(words, at + place.count)).unicodeScalars.first
+        if !goesOn(before) && !goesOn(after) { return true }
+        at = JS.indexOf(words, place, from: at + 1)
+    }
+    return false
+}
+
+/// What the agent sent along to be read: its notes, a change's lines, and the places it names that
+/// nothing else does.
+public func askedContent(_ request: PermissionRequest) -> [AskedRow] {
+    let again = repeated(request)
+    func whole(_ text: String, _ truncated: Truncation?) -> Units {
+        let cut = truncated.map { "⋯ cut here, \(grouped(Int($0.totalBytes))) bytes in all" }
+        return [trimmed(text).isEmpty ? nil : text, cut].compactMap { $0 }.joined(separator: "\n").units
+    }
+    var rows = request.content.compactMap { entry -> AskedRow? in
         switch entry {
         case .diff(let path, let before, let after, let truncated):
             return row(path, whole(changed(before, after), truncated), change: true)
         case .text(let text, let truncated), .terminal(let text, _, let truncated):
-            return JS.trim(text.units).isEmpty ? nil : row("note", whole(text, truncated), saying: saying)
+            let words = whole(text, truncated)
+            return words.isEmpty ? nil : row("note", words) { _ in again(entry) }
         case .unknown(let raw):
             // What a newer computer sends and this copy has no words for, as it came.
             return row("note", written(JSValue(raw)))
         }
     }
+    let above = asked(request).rows
+    for place in request.locations where !place.path.isEmpty {
+        let told = [request.title] + (above + rows).flatMap { [$0.key, $0.text] }
+        if !told.contains(where: { placed($0, place.path) }) {
+            rows.append(row("path", (place.path + (place.line.map { ":\($0)" } ?? "")).units))
+        }
+    }
+    return rows
+}
+
+/// A question as it is read, every character nobody would see written out. What its answer goes by
+/// (ids, positions, a field's limits and its first value) stays as it came.
+public func askedPrompt(_ prompt: UiPrompt) -> UiPrompt {
+    switch prompt {
+    case .confirm(let message): return .confirm(message: seen(message))
+    case .notify(let message): return .notify(message: seen(message))
+    case .select(let message, let options): return .select(message: seen(message), options: options.map(seen))
+    case .input(let message, let placeholder): return .input(message: seen(message), placeholder: placeholder.map(seen))
+    case .link(let message, let source, let url): return .link(message: seen(message), source: source.map(seen), url: url)
+    case .questions(let message, let questions):
+        let read = questions.map { question in
+            var read = question
+            read.header = seen(question.header)
+            read.question = seen(question.question)
+            read.options = question.options.map {
+                UiQuestionOption(label: seen($0.label), description: seen($0.description))
+            }
+            return read
+        }
+        return .questions(message: seen(message), questions: read)
+    case .form(let message, let source, let fields):
+        return .form(message: seen(message), source: source.map(seen), fields: askedFields(fields))
+    case .unknown: return prompt
+    }
+}
+
+/// A form's fields, which are kept as they came: their words, and the choices they offer.
+private func askedFields(_ fields: JSONValue) -> JSONValue {
+    func read(_ value: JSONValue?) -> JSONValue? {
+        if case .string(let words) = value { return .string(seen(words)) }
+        return value
+    }
+    guard case .array(let all) = fields else { return fields }
+    return .array(
+        all.map { field in
+            guard case .object(var parts) = field else { return field }
+            parts["label"] = read(parts["label"])
+            parts["description"] = read(parts["description"])
+            if case .object(var kind) = parts["kind"], case .array(let options) = kind["options"] {
+                kind["options"] = .array(options.compactMap(read))
+                parts["kind"] = .object(kind)
+            }
+            return .object(parts)
+        })
 }

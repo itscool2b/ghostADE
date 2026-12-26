@@ -377,9 +377,13 @@ Before a change that people can see is merged:
    or goes while a program starts lies on its terminal, not above it: above it the terminal changes
    size, the program is told, and a shell writes its prompt again.
    What an agent asks for is shown whole, wherever it is shown: `asked()` (`src/lib/chat/asked.ts`)
-   says what a request's title and input are for the desktop and the remote page. The cases to look at
-   are in `src/dev/requests.ts`: `?preview=permission&ask=script` here, `&view=chat-asking&ask=script`
-   on the remote page, or `terminal`, `windows`, `hidden`, `cut`, `edit`, `line`.
+   says what a request's title and input are for the desktop and the remote page, `askedContent()`
+   what came along with it, `askedPrompt()` what a question's words are; an answer's label goes
+   through `seen()`. A field may be missing only where the card says it in full elsewhere. The iPhone
+   app has the same in `Asked.swift`, held to the goldens `write-goldens.mts` makes of these. The cases
+   to look at are in `src/dev/requests.ts`: `?preview=permission&ask=script` here,
+   `&view=chat-asking&ask=script` on the remote page, or `terminal`, `windows`, `rule`, `hidden`,
+   `cut`, `edit`, `line`.
    What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
    `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
    row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`

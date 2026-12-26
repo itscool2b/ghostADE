@@ -2624,10 +2624,12 @@ function askedCalls(): void {
     raw_input: unknown = null,
     kind: string | null = "execute",
     content: unknown[] = [],
-  ) => ({ request_id: "p1", title, kind, raw_input, content });
+    locations?: { path: string; line: number | null }[],
+  ) => ({ request_id: "p1", title, kind, raw_input, content, ...(locations && { locations }) });
   const read = (request: ReturnType<typeof ask>) => {
     r.call("asked", requests.asked, request);
-    if (request.content.length > 0) r.call("askedContent", requests.askedContent, request);
+    if (request.content.length > 0 || request.locations)
+      r.call("askedContent", requests.askedContent, request);
   };
   const said = (text: string, truncated: unknown = null) => ({ type: "text", text, truncated });
   const change = (
@@ -2735,6 +2737,11 @@ function askedCalls(): void {
       ...{ command: "ls", reason: "Needs the network", itemIds: "kept", proposedPolicy: "kept" },
     },
     { session_id: "s1", uuid: "u1" },
+    // What one agent files its requests by may be what another's tool is asked about.
+    {
+      ...{ threadId: "t", turn_id: "u", session_id: "s", uuid: "v", startedAtMs: 1 },
+      ...{ availableDecisions: ["accept"], command: "ls", reason: "Needs the network" },
+    },
     { _auracode_truncated: true, bytes: 9214, preview: '{"command":"set -e' },
     { _auracode_truncated: true },
     { _auracode_truncated: "true", bytes: 3 },
@@ -2745,7 +2752,20 @@ function askedCalls(): void {
     { _auracode_truncated: "true", bytes: 16, preview: '{"command":"ls"}' },
   ];
   for (const input of inputs) read(ask("Do it", input));
-  read(ask("Run `touch a`", { command: "touch a" }));
+  // A title says a command, the words for one, or the only value there is.
+  const values: unknown[] = [
+    ...[{ command: "a" }, { command: "a", query: "a" }, { command: null, query: "a" }],
+    ...[
+      { path: "a" },
+      { path: "a", limit: null },
+      { path: "a", all: true },
+      { from: "b", to: "a" },
+    ],
+    ...[{ path: "e\u0301" }, { path: "\u00e9" }, { path: "a\u200b" }, { command: 3, note: "a" }],
+  ];
+  for (const title of ["a", "Read `a`", "Read a", "Move `a` to `b`", "\u00e9", "Read `a\u200b`"])
+    for (const kind of ["execute", "move"])
+      for (const input of values) read(ask(title, input, kind));
 
   const lines = Array.from({ length: 20 }, (_, at) => `line ${at + 1}`);
   const edited = lines.map((line) => (line === "line 10" ? "line ten\u202e" : line));
@@ -2764,7 +2784,9 @@ function askedCalls(): void {
       said(" \n"),
     ],
     [change("a.ts", lines.join("\n"), edited.join("\n"))],
-    [change("src/a.ts", "a\r\nb\r\n", "a\r\nc\r\n"), said("Half", cut)],
+    [change("src/a.ts", "a\r\nb\r\n", "a\r\nc\r\n"), said("Half", cut), said(" \n", cut)],
+    // One keeps its last line end, the other loses it.
+    [change("a.ts", "a\r\nb\r\n", "a\r\nb"), change("a.ts", "a\r\nb", "a\r\nb\r\n")],
     [change("new.ts", null, "a\nb\n"), change("gone.ts", "a\n", "")],
     [change("big.ts", "", "", cut), change("same.ts", "a", "a")],
     [change("large.ts", null, `${"x\n".repeat(2100)}`)],
@@ -2774,6 +2796,70 @@ function askedCalls(): void {
     ],
   ])
     read(ask("Edit a.ts", edit, "edit", content));
+
+  // A change says its file and its texts in full, or they stand as rows.
+  const edits: unknown[] = [
+    ...[edit, { ...edit, replace_all: true }, { ...edit, file_path: "b.ts" }],
+    ...[
+      { filePath: "a.ts", oldString: "b", newString: "c" },
+      { Path: "a.ts", old_str: "", new_str: "c" },
+    ],
+    ...[
+      { path: "a.ts", old_text: "b", new_text: "b" },
+      { target_file: "a.ts", OLD_TEXT: "b", newText: "" },
+    ],
+    ...[{ file_path: "a.ts", content: "c" }, { keep: "a.ts", content: "c\n" }, { content: null }],
+    { file_path: "a.ts", edits: [{ old_string: "b", new_string: "c" }] },
+  ];
+  for (const input of edits)
+    for (const content of [
+      ...[
+        change("a.ts", "a\nb\n", "a\nc\n"),
+        change("a.ts", "b b", "c c"),
+        change("a.ts", "b", "c"),
+      ],
+      ...[change("a.ts", "b", "d"), change("a.ts", "x", "c"), change("a.ts", "b", "b\n")],
+      ...[change("a.ts", null, "c"), change("a.ts", "", "c"), change("a.ts", "b", "")],
+      ...[change("a.ts", null, "", cut), change("b.ts", "b", "c"), change("a.ts", "b b", "c b")],
+    ])
+      r.call("asked", requests.asked, ask("Edit a.ts", input, "edit", [content]));
+  // Longer than can be set out in lines, and what is left beside a file is not the only value.
+  const file = "x\n".repeat(2100);
+  read(ask("Write", { path: "a", content: file }, "edit", [change("a", null, file)]));
+  read(ask("Edit `x`", { path: "a.ts", mode: "x" }, "edit", [change("a.ts", "b", "c")]));
+
+  const note = { command: "ls", reason: "To look\n" };
+  for (const text of [
+    "List files",
+    " ls",
+    "command: ls",
+    "reason: To look",
+    "To look",
+    "To \u200blook",
+  ])
+    read(
+      ask("List files", note, "execute", [
+        said(text),
+        said(text, cut),
+        { type: "terminal", output: text, exit_code: null, truncated: null },
+        change(text, null, text),
+      ]),
+    );
+
+  const places = (paths: readonly string[]) =>
+    paths.map((path, at) => ({ path, line: at % 2 === 0 ? at + 3 : null }));
+  const work = places(["/work/a.ts", "/work/b\u200b.ts", "", "C:\\work\\a.ts", "/work/a.ts"]);
+  for (const title of [
+    ...["Edit", "Edit /work/a.ts", "Edit `/work/a.tsx`", "Edit /old/work/a.ts."],
+    "Edit /work/a.tsx, not /work/a.ts",
+  ])
+    for (const input of [null, { file: "C:\\work\\a.ts" }, { "/work/a.ts": "x/work/b\u200b.ts" }])
+      for (const content of [
+        [],
+        [said("It is /work/a.ts, as before")],
+        [change("/work/a.ts", "b", "c")],
+      ])
+        read(ask(title, input, "edit", content, work));
 
   const seen = (text: string) => r.call("seen", requests.seen, text);
   for (const text of [
@@ -2816,6 +2902,53 @@ function askedCalls(): void {
     ...["\u202e", "\u2066", "\u{1f1f8}", "\u00ad", "\u{e0020}", "\u034f", "\u061c"],
   ];
   for (let i = 0; i < 400; i += 1) seen(made(shapes, 10));
+
+  // Lines that end in one way, in the other or in none, and an input that says what is changed.
+  const ends = [..."abab\n\n\r\u200b", "\r\n", "\r\n", ""];
+  const parts = [..."aa/\\ .(-2\u00e9\u0301\u{1f600}", "/a", "/a"];
+  for (let i = 0; i < 100; i += 1) {
+    const before = pick([null, made(ends, 7)]);
+    const after = pick([made(ends, 7), (before ?? "").replaceAll("a", "b")]);
+    const input = { path: "a", old_string: pick(["a", "b", ""]), new_string: "b", content: after };
+    read(ask("Edit", pick([null, input]), "edit", [change("a", before, after)]));
+    // A place that is named, or is a part of what is.
+    read(ask(made(parts, 6), { at: made(parts, 6) }, "edit", [], places([made(parts, 4)])));
+  }
+
+  /** One of every kind that says `text` wherever a person reads it. */
+  const prompts = (text: string, raw = "id\u202e") => [
+    ...["confirm", "notify"].map((type) => ({ type, message: text })),
+    { type: "select", message: text, options: [text, "a"] },
+    ...[text, null].map((placeholder) => ({ type: "input", message: text, placeholder })),
+    ...[text, null].map((source) => ({ type: "link", message: text, source, url: raw })),
+    {
+      type: "questions",
+      message: text,
+      questions: [
+        {
+          ...{ id: raw, header: text, question: text, multi_select: false, allow_free_text: true },
+          options: [{ label: text, description: text }],
+        },
+      ],
+    },
+    {
+      type: "form",
+      message: text,
+      source: text,
+      fields: [
+        {
+          ...{ id: raw, label: text, description: text, required: true },
+          kind: { type: "choice", options: [text], multiple: false, default: [0] },
+        },
+        {
+          ...{ id: raw, label: text, description: null, required: false },
+          kind: { type: "text", format: null, min_length: 1, max_length: 9, default: raw },
+        },
+      ],
+    },
+  ];
+  for (const text of ["Keep it?", "Keep \u202eit?"])
+    for (const prompt of prompts(text)) r.call("askedPrompt", requests.askedPrompt, prompt);
   callsCase(
     "asked",
     "chat/asked.ts: what a request says and all it would act on (asked.test.ts and more).",
@@ -3223,10 +3356,13 @@ function presentCalls(): void {
     { option_id: "allow", kind: "allow_once", label: "Allow once" },
     { option_id: "always", kind: "allow_always", label: "Always allow" },
     { option_id: "reject", kind: "reject_once", label: "Reject" },
+    { option_id: "hidden", kind: "allow_always", label: "Always allow \u202ehs.txt" },
   ];
   for (const by of ["user", "auto", "agent", "turn", "system", "other"]) {
     for (const decision of [
       { type: "cancelled" },
+      { type: "selected", option_id: "hidden" },
+      { type: "selected", option_id: "gone\u202e" },
       { type: "selected", option_id: "reject" },
       { type: "selected", option_id: "allow", plan: "p" },
       { type: "selected", option_id: "unknown-option" },
@@ -3240,6 +3376,7 @@ function presentCalls(): void {
     }
   }
   const select = { type: "select", message: "Which?", options: ["Red", "Green"] };
+  const hidden = { ...select, options: ["Red", "Gre\u202een"] };
   const confirm = { type: "confirm", message: "Sure?" };
   const link = { type: "link", message: "Sign in", source: null, url: "https://example.com" };
   const questionsPrompt = {
@@ -3252,14 +3389,14 @@ function presentCalls(): void {
         question: "Which format?",
         options: [
           { label: "Summary", description: "" },
-          { label: "Detailed", description: "" },
+          { label: "Detailed\u200b", description: "" },
         ],
         multi_select: true,
         allow_free_text: true,
       },
       {
         id: "q2",
-        header: "Header only",
+        header: "Header\u2066 only",
         question: "",
         options: [],
         multi_select: false,
@@ -3301,7 +3438,7 @@ function presentCalls(): void {
         required: false,
         kind: {
           type: "choice",
-          options: ["a", "b"],
+          options: ["a", "b\u00ad"],
           multiple: true,
           min_items: null,
           max_items: null,
@@ -3321,6 +3458,7 @@ function presentCalls(): void {
     { type: "confirm", yes: true },
     { type: "confirm", yes: false },
     { type: "input", text: "blue" },
+    { type: "input", text: "\u200fblue" },
     { type: "select", index: 1 },
     { type: "select", index: 5 },
     { type: "select", index: -1 },
@@ -3350,7 +3488,7 @@ function presentCalls(): void {
     },
   ];
   for (const answer of answers) {
-    for (const prompt of [select, confirm, link, questionsPrompt, formPrompt]) {
+    for (const prompt of [select, hidden, confirm, link, questionsPrompt, formPrompt]) {
       r.call("answerLabel", present.answerLabel, answer, prompt);
     }
   }

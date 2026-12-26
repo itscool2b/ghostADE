@@ -1,6 +1,7 @@
 import LocalAuthentication
 import GhostClient
 import GhostMarks
+import GhostTranscript
 import GhostWire
 import SwiftUI
 
@@ -246,7 +247,7 @@ struct RequestCard: View {
                     AskedView(request: request(ask), partial: ask.partial == true)
                 } else {
                     // The chat has the rest of a long one, and its answers.
-                    Text(ask.title).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)
+                    Text(seen(ask.title)).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)
                 }
                 if ask.kind == "permission", let options = ask.options, !options.isEmpty {
                     // Side by side at the usual text sizes; one per row once text grows, so no
@@ -289,7 +290,7 @@ struct RequestCard: View {
                     if answering == option.optionId {
                         ProgressView()
                     } else {
-                        Text(option.label)
+                        Text(seen(option.label))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: fit, vertical: true)
                     }
@@ -300,6 +301,7 @@ struct RequestCard: View {
             }
             // One filled answer per card, Allow once, as on the desktop.
             .answerStyle(acts: option.kind == .allowOnce)
+            .answerShape()
             .disabled(answering != nil)
         }
     }

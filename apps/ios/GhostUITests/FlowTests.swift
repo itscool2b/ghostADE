@@ -84,8 +84,8 @@ final class FlowTests: XCTestCase {
     }
 
     /// An agent asks in its own words: the command itself stands below them, a long one folded over
-    /// the button that opens it to its end, with the answers still under it. The Inbox's card says as
-    /// much. The pictures are kept.
+    /// the button that opens it to its end, with the answers still under it, each read whole. The
+    /// Inbox's card says as much. The pictures are kept.
     func testReadsAllOfALongCommandBeforeAnswering() {
         let app = launch(paired: true)
         let work = app.buttons["New work"].firstMatch
@@ -98,6 +98,9 @@ final class FlowTests: XCTestCase {
         let command = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'npm test'")).firstMatch
         let folded = command.frame.height
         keep(app, "A long command, folded")
+        let always = app.buttons["Always allow Bash(cat:*), Bash(npm test:*) in this project"].firstMatch
+        XCTAssertTrue(always.exists)
+        XCTAssertGreaterThan(always.frame.height, app.buttons["Allow once"].firstMatch.frame.height)
         show.tap()
         let less = app.buttons["Show less"]
         XCTAssertTrue(less.waitForExistence(timeout: 5))

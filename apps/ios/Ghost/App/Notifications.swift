@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import GhostClient
 import GhostPush
+import GhostTranscript
 import GhostWire
 import UIKit
 import UserNotifications
@@ -343,12 +344,12 @@ final class LiveActivities {
     }
 
     /// The chat that leads, in plain words: the Lock Screen draws no Markdown. A request keeps every
-    /// mark it was written with: one may belong to a command.
+    /// mark it was written with, since one may belong to a command, and hides no character.
     private func lead(_ computer: ComputerStore) -> String? {
         let plain = { (text: String?) in text?.replacingOccurrences(of: "`", with: "") }
         let words: [String?]
         if let chat = computer.needsYou.first {
-            words = [plain(chat.chat.title), computer.asking(chat.chat.id)?.request?.title]
+            words = [plain(chat.chat.title), computer.asking(chat.chat.id)?.request.map { seen($0.title) }]
         } else if let chat = computer.working.first {
             words = [chat.chat.agentName, plain(computer.workingLine(chat.chat.id)?.line ?? chat.chat.title)]
         } else {

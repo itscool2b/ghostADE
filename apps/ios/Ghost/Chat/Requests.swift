@@ -44,7 +44,7 @@ struct PermissionCard: View {
                     VStack(spacing: 8) {
                         ForEach(card.request.options) { option in
                             // Allow once acts, as on the desktop; Always allow and the refusals are glass.
-                            choice(option.optionId, label: option.label, prominent: option.kind == .allowOnce)
+                            choice(option.optionId, label: seen(option.label), prominent: option.kind == .allowOnce)
                         }
                     }
                 }
@@ -70,13 +70,15 @@ struct PermissionCard: View {
         } label: {
             HStack {
                 if answering == (option ?? "decline") { ProgressView() }
-                Text(label)
+                // As long as the rule it names: read whole, over as many lines as it takes.
+                Text(label).multilineTextAlignment(.center)
             }
             .ghostFont(.ui(15, weight: .medium))
             .onButton(filled: prominent)
             .frame(maxWidth: .infinity, minHeight: 28)
         }
         .answerStyle(acts: prominent)
+        .answerShape()
         // Only the answers wait for the computer: what is asked can be read to its end without it.
         .disabled(answering != nil || !chat.ready)
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
@@ -85,7 +87,7 @@ struct PermissionCard: View {
     private func words(_ resolution: PermissionResolution) -> String {
         switch resolution.decision {
         case .selected(let id, _):
-            card.request.options.first { $0.optionId == id }?.label ?? "answered"
+            seen(card.request.options.first { $0.optionId == id }?.label ?? "answered")
         case .cancelled:
             "declined"
         }
@@ -102,11 +104,11 @@ struct QuestionCard: View {
     @State private var busy = false
 
     var body: some View {
-        let prompt = card.request.prompt
+        let prompt = askedPrompt(card.request.prompt)
         if case .notify(let message) = prompt {
             Text(message).ghostFont(.meta).foregroundStyle(style.fg3)
         } else if card.resolution != nil {
-            Text("\(prompt.message): answered").ghostFont(.meta).foregroundStyle(style.fg3)
+            Text(verbatim: "\(prompt.message): answered").ghostFont(.meta).foregroundStyle(style.fg3)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 WaitingLine()
@@ -197,11 +199,13 @@ struct QuestionCard: View {
     private func answerButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
+                .multilineTextAlignment(.center)
                 .ghostFont(.ui(15, weight: .medium))
                 .onButton(filled: prominent)
                 .frame(maxWidth: .infinity, minHeight: 28)
         }
         .answerStyle(acts: prominent)
+        .answerShape()
         .disabled(busy)
     }
 

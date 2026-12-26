@@ -221,7 +221,8 @@ enum Script {
         """
 
     /// The turn a message starts: it reads, asks to run the tests, and finishes once answered. It asks
-    /// as Claude Code does, in its own words, with the command itself in what it sends along.
+    /// as Claude Code does, in its own words, with the command itself in what it sends along, and offers
+    /// the rule it would write.
     static func turn(chat: String, number: Int, text: String) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
         let turn = "\(chat)-t\(number)"
         let words = "Test the email check and run the suite"
@@ -230,6 +231,9 @@ enum Script {
             rawInput: .object(["command": .string(command), "description": .string(words)]),
             options: [
                 PermissionOption(optionId: "allow", kind: .allowOnce, label: "Allow once"),
+                PermissionOption(
+                    optionId: "always", kind: .allowAlways,
+                    label: "Always allow Bash(cat:*), Bash(npm test:*) in this project"),
                 PermissionOption(optionId: "reject", kind: .rejectOnce, label: "Reject"),
             ])
         let before: [GhostEvent] = [

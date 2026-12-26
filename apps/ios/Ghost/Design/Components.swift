@@ -405,9 +405,21 @@ struct AnswerStyle: ViewModifier {
     }
 }
 
+/// An answer in its agent's own words, which may run over several lines. One line is a pill, and a
+/// longer answer keeps the pill's corners.
+struct AnswerShape: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var corner: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        content.buttonBorderShape(.roundedRectangle(radius: corner))
+    }
+}
+
 extension View {
     /// Draws a choice as `AnswerStyle` does: filled when it is the one that acts, else glass.
     func answerStyle(acts: Bool) -> some View { modifier(AnswerStyle(acts: acts)) }
+    /// Rounds an answer of any length as `AnswerShape` does.
+    func answerShape() -> some View { modifier(AnswerShape()) }
 }
 
 /// A quiet action beside a prominent one.

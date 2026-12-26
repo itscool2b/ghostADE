@@ -47,18 +47,20 @@ private func closedBy(_ by: ResolvedBy) -> String? {
     }
 }
 
-/// What a resolved permission card says: who closed it, or the choice the user made.
+/// What a resolved permission card says: who closed it, or the choice the user made, as its button
+/// read (Asked.swift).
 public func permissionResolutionLabel(_ resolution: PermissionResolution, options: [PermissionOption]) -> String {
     let closed = closedBy(resolution.by)
     if let closed, resolution.by != .auto { return closed }
     guard case .selected(let optionId, _) = resolution.decision else { return closed ?? "Dismissed" }
-    let label = options.first { $0.optionId.same(as: optionId) }?.label ?? optionId
+    let label = seen(options.first { $0.optionId.same(as: optionId) }?.label ?? optionId)
     return closed.map { "\($0): \(label)" } ?? "You chose: \(label)"
 }
 
-/// The answer a question got, in words. An answer of a kind this copy does not know reads as
-/// nothing (the desktop gives `undefined`).
-public func answerLabel(_ answer: UiAnswer, prompt: UiPrompt) -> String {
+/// The answer a question got, in words: its choices as they were read, the person's own as typed. An
+/// answer of a kind this copy does not know reads as nothing (the desktop gives `undefined`).
+public func answerLabel(_ answer: UiAnswer, prompt sent: UiPrompt) -> String {
+    let prompt = askedPrompt(sent)
     switch answer {
     case .confirm(let yes):
         if case .link = prompt { return yes ? "Opened in the browser" : "Declined" }
