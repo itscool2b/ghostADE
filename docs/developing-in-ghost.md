@@ -327,8 +327,11 @@ Before a change that people can see is merged:
    320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
    Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
    What a press brings (a review, a refusal, a result) comes into view by itself: `bringIntoView` in
-   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. The windows of Linux and
-   macOS are drawn by an engine no browser check here drives. It reads the 0% in `flex: 1` as no
+   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. A Windows screen at 125, 150
+   or 175% lays the page out in its own pixels, and so does a Chromium started with
+   `--force-device-scale-factor=1.5` (and `viewport: null`). Playwright's `deviceScaleFactor` only
+   enlarges the finished page: its edges on half pixels let through lines no real window shows. The
+   windows of Linux and macOS are drawn by an engine no browser check here drives. It reads the 0% in `flex: 1` as no
    height in a column that is as high as what is in it, and Search showed no results there: such a
    part is `flex: 1 1 auto`, and `check-layout.mjs` asks for it. On a Mac the window's own three
    buttons lie over the page at its top left and take every press there; the same check lays them
@@ -398,6 +401,13 @@ Before a change that people can see is merged:
    `write-goldens.mts` makes of these. The cases to look at are in `src/dev/requests.ts`:
    `?preview=permission&ask=script` here, `&view=chat-asking&ask=script` on the remote page, or
    `terminal`, `windows`, `rule`, `rules`, `sandbox`, `hidden`, `cut`, `edit`, `ends`, `line`.
+   Its answers are held at the card's foot for as long as 120 pixels of it are left to read
+   (`RequestDock.tsx`), and what went wrong with one (`&refuse=answer`) is said in their row, over
+   them.
+   What an agent, a bot or a page's script wrote is read with `json_line::read` (`ghost-drivers`),
+   never with `serde_json::from_str`: a program that cuts a text inside an emoji sends half of one,
+   which Rust refuses with the whole line. What the window cuts and sends on it cuts with `cutAt`
+   (`src/lib/format.ts`), never with `slice`, so as not to make one.
    What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
    `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
    row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`
@@ -416,7 +426,11 @@ Before a change that people can see is merged:
    it stands is a shape, since there is no green, amber or red. A picture keeps its colours with
    `forced-color-adjust: none`. So a new part is one name more on one of these lists:
    `check-styles.mjs` says when it is on none, and `check-themes.mjs` reads the painted dots of
-   Settings, a chat, a menu, a dialog, a request and a meter. Look at it in the white scheme and the
+   Settings, a chat, a menu, a dialog, a request and a meter. The first asks for the very state: a
+   line that is always there does not tell a choice, and one for a wide window or for one place
+   counts nowhere else. A red or an amber mark needs its shape, and words on a fill of the accent
+   keep both inks with `forced-color-adjust: none`. What lies over something chosen without being
+   in it, as an open chat's menu button does, it cannot see: name that on the list yourself. Look at it in the white scheme and the
    black one (DevTools, Rendering, `forced-colors`), with the app's theme the other way round too.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
