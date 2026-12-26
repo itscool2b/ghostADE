@@ -952,7 +952,7 @@ async function pages({ open, base, name }) {
   await page.getByRole("heading", { name: "Ghost Plus.", exact: true }).waitFor();
   assert.deepEqual(await page.locator(".tier h3").allTextContents(), ["Free", "Ghost Plus"]);
   await holds("the Ghost Plus page");
-  await page.setViewportSize({ width: 768, height: 900 });
+  await page.setViewportSize({ width: 744, height: 900 });
   for (const line of ["h3", ".tier-price strong", ".places", ".ticks"]) {
     const [free, plus] = await page
       .locator(`.tier > ${line}, .tier > * > ${line}`)
@@ -1226,7 +1226,7 @@ async function sizes({ open, base, name }) {
     colorScheme: "light",
   });
   await comeAlive(page, base);
-  for (const width of [2560, 1440, 1024, 768, 390, 320]) {
+  for (const width of [2560, 1440, 1024, 744, 390, 320]) {
     await resize(page, width);
     await toTop(page);
     await ghostComes(page, HERO);
@@ -1302,7 +1302,7 @@ const ADDRESSES = [
   "404",
   "remote",
 ];
-const WIDTHS = new Set([320, 390, 768, 844, 1024, 1280, 1440, 3840]);
+const WIDTHS = new Set([320, 390, 744, 844, 1024, 1280, 1440, 3840]);
 
 /**
  * Every page in every window, at rest. Each is opened once for a finger and once for a pointer, and

@@ -269,7 +269,7 @@
     --wide: min(84vw, 62vh);
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .reel {
     --gap: var(--sp-3);
   }

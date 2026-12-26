@@ -639,7 +639,7 @@ html.js [data-opening] .page-title {
     position: static;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .admin-top {
     grid-template-columns: minmax(0, 1fr) auto;
     margin-bottom: var(--sp-6);

@@ -850,7 +850,7 @@
     display: none;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .app {
     --edge: 6px;
     display: block;
@@ -891,7 +891,7 @@
   }
 }
 /* On a phone the window holds this one pane alone. */
-@media (forced-colors: active) and (min-width: 768px) {
+@media (forced-colors: active) and (min-width: 744px) {
   .app-pane {
     outline: 1px solid;
     outline-offset: -1px;

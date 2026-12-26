@@ -12,9 +12,12 @@ export const TOUCHED = [
   [667, 375],
   [844, 390],
   [600, 960],
+  // An iPad mini, the narrowest window that is laid out as a tablet's.
+  [744, 1133],
   [768, 1024],
   [820, 1180],
   [1024, 768],
+  [1133, 744],
 ];
 /** A small window, low laptops, the usual desks, half a screen, and screens as wide as they come. */
 export const POINTED = [

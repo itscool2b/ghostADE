@@ -199,7 +199,7 @@ const lines = (page, what) =>
  * and at any width the command that waits for a yes, with what came of it.
  */
 export async function linesHold(page) {
-  if (page.viewportSize().width >= 768)
+  if (page.viewportSize().width >= 744)
     assert.deepEqual(await lines(page, ".statement .clause"), [1, 1, 1, 1, 1], "a clause a line");
   const said = await page.evaluate(
     (kept) =>

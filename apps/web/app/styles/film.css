@@ -542,14 +542,17 @@
   }
 }
 
-/* Narrower, its words are smaller, and its names as far from each other whatever their length. */
+/*
+ * Narrower, its words are smaller, so that each chapter's stand on one line down to an iPad mini, and
+ * its names as far from each other whatever their length.
+ */
 @media (max-width: 1099px) {
   .film-names {
     grid-template-columns: repeat(8, auto);
   }
   .film-note {
-    font-size: var(--t-4);
-    line-height: var(--l-4);
+    font-size: var(--t-0);
+    line-height: var(--l-0);
   }
 }
 /*
@@ -607,7 +610,7 @@
   }
 }
 /* On a phone the chapters are lines to press, and their words stand under them in two parts. */
-@media (max-width: 767px), (max-width: 999px) and (max-height: 560px), (max-height: 479px) {
+@media (max-width: 743px), (max-width: 999px) and (max-height: 560px), (max-height: 479px) {
   /* At the end of the card, clear of the heading's last line on the narrowest phone. */
   .film-perch {
     right: 0;
@@ -660,7 +663,7 @@
   }
 }
 /* Held upright it shows the app in a window that stands upright too, as high as there is room. */
-@media (max-width: 767px) and (max-aspect-ratio: 4 / 3) {
+@media (max-width: 743px) and (max-aspect-ratio: 4 / 3) {
   .film {
     --fits: calc((100svh - var(--s-nav-h) - 160px) / 1.2);
     width: min(100% - 2 * var(--s-gutter), max(var(--fits), 280px), 440px);

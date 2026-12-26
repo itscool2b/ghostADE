@@ -1133,7 +1133,7 @@ html:has(.archive) {
     min-height: var(--s-target);
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .installer-group {
     display: block;
   }

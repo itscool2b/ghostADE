@@ -848,7 +848,7 @@ function Still({ name, alt }: { name: string; alt: string }) {
   return (
     <picture>
       <source
-        media="(max-width: 767px) and (max-aspect-ratio: 4/3)"
+        media="(max-width: 743px) and (max-aspect-ratio: 4/3)"
         srcSet={`/product/film/tall-${name}.webp`}
         width={TALL[name]?.[0]}
         height={TALL[name]?.[1]}

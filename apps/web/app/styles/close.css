@@ -187,7 +187,7 @@
   line-height: var(--l-2);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .systems {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-3);

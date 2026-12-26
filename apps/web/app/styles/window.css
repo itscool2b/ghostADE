@@ -32,7 +32,7 @@
   }
 }
 /* Everywhere else it has the one, in any letters: the page must not change its length with a font. */
-@media (min-width: 768px) {
+@media (min-width: 744px) {
   .clause {
     white-space: nowrap;
   }

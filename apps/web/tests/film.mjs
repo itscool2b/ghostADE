@@ -336,7 +336,15 @@ export async function filmLessens(page) {
 }
 
 /** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
-const FITS = { inside: true, whole: true, filled: true, small: [], off: [], perched: true };
+const FITS = {
+  inside: true,
+  whole: true,
+  filled: true,
+  small: [],
+  off: [],
+  broken: [],
+  perched: true,
+};
 export async function filmFits(page, where) {
   await bring(page, ".film");
   const stands = () =>
@@ -348,7 +356,7 @@ export async function filmFits(page, where) {
       const names = [...document.querySelectorAll(".film-names label")];
       const boxes = names.map((name) => name.getBoundingClientRect());
       // A finger needs 44 points of height; a mouse is served by a row of names closer together.
-      const least = matchMedia("(pointer: coarse)").matches || innerWidth < 768 ? 44 : 32;
+      const least = matchMedia("(pointer: coarse)").matches || innerWidth < 744 ? 44 : 32;
       return {
         inside: frame.left >= 0 && frame.right <= window.innerWidth + 0.5,
         whole: box(".film").height <= window.innerHeight - box(".site-nav").height,
@@ -375,6 +383,15 @@ export async function filmFits(page, where) {
                 name.lastElementChild.scrollWidth > name.lastElementChild.clientWidth),
           )
           .map((name) => name.textContent),
+        // From a tablet's width on, what is said under the film stands on one line.
+        broken: [...document.querySelectorAll(".film-note")]
+          .filter(
+            (note) =>
+              innerWidth >= 744 &&
+              box(".film-foot").top >= frame.bottom &&
+              note.offsetHeight > 1.5 * Number.parseFloat(getComputedStyle(note).lineHeight),
+          )
+          .map((note) => note.textContent),
         perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right + 0.5,
       };
     });

@@ -118,7 +118,7 @@
   }
 }
 /* What a few of them are about is a heading over them, and the ghost is on the first one's line. */
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .faq-head {
     position: relative;
     display: block;

@@ -815,7 +815,7 @@
  * The sheets are as tall as what the tallest scene has on them, and no word is cut: what does not
  * fit in the width goes to a second line, or is left out where the rest says it too.
  */
-@media (max-width: 767px) {
+@media (max-width: 743px) {
   .sheets {
     --pad: 16px;
     grid-template-rows: minmax(min-content, 1fr) minmax(68px, auto);
@@ -1006,7 +1006,7 @@
     white-space: normal;
   }
 }
-@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+@media (max-width: 743px) and (prefers-reduced-motion: no-preference) {
   .board-task .board-lane {
     animation: come var(--d-soft) var(--s-expo) backwards;
   }
