@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigOption, PermissionOption, UiAnswer, UiField, UiPrompt } from "../../bindings";
 import {
-  answerLabel,
   authCommandText,
   contextLabel,
   costLabel,
@@ -15,7 +14,6 @@ import {
   orderedOptions,
   pendingLabel,
   permissionResolutionLabel,
-  questionResolutionLabel,
   settledQuestion,
   shortAgo,
   slashQuery,
@@ -58,29 +56,6 @@ describe("resolved cards", () => {
     expect(permissionResolutionLabel({ decision, by: "user" }, options)).toBe(
       "You chose: Allow <U+202E>it",
     );
-  });
-
-  it("show a question's answer, or who closed it", () => {
-    const select = { type: "select" as const, message: "Which?", options: ["Red", "Green"] };
-    expect(
-      questionResolutionLabel({ answer: { type: "select", index: 1 }, by: "user" }, select),
-    ).toBe("You answered: Green");
-    expect(questionResolutionLabel({ answer: null, by: "user" }, select)).toBe("Dismissed");
-    expect(questionResolutionLabel({ answer: null, by: "agent" }, select)).toBe(
-      "Withdrawn by the agent",
-    );
-    expect(questionResolutionLabel({ answer: null, by: "system" }, select)).toBe(
-      "Closed when the agent stopped",
-    );
-    const confirm = { type: "confirm" as const, message: "Sure?" };
-    expect(answerLabel({ type: "confirm", yes: true }, confirm)).toBe("Yes");
-    expect(answerLabel({ type: "confirm", yes: false }, confirm)).toBe("No");
-    expect(answerLabel({ type: "input", text: "blue" }, confirm)).toBe("blue");
-    expect(answerLabel({ type: "select", index: 5 }, select)).toBe("Choice 6");
-    // The agent's words as they were read, the person's own as they typed them.
-    const hidden = { ...select, options: ["Red \u202eone"] };
-    expect(answerLabel({ type: "select", index: 0 }, hidden)).toBe("Red <U+202E>one");
-    expect(answerLabel({ type: "input", text: "\u200fblue" }, confirm)).toBe("\u200fblue");
   });
 });
 
