@@ -88,6 +88,72 @@ struct RevisionTests {
     }
 }
 
+@Suite("A turn's rows")
+struct TurnRowTests {
+    private func rows(_ events: [GhostEvent], apart: Bool = false) -> [TurnRow] {
+        let model = Transcript.empty().applying(entries([(nil, start)] + events.map { (nil, $0) }))
+        return turnRows(renderTranscript(model, live: true)[0].items, apart: apart)
+    }
+
+    private func thought(_ id: String, _ words: String) -> [GhostEvent] {
+        [.thoughtDelta(thoughtId: id, text: words), .thoughtCompleted(thoughtId: id, durationMs: 4_000)]
+    }
+
+    private func call(_ id: String) -> GhostEvent {
+        .toolCall(ToolCall(toolCallId: id, kind: .read, title: "Read \(id)", status: .completed))
+    }
+
+    /// Each row by its id, a stretch with what it opens to.
+    private func said(_ rows: [TurnRow]) -> [String] {
+        rows.map { row in
+            guard case .steps(let steps) = row.kind else { return row.id }
+            return "\(row.id) [\(steps.map(\.key).joined(separator: " "))]"
+        }
+    }
+
+    /// Among calls a thought without words says nothing: one call beside it stands alone, as itself. The
+    /// stretch still goes by it, so it stays open as the first call joins.
+    @Test func aStretchHoldsWhatThereIsToRead() {
+        let quiet = thought("q", " \n"), loud = thought("l", "Look first.")
+        #expect(said(rows(quiet)) == ["steps:thought:q [thought:q]"])
+        #expect(said(rows(quiet + [call("a")])) == ["steps:thought:q [tool:a]"])
+        #expect(said(rows([call("a")] + quiet)) == ["steps:tool:a [tool:a]"])
+        #expect(said(rows(loud + [call("a")] + quiet + [call("b")])) == ["steps:thought:l [thought:l tool:a tool:b]"])
+        let message = GhostEvent.messageDelta(messageId: "m", text: "Now the test.")
+        #expect(said(rows([call("a"), message, call("b")])) == ["steps:tool:a [tool:a]", "message:m", "steps:tool:b [tool:b]"])
+        // Unfolded, the work of a finished turn has a row for each, how long it took among them.
+        #expect(
+            said(rows(loud + [call("a"), call("b")] + quiet, apart: true))
+                == ["thought:l", "steps:tool:a [tool:a tool:b]", "thought:q"])
+    }
+
+    @Test func saysARepeatedStatusOnce() {
+        func notice(_ words: String, _ level: NoticeLevel = .info) -> GhostEvent { .notice(level: level, message: words) }
+        func words(_ events: [GhostEvent]) -> [String] {
+            rows(events).compactMap { row in
+                if case .item(let item) = row.kind, case .notice(let notice) = item.content { notice.message } else { nil }
+            }
+        }
+        #expect(words([notice("Compacting"), notice("Compacting"), notice("Compacting"), notice("Done")]) == ["Compacting", "Done"])
+        #expect(words([notice("Compacting"), call("a"), notice("Compacting")]) == ["Compacting", "Compacting"])
+        #expect(words([notice("Slow", .warning), notice("Slow", .warning), notice("Slow")]) == ["Slow", "Slow", "Slow"])
+    }
+
+    /// A message still on its way to a turn that is over has nobody left who could take it.
+    @Test func saysWhatBecameOfAMessageToARunningTurn() {
+        func words(_ state: SteeringState?, settled: Bool) -> String? {
+            let steering = state.map { Steering(state: $0, detail: nil) }
+            return steeringWords(steeringState(UserItem(key: "user:s", text: "And the footer", steering: steering), settled: settled))
+        }
+        #expect(words(.pending, settled: false) == "Steering the turn")
+        #expect(words(.pending, settled: true) == "Delivery unconfirmed")
+        #expect(words(.unconfirmed, settled: false) == "Delivery unconfirmed")
+        #expect(words(.rejected, settled: true) == "The agent did not take this mid-turn")
+        #expect(words(.accepted, settled: true) == nil)
+        #expect(words(nil, settled: true) == nil)
+    }
+}
+
 @Suite("A request in the Inbox")
 struct InboxRequestTests {
     private func ask(_ more: String) throws -> InboxSnapshot.Request {
@@ -128,6 +194,7 @@ struct NewerQuestionTests {
         (#"{"type":"confirm","message":"Keep it?"}"#, #"{"type":"rating","stars":4}"#, ["Answered"]),
         (#"{"type":"rating","message":"Keep it?"}"#, #"{"type":"confirm","yes":true}"#, []),
         (#"{"type":"rating","message":"Keep it?"}"#, #"{"type":"rating","stars":4}"#, []),
+        (#"{"type":"link","message":"Sign in","source":"crm","url":"https://a.b"}"#, #"{"type":"rating","stars":4}"#, []),
         (
             #"{"type":"questions","message":"Two things","questions":[{"id":"a","header":"","question":"Which?","options":[],"multi_select":false,"allow_free_text":true},{"id":"b","header":"","question":"When?","options":[],"multi_select":false,"allow_free_text":true}]}"#,
             #"{"type":"voice"}"#, ["Answered", "Answered"]

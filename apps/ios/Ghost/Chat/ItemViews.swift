@@ -11,6 +11,8 @@ struct ItemView: View {
     let item: RenderedItem
     let chat: ChatStore
     let turnId: String?
+    /// Its turn is over, or its agent gone.
+    let settled: Bool
 
     var body: some View {
         switch item.content {
@@ -26,12 +28,13 @@ struct ItemView: View {
             case .continuation:
                 SentEventRow(title: "Carry on after the usage limit", sent: user.text, icon: "arrow.uturn.forward")
             case .person:
+                let delivery = steeringState(user, settled: settled)
                 if chat.computer.features.contains("chat_images_v1"), let turnId {
                     let context: PhotoContext = user.steering == nil
                         ? .turn(turnId) : .steering(String(user.key.dropFirst("user:".count)))
-                    MessageWithPhotos(chat: chat, user: user, context: context).id(context)
+                    MessageWithPhotos(chat: chat, user: user, delivery: delivery, context: context).id(context)
                 } else {
-                    UserBubble(text: user.text, photos: chat.sentPhotos[user.key] ?? [], steering: user.steering?.state)
+                    UserBubble(text: user.text, photos: chat.sentPhotos[user.key] ?? [], steering: delivery)
                 }
             }
         case .message(let message):
@@ -39,7 +42,7 @@ struct ItemView: View {
         case .thought(let thought, let thinking):
             ThoughtRow(thought: thought, thinking: thinking)
         case .tool:
-            StepsGroup(tools: [item], chat: chat)
+            StepsGroup(steps: [item], chat: chat)
         case .permission(let card):
             PermissionCard(card: card, chat: chat)
         case .question(let card):
@@ -104,21 +107,12 @@ struct UserBubble: View {
             }
             if let pending {
                 Text(pending).ghostFont(.small).foregroundStyle(style.fg3)
-            } else if let steering, steering != .accepted {
-                Text(steeringWords(steering)).ghostFont(.small).foregroundStyle(steering == .rejected ? style.red : style.fg3)
+            } else if let words = steeringWords(steering) {
+                Text(words).ghostFont(.small).foregroundStyle(steering == .rejected ? style.red : style.fg3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 44)
-    }
-
-    private func steeringWords(_ state: SteeringState) -> String {
-        switch state {
-        case .pending: "Steering the turn"
-        case .accepted: ""
-        case .rejected: "The agent did not take this mid-turn"
-        case .unconfirmed: "Sent while the turn ran"
-        }
     }
 }
 
@@ -190,6 +184,7 @@ private struct MessageWithPhotos: View {
     @Environment(\.style) private var style
     let chat: ChatStore
     let user: UserItem
+    let delivery: SteeringState?
     let context: PhotoContext
     @State private var media: PhotoCount?
     @State private var failed = false
@@ -199,7 +194,7 @@ private struct MessageWithPhotos: View {
         VStack(alignment: .trailing, spacing: 6) {
             UserBubble(text: media?.prose(user.text) ?? user.text,
                        photos: count > 0 ? [] : chat.sentPhotos[user.key] ?? [],
-                       steering: user.steering?.state, hasPreviews: count > 0)
+                       steering: delivery, hasPreviews: count > 0)
             if count > 0 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))], alignment: .trailing, spacing: 8) {
                     ForEach(0..<count, id: \.self) { index in
@@ -319,7 +314,8 @@ private struct EquatableBox<V: Equatable, Content: View>: View, Equatable {
     var body: some View { content }
 }
 
-/// A thought: "Thinking" while it runs, "Thought for 8s" after; opens to its words, dimmed.
+/// A thought: "Thinking" while it runs, "Thought for 8s" after; opens to its words, dimmed, where its
+/// agent says them.
 struct ThoughtRow: View {
     @Environment(\.style) private var style
     let thought: ThoughtItem
@@ -328,17 +324,16 @@ struct ThoughtRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                $open.toggle()
-            } label: {
-                WorkLine(open: open) {
-                    Text(title)
-                } mark: {
-                    if thinking { PixelLoader(size: 12, tempo: .thinking) } else { Image(systemName: "brain") }
+            if thought.isWordless {
+                line(open: nil)
+            } else {
+                Button {
+                    $open.toggle()
+                } label: {
+                    line(open: open)
                 }
-                .foregroundStyle(style.fg3)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             if open {
                 Text(thought.text)
                     .ghostFont(.chat)
@@ -350,6 +345,15 @@ struct ThoughtRow: View {
         .unfolds($open)
     }
 
+    private func line(open: Bool?) -> some View {
+        WorkLine(open: open) {
+            Text(title)
+        } mark: {
+            if thinking { PixelLoader(size: 12, tempo: .thinking) } else { Image(systemName: "brain") }
+        }
+        .foregroundStyle(style.fg3)
+    }
+
     private var title: String {
         if thinking { return "Thinking" }
         guard let duration = thought.durationMs, duration >= 1000 else { return "Thought" }
@@ -357,55 +361,41 @@ struct ThoughtRow: View {
     }
 }
 
-/// A stretch of tool calls under one header: "Read 3 files and ran 1 command", with what did not get
-/// done said at its end. It opens to one row per call, and a call that stands alone to its details.
+/// A stretch of the agent's work under one line. One call reads as itself, more as a sentence ("Read 3 files
+/// and ran 1 command"), with what did not get done said at its end. It opens to one row per call and the
+/// reasoning between them, and a call that stands alone to its details.
 struct StepsGroup: View {
     @Environment(\.style) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let tools: [RenderedItem]
+    let steps: [RenderedItem]
     let chat: ChatStore
     @Unfolds private var open
     @State private var shown: ToolItem?
 
-    private var grouped: [GroupedTool] {
-        tools.compactMap { item in
-            guard case .tool(let tool, let display) = item.content else { return nil }
-            return GroupedTool(tool, display: display)
-        }
+    private var calls: [(tool: ToolItem, display: ToolDisplayStatus)] {
+        steps.compactMap { if case .tool(let tool, let display) = $0.content { (tool, display) } else { nil } }
     }
 
     var body: some View {
-        let result = groupResult(grouped)
+        let calls = self.calls, one = calls.count == 1 ? calls.first : nil
+        let opens = calls.isEmpty ? steps.contains { !$0.isWordless } : steps.count > 1
         VStack(alignment: .leading, spacing: 4) {
-            Button {
-                if tools.count == 1, case .tool(let tool, _) = tools[0].content {
-                    shown = tool
-                } else {
-                    $open.toggle()
+            if opens || one != nil {
+                Button {
+                    if opens { $open.toggle() } else { shown = one?.tool }
+                } label: {
+                    line(calls, one: one, open: opens ? open : nil)
                 }
-            } label: {
-                WorkLine(open: tools.count > 1 || grouped.isEmpty ? open : nil) {
-                    Beside {
-                        // Ghost's own sentence is read whole. A call's title may be a command of any length.
-                        Text(header)
-                            .foregroundStyle(style.fg2)
-                            .lineLimit(tools.count > 1 ? nil : dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        if result.tone != .quiet {
-                            Text(result.text).foregroundStyle(result.tone == .failed ? style.red : style.fg3)
-                        }
-                    }
-                } mark: {
-                    Image(systemName: grouped.isEmpty ? "brain" : icon(tools.count == 1 ? grouped.first?.toolKind : nil))
-                        .foregroundStyle(style.fg3)
-                }
+                .buttonStyle(.plain)
+            } else {
+                line(calls, one: one, open: nil)
             }
-            .buttonStyle(.plain)
             if open {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(tools) { item in
+                    ForEach(steps) { item in
                         if case .tool(let tool, let display) = item.content {
                             ToolRow(tool: tool, display: display) { shown = tool }
-                        } else if case .thought(let thought, _) = item.content, !thought.text.isEmpty {
+                        } else if case .thought(let thought, _) = item.content, !thought.isWordless {
                             Text(thought.text).ghostFont(.chat).foregroundStyle(style.fg3).copyMenu(thought.text)
                         }
                     }
@@ -421,12 +411,29 @@ struct StepsGroup: View {
         }
     }
 
-    private var header: String {
-        if tools.count == 1, case .tool(let tool, let display) = tools[0].content {
-            let phrase = toolPhrase(tool.title, kind: tool.toolKind, display: display)
-            return [phrase.verb, phrase.object].compactMap { $0 }.joined(separator: " ")
+    private func line(
+        _ calls: [(tool: ToolItem, display: ToolDisplayStatus)], one: (tool: ToolItem, display: ToolDisplayStatus)?,
+        open: Bool?
+    ) -> some View {
+        let grouped = calls.map { GroupedTool($0.tool, display: $0.display) }, result = groupResult(grouped)
+        return WorkLine(open: open) {
+            Beside {
+                // Ghost's own sentence is read whole. A call's title may be a command of any length.
+                Text(one.map { name($0.tool, $0.display) } ?? (calls.isEmpty ? "Agent thoughts" : toolsSummary(grouped)))
+                    .foregroundStyle(style.fg2)
+                    .lineLimit(one == nil ? nil : dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                if result.tone != .quiet {
+                    Text(result.text).foregroundStyle(result.tone == .failed ? style.red : style.fg3)
+                }
+            }
+        } mark: {
+            Image(systemName: calls.isEmpty ? "brain" : icon(one?.tool.toolKind)).foregroundStyle(style.fg3)
         }
-        return grouped.isEmpty ? "Agent thoughts" : toolsSummary(grouped)
+    }
+
+    private func name(_ tool: ToolItem, _ display: ToolDisplayStatus) -> String {
+        let phrase = toolPhrase(tool.title, kind: tool.toolKind, display: display)
+        return [phrase.verb, phrase.object].compactMap { $0 }.joined(separator: " ")
     }
 }
 
