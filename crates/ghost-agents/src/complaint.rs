@@ -17,8 +17,7 @@ pub(crate) fn complaint(stderr: &str) -> Option<&str> {
 /// whose lines stand in; the error under it does not, whatever it is called.
 fn traced(stderr: &str) -> Option<&str> {
     let (_, trace) = stderr.rsplit_once("Traceback (most recent call last):")?;
-    let mut lines = trace.lines().skip(1);
-    lines.find(|line| line.starts_with(|first: char| !first.is_whitespace()))
+    (trace.lines()).find(|line| line.starts_with(|first: char| !first.is_whitespace()))
 }
 
 /// A Rust program's words, under the line that says where it gave up.
@@ -142,6 +141,10 @@ mod tests {
                 Some("error: unknown option '--x'"),
             ),
             ("no Error here\nError:\n", Some("no Error here")),
+            (
+                "nothing works\nThis is an Error: not a name\n",
+                Some("nothing works"),
+            ),
             (" \n\n", None),
             ("", None),
         ] {

@@ -155,6 +155,8 @@ fn omp_ask_dialog_pairs_other_text_and_preserves_multi_select_values() {
         }}}),
         false,
     );
+    // The choices are the model's own there, and to it none of them is no answer.
+    assert_eq!(shown(&call).1[0].1, ["A", "B"]);
     let answer = UiAnswer::Questions {
         answers: vec![
             UiQuestionAnswer {
@@ -1086,10 +1088,7 @@ fn a_recommended_choice_says_so_once() {
     assert_eq!(labels(&["A", "B"], json!(null)), ["A", "B"]);
     let said = "B (recommended)";
     assert_eq!(labels(&["A", said], json!(said)), ["A", said]);
-    assert_eq!(
-        labels(&[long.as_str()], json!(long)),
-        std::slice::from_ref(&long)
-    );
+    assert_eq!(labels(&["A", &long], json!(long)), ["A", &long]);
 }
 
 /// Words that a card cannot hold are read in the chat, where there is room for them, and the card
@@ -1145,8 +1144,8 @@ fn long_words_over_a_question_of_omp_go_into_the_chat() {
 /// so it is never a shortened one.
 #[test]
 fn what_a_card_cuts_is_read_whole_above_it() {
-    let long = format!("{} end", "é".repeat(300));
-    let begins = format!("{}…", "é".repeat(255));
+    let long = format!("{} {} end", "é".repeat(254), "é".repeat(50));
+    let begins = format!("{}…", "é".repeat(254));
     let fields = |form: &UiCall| {
         let (_, fields) = whole(form);
         let options = |field: &UiField| match &field.kind {
@@ -1182,17 +1181,22 @@ fn what_a_card_cuts_is_read_whole_above_it() {
     assert_eq!(second(&form, "value"), accepted(json!({"value":long})));
 
     // Its ask dialog says what each choice means, which a form has no place for.
-    let meant =
-        json!([{"const":"a","title":"One","description":"More"},{"const":"b","title":long}]);
-    let dialog = json!({"q0":{"type":"string","title":"Which way?","oneOf":meant},
-        "q0__other":{"type":"string","title":"Other (type your own)"}});
-    let form = omp_form("Which way?", dialog, json!(null));
+    let words = |text: &str| Some(text.to_owned());
+    let dialog = |meant: Value| {
+        let way = json!({"type":"string","title":"Which way?","description":"way","oneOf":meant});
+        let other = json!({"type":"string","title":"Other (type your own)"});
+        let dialog = json!({"q0":way,"q0__other":other});
+        omp_form("Which way?", dialog, json!(null))
+    };
+    let form = dialog(json!([
+        {"const":"a","title":"One","description":"More\nof it"},{"const":long}
+    ]));
     assert_eq!(
         fields(&form),
         [
             (
                 "Which way?".to_owned(),
-                None,
+                words("way"),
                 vec!["One".to_owned(), begins.clone(), "Other".to_owned()]
             ),
             ("Other answer".to_owned(), None, vec![])
@@ -1200,18 +1204,21 @@ fn what_a_card_cuts_is_read_whole_above_it() {
     );
     assert_eq!(
         form.context,
-        Some(format!("Which way?\n\n- One: More\n- {long}"))
+        Some(format!("Which way?\n\n- One: More of it\n- {long}"))
     );
+    let much = "It has to be said at length. ".repeat(80);
+    let form = dialog(json!([{"const":"a","title":"One","description":much}]));
+    assert_eq!(fields(&form)[0].2, ["One", "Other"]);
+    assert_eq!(form.context, Some(format!("Which way?\n\n- One: {much}")));
 
     // A question, and what is said of one: a paragraph above a group is its title there.
-    let much = "It has to be said at length. ".repeat(80);
+    let much = format!("{much}\n+ a line of a diff");
     let html = json!({
         "way":{"type":"string","title":long,"oneOf":[{"const":"a","title":"A"},{"const":"b","title":"B"}]},
         "n":{"type":"number","title":"How many?","description":much},
         "m":{"type":"number","title":"How much?","description":"In all"}
     });
     let form = omp_form("Two things", html, json!(null));
-    let words = |text: &str| Some(text.to_owned());
     assert_eq!(
         fields(&form),
         [
@@ -1220,13 +1227,33 @@ fn what_a_card_cuts_is_read_whole_above_it() {
             ("How much?".to_owned(), words("In all"), vec![])
         ]
     );
-    assert_eq!(form.context, Some(format!("{long}\n\nHow many?\n\n{much}")));
+    let read = format!("{long}\n\nHow many?\n\n```\n{much}\n```");
+    assert_eq!(form.context, Some(read));
     // Words that lead up to the form come before those of its fields.
     let story = "Two ways would work here. ".repeat(100);
     let html = json!({"n":{"type":"number","title":long}});
     let form = omp_form(&story, html, json!(null));
     assert_eq!(whole(&form).0, UNTITLED);
     assert_eq!(form.context, Some(format!("{story}\n\n{long}")));
+}
+
+/// Where what is said of the fields is too much for one card, all of it is read above, in turn.
+#[test]
+fn a_form_with_much_on_its_fields_keeps_their_names() {
+    let story = "It counts what nobody has read. ".repeat(20);
+    let mut fields = database();
+    for at in 0..12 {
+        let title = format!("Limit {at}");
+        fields[format!("n{at}")] = json!({"type":"number","title":title,"description":story});
+    }
+    let form = omp_form("Fill in the form", fields, json!(null));
+    let (_, fields) = whole(&form);
+    assert_eq!(fields.len(), 14);
+    assert!(fields.iter().all(|field| field.description.is_none()));
+    assert_eq!(fields[13].label, "Limit 11");
+    let read = form.context.unwrap();
+    assert_eq!(read.matches(&*story).count(), 12);
+    assert!(read.starts_with(&format!("Limit 0\n\n{story}\n\nLimit 1\n\n")));
 }
 
 /// In a whole form too a group that is required takes no empty answer.

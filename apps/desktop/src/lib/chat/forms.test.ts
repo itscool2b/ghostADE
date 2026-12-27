@@ -75,8 +75,11 @@ describe("MCP forms", () => {
 
   it("says how to write a number whose comma can mean two", () => {
     const kind = { type: "number", integer: false, minimum: null, maximum: null, default: null };
-    const field = (label: string) =>
-      ({ id: "rate", label, description: null, required: true, kind }) as UiField;
+    const field = (label: string, integer = false) =>
+      ({
+        ...{ id: "rate", label, description: null, required: true },
+        kind: { ...kind, integer },
+      }) as UiField;
     const said = (label: string, text: string) =>
       fieldAnswer(field(label), { kind: "text", text }).error;
     expect(said("Rate", "1,500")).toBe("Write Rate without a comma.");
@@ -84,6 +87,9 @@ describe("MCP forms", () => {
     expect(said("Rate", "1,5,0")).toBe("Rate must be a number.");
     const read = fieldAnswer(field("Rate"), { kind: "text", text: "1,5" });
     expect(read.value).toEqual({ id: "rate", value: { type: "number", number: 1.5 } });
+    // In a whole number it can only part the thousands.
+    const whole = fieldAnswer(field("Rate", true), { kind: "text", text: "1,500" });
+    expect(whole.value).toEqual({ id: "rate", value: { type: "number", number: 1500 } });
   });
 
   it("takes an arrow key for one more or one less, within the bounds", () => {

@@ -765,19 +765,26 @@ describe("what a tool's status mark shows", () => {
       expect(steps(true, card("q", one(read)), own("a", written), done("a")), read).toEqual([
         "question",
       ]);
-    expect(steps(true, card("q", one("Which two?")), own("a", "Which one?"), done("a"))).toEqual([
-      "question",
-      "a",
-    ]);
+    for (const other of ["Which two?", "- - -\nWhich two?"])
+      expect(steps(true, card("q", one(other)), own("a", "Which one?"), done("a")), other).toEqual([
+        "question",
+        "a",
+      ]);
 
     // A long page is only its beginning: another card's words may stand further down.
-    const long = (json: string) =>
-      ev.toolCall("a", {
+    const long = (json: string, id = "a") =>
+      ev.toolCall(id, {
         tool_name: "ask",
         raw_input: { _auracode_truncated: true, bytes: 40_000, preview: json },
       });
     for (const kept of [`{"html":"${page("Which?")}`, '{"html":"<style>p { color: red }'])
       expect(steps(true, card("q", one("Which?")), long(kept), done("a"))).toEqual(["question"]);
+    // Where a whole page holds them, they are that one's.
+    const cut = long('{"html":"<style>', "b");
+    expect(steps(true, own("a"), done("a"), cut, done("b"), card("q", one("Which?")))).toEqual([
+      "b",
+      "question",
+    ]);
 
     // Before version 19 it was a list of questions, which say themselves which they are.
     const listed = (id: string, question: string) =>

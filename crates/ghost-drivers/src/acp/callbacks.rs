@@ -252,7 +252,6 @@ fn fits_display(prompt: &UiPrompt) -> bool {
             escaped_fits(message)
                 && questions.iter().all(|question| {
                     escaped_fits(&question.question)
-                        && named(&question.header)
                         && question
                             .options
                             .iter()
@@ -692,8 +691,7 @@ impl Asked<'_> {
                         .map(|(_, other)| other.clone());
                     // A list (`<select>`) starts with its first entry by itself, which is no advice.
                     let by_itself = |default: &&Value| {
-                        !*multiple
-                            && other_key.is_none()
+                        other_key.is_none()
                             && default.as_str() == values.first().map(String::as_str)
                     };
                     let default = property.get("default").filter(|one| !by_itself(one));

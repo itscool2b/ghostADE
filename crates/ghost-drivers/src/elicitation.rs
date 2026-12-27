@@ -308,9 +308,7 @@ fn field(
                 min_length: count(property, "minLength")?,
                 max_length: count(property, "maxLength")?,
                 // As it is: a draft may begin with the space its first line stands in.
-                default: (property.get("default").and_then(Value::as_str))
-                    .filter(|text| !text.is_empty())
-                    .map(str::to_owned),
+                default: (property.get("default").and_then(Value::as_str)).map(str::to_owned),
             },
             None,
         ),
