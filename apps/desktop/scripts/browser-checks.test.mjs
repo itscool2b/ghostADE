@@ -248,6 +248,35 @@ test("a check that fails comes again after the others, and a second pass is told
   assert.match(page, /\| flaky \| flaky \| Error: a late frame \|/);
 });
 
+test("a check that does not get what it needs has failed alone, and may be tried again", async () => {
+  let built = 0;
+  const results = await runAll(
+    [
+      line("site", "", { built: true, seconds: 9 }),
+      line("unbuilt", "", { built: true, broken: true, seconds: 8 }),
+      line("app", ""),
+    ],
+    {
+      tries: 2,
+      say: () => {},
+      ready: async (job) => {
+        if (!job.built) return;
+        built += 1;
+        if (job.broken || built === 1)
+          throw new Error("The site could not be built.\nno such page");
+      },
+    },
+  );
+  assert.deepEqual(
+    results.map(({ key, result, tries }) => [key, result, tries[0].error]),
+    [
+      ["site", "flaky", "Error: The site could not be built."],
+      ["unbuilt", "failed", "Error: The site could not be built."],
+      ["app", "passed", undefined],
+    ],
+  );
+});
+
 test("a check that hangs is ended, with what it started, and has failed", async () => {
   const began = Date.now();
   const hangs =

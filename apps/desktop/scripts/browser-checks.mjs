@@ -305,14 +305,20 @@ export async function runAll(jobs, options = {}) {
     const env = (await options.lane?.(at)) ?? {};
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { job, turn } = next;
-      await options.ready?.(job);
       const since = Date.now();
-      const run = await once([process.execPath, ...job.command(job.engine)], {
-        cwd: job.cwd,
-        // A check of the site takes its engine as a word, and may be asked for Firefox.
-        env: { ...env, CHECK_ENGINES: job.engine === "firefox" ? "" : job.engine },
-        limit: Math.max(least, 60 + 2.5 * job.seconds * slower),
-      });
+      let run;
+      try {
+        await options.ready?.(job);
+        run = await once([process.execPath, ...job.command(job.engine)], {
+          cwd: job.cwd,
+          // A check of the site takes its engine as a word, and may be asked for Firefox.
+          env: { ...env, CHECK_ENGINES: job.engine === "firefox" ? "" : job.engine },
+          limit: Math.max(least, 60 + 2.5 * job.seconds * slower),
+        });
+      } catch (error) {
+        // What it needs was not to be had: it has failed, and the others go on.
+        run = { code: 1, log: `Error: ${error.message}\n`, seconds: 0 };
+      }
       const passed = run.code === 0;
       const error = passed ? undefined : firstError(run.log);
       const result = results.get(job.key);
@@ -473,13 +479,14 @@ async function main() {
   let built;
   const ready = async (job) => {
     if (!job.built) return;
-    built ??= (async () => {
-      // pnpm as it started this: a script for Node, or a program.
-      const by = process.env.npm_execpath ?? "pnpm";
-      const pnpm = /\.[cm]?js$/.test(by) ? [process.execPath, by] : [by];
-      const { code, log } = await once([...pnpm, "run", "build"], { cwd: web, limit: 300 });
-      if (code !== 0) throw new Error(`The site could not be built.\n${log}`);
-    })();
+    built ??= once([process.execPath, "--run", "build"], { cwd: web, limit: 300 }).then(
+      ({ code, log }) => {
+        if (code === 0) return;
+        // A second try builds it again.
+        built = undefined;
+        throw new Error(`The site could not be built.\n${log}`);
+      },
+    );
     await built;
   };
   const keep = async (job, turn, run, since) => {
