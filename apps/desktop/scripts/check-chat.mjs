@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
+import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { painted, paints } from "./painted.mjs";
 import { previewServer } from "./preview-server.mjs";
@@ -1059,10 +1060,11 @@ async function headerHasRoom(context, engine) {
  * and what is typed stands in the message box that comes, behind what its draft held. Until 25
  * December 2026 Enter, straight after Ctrl+2, sent the other chat's half-written message.
  */
-async function keysGoAhead(context, engine) {
+async function keysGoAhead(browser, engine) {
+  const context = await profile(browser);
   const page = await context.newPage();
   if (engine === "chromium") await withoutCache(page);
-  await page.clock.install();
+  await takeClock(page);
   const composer = page.getByTestId("composer-input");
   const what = (words) => `${engine}, a chat on its way: ${words}`;
   const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
@@ -1237,7 +1239,7 @@ async function keysGoAhead(context, engine) {
     "ready",
     what("its agent was ready before it was open"),
   );
-  await page.close();
+  await context.close();
 }
 
 /**
@@ -3547,33 +3549,39 @@ async function framesAtRest(page, most = 0) {
   return frames;
 }
 
+/** A profile whose pages count their frames and copy into a clipboard of their own. */
+async function profile(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // The first page from a new server compiles the app, which took a slow Mac over half a minute.
+  context.setDefaultNavigationTimeout(60000);
+  context.on("page", retryStrandedNavigation);
+  await context.addInitScript(() => {
+    window.__chatFrames = 0;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (window.__clipboardFail) throw new Error("Synthetic clipboard denial");
+          window.__copiedText = text;
+        },
+      },
+    });
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((time) => {
+        window.__chatFrames++;
+        callback(time);
+      });
+  });
+  return context;
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const errors = [];
   const results = [];
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    // The first page from a new server compiles the app, which took a slow Mac over half a minute.
-    context.setDefaultNavigationTimeout(60000);
-    context.on("page", retryStrandedNavigation);
-    await context.addInitScript(() => {
-      window.__chatFrames = 0;
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: {
-          writeText: async (text) => {
-            if (window.__clipboardFail) throw new Error("Synthetic clipboard denial");
-            window.__copiedText = text;
-          },
-        },
-      });
-      const request = window.requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = (callback) =>
-        request((time) => {
-          window.__chatFrames++;
-          callback(time);
-        });
-    });
+    const context = await profile(browser);
     const page = await context.newPage();
     if (engine === "chromium") await withoutCache(page);
     retryStrandedNavigation(page);
@@ -3582,7 +3590,7 @@ async function inspect(engine, launcher) {
       await chatsTakeTurns(context, engine);
       await headerIsWhole(context, engine);
       await headerHasRoom(context, engine);
-      await keysGoAhead(context, engine);
+      await keysGoAhead(browser, engine);
       await wordsWaitForTheirChat(context, engine);
       await longChatOpens(context, engine);
       await longChatMoves(context, engine);

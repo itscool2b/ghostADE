@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import AxeBuilder from "./audit.mjs";
 import { choose } from "./choose.mjs";
+import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { shell } from "./native-shell.mjs";
 import { escapeByItself, patience } from "./patience.mjs";
@@ -1356,7 +1357,7 @@ async function chapters(browser, label) {
 async function trail(browser, label) {
   const t = await visit(browser, label, { look: { viewport: SMALL, deviceScaleFactor: 2 } });
   const { page, what } = t;
-  await page.clock.install({ time: 0 });
+  await takeClock(page, { time: 0 });
   await page.clock.pauseAt(1000);
   // Setup hands the ghost over in the air: the tour flies it before it knows that it is on screen,
   // and from then on it is drawn after the tour in every frame.

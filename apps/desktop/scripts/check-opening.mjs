@@ -16,6 +16,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "./audit.mjs";
+import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { fewAtOnce } from "./lanes.mjs";
 import { painted } from "./painted.mjs";
@@ -104,7 +105,7 @@ async function slowDraftIsMentioned(browser, what) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   patience(page, 12000);
-  await page.clock.install();
+  await takeClock(page);
   await page.goto(`${url}/?preview=tour&late=held&join=25`);
   const row = page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
   await row.waitFor();
@@ -452,7 +453,7 @@ async function searchAsksAtOnce(browser, what) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   patience(page, 12000);
-  await page.clock.install();
+  await takeClock(page);
   await page.goto(`${url}/?preview=settled`);
   await page.locator('[data-test-phase="live"]').waitFor();
   await page.clock.pauseAt(Date.now() + 60_000);

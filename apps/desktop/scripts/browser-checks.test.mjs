@@ -63,6 +63,15 @@ test("a check audits a page that stands (audit.mjs), not one that is still fadin
   assert.deepEqual(around, []);
 });
 
+test("a check takes the page's clock in a context of its own (clock.mjs)", async () => {
+  const files = (await readdir(scripts)).filter((file) => /^check-.*\.mjs$/.test(file));
+  const around = [];
+  for (const file of files)
+    if (/\.clock\s*\.install\(/.test(await readFile(join(scripts, file), "utf8")))
+      around.push(file);
+  assert.deepEqual(around, []);
+});
+
 test("a check in parts runs in all of them", async () => {
   for (const file of await readdir(scripts)) {
     if (!/^check-.*\.mjs$/.test(file)) continue;

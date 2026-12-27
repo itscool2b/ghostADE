@@ -22,6 +22,7 @@ import { parseArgs } from "node:util";
 import { LOCKUP } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels, offered } from "./choose.mjs";
+import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
@@ -448,7 +449,7 @@ class Setup {
     const context = await this.profile({ viewport: { width: 1024, height: 678 } });
     const page = await this.page(context);
     await page.addInitScript(() => sessionStorage.setItem("slow-setup", "900"));
-    await page.clock.install({ time: 0 });
+    await takeClock(page, { time: 0 });
     await page.goto(`${url}/?preview=setup&missing`);
     await page.getByRole("button", { name: "Get started" }).waitFor();
     await page.clock.pauseAt(60_000);
@@ -932,18 +933,25 @@ class Setup {
    */
   async name() {
     const { engine } = this;
-    const context = await this.profile({ reducedMotion: "no-preference" });
-    // The lettering's clock is the browser's own and cannot be held before it is seen to run, so it
-    // is a hundred times as slow until then.
-    await context.addInitScript(() => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`.setup-ghost, .setup-ghost * { pointer-events: auto !important; }
-        .setup-ghost svg > :not(.g-ghost-body) { display: none; }
-        .setup-hello .g-wordmark {
-          animation-duration: calc(100 * var(--g-dur-flight)) !important;
-        }`);
-      document.adoptedStyleSheets = [sheet];
-    });
+    /** Setup in a profile of its own, whose clock stands. */
+    const visit = async () => {
+      const page = await this.page(await this.profile({ reducedMotion: "no-preference" }));
+      // The lettering's clock is the browser's own and cannot be held before it is seen to run, so it
+      // is a hundred times as slow until then.
+      await page.addInitScript(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`.setup-ghost, .setup-ghost * { pointer-events: auto !important; }
+          .setup-ghost svg > :not(.g-ghost-body) { display: none; }
+          .setup-hello .g-wordmark {
+            animation-duration: calc(100 * var(--g-dur-flight)) !important;
+          }`);
+        document.adoptedStyleSheets = [sheet];
+      });
+      await takeClock(page, { time: 0 });
+      await page.clock.pauseAt(1000);
+      await page.goto(`${url}/?preview=setup`);
+      return page;
+    };
     const look = (page, time) =>
       page.evaluate((time) => {
         const name = document.querySelector(".setup-hello .g-wordmark");
@@ -1010,23 +1018,20 @@ class Setup {
       assert.fail(`${engine}: ${launch}: the name never came`);
     };
 
-    const page = await this.page(context);
-    await page.clock.install({ time: 0 });
-    await page.clock.pauseAt(1000);
-    await page.goto(`${url}/?preview=setup`);
+    const page = await visit();
     await follow(page, "flown in");
     // The same tab once more is a later launch: the ghost pops out of the air, still turning.
     await page.reload();
     await follow(page, "popped up");
-    const skipped = await this.page(context);
-    await skipped.goto(`${url}/?preview=setup`);
+    await page.context().close();
+    const skipped = await visit();
     await skipped
       .locator(".setup-skip-intro, .setup-shell:not([data-cinematic])")
       .first()
       .waitFor();
     await skipped.keyboard.press("Escape");
     await follow(skipped, "skipped");
-    await context.close();
+    await skipped.context().close();
   }
 
   /* --------------------------------------------------------- the end of setup, into the window */
