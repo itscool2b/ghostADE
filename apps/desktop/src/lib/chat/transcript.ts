@@ -778,12 +778,6 @@ function refusedCalls(items: readonly Item[]): ReadonlySet<string> {
   return calls;
 }
 
-/** What Claude asks its questions with, and Oh My Pi. */
-const ASKS: ReadonlySet<string> = new Set(["AskUserQuestion", "ask"]);
-
-/** Each of these gets a card of its own, as the plan does that Claude hands in. */
-const CARDED: ReadonlySet<string> = new Set([...ASKS, "ExitPlanMode"]);
-
 /** One value of a call's input. */
 function inputOf(value: Value | null | undefined, key: string): Value | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -791,41 +785,79 @@ function inputOf(value: Value | null | undefined, key: string): Value | null {
     : null;
 }
 
+/** What a call asks the person, as far as its input says it. */
+interface Asked {
+  readonly words: string | null;
+  /** Oh My Pi writes its form as a page. */
+  readonly page: string | null;
+  /** The input was too long to keep: the page is its beginning. */
+  readonly cut: boolean;
+}
+
 /**
- * The first thing a call asks; `null` where its input is not here, or does not say it: Oh My Pi
- * writes its form as a page.
+ * What a call asks the person, who gets a card for it; `null` where it is no such call. The name of
+ * Claude's tool is its own. "ask" is Oh My Pi's, and may be anybody's, a server's or an extension's:
+ * its input tells, a page since version 19 and a list of questions before.
  */
-function firstAsked({ rawInput }: ToolItem): Value | null {
+function askedBy({ toolName, rawInput }: ToolItem): Asked | null {
+  if (toolName !== "AskUserQuestion" && toolName !== "ask") return null;
+  const cut = inputOf(rawInput, "_auracode_truncated") === true;
+  const page = inputOf(rawInput, cut ? "preview" : "html");
   const questions = inputOf(rawInput, "questions");
-  return Array.isArray(questions) ? inputOf(questions[0], "question") : null;
+  const own = cut
+    ? typeof page === "string" && /^\{"(html|questions)":/.test(page)
+    : typeof page === "string" || Array.isArray(questions);
+  if (toolName === "ask" && !own) return null;
+  const first = Array.isArray(questions) ? inputOf(questions[0], "question") : null;
+  return {
+    words: typeof first === "string" ? first : null,
+    page: typeof page === "string" ? page : null,
+    cut,
+  };
 }
 
-/** Whether a card's words are the beginning of these: the core cuts a long question, and says so. */
-function begins(words: string | null, whole: Value | null): boolean {
-  return (
-    words?.endsWith("…") === true &&
-    typeof whole === "string" &&
-    whole.startsWith(words.slice(0, -1))
-  );
+/** The letters and digits of a text: a page writes the rest of it in many ways. */
+const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Whether a page holds a card's first line: in what is read on it, or in what a field is called. */
+function holds(page: string, words: string): boolean {
+  const line = words.split("\n").map(letters).find(Boolean) ?? "";
+  const read = page.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "");
+  return letters(read).includes(line) || letters(page).includes(line);
 }
 
-/**
- * The first question of a card that a call can have asked for: `null` where it goes by no words of
- * its own, and nothing where it is nobody's call.
- */
-function firstOf(prompt: UiPrompt): string | null | undefined {
+/** How well a card that begins with these words fits a call: 0 where it is another's. */
+function fits({ words, page, cut }: Asked, first: string): number {
+  if (words !== null) {
+    if (words === first) return 3;
+    // The core cuts a long question for its card, and says so.
+    return first.endsWith("…") && words.startsWith(first.slice(0, -1)) ? 2 : 0;
+  }
+  if (page !== null && holds(page, first)) return 2;
+  return page === null || cut ? 1 : 0;
+}
+
+/** The first words of a card that a call can have asked for; `null` where it is nobody's call. */
+function firstOf(prompt: UiPrompt): string | null {
   switch (prompt.type) {
     case "questions":
-      return prompt.questions[0]?.question ?? null;
+      return prompt.questions[0]?.question ?? "";
     // Oh My Pi's form, when it is one field to write in, or all of them at once.
     case "input":
-      return null;
+      return prompt.message;
     // An MCP server's says whose it is.
     case "form":
-      return prompt.source === null ? null : undefined;
+      return prompt.source === null ? (prompt.fields[0]?.label ?? "") : null;
     default:
-      return undefined;
+      return null;
   }
+}
+
+/** Takes the newest of those that fit best out of them; nothing where none does. */
+function takeBest<T>(all: T[], fit: (one: T) => number): T | undefined {
+  const best = Math.max(0, ...all.map(fit));
+  const at = best === 0 ? -1 : all.findLastIndex((one) => fit(one) === best);
+  return at < 0 ? undefined : all.splice(at, 1)[0];
 }
 
 /**
@@ -834,22 +866,25 @@ function firstOf(prompt: UiPrompt): string | null | undefined {
  *
  * A question does not name its call, so what they ask tells which it is: of two at once each has
  * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
- * agent asks again where its first try was refused, so the newest call is it.
+ * agent asks again where its first try was refused, so the newest call is it. Claude says its call
+ * and then asks; Oh My Pi asks and then says its call.
  */
 function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   const calls = new Set<string>();
-  const asking: ToolItem[] = [];
+  const asking: { readonly id: string; readonly asked: Asked }[] = [];
+  const cards: string[] = [];
   for (const item of items) {
-    if (item.kind === "tool" && ASKS.has(item.toolName ?? "")) asking.push(item);
-    const first = item.kind === "question" ? firstOf(item.request.prompt) : undefined;
-    if (first !== undefined) {
-      const newest = (its: (asked: Value | null) => boolean) =>
-        asking.findLast((call) => !calls.has(call.id) && its(firstAsked(call)));
-      const call =
-        newest((asked) => asked === first) ??
-        newest((asked) => begins(first, asked)) ??
-        newest((asked) => asked === null);
-      if (call !== undefined) calls.add(call.id);
+    const asked = item.kind === "tool" ? askedBy(item) : null;
+    if (item.kind === "tool" && asked !== null) {
+      if (takeBest(cards, (first) => fits(asked, first)) === undefined)
+        asking.push({ id: item.id, asked });
+      else calls.add(item.id);
+    }
+    const first = item.kind === "question" ? firstOf(item.request.prompt) : null;
+    if (first !== null) {
+      const call = takeBest(asking, (call) => fits(call.asked, first));
+      if (call === undefined) cards.push(first);
+      else calls.add(call.id);
     }
     if (item.kind === "permission" && item.request.tool_call_id !== null)
       calls.add(item.request.tool_call_id);
@@ -956,11 +991,11 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
         item.status === "failed" && refused.has(item.id)
           ? "declined"
           : toolDisplayStatus(item, segment.end, live);
-      // While such a call runs its card is on its way, and the working line is there.
+      // It gets a card of its own, as the plan does that Claude hands in. While such a call runs
+      // its card is on its way, and the working line is there.
       const running = display === "pending" || display === "in_progress";
-      return CARDED.has(item.toolName ?? "") && (running || carded.has(item.id))
-        ? []
-        : [{ ...item, display }];
+      const hasCard = item.toolName === "ExitPlanMode" || askedBy(item) !== null;
+      return hasCard && (running || carded.has(item.id)) ? [] : [{ ...item, display }];
     }),
   };
 }
