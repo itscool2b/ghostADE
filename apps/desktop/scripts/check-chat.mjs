@@ -144,16 +144,25 @@ const rests = (page, frames = 12) =>
   }, frames);
 
 /**
+ * How often the computer gave a page no frame for 150 ms, by the times of those it painted: GitHub's
+ * Macs do now and then. What closes takes 180, and goes less than a pixel in the last twenty. Whoever
+ * sees nothing of a way then asks for it once more, for nobody could have.
+ */
+const stops = (times) => times.filter((at, nth) => at - times[nth - 1] > 150).length;
+
+/**
  * While `act` gives a row another height, the rows below go along (VirtualRows.tsx): in every
  * painted frame each stands eight pixels under the one before it, and under one that glides open or
  * closed by as much of the eight as it shows of itself, so that nothing jumps at either end. Gives
- * the heights the list goes through on its way.
+ * the heights the list goes through on its way, and how often the computer stopped meanwhile.
  */
 async function rowsGoAlong(page, act, what) {
   const reading = () => {
     window.__astray = [];
     window.__heights = [];
+    window.__times = [];
     return () => {
+      window.__times.push(performance.now());
       window.__heights.push(
         document.querySelector('[data-testid="virtual-transcript"]').offsetHeight,
       );
@@ -184,7 +193,10 @@ async function rowsGoAlong(page, act, what) {
   const heights = await page.evaluate(() => window.__heights);
   const ends = [heights[0], heights.at(-1)];
   assert.notEqual(ends[0], ends[1], `${what}: the list is as high as before`);
-  return new Set(heights.filter((at) => at > Math.min(...ends) && at < Math.max(...ends)));
+  return {
+    between: new Set(heights.filter((at) => at > Math.min(...ends) && at < Math.max(...ends))),
+    stopped: stops(await page.evaluate(() => window.__times)),
+  };
 }
 
 /**
@@ -194,6 +206,7 @@ async function rowsGoAlong(page, act, what) {
  */
 async function rowsMakeRoom(page) {
   for (const reducedMotion of ["no-preference", "reduce"]) {
+    const calm = reducedMotion === "reduce";
     await page.emulateMedia({ colorScheme: "light", reducedMotion });
     await page.goto(`${url}/?preview=settled`);
     await page.locator('[data-test-phase="live"]').waitFor();
@@ -215,16 +228,14 @@ async function rowsMakeRoom(page) {
       ["a turn's work closes", work],
       ["a turn's work opens", work],
     ]) {
-      const between = await rowsGoAlong(
-        page,
-        () => part.click(),
-        `${what}, motion ${reducedMotion}`,
-      );
-      assert.equal(
-        between.size > 0,
-        reducedMotion !== "reduce",
-        `${what}, motion ${reducedMotion}: it goes by ${[...between]}`,
-      );
+      const name = `${what}, motion ${reducedMotion}`;
+      let seen = await rowsGoAlong(page, () => part.click(), name);
+      for (let turn = 0; turn < 5 && !calm && !seen.between.size && seen.stopped; turn += 1) {
+        console.log(`${name}: the computer stood still meanwhile, once more`);
+        await rowsGoAlong(page, () => part.click(), `${name}, and back`);
+        seen = await rowsGoAlong(page, () => part.click(), name);
+      }
+      assert.equal(seen.between.size > 0, !calm, `${name}: it goes by ${[...seen.between]}`);
       assert.ok(
         await page.locator('.chat-segment[data-item="user"]').isVisible(),
         `${what}: the person's message above it is gone`,
@@ -348,6 +359,7 @@ async function pressedLineStays(context, engine) {
       const log = document.querySelector('[data-testid="transcript"]');
       if (!log?.clientHeight || !window.__pressed?.isConnected) return;
       window.__stands.push({
+        at: performance.now(),
         line: window.__pressed.getBoundingClientRect().top,
         below: log.scrollHeight - log.clientHeight - log.scrollTop,
         latest: document.querySelector('[data-testid="jump-latest"]') !== null,
@@ -493,24 +505,34 @@ async function pressedLineStays(context, engine) {
       // A slow computer is busy with it, or with something else on the way: the list still goes
       // along to its end, and glides there once there is something to see.
       for (const when of ["as it is pressed", "on the way"]) {
-        await page.evaluate((onTheWay) => {
-          const busy = () => {
-            const until = performance.now() + 700;
-            while (performance.now() < until);
-          };
-          // Between two frames, once one that was painted has shown the line on its way.
-          const goes = () => {
-            const [first, ...later] = window.__stands;
-            if (later.some(({ line }) => Math.abs(line - first.line) > 1)) setTimeout(busy);
-            else requestAnimationFrame(goes);
-          };
-          addEventListener("click", onTheWay ? goes : busy, { once: true });
-        }, when === "on the way");
-        const late = await film(line);
-        const places = new Set(late.map(({ line }) => Math.round(line)));
-        assert.equal(way(late).went, up.went, what(`${part}, busy ${when}, goes another way`));
+        let places;
+        let turns = 5;
+        do {
+          await page.evaluate((onTheWay) => {
+            const busy = () => {
+              const until = performance.now() + 700;
+              while (performance.now() < until);
+            };
+            // Between two frames, once one that was painted has shown the line on its way.
+            const goes = () => {
+              const [first, ...later] = window.__stands;
+              if (later.some(({ line }) => Math.abs(line - first.line) > 1)) setTimeout(busy);
+              else requestAnimationFrame(goes);
+            };
+            addEventListener("click", onTheWay ? goes : busy, { once: true });
+          }, when === "on the way");
+          const late = await film(line);
+          assert.equal(way(late).went, up.went, what(`${part}, busy ${when}, goes another way`));
+          places = new Set(late.map(({ line }) => Math.round(line)));
+          // Its own stop is among the frames only where one was painted before it.
+          const own = when === "on the way" ? 1 : 0;
+          const more = stops(late.slice(1).map(({ at }) => at)) > own;
+          turns = places.size < 3 && more ? turns - 1 : 0;
+          if (turns)
+            console.log(what(`${part}, busy ${when}: it stood still by itself, once more`));
+          await film(line);
+        } while (turns > 0);
         assert.ok(places.size > 2, what(`${part}, busy ${when}, jumps: ${[...places]}`));
-        await film(line);
       }
       // Until 27 December 2026 the timer that says "it is open" could come before the last step, or
       // before the rows that came into view had their height: the list stood wherever that was.

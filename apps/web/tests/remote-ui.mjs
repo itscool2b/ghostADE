@@ -43,13 +43,19 @@ const server = spawn(process.execPath, [vite, "--host", host, "--port", "1493", 
   stdio: ["ignore", "inherit", "inherit"],
 });
 
-/** The colour of one dot of a page's picture, as its styles write one. */
+/**
+ * The colour of one dot of a page's picture, as its styles write one. On a busy computer WebKit now
+ * and then hands over a picture with nothing in it, and is asked once more.
+ */
 async function dot(page, x, y) {
-  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
   const parts = [];
-  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12)
-    if (png.toString("latin1", at + 4, at + 8) === "IDAT")
-      parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  for (let turn = 0; parts.length === 0; turn += 1) {
+    assert.ok(turn < 5, "five pictures of a page have nothing in them");
+    const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+    for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12)
+      if (png.toString("latin1", at + 4, at + 8) === "IDAT")
+        parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
   // The one row there is: how it was packed, then red, green and blue.
   const [, red, green, blue] = inflateSync(Buffer.concat(parts));
   return `rgb(${red}, ${green}, ${blue})`;
