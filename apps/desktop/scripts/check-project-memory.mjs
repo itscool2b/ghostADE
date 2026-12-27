@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
@@ -312,7 +312,7 @@ export async function checkProjectMemory(browser, url, out, engine) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const { checkEngines } = await import("./engines.mjs");
-  const out = resolve("target/project-memory-browser");
+  const out = fileURLToPath(new URL("../../../target/project-memory-browser", import.meta.url));
   await mkdir(out, { recursive: true });
   for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });

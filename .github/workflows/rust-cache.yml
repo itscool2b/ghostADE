@@ -1,16 +1,14 @@
-# Builds main's Rust dependencies into the cache that CI's Rust job and Check start from.
+# Builds main's Rust dependencies into the caches CI's Rust jobs and Check start from, and keeps the
+# repository's 10 GB of caches to what is still of use.
 #
 # GitHub lets a branch restore its own caches and main's, never another branch's, and CI never runs
 # on main, so until 7 December 2026 every branch's first run compiled every dependency again: 4 to 7
 # minutes each on macOS and Windows. The caches branches saved helped only that branch, and they
-# filled the repository's 10 GB until GitHub dropped Publish's, whose Windows build then took 48
-# minutes instead of 22. So branch runs save nothing now, and this saves main's.
+# filled the 10 GB until GitHub dropped Publish's, whose Windows build then took 48 minutes instead of
+# 22. So branch runs save nothing now, and this saves main's: one for each kind of job, as
+# .github/actions/rust says.
 #
-# Linux is left out on purpose: its dependencies build in about 2 minutes, and its cache would take
-# the last free gigabyte beside Publish's four.
-#
-# The cache key is the CI Rust job's: the same shared key, the same workspaces and the same
-# CARGO_ and RUST variables below. Change them together.
+# The cache key holds the CARGO_ and RUST variables below, which are CI's. Change them together.
 name: Rust caches
 
 on:
@@ -20,17 +18,19 @@ on:
       - Cargo.lock
       - "**/Cargo.toml"
       - .cargo/config.toml
+      - .github/actions/rust/action.yml
       - .github/workflows/rust-cache.yml
   schedule:
     # A new stable Rust (every six weeks) misses every cache until this runs again.
     - cron: "17 9 * * *"
+  # On a branch or a tag it keeps that one's own, to try a change to this file.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: rust-cache
+  group: rust-cache-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -45,13 +45,12 @@ defaults:
 
 jobs:
   warm:
-    name: warm (${{ matrix.os }})
-    # A save from any other branch would be that branch's alone.
-    if: github.ref == 'refs/heads/main'
+    name: warm (${{ matrix.kind }}, ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, windows-2025]
+        kind: [tests, app]
+        os: [macos-26-intel, windows-2025, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -64,35 +63,37 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        id: rust
+        uses: ./.github/actions/rust
         with:
-          toolchain: stable
-          components: clippy, rustfmt
-      - name: Cache Rust build
-        id: cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ci
-          workspaces: |
-            . -> target
-            docs/spikes/windows-spawn -> target
-            docs/spikes/claude-control -> target
-          cache-on-failure: true
+          cache: ${{ matrix.kind }}
+          save: "true"
 
       # An exact hit is already the build below: restoring it is enough to keep it from expiring.
-      - name: Build what CI's Rust job builds
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build what CI's Rust tests build
+        if: matrix.kind == 'tests' && steps.rust.outputs.cache-hit != 'true'
         run: |
-          cargo clippy --workspace --all-targets --locked --keep-going
           cargo test --workspace --locked --no-run
           cargo build --manifest-path docs/spikes/claude-control/Cargo.toml --locked
           cargo test --manifest-path docs/spikes/claude-control/Cargo.toml --locked --no-run
-
       - name: Build the Windows spawning spike
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        if: matrix.kind == 'tests' && steps.rust.outputs.cache-hit != 'true' && runner.os == 'Windows'
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo test --manifest-path docs/spikes/windows-spawn/Cargo.toml --locked --no-run
+
+      - name: Set up JavaScript
+        id: js
+        if: matrix.kind == 'app' && steps.rust.outputs.cache-hit != 'true'
+        uses: ./.github/actions/js
+      - name: Build what CI's app job builds
+        if: steps.js.outcome == 'success'
+        run: |
+          cargo clippy --workspace --all-targets --locked --keep-going
+          pnpm --filter @ghost/desktop tauri build --debug --no-bundle
+      - name: Keep a cancelled build out of the cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   # CI's website job builds worker-build from source; this keeps the build where branches find it.
   worker-build:
@@ -115,3 +116,35 @@ jobs:
       - name: Build worker-build
         if: steps.cache.outputs.cache-hit != 'true'
         run: cargo install worker-build --version 0.8.7 --locked --root "$HOME/.ghost-tools/worker-build-0.8.7"
+
+  # GitHub drops the caches used longest ago once there are 10 GB, and what is of no use to anybody
+  # counts as much as the rest. That is a cache of another ref than main, which nothing but that ref can
+  # restore, and one of main's that a newer one of the same kind has replaced.
+  tidy:
+    name: tidy
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    needs: warm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the caches nothing can use any more
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --limit 200 --json id,key,ref,createdAt,sizeInBytes > caches.json
+          # Two caches are of one kind when only the hashes at the end of their keys differ.
+          jq -r '
+            [.[] | .kind = (.key | gsub("(-[0-9a-f]{8,64})+$"; ""))] as $all
+            | [$all[] | select(.ref != "refs/heads/main")] as $elsewhere
+            | [$all[] | select(.ref == "refs/heads/main")] | group_by(.kind)
+            | map(sort_by(.createdAt) | .[:-1]) | add // [] | . + $elsewhere
+            | .[] | "\(.id)\t\(.sizeInBytes / 1048576 | floor) MB\t\(.ref)\t\(.key)"
+          ' caches.json > useless.tsv
+          cat useless.tsv
+          cut -f1 useless.tsv | while read -r id; do gh cache delete "$id" || true; done
+          gh cache list --limit 200 --json sizeInBytes \
+            --jq '"\(length) caches left, \([.[].sizeInBytes] | add / 1048576 | floor) MB of 10240"' |
+            tee -a "$GITHUB_STEP_SUMMARY"

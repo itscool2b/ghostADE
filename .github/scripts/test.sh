@@ -363,15 +363,19 @@ test_lint_passes_this_repositorys_workflows() {
   assert_out "every action is pinned, no runner label floats"
 }
 
-# Integration and final verification are deliberately dispatched by the owner or agent. A routine
-# commit, push, PR update or schedule must not spend another cross-platform verification batch.
-test_ci_runs_only_when_dispatched() {
-  local triggers
+# A pull request is opened once its work is finished, and what is merged has to be green as a whole:
+# that starts the full run, or somebody does by hand. A commit or a push to a branch starts none.
+test_ci_runs_for_a_pull_request_or_by_hand() {
+  local triggers name
   triggers="$(sed -n '/^on:/,/^[^[:space:]#]/p' "$scripts/../workflows/ci.yml" | tr -d '\r')"
-  printf '%s\n' "$triggers" | grep -q '^  workflow_dispatch:' || fail "CI needs manual dispatch"
-  if printf '%s\n' "$triggers" | grep -Eq '^  (push|pull_request|pull_request_target|schedule):'; then
-    fail "CI must not run automatically for each change or on a schedule"
+  for name in pull_request workflow_dispatch; do
+    printf '%s\n' "$triggers" | grep -q "^  $name:" || fail "CI does not start on $name"
+  done
+  if printf '%s\n' "$triggers" | grep -Eq '^  (push|pull_request_target|schedule):'; then
+    fail "CI must not run for each push or on a schedule"
   fi
+  # An input could leave a part out, and a run that did would look like a green one.
+  if printf '%s\n' "$triggers" | grep -q 'inputs:'; then fail "CI takes no inputs"; fi
 }
 
 # --- check-open-pr.sh ----------------------------------------------------------------------------

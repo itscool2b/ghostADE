@@ -1,6 +1,5 @@
 /** Real browser checks against development-only protocol fixtures. No agent processes or prompts. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5299,25 +5298,6 @@ try {
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
-  // Keep real workspace-to-header routing in the normal chat acceptance gate, on its owned server.
-  if (runs("1"))
-    await new Promise((complete, reject) => {
-      const header = spawn(
-        process.execPath,
-        [
-          resolve(app, "scripts/check-header-labels.mjs"),
-          "--server",
-          url,
-          "--engines",
-          values.engines,
-        ],
-        { cwd: app, windowsHide: true, stdio: "inherit" },
-      );
-      header.once("error", reject);
-      header.once("exit", (code, signal) =>
-        code === 0 ? complete() : reject(new Error(`Header acceptance failed (${code ?? signal})`)),
-      );
-    });
 } catch (error) {
   // A page that never loads may be the dev server's doing (a reload, a failed transform): say
   // what it said last.

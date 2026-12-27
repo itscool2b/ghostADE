@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, chosen } from "./choose.mjs";
 import { checkEngines } from "./engines.mjs";
@@ -10,7 +11,7 @@ import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const url = process.argv[2] ?? (await previewUrl());
-const out = resolve("target/customization-browser");
+const out = fileURLToPath(new URL("../../../target/customization-browser", import.meta.url));
 await mkdir(out, { recursive: true });
 for (const [engine, launcher] of checkEngines()) {
   const browser = await launcher.launch({ headless: true });

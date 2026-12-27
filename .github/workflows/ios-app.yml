@@ -56,7 +56,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Palettes, logos, highlighter, icon, drawings and transcript goldens are current
@@ -128,13 +127,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ios-e2e-${{ inputs.xcode }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Build the relay and the stand-in desktop
