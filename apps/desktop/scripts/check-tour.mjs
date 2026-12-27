@@ -1325,8 +1325,13 @@ async function chapters(browser, label) {
   await refusal.waitFor();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
   assert.equal(await choice.getByRole("radio", { name: "Light" }).isChecked(), true);
-  const { y, height } = await t.card.boundingBox();
-  assert.ok(y >= 0 && y + height <= LARGE.height, what("the card is whole with its refusal"));
+  // It has grown by a line, and glides back into the window.
+  await page
+    .waitForFunction((tall) => {
+      const box = document.querySelector('[data-testid="tour-card"]')?.getBoundingClientRect();
+      return box && box.top >= 0 && box.bottom <= tall;
+    }, LARGE.height)
+    .catch(() => assert.fail(what("the card is whole with its refusal")));
   await refuse("");
   await choice.getByText("Dark", { exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
