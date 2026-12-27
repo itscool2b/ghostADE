@@ -179,6 +179,27 @@ export function verdict(jobs) {
   };
 }
 
+/**
+ * The end of what failed steps said, from `gh run view --log-failed`: without the job, the step and the
+ * time in front of each line, the colors, and the command that GitHub prints with its variables first.
+ */
+export function excerpt(log, lines) {
+  const said = [];
+  let folded = false;
+  for (const line of log.split("\n")) {
+    const text = line
+      .replace(/^[^\t]*\t[^\t]*\t/u, "")
+      .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/u, "")
+      // gh writes the escape character out, as ^[.
+      .replace(/\^\[\[[\d;]*m/gu, "")
+      .trimEnd();
+    if (text.startsWith("##[group]Run ")) folded = true;
+    if (!folded && text) said.push(text);
+    if (text === "##[endgroup]") folded = false;
+  }
+  return said.slice(-lines).join("\n");
+}
+
 function gh(args, options = {}) {
   for (let left = options.tries ?? 1; ; left -= 1) {
     try {
@@ -355,13 +376,7 @@ async function follow(id) {
       console.log(`\n${job.name} failed:`);
       if (job.why.some((text) => !text.startsWith("Process completed")))
         for (const text of job.why) console.log(`  ${text}`);
-      else
-        console.log(
-          gh(["run", "view", "--job", String(job.id), "--log-failed"])
-            .split("\n")
-            .slice(-60)
-            .join("\n"),
-        );
+      else console.log(excerpt(gh(["run", "view", "--job", String(job.id), "--log-failed"]), 60));
     }
     if (dropped.length > 0) console.log(`\nWithout a machine: ${dropped.join(", ")}`);
     if (flaky.length > 0)
@@ -388,10 +403,7 @@ async function main() {
   }
   const { conclusion } = await watch(id);
   console.log(`Check run ${id}: ${conclusion}.`);
-  if (conclusion !== "success") {
-    const log = gh(["run", "view", id, "--log-failed"]).split("\n");
-    console.log(log.slice(-150).join("\n"));
-  }
+  if (conclusion !== "success") console.log(excerpt(gh(["run", "view", id, "--log-failed"]), 150));
   console.log(billLine());
   process.exitCode = conclusion === "success" ? 0 : 1;
 }

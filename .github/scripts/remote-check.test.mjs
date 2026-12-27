@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dispatchFields,
+  excerpt,
   formatBill,
   parseOptions,
   summarizeBill,
@@ -131,6 +132,27 @@ test("what failed is told by its first errors, and the last job adds nothing to 
     { id: 25, name: "rust tests (windows-2025)", why: ["Process completed with exit code 1."] },
   ]);
   assert.deepEqual([dropped, flaky], [[], []]);
+});
+
+test("a failed step is told by what it said itself", () => {
+  const at = "rust tests (windows-2025)\tInstall each agent\t";
+  const log = [
+    `${at}\uFEFF2026-12-27T20:16:29.7864110Z ##[group]Run built=$(find target)`,
+    `${at}2026-12-27T20:16:29.7864800Z ^[[36;1mbuilt=$(find target)^[[0m`,
+    `${at}2026-12-27T20:16:29.7876629Z   CARGO_TERM_COLOR: always`,
+    `${at}2026-12-27T20:16:29.7877582Z ##[endgroup]`,
+    `${at}2026-12-27T20:16:29.8600000Z ^[[1mlooking^[[0m`,
+    `${at}2026-12-27T20:16:29.8609530Z   find:\ttarget: No such file or directory`,
+    `${at}2026-12-27T20:16:29.8648621Z ##[error]Process completed with exit code 1.`,
+    "",
+  ].join("\n");
+  const said = [
+    "looking",
+    "  find:\ttarget: No such file or directory",
+    "##[error]Process completed with exit code 1.",
+  ];
+  assert.equal(excerpt(log, 60), said.join("\n"));
+  assert.equal(excerpt(log, 2), said.slice(-2).join("\n"));
 });
 
 test("a job GitHub had no machine for is told apart from one that failed", () => {
