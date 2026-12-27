@@ -82,9 +82,10 @@ pnpm --filter @ghost/desktop checks --list
 
 On CI a check that fails runs once more after the others. If it passes then, its job stays green and the
 run's page says "`<check>` is flaky" with the error it had. That keeps one bad minute of a machine from
-costing a whole run. It does not excuse the check: **cure it before the next merge**, in the check or
-in the app. More than once it was the app: a page that jumped, an Escape that reached the agent, a
-picture that came late. `node .github/scripts/remote-check.mjs --browser "<check>"` runs it alone.
+costing a whole run. It does not excuse the check: **find out why, and cure it in the same change**, in
+the check or in the app. More than once it was the app: a page that jumped, an Escape that reached the
+agent, a bar that never got its ground. Only what the log shows to be the machine's own fault, a lost
+network say, is let go. `node .github/scripts/remote-check.mjs --browser "<check>"` runs one alone.
 
 ### The nights
 

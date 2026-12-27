@@ -22,10 +22,9 @@
 //     --watch <run id>           wait for a run already started instead of starting one
 //     --no-wait                  start the run and return
 //
-// Without --ref, this checkout's branch must be pushed: the run checks out what GitHub has. A
-// worktree cannot check out main, so `--ref main` refreshes main's build cache. Needs `gh`; the bill needs its
-// `user` scope (`gh auth refresh -h github.com -s user`), and without it the bill is reported as
-// unreadable, never guessed.
+// Without --ref, this checkout's branch must be pushed: the run checks out what GitHub has. Needs
+// `gh`; the bill needs its `user` scope (`gh auth refresh -h github.com -s user`), and without it the
+// bill is reported as unreadable, never guessed.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";

@@ -250,6 +250,10 @@ function end(child) {
   }
 }
 
+/** The checks that are running, which end with this process. */
+const running = new Set();
+process.once("exit", () => running.forEach(end));
+
 /** Runs a command to its end, or to its limit: its exit code, its log and its seconds. */
 function once([program, ...args], { cwd, env, limit }) {
   const began = Date.now();
@@ -266,8 +270,7 @@ function once([program, ...args], { cwd, env, limit }) {
       log += `\nError: not done after ${minutes(limit)}, so it was ended\n`;
       end(child);
     }, limit * 1000);
-    const leave = () => end(child);
-    process.once("exit", leave);
+    running.add(child);
     for (const stream of [child.stdout, child.stderr])
       stream.on("data", (data) => {
         log += data;
@@ -277,7 +280,7 @@ function once([program, ...args], { cwd, env, limit }) {
     });
     child.once("close", (code) => {
       clearTimeout(late);
-      process.removeListener("exit", leave);
+      running.delete(child);
       done({ code: code ?? 1, log, seconds: Math.round((Date.now() - began) / 1000) });
     });
   });
