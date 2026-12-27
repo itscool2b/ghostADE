@@ -1,3 +1,4 @@
+import Accessibility
 import GhostMarks
 import GhostTranscript
 import GhostWire
@@ -101,6 +102,20 @@ private struct ChatContent: View {
         }
     }
 
+    /// What stands over the chat's end: the message box, or the way through a card while it is filled in.
+    @ViewBuilder private var foot: some View {
+        if let chat {
+            ZStack(alignment: .bottom) {
+                if let writing = list.writing {
+                    WritingBar(writing: writing).transition(.opacity)
+                } else {
+                    composer(chat).transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: list.writing == nil)
+        }
+    }
+
     private var summary: ChatSummary? { computer.summary(chatId)?.chat ?? chat?.snapshot?.chat }
 
     private var content: some View {
@@ -120,11 +135,7 @@ private struct ChatContent: View {
                     .background(style.pane.ignoresSafeArea(edges: .top))
             }
         }
-        .safeAreaBar(edge: .bottom) {
-            if let chat {
-                composer(chat)
-            }
-        }
+        .safeAreaBar(edge: .bottom) { foot }
         .navigationTitle(summary?.title ?? "Untitled chat")
         .navigationSubtitle(subtitle(summary))
         .toolbarTitleMenu {
@@ -187,7 +198,7 @@ private struct ChatContent: View {
     }
 
     /// The chat and what opens over it. Not a part of `body`: all of it in one is more than Xcode 26.3 can
-    /// type check.
+    /// type check, and so is what `body` follows unless each has its type written down.
     private var opened: some View {
         content
         .sheet(isPresented: $pickers) {
@@ -235,23 +246,31 @@ private struct ChatContent: View {
         }
     }
 
-    var body: some View {
+    private var ended: Bool { chat?.segments.last?.end != nil }
+    private var running: Bool { chat?.running ?? false }
+    private var waiting: Bool? { chat?.waiting }
+    private var problem: String? { chat?.problem }
+
+    /// What the chat stands on: read when it opens, and again when a turn ends.
+    private func readFacts() async {
+        if computer.offersReview { facts = try? await computer.connection.send(.facts(chatId), as: ChatFacts.self) }
+    }
+
+    private func beginsToWait(_ before: Bool?, _ now: Bool?) -> Bool { before == false && now == true }
+
+    private var kept: some View {
         opened
-        .task(id: chat?.segments.last?.end != nil) {
-            // What the chat stands on: read when it opens, and again when a turn ends.
-            if computer.offersReview { facts = try? await computer.connection.send(.facts(chatId), as: ChatFacts.self) }
-        }
-        .onAppear {
-            chat = computer.open(chatId)
-        }
-        .onDisappear {
-            if let chat { computer.close(chat) }
-        }
-        .onChange(of: chat?.running ?? false) { _, running in
-            if running { workingSince = Date() }
-        }
-        .sensoryFeedback(.success, trigger: sentCount)
-        .sensoryFeedback(.warning, trigger: chat?.waiting) { old, new in old == false && new == true }
+            .task(id: ended) { await readFacts() }
+            .onAppear { chat = computer.open(chatId) }
+            .onDisappear { if let chat { computer.close(chat) } }
+    }
+
+    var body: some View {
+        kept
+            .onChange(of: running) { if running { workingSince = Date() } }
+            .onChange(of: problem) { if let problem { AccessibilityNotification.Announcement(problem).post() } }
+            .sensoryFeedback(.success, trigger: sentCount)
+            .sensoryFeedback(.warning, trigger: waiting) { beginsToWait($0, $1) }
     }
 
     @ViewBuilder
@@ -288,8 +307,7 @@ private struct ChatContent: View {
             .padding(.top, 40)
         case .failed(let reason):
             Text(reason).ghostFont(.meta).foregroundStyle(style.red)
-            Button("Open again") { Task { await chat.reopen() } }
-                .tint(style.accent)
+            remedy("Open again") { Task { await chat.reopen() } }
                 .disabled(chat.opening || computer.phase != .ready)
         case .open:
             if chat.segments.isEmpty, chat.sending.isEmpty, chat.queued.isEmpty {
@@ -316,19 +334,23 @@ private struct ChatContent: View {
         }
     }
 
+    /// What can be done about what stands over it, no larger than that.
+    private func remedy(_ words: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Text(words).ghostFont(.meta).fingerRoom() }.tint(style.accent)
+    }
+
     @ViewBuilder
     private func connectionStatus(_ chat: ChatStore) -> some View {
         if computer.phase != .ready {
             Text("Waiting for the computer. Your draft will stay here.")
                 .ghostFont(.meta).foregroundStyle(style.fg3)
-            Button("Reconnect") { computer.wake() }.tint(style.accent)
+            remedy("Reconnect") { computer.wake() }
         } else if chat.ready, chat.running, !chat.waiting {
             WorkingLine(since: chat.turnStartedAt ?? workingSince, activity: chat.activity)
         }
         if let problem = chat.problem {
             Text(problem).ghostFont(.meta).foregroundStyle(style.red)
-            Button("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }
-                .tint(style.accent)
+            remedy("Refresh chat") { chat.problem = nil; Task { await chat.reopen() } }
                 .disabled(!chat.ready)
         }
     }
@@ -355,8 +377,9 @@ private struct ChatContent: View {
         .onChange(of: chat.running, initial: true) { list.working = chat.running }
         .overlay(alignment: .bottomTrailing) {
             ZStack {
-                if !list.atEnd {
+                if away {
                     Button {
+                        list.writing?.done()
                         withAnimation(ChatList.glide) { list.toEnd() }
                     } label: {
                         Label("Latest", systemImage: "arrow.down")
@@ -369,9 +392,12 @@ private struct ChatContent: View {
                 }
             }
             // It alone: how the chat's rows go to their end as a message comes is not the pill's to say.
-            .animation(reduceMotion ? nil : .snappy, value: list.atEnd)
+            .animation(reduceMotion ? nil : .snappy, value: away)
         }
     }
+
+    /// Its reader is further up, and not at a card there is something to fill in.
+    private var away: Bool { !list.atEnd && !list.asks }
 
     /// What the pill on the message box says: the model and how hard it thinks, and the agent
     /// until that is known. It is there before the chat is read: a pill that came with the chat

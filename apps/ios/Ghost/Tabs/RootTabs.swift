@@ -15,6 +15,7 @@ enum AppTab: Hashable { case inbox, projects, tonight, search }
 struct RootTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var tab: AppTab = .inbox
     @State private var inboxPath: [ChatRoute] = []
     @State private var projectsPath: [ProjectsRoute] = []
@@ -80,7 +81,7 @@ struct RootTabs: View {
         // The tab in view is the one chosen among four, so it wears the accent. What acts in the
         // screens is ink again: each stack above says so.
         .tint(style.accent)
-        .searchable(text: $query, prompt: "Chats, projects, agents")
+        .searchable(text: $query, prompt: dynamicTypeSize.hint("Chats, projects, agents", or: "Search"))
         .tabViewSearchActivation(.searchTabSelection)
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory(isEnabled: showsAccessory) {

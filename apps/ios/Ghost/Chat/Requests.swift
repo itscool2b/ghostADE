@@ -82,23 +82,26 @@ struct PermissionCard: View {
 
 /// What an agent asks. Of several paragraphs the first is its heading, and what follows is text to read,
 /// in the lines it was sent in.
-private struct AskedWords: View {
+struct AskedWords: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let words: String
     let font: GhostTextStyle
     /// What the paragraphs after the first are set in.
     var text = GhostTextStyle.prose
+    /// It may be left without an answer, and says so.
+    var optional = false
 
     var body: some View {
         let (asked, rest) = askedParts(words)
         if let rest {
             VStack(alignment: .leading, spacing: 8) {
-                Text(asked).ghostFont(heading)
+                Text(head(asked)).ghostFont(heading)
                 Text(rest).ghostFont(text)
             }
             .foregroundStyle(style.fg1)
         } else if !asked.isEmpty {
-            Text(asked).ghostFont(font).foregroundStyle(style.fg1)
+            Text(head(asked)).ghostFont(font).foregroundStyle(style.fg1)
         }
     }
 
@@ -106,6 +109,18 @@ private struct AskedWords: View {
         var heading = font
         heading.weight = .medium
         return heading
+    }
+
+    private func head(_ asked: String) -> AttributedString {
+        // What it adds names its own font, which redraws when the text size changes.
+        let _ = dynamicTypeSize
+        var head = AttributedString(asked)
+        guard optional else { return head }
+        var may = AttributedString(" (optional)")
+        may.font = GhostFont.ui(font.size, relativeTo: font.relativeTo)
+        may.foregroundColor = style.fg3
+        head.append(may)
+        return head
     }
 }
 
@@ -236,16 +251,23 @@ private struct ClosedQuestion: View {
     }
 }
 
-/// A question an agent or a tool asks: yes or no, one of several, words, or a set of questions. One that
-/// only informs has nothing to answer.
+/// A question an agent or a tool asks: yes or no, one of several, words, a set of questions or a whole form.
+/// One that only informs has nothing to answer.
 struct QuestionCard: View {
     @Environment(\.style) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(ChatList.self) private var list: ChatList?
     let card: QuestionItem
     let chat: ChatStore
     @State private var text = ""
     @State private var drafts: [String: QuestionDraft] = [:]
     @State private var busy = false
+    @State private var places = FieldPlaces()
+    @FocusState private var focus: String?
+
+    /// Only the answers wait for the computer: what is asked can be read and filled in without it, and a field
+    /// that is off would give the keyboard away.
+    private var resting: Bool { busy || !chat.ready }
 
     var body: some View {
         let prompt = askedPrompt(card.request.prompt)
@@ -259,16 +281,27 @@ struct QuestionCard: View {
                 AskedWords(words: prompt.message, font: .prose)
                 controls(prompt)
                 Button {
+                    focus = nil
                     send(nil)
                 } label: {
                     Text("Dismiss").ghostFont(.ui(14)).foregroundStyle(style.fg3).fingerRoom()
                 }
                 .buttonStyle(.plain)
-                .disabled(busy)
+                .disabled(resting)
             }
             .padding(14)
             .askingCard()
-            .disabled(!chat.ready)
+            .fillsIn(card.request.requestId, written(prompt), $focus, places)
+        }
+    }
+
+    /// What the keyboard writes into on this card, in its order; nil where there is nothing to fill in.
+    private func written(_ prompt: UiPrompt) -> [String]? {
+        switch prompt {
+        case .input: [""]
+        case .questions(_, let questions): questions.filter(\.allowFreeText).map(\.id)
+        case .form(_, _, let fields): UiField.whole(fields)?.filter(\.isWritten).map(\.id)
+        default: nil
         }
     }
 
@@ -276,94 +309,82 @@ struct QuestionCard: View {
         switch prompt {
         case .confirm:
             HStack(spacing: 8) {
-                answerButton("Yes", prominent: true) { send(.confirm(yes: true)) }
-                answerButton("No", prominent: false) { send(.confirm(yes: false)) }
+                AnswerButton(title: "Yes", acts: true) { send(.confirm(yes: true)) }
+                AnswerButton(title: "No", acts: false) { send(.confirm(yes: false)) }
             }
+            .disabled(resting)
         case .select(_, let options):
             VStack(spacing: 8) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    answerButton(option, prominent: false) { send(.select(index: index)) }
+                    AnswerButton(title: option, acts: false) { send(.select(index: index)) }
                 }
             }
+            .disabled(resting)
         case .input(_, let placeholder):
             TextField(placeholder ?? "Your answer", text: $text, axis: .vertical)
-                .ghostFont(.composer)
-                .tint(style.accentLine)
-                .padding(12)
-                .background(style.control, in: .rect(cornerRadius: 14))
-            answerButton("Answer", prominent: true) { send(.input(text: text)) }
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .ghostFont(.chat)
+                .growingField()
+                .writes("", $focus, places[""])
+            AnswerButton(title: "Answer", acts: true) { $focus.leave { send(.input(text: text)) } }
+                .disabled(resting || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         case .questions(_, let questions):
-            ForEach(questions) { question in
-                VStack(alignment: .leading, spacing: 8) {
-                    AskedWords(words: question.question, font: .ui(15, weight: .medium))
-                    ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
-                        let chosen = drafts[question.id, default: emptyQuestionDraft].selected.contains(index)
-                        Button {
-                            drafts[question.id] = chooseQuestionOption(question, drafts[question.id, default: emptyQuestionDraft], index)
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: question.multiSelect
-                                    ? (chosen ? "checkmark.square.fill" : "square")
-                                    : (chosen ? "largecircle.fill.circle" : "circle"))
-                                    .foregroundStyle(chosen ? style.accentLine : style.fg3)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).ghostFont(.chat).foregroundStyle(style.fg1)
-                                    if !option.description.isEmpty {
-                                        Text(option.description).ghostFont(.small).foregroundStyle(style.fg3)
-                                    }
-                                }
-                            }
-                            .choiceRow(chosen: chosen)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                    }
-                    if question.allowFreeText {
-                        // Where nothing can be chosen, there is nothing else to say.
-                        let hint = question.options.isEmpty
-                            ? "Your answer" : dynamicTypeSize.hint("Something else", or: "Other")
-                        TextField(hint, text: Binding(
-                            get: { drafts[question.id, default: emptyQuestionDraft].text },
-                            set: { drafts[question.id] = writeQuestionText(question, drafts[question.id, default: emptyQuestionDraft], $0) }))
-                            .ghostFont(.chat)
-                            .tint(style.accentLine)
-                            .padding(12)
-                            .background(style.control, in: .rect(cornerRadius: 14))
-                    }
-                }
+            ForEach(questions) { asked($0) }
+            AnswerButton(title: "Answer", acts: true) {
+                $focus.leave { if let answer = questionsAnswer(questions, drafts) { send(answer) } }
             }
-            let answer = questionsAnswer(questions, drafts)
-            answerButton("Answer", prominent: true) { send(answer) }
-                .disabled(answer == nil)
-        case .form, .link, .unknown:
-            Text("Answer this one on your computer, or dismiss it here.")
-                .ghostFont(.meta)
-                .foregroundStyle(style.fg3)
+            .disabled(resting || questionsAnswer(questions, drafts) == nil)
+        case .form(_, let source, let json):
+            if let fields = UiField.whole(json) {
+                FormFields(
+                    source: source, filled: chat.draft.form(card.request.requestId, fields), resting: resting,
+                    focus: $focus, places: places) { send($0) }
+            } else {
+                elsewhere
+            }
+        case .link, .unknown:
+            elsewhere
         case .notify:
             EmptyView()
         }
     }
 
-    private func answerButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .multilineTextAlignment(.center)
-                .ghostFont(.ui(15, weight: .medium))
-                .onButton(filled: prominent)
-                .frame(maxWidth: .infinity, minHeight: 28)
+    private var elsewhere: some View {
+        Text("Answer this one on your computer, or dismiss it here.").ghostFont(.meta).foregroundStyle(style.fg3)
+    }
+
+    private func asked(_ question: UiQuestion) -> some View {
+        let draft = drafts[question.id, default: emptyQuestionDraft]
+        return VStack(alignment: .leading, spacing: 8) {
+            AskedWords(words: question.question, font: .ui(15, weight: .medium))
+            ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+                AnswerChoice(
+                    several: question.multiSelect, chosen: draft.selected.contains(index), about: option.description
+                ) {
+                    drafts[question.id] = chooseQuestionOption(question, draft, index)
+                } words: {
+                    Text(option.label)
+                }
+            }
+            if question.allowFreeText {
+                // Where nothing can be chosen, there is nothing else to say.
+                let hint = question.options.isEmpty ? "Your answer" : dynamicTypeSize.hint("Something else", or: "Other")
+                TextField(hint, text: Binding(
+                    get: { drafts[question.id, default: emptyQuestionDraft].text },
+                    set: { drafts[question.id] = writeQuestionText(question, drafts[question.id, default: emptyQuestionDraft], $0) }))
+                    .ghostFont(.chat)
+                    .writes(question.id, $focus, places[question.id])
+            }
         }
-        .answerStyle(acts: prominent)
-        .answerShape()
-        .disabled(busy)
+        .part(of: places[question.id])
     }
 
     private func send(_ answer: UiAnswer?) {
         busy = true
         Task {
-            await chat.answer(card.request.requestId, answer)
+            let went = await chat.answer(card.request.requestId, answer)
             busy = false
+            // Why it was refused is said at the chat's end.
+            if !went { withAnimation(ChatList.glide) { list?.toEnd() } }
         }
     }
 }

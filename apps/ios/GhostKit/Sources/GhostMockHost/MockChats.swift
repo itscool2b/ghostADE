@@ -7,6 +7,8 @@ public struct MockChat: Sendable {
     public var summary: WorkspaceChat
     public var events: [HistoryItem]
     public var pending: PermissionRequest?
+    /// A question or a form that waits for its answer.
+    public var question: UiRequest?
 
     var id: String { summary.chat.id }
 }
@@ -78,6 +80,88 @@ enum Script {
                     ],
                     multiSelect: true, allowFreeText: true),
             ]))
+
+    /// What an agent asks before it begins, by the first words of the message it got: a server's form with a
+    /// field of every kind, a form of its own with a field beside its choices for another answer, or questions.
+    static func question(_ text: String, id: String) -> UiRequest? {
+        if text.hasPrefix("Set up the preview") {
+            return form("Set up the preview", source: "deploy", serversFields, id: id)
+        }
+        if text.hasPrefix("Set up the project") {
+            return form("Set up the project\n\nA few things I cannot guess.", source: nil, ownFields, id: id)
+        }
+        return text.hasPrefix("Tidy the versions") ? UiRequest(requestId: id, prompt: lines.prompt) : nil
+    }
+
+    private static func form(_ message: String, source: String?, _ fields: String, id: String) -> UiRequest {
+        let fields = try! JSONDecoder().decode(JSONValue.self, from: Data(fields.utf8))
+        return UiRequest(requestId: id, prompt: .form(message: message, source: source, fields: fields))
+    }
+
+    private static let serversFields = #"""
+        [
+          {"id": "name", "label": "Project name", "description": "Lowercase letters and dashes.", "required": true,
+           "kind": {"type": "text", "min_length": 2, "max_length": 40}},
+          {"id": "region", "label": "Region", "required": true,
+           "kind": {"type": "choice", "options": ["Ireland", "Virginia", "Tokyo"]}},
+          {"id": "copies", "label": "Copies",
+           "kind": {"type": "number", "integer": true, "minimum": 1, "maximum": 5, "default": 2}},
+          {"id": "memory", "label": "Memory in GB", "kind": {"type": "number", "minimum": 0.5}},
+          {"id": "offset", "label": "Hours from UTC", "kind": {"type": "number"}},
+          {"id": "tell", "label": "Email me when it is live", "description": "One message, and no more.",
+           "kind": {"type": "boolean"}},
+          {"id": "mail", "label": "Email", "kind": {"type": "text", "format": "email"}},
+          {"id": "hook",
+           "label": "Which address should it call once the preview is live and every one of its checks has passed?",
+           "kind": {"type": "text", "format": "uri"}},
+          {"id": "until", "label": "Take it down on", "kind": {"type": "text", "format": "date"}},
+          {"id": "at", "label": "Publish at",
+           "kind": {"type": "text", "format": "date_time", "default": "2026-11-05T08:30:00.000Z"}},
+          {"id": "watch", "label": "What should it watch?", "description": "One or two.", "required": true,
+           "kind": {"type": "choice", "options": ["Errors", "Load times", "Visits"], "multiple": true,
+                    "min_items": 1, "max_items": 2, "default": [0]}},
+          {"id": "words", "label": "Words for the team", "required": true,
+           "kind": {"type": "text",
+                    "default": "The preview is up.\nIt goes away on Friday.\n\nSay so if you need it longer."}}
+        ]
+        """#
+
+    private static let ownFields = #"""
+        [
+          {"id": "name", "label": "Project name", "description": "orbit", "required": true,
+           "kind": {"type": "text", "min_length": 2, "max_length": 20}},
+          {"id": "workers", "label": "How many workers?",
+           "kind": {"type": "number", "minimum": 1, "maximum": 8, "default": 2}},
+          {"id": "places", "label": "Which places?",
+           "kind": {"type": "choice", "options": ["Home", "Shop", "Other"], "multiple": true, "default": [0]}},
+          {"id": "places__other", "label": "Other answer", "description": "Another answer, added to those checked",
+           "kind": {"type": "text"}},
+          {"id": "tests", "label": "Write tests too", "kind": {"type": "boolean", "default": false}},
+          {"id": "notes", "label": "Anything else?", "required": true,
+           "kind": {"type": "text", "default": "Keep it small.\nThanks."}}
+        ]
+        """#
+
+    /// The turn of a message that sets off a question, up to it.
+    static func asks(_ question: UiRequest, turn: String, text: String) -> [GhostEvent] {
+        [
+            .turnStarted(turnId: turn, promptId: nil),
+            .userMessageDelta(messageId: "\(turn).u", text: text),
+            .messageDelta(messageId: "\(turn)-m1", text: "Before I begin, I need a few answers."),
+            .messageCompleted(messageId: "\(turn)-m1"),
+            .uiRequest(question),
+        ]
+    }
+
+    /// What comes after its answer.
+    static func answered(_ answer: UiAnswer?, turn: String) -> [GhostEvent] {
+        let went = if let answer { answer != .form(accept: false, values: .array([])) } else { false }
+        return [
+            .messageDelta(messageId: "\(turn)-m2", text: went ? "Thanks. All of it is set up." : "Then I leave it as it is."),
+            .messageCompleted(messageId: "\(turn)-m2"),
+            .turnEnded(turnId: turn, stopReason: .endTurn, usage: nil, durationMs: 4_000, recovered: false),
+        ]
+    }
 
     /// The same in the input of Claude's call, by which its card is known to be the call's.
     static let linesInput = JSONValue.object([

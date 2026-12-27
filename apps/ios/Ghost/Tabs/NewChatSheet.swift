@@ -81,6 +81,7 @@ struct NewChatSheet: View {
                         .tint(style.accentLine)
                         .lineLimit(4...12)
                         .focused($focused)
+                        .growingField()
                         .padding(16)
                     if !photos.isEmpty {
                         PhotoStrip(photos: $photos).padding(.bottom, 10)

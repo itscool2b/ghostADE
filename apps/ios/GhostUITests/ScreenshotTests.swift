@@ -4,8 +4,8 @@ import XCTest
 /// Every theme, light and dark, at the usual text size and a large one, on every main screen: the
 /// welcome, pairing and what follows it, Search and a search that finds nothing; the Inbox, New
 /// work, Settings, Projects and a project, Tonight, a chat, its changes, a request, answered and opened
-/// again, and an answered question. The first theme's light screens come at the largest text size too. The
-/// screenshots are kept in the test results. Run on purpose only
+/// again, an answered question, and a form with its mistakes. The first theme's light screens come at the
+/// largest text size too. The screenshots are kept in the test results. Run on purpose only
 /// (`TEST_RUNNER_GHOST_SCREENSHOTS=1`, or the iPhone app workflow's screenshots input): each theme is eight
 /// launches, minutes in all.
 /// `TEST_RUNNER_GHOST_SCREENSHOT_THEMES=aura,obsidian,claude` narrows the themes (the workflow's
@@ -282,6 +282,42 @@ final class ScreenshotTests: XCTestCase {
         question.tap()
         sleep(1)
         shoot(app, "\(name): question, open")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        guard work.waitForExistence(timeout: 10) else {
+            XCTFail("\(name): the Inbox did not come back from the question")
+            return
+        }
+        work.tap()
+        app.start("Set up the preview")
+        form(app, name)
+    }
+
+    /// A form with a field of every kind: its end, its mistakes over the keyboard, then all of it from its head.
+    private func form(_ app: XCUIApplication, _ name: String) {
+        let answer = app.buttons["Answer"], dismiss = app.buttons["Dismiss"]
+        guard dismiss.waitForExistence(timeout: 15) else {
+            XCTFail("\(name): the form does not show")
+            return
+        }
+        sleep(1)
+        shoot(app, "\(name): form, its end")
+        reach(answer, in: app) { $0.swipeUp() }
+        answer.tap()
+        guard app.buttons["Done"].waitForExistence(timeout: 10) else {
+            XCTFail("\(name): the form's mistakes do not show")
+            return
+        }
+        sleep(1)
+        shoot(app, "\(name): form, its mistakes")
+        app.buttons["Done"].tap()
+        sleep(1)
+        for page in 1...12 {
+            shoot(app, "\(name): form, \(page)")
+            if dismiss.exists, dismiss.isHittable { break }
+            app.swipeUp()
+            sleep(1)
+        }
     }
 
     private func shoot(_ app: XCUIApplication, _ name: String) {

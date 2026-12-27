@@ -8,6 +8,9 @@ import UIKit
 /// along only as far as it takes to show what opens, and never carries the line into the upper quarter
 /// of what is seen, for from there on there is something to read, and more of it below. The rule and
 /// its measures are the desktop's (`opening.ts`, `stick.ts`).
+///
+/// A field the keyboard writes into stays in view, with its question where there is room for it, and
+/// nothing that arrives moves it: the rule of the phone's page (`remote.tsx`).
 @Observable
 final class ChatList {
     /// The list's content, in which its lines say where they are.
@@ -51,6 +54,25 @@ final class ChatList {
         var frame: CGRect { stand.frame }
     }
 
+    /// A field of a card that asks, and where it stands in the list.
+    final class Field {
+        /// All of it: its question, what it is answered with and what is said about it.
+        fileprivate(set) var part = CGRect.null
+        /// What the keyboard writes into, where it does.
+        fileprivate(set) var box = CGRect.null
+    }
+
+    /// What the keyboard writes into now, and the way from there.
+    struct Writing {
+        /// The card it is a field of, which has others to write into, or this one alone.
+        let card: String
+        let several: Bool
+        let field: Field
+        /// To the field before it and to the one after it, where there is one.
+        let back, on: (() -> Void)?
+        let done: () -> Void
+    }
+
     /// Whoever scrolls this near to the end follows it, and has no way back to it to be offered.
     private static let near: CGFloat = 64
     /// Nearer than this is at the end. SwiftUI leaves a list that follows its end up to three points
@@ -76,6 +98,13 @@ final class ChatList {
     private(set) var gone: CGFloat = 0
     /// The list is on its way up to the chat's start.
     fileprivate private(set) var climb: Climb?
+    private(set) var writing: Writing?
+    /// Something to fill in is in view. It is often taller than that, and who is in the middle of it is not
+    /// further up: over its fields there is no way back to offer.
+    private(set) var asks = false
+    @ObservationIgnored private var asking = Set<String>()
+    /// The list is on its way to a field.
+    @ObservationIgnored private var bringing: Task<Void, Never>?
     /// The agent is at work, and writes on at the end.
     @ObservationIgnored var working = false
     /// A finger scrolls the list, or what it set going does.
@@ -95,6 +124,9 @@ final class ChatList {
     @ObservationIgnored private var turning: Turning?
     /// As much of `gone` as the list has come so far.
     @ObservationIgnored private var went: CGFloat = 0
+
+    /// The list is at the chat's start since a moment ago, where a tap on the clock took it.
+    @ObservationIgnored private var home: Home?
 
     /// Something that opens or closes, as it stood when it was pressed.
     private struct Turning {
@@ -124,6 +156,12 @@ final class ChatList {
         let from: CGFloat
     }
 
+    /// How long the list is kept at the chat's start, and how often it was brought back there.
+    private struct Home {
+        let until = ContinuousClock.now + .seconds(1)
+        var times = 0
+    }
+
     /// To the head of a part that closes from its foot: how far below the top of what is seen the head
     /// goes, where that top is on the screen, and the closing that is left to do.
     private struct Back {
@@ -141,6 +179,7 @@ final class ChatList {
 
     func toEnd() {
         settle()
+        halt()
         moves = 0
         holds = false
         follows = true
@@ -151,6 +190,7 @@ final class ChatList {
     /// it was gliding to: so it goes there as it goes along with what opens.
     fileprivate func toTop() {
         guard climb == nil, let window, window.top > 0 else { return }
+        halt()
         fold()
         turning = nil
         if gone != went { withTransaction(Self.atOnce) { gone = went } }
@@ -170,9 +210,28 @@ final class ChatList {
                 try? await Task.sleep(for: .milliseconds(60))
                 guard self.climb?.id == climb.id else { return }
                 self.stay()
-                if let window = self.window { self.look(at: window) }
+                self.home = Home()
+                if let window = self.window, !self.goesHome(from: window) { self.look(at: window) }
             }
         }
+    }
+
+    /// SwiftUI takes up now and then the glide to the end that the way up broke off, a moment after the list
+    /// has come to the chat's start, and has it back at the end in one jump. Nobody asked for that: the list
+    /// goes up again. Earlier messages that come in over the start push it down as well, and leave as much
+    /// after what is seen as there was.
+    private func goesHome(from now: Window, before: Window? = nil) -> Bool {
+        let thrown = if let before { before.left - now.left > Self.near } else { now.left < now.height / 2 }
+        guard let home, thrown, now.top > Self.near, !byHand, !taken, home.times < Self.after,
+            ContinuousClock.now < home.until
+        else { return false }
+        self.home?.times += 1
+        follows = false
+        holds = true
+        atEnd = now.total - now.height <= Self.near
+        // Asked for the place it was sent to last SwiftUI stays where it is.
+        withTransaction(Self.atOnce) { position.scrollTo(y: position.y == 0 ? 0.1 : 0) }
+        return true
     }
 
     /// Ends the way up where the list is.
@@ -198,21 +257,25 @@ final class ChatList {
         missed = byHand || taken
         // The end the list was sent to last would hold it there in every frame that brings words.
         if taken { letGo() }
-        if follows, !missed { withAnimation(opens ? nil : Self.glide) { toEnd() } }
+        if follows, !missed, writing == nil { withAnimation(opens ? nil : Self.glide) { toEnd() } }
     }
 
     /// Goes after words that came meanwhile.
     private func catchUp() {
         guard missed, !byHand, !taken else { return }
         missed = false
-        if follows { withAnimation(Self.glide) { toEnd() } }
+        if follows, writing == nil { withAnimation(Self.glide) { toEnd() } }
     }
 
     /// A finger took the list, or let go of it.
     fileprivate func touched(_ now: ScrollPhase) {
         let had = byHand
         byHand = now == .interacting || now == .decelerating
-        if climb != nil, now == .tracking || byHand { stay() }
+        if now == .tracking || byHand {
+            home = nil
+            if climb != nil { stay() }
+        }
+        if byHand { halt() }
         guard let window, had != byHand else { return catchUp() }
         if byHand {
             // What was opening goes on, and no longer takes the list along.
@@ -238,11 +301,25 @@ final class ChatList {
         let still = (before.height, before.total, before.covered) == (now.height, now.total, now.covered)
         moves = still ? moves + 1 : 0
         rises = still && now.top < before.top ? rises + 1 : 0
+        if goesHome(from: now, before: before) { return }
         if let turning {
             if now.total > before.total { goAlong(with: turning, to: now.total) }
             return
         }
         if climb != nil {
+            atEnd = now.left <= Self.near
+            return
+        }
+        if let writing {
+            atEnd = now.left <= Self.near
+            if still, byHand, now.top != before.top { follows = atEnd }
+            // Only the keyboard moves what is written in: into view, and at the chat's end with what comes after it.
+            if now.covered > before.covered, !byHand {
+                show(writing.field, in: now, from: follows ? now.total - now.height : now.top)
+            }
+            return
+        }
+        if bringing != nil {
             atEnd = now.left <= Self.near
             return
         }
@@ -273,12 +350,94 @@ final class ChatList {
         atEnd = follows || window.left <= Self.near
     }
 
+    /// The keyboard writes into a field of a card, or no longer does.
+    func write(in now: Writing) {
+        home = nil
+        if writing == nil, let window {
+            holds = true
+            withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+        }
+        writing = now
+        bring(now.field)
+    }
+
+    func written(in card: String) {
+        guard writing?.card == card else { return }
+        writing = nil
+        if bringing == nil { leave() }
+    }
+
+    /// Whether a card with something to fill in is in view.
+    func shows(_ card: String, _ seen: Bool) {
+        if seen { asking.insert(card) } else { asking.remove(card) }
+        if asks == asking.isEmpty { asks = !asking.isEmpty }
+    }
+
+    /// Something in a card is about to change its height under a press, which keeps its place.
+    func hold() {
+        guard let window, turning == nil, climb == nil else { return }
+        home = nil
+        follows = false
+        holds = true
+        withTransaction(Self.atOnce) { position.scrollTo(y: window.top) }
+    }
+
+    /// Takes the list to a field. What is said at the fields and the keyboard have their places a moment later,
+    /// and SwiftUI goes to what is written in by itself, without its question: so the list looks again.
+    func bring(_ field: Field) {
+        if writing == nil { hold() }
+        bringing?.cancel()
+        bringing = Task {
+            for wait in [20, 330, 400] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled, let window else { return }
+                show(field, in: window, from: window.top)
+            }
+            bringing = nil
+            leave()
+        }
+    }
+
+    /// Goes from `start` to where a field is in view with its question and what is said about it, or with as
+    /// much of that as there is room for. The keyboard leaves less than half of the screen, and a form is often
+    /// taller than that.
+    private func show(_ field: Field, in window: Window, from start: CGFloat) {
+        guard !field.part.isNull else { return }
+        let head = CGRect(origin: field.part.origin, size: CGSize(width: 0, height: min(44, field.part.height)))
+        var top = start
+        for (box, room) in [(field.part, 12), (field.box.isNull ? head : field.box, 2)] as [(CGRect, CGFloat)] {
+            top = min(box.minY - room, max(box.maxY + room - window.height, top))
+        }
+        top = max(0, top)
+        guard abs(top - window.top) > 0.5 else { return }
+        // Asked for the place it was sent to last SwiftUI stays, though something moved the list since.
+        withAnimation(Self.glide) { position.scrollTo(y: position.y == top ? top + 0.1 : top) }
+    }
+
+    /// Nothing is written in any more, and no field gone to: whoever is at the end by then follows it.
+    private func leave() {
+        guard writing == nil, let window else { return }
+        follows = false
+        holds = false
+        look(at: window)
+    }
+
+    /// Ends the way to a field where the list is, and lets it go from the chat's start.
+    private func halt() {
+        home = nil
+        guard let way = bringing else { return }
+        way.cancel()
+        bringing = nil
+        if writing == nil { holds = false }
+    }
+
     /// Opens or closes what a line holds. `edge` is where the control stands: over what it opens, or at
     /// its foot, as "Show all" and "Fold the work" do.
     func turn(
         _ place: Place, opens: Bool, from edge: VerticalEdge, _ animation: Animation?, _ change: @escaping () -> Void
     ) {
         guard let window else { return withAnimation(animation, change) }
+        halt()
         if climb != nil {
             climb = nil
             holds = false
@@ -415,6 +574,16 @@ extension View {
             coordinateSpace(.named(ChatList.space))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { list.length = $0 }
         }
+    }
+
+    /// All of a field of a card that asks: its question, what it is answered with, what is said about it.
+    func part(of field: ChatList.Field) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChatList.space)) } action: { field.part = $0 }
+    }
+
+    /// What the keyboard writes into of that field.
+    func box(of field: ChatList.Field) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChatList.space)) } action: { field.box = $0 }
     }
 
     /// The part of a chat that opens and closes, the line that is pressed with what it holds.

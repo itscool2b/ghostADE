@@ -79,16 +79,18 @@ struct Composer: View {
                             .padding(.leading, offersPhotos ? 0 : 16)
                             .padding(.vertical, 11)
                             .accessibilityLabel("Message")
+                            .growingField()
                         if running {
                             // As on the desktop: Stop is the filled button while the box is empty,
-                            // in ink; once there is a message to queue, Queue is, and Stop is glass.
+                            // in ink; once there is a message to queue, Queue is, and Stop is glass. So it
+                            // is while the agent waits: the answer is the button that acts.
                             Button(action: onStop) {
                                 Image(systemName: "stop.fill")
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(empty ? style.onPrimary : style.fg1)
+                                    .foregroundStyle(empty && !waiting ? style.onPrimary : style.fg1)
                                     .frame(width: 36, height: 36)
                             }
-                            .answerStyle(acts: empty)
+                            .answerStyle(acts: empty && !waiting)
                             .disabled(!enabled)
                             .buttonBorderShape(.circle)
                             .glassEffectID("stop", in: glass)

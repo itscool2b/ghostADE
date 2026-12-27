@@ -101,8 +101,10 @@ private struct WorkedRow: View {
         Button(action: toggle) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
+                    // SwiftUI has VoiceOver say "Selected" of a check mark.
                     Image(systemName: "checkmark.circle")
                         .foregroundStyle(style.fg3)
+                        .accessibilityHidden(true)
                     Text(label)
                         .ghostFont(.meta)
                         .monospacedDigit()

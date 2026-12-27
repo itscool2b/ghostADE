@@ -15,6 +15,19 @@ final class ChatDraft {
     /// The message on its way, which stays in the box until the computer has it.
     @ObservationIgnored var sent: SentWords?
     private(set) var id = UUID()
+    /// What was filled in for each form that still waits.
+    @ObservationIgnored private var forms: [String: FilledIn] = [:]
+
+    func form(_ request: String, _ fields: [UiField]) -> FilledIn {
+        if let form = forms[request], form.fields == fields { return form }
+        let form = FilledIn(fields)
+        forms[request] = form
+        return form
+    }
+
+    fileprivate func settled(_ event: GhostEvent) {
+        if case .uiResolved(let request, _, _) = event { forms[request] = nil }
+    }
 }
 
 /// One open chat: its history and live events folded by the desktop's own reducer, what the person
@@ -198,6 +211,7 @@ final class ChatStore {
         expected = attach.nextSeq
         transcript = Transcript.empty(cut: cut).applying(entries).withTasks(attach.snapshot.tasks ?? [])
         load = .open
+        for item in attach.history.items { draft.settled(item.event) }
         settleSending()
         let waiting = early
         early.removeAll()
@@ -227,6 +241,7 @@ final class ChatStore {
                 snapshot?.chat.status = info.status
             }
             if case .turnStarted = event { turnStartedAt = .now }
+            draft.settled(event)
             snapshot?.updateQueue(event, at: Int64(Date().timeIntervalSince1970 * 1000))
             if case .promptLifecycle(let prompt, let state, _, _) = event,
                 state == .cancelled || state == .failed {
@@ -353,13 +368,18 @@ final class ChatStore {
         }
     }
 
-    func answer(_ request: String, _ answer: UiAnswer?) async {
-        guard ready, answering.insert(request).inserted else { return }
+    /// Says whether the answer went, or is on its way already. Why it did not is the chat's `problem`.
+    @discardableResult
+    func answer(_ request: String, _ answer: UiAnswer?) async -> Bool {
+        guard ready, answering.insert(request).inserted else { return true }
         defer { answering.remove(request) }
+        problem = nil
         do {
             try await computer.connection.perform(.answer(chatId, request: request, answer: answer), timeout: .act)
+            return true
         } catch {
             problem = (error as? LocalizedError)?.errorDescription
+            return false
         }
     }
 

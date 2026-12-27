@@ -300,7 +300,10 @@ struct EmptyState: View {
 
 extension DynamicTypeSize {
     /// What an empty field asks for. It shows one line of it, and from here on that is a word.
-    func hint(_ words: String, or word: String) -> String { self < .accessibility3 ? words : word }
+    func hint(_ words: String, or word: String) -> String { isVast ? word : words }
+
+    /// From here on a line holds a word or two: icons that say nothing the words do not leave them the room.
+    var isVast: Bool { self >= .accessibility3 }
 }
 
 /// The grounds things stand on in the pane, all of them flat: a colour and a thin edge, no shadow.
@@ -378,6 +381,83 @@ extension View {
     func choiceRow(chosen: Bool) -> some View { modifier(ChoiceRow(chosen: chosen)) }
 }
 
+/// One of what a question offers: a ring where one of them is chosen, a box where several can be, then its
+/// words and what is said about it.
+struct AnswerChoice<Words: View>: View {
+    @Environment(\.style) private var style
+    let several: Bool
+    let chosen: Bool
+    var about = ""
+    let choose: () -> Void
+    @ViewBuilder let words: Words
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: mark)
+                    .foregroundStyle(chosen ? style.accentLine : style.fg3)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    words.ghostFont(.chat).foregroundStyle(style.fg1)
+                    if !about.isEmpty { Text(about).ghostFont(.small).foregroundStyle(style.fg3) }
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .choiceRow(chosen: chosen)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private var mark: String {
+        several ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle")
+    }
+}
+
+/// What a person writes an answer in, or opens to choose one: a row as high as a choice, with a red line around
+/// it where the answer cannot go as it is.
+private struct AnswerField: ViewModifier {
+    @Environment(\.style) private var style
+    /// A line of words. An empty field is less high than one with words in it, and must not grow with the first.
+    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 24
+    let wrong: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .tint(style.accentLine)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(style.control, in: .rect(cornerRadius: 14))
+            .overlay {
+                if wrong {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(style.redLine, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    /// Draws what holds an answer as `AnswerField` does.
+    func answerField(wrong: Bool = false) -> some View { modifier(AnswerField(wrong: wrong)) }
+}
+
+/// A field that grows with its lines. SwiftUI leaves one as high as it was at a larger text size, so at each size
+/// it is a new one.
+private struct GrowingField: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View { content.id(dynamicTypeSize) }
+}
+
+extension View {
+    /// What a text field of several lines wears: it is as high as its words at every text size.
+    func growingField() -> some View { modifier(GrowingField()) }
+}
+
 /// The words and the loader on a button: ink, or the filled one's own colour. The system takes the
 /// fill away from a button that is off, so its words turn grey with it: in light they were white on
 /// white.
@@ -416,14 +496,17 @@ struct PillLabel: View {
 /// The icon of a row in a list, in the column all of them share, so the words after them line up.
 struct RowIcon: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var column: CGFloat = 26
     let systemImage: String
 
     var body: some View {
-        Image(systemName: systemImage)
-            .foregroundStyle(style.fg2)
-            .frame(width: column)
-            .accessibilityHidden(true)
+        if !dynamicTypeSize.isVast {
+            Image(systemName: systemImage)
+                .foregroundStyle(style.fg2)
+                .frame(width: column)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -447,6 +530,7 @@ struct RowLabel: View {
 /// The theme's primary action, in glass tinted with the theme's primary colour.
 struct ProminentButton: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     var systemImage: String?
     var busy = false
@@ -457,7 +541,7 @@ struct ProminentButton: View {
         Button(role: role, action: action) {
             HStack(spacing: 8) {
                 if busy { ProgressView() }
-                if let systemImage, !busy { Image(systemName: systemImage) }
+                if let systemImage, !busy, !dynamicTypeSize.isVast { Image(systemName: systemImage) }
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))
@@ -504,8 +588,28 @@ extension View {
     func answerShape() -> some View { modifier(AnswerShape()) }
 }
 
+/// An answer to press, its words read whole over as many lines as they take.
+struct AnswerButton: View {
+    let title: String
+    let acts: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .multilineTextAlignment(.center)
+                .ghostFont(.ui(15, weight: .medium))
+                .onButton(filled: acts)
+                .frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .answerStyle(acts: acts)
+        .answerShape()
+    }
+}
+
 /// A quiet action beside a prominent one.
 struct QuietButton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     var systemImage: String?
     let action: () -> Void
@@ -513,7 +617,7 @@ struct QuietButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage, !dynamicTypeSize.isVast { Image(systemName: systemImage) }
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))

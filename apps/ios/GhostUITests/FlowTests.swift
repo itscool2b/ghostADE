@@ -361,6 +361,261 @@ final class FlowTests: XCTestCase {
         closes(line, length)
     }
 
+    /// A server's whole form. Its mistakes are said at their fields and the view goes to the first; what is
+    /// written in stands over the keyboard with its question, the message box out of the way; and what was
+    /// filled in is what is sent. The pictures are kept.
+    func testFillsInAServersForm() throws {
+        let app = launch(paired: true)
+        ask(app, "Set up the preview")
+        XCTAssertTrue(app.buttons["Decline"].isHittable)
+        keep(app, "A form's end")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["From the deploy MCP server."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Latest"].exists)
+        keep(app, "A form")
+        let name = app.textFields["Project name"], box = message(app).frame.height, room = name.frame.height
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .dynamicType]) { issue in
+            // The bar's title is the system's own (see the audit of a chat).
+            issue.auditType == .hitRegion && issue.element?.label == "New chat"
+        }
+        // It drew all of this at every text size. What is written in is as high as it was again.
+        XCTAssertEqual(message(app).frame.height, box, accuracy: 1)
+
+        reach(app.buttons["Answer"], in: app)
+        app.buttons["Answer"].tap()
+        let missing = app.staticTexts["Project name is required."]
+        XCTAssertTrue(missing.waitForExistence(timeout: 5))
+        isWritten(in: name, app)
+        XCTAssertLessThan(missing.frame.maxY, app.buttons["Done"].frame.minY)
+        XCTAssertTrue(app.staticTexts["Choose one for Region."].exists)
+        XCTAssertFalse(app.buttons["Previous field"].isEnabled)
+        keep(app, "A form's mistakes")
+        name.typeText("preview-1")
+        XCTAssertTrue(missing.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(name.frame.height, room, accuracy: 0.5)
+
+        // From one to the next, whatever stands between them.
+        let copies = app.textFields["Copies (optional)"]
+        app.buttons["Next field"].tap()
+        isWritten(in: copies, app)
+        copies.typeText(XCUIKeyboardKey.delete.rawValue + "3")
+        let others = [
+            ("Memory in GB (optional)", "1,5"), ("Hours from UTC (optional)", "-5"), ("Email (optional)", "team@example.com"),
+            ("Which address should it call once the preview is live and every one of its checks has passed? (optional)",
+             "https://example.com/hook"),
+        ]
+        for (label, words) in others {
+            app.buttons["Next field"].tap()
+            isWritten(in: app.textFields[label], app)
+            app.textFields[label].typeText(words)
+        }
+        keep(app, "What is written in")
+        app.buttons["Next field"].tap()
+        let words = app.textViews["Words for the team"].exists
+            ? app.textViews["Words for the team"] : app.textFields["Words for the team"]
+        isWritten(in: words, app)
+        XCTAssertFalse(app.buttons["Next field"].isEnabled)
+        // Return adds a line here.
+        words.typeText("\nBye.")
+        XCTAssertTrue((words.value as? String ?? "").hasSuffix("\nBye."), "Written: \(words.value ?? "")")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(message(app).waitForExistence(timeout: 5))
+
+        let tokyo = app.buttons["Tokyo"]
+        reach(tokyo, in: app)
+        let place = tokyo.frame.minY
+        tokyo.tap()
+        XCTAssertTrue(app.staticTexts["Choose one for Region."].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tokyo.isSelected)
+        XCTAssertEqual(tokyo.frame.minY, place, accuracy: 1)
+        let tell = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Email me when it is live'")).firstMatch
+        reach(tell, in: app)
+        tell.tap()
+        XCTAssertEqual(tell.value as? String, "1")
+
+        // A day is taken from the calendar at Done alone.
+        let until = app.buttons["Take it down on (optional)"]
+        reach(until, in: app)
+        until.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        keep(app, "A form's calendar")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(until.value as? String, "Choose a date")
+        until.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertNotEqual(until.value as? String, "Choose a date")
+
+        reach(app.buttons["Answer"], in: app)
+        app.buttons["Answer"].tap()
+        XCTAssertTrue(app.staticTexts["Thanks. All of it is set up."].waitForExistence(timeout: 10))
+        openWork(app)
+        let given = "You answered: preview-1 · Tokyo · 3 · 1.5 · -5 · Yes · team@example.com · https://example.com/hook ·"
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", given)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertTrue(line.isHittable)
+        keep(app, "An answered form")
+    }
+
+    /// A form of an agent's own: words written beside its choices choose "Other", and go with it. What was
+    /// filled in stays through a refused answer and through leaving the chat.
+    func testFillsInAnAgentsForm() {
+        let app = launch(paired: true)
+        ask(app, "Set up the project")
+        let own = app.textFields["Other answer (optional)"], other = app.buttons["Other"]
+        reach(own, in: app)
+        own.tap()
+        isWritten(in: own, app)
+        own.typeText("Depot")
+        XCTAssertTrue(other.isSelected)
+        XCTAssertTrue(app.buttons["Home"].isSelected)
+        app.buttons["Done"].tap()
+        let name = app.textFields["Project name"]
+        reach(name, in: app)
+        name.tap()
+        isWritten(in: name, app)
+        name.typeText("taken")
+        app.buttons["Done"].tap()
+
+        reach(app.buttons["Answer"], in: app)
+        app.buttons["Answer"].tap()
+        let refused = app.staticTexts["A project has that name already."]
+        XCTAssertTrue(refused.waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertTrue(refused.isHittable)
+        XCTAssertTrue(app.buttons["Answer"].isEnabled)
+        keep(app, "A refused answer")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let back = app.buttons["Answer in the chat"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
+        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 10))
+        sleep(1)
+        reach(other, in: app)
+        XCTAssertEqual(own.value as? String, "Depot")
+        other.tap()
+        XCTAssertFalse(other.isSelected)
+        XCTAssertNotEqual(own.value as? String, "Depot")
+        reach(name, in: app)
+        XCTAssertEqual(name.value as? String, "taken")
+        name.clearAndType("orbit")
+        app.buttons["Done"].tap()
+        reach(app.buttons["Answer"], in: app)
+        app.buttons["Answer"].tap()
+        XCTAssertTrue(app.staticTexts["Thanks. All of it is set up."].waitForExistence(timeout: 10))
+        openWork(app)
+        let line = app.buttons["You answered: orbit · 2 · Home · No · Keep it small. Thanks. · Set up the project A few things I cannot guess."]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+    }
+
+    /// A form is declined, and a question dismissed; one answered in words of one's own takes them from the
+    /// keyboard as they stand in the field.
+    func testDeclinesDismissesAndAnswersInOnesOwnWords() {
+        let app = launch(paired: true)
+        ask(app, "Set up the project")
+        app.buttons["Decline"].tap()
+        XCTAssertTrue(app.staticTexts["Then I leave it as it is."].waitForExistence(timeout: 10))
+        openWork(app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'You declined'")).firstMatch.waitForExistence(timeout: 5))
+        send(app, "Tidy the versions")
+        let dismiss = app.buttons["Dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        sleep(1)
+        XCTAssertFalse(app.buttons["Answer"].isEnabled)
+        dismiss.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Then I leave it as it is.'")).element(boundBy: 1)
+            .waitForExistence(timeout: 10))
+        openWork(app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Dismissed'")).firstMatch.waitForExistence(timeout: 5))
+        send(app, "Tidy the versions, please")
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        sleep(1)
+        let length = app.textFields["Something else"].firstMatch
+        reach(length, in: app)
+        length.tap()
+        isWritten(in: length, app)
+        length.typeText("Three")
+        app.buttons["Next field"].tap()
+        let versions = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Something else'")).element(boundBy: 1)
+        isWritten(in: versions, app)
+        versions.typeText("Those of the summer")
+        keep(app, "Questions, answered in words")
+        app.buttons["Done"].tap()
+        reach(app.buttons["Answer"], in: app)
+        app.buttons["Answer"].tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 10))
+        openWork(app)
+        let line = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'You answered: Three · Those of the summer'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+    }
+
+    /// Starts a chat whose agent asks before it begins.
+    private func ask(_ app: XCUIApplication, _ goal: String) {
+        let work = app.buttons["New work"].firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.start(goal)
+        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 15))
+        sleep(1)
+    }
+
+    /// The keyboard writes into a field, which stands over it with its question. The message box is out of the
+    /// way, and nothing offers a way back over it.
+    private func isWritten(in field: XCUIElement, _ app: XCUIApplication, at row: UInt = #line) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), line: row)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), line: row)
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), line: row)
+        sleep(1)
+        XCTAssertEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true, line: row)
+        // Its question is a line at least, and the field has 12 points around its words.
+        XCTAssertGreaterThanOrEqual(field.frame.minY - 40, app.navigationBars.firstMatch.frame.maxY, line: row)
+        XCTAssertLessThanOrEqual(field.frame.maxY + 12, app.buttons["Done"].frame.minY, line: row)
+        XCTAssertFalse(app.buttons["Latest"].exists, line: row)
+        XCTAssertFalse(message(app).exists, line: row)
+    }
+
+    /// Moves the list until something in it stands clear of the bar and of the message box. It shows on under
+    /// both, where XCTest takes what a finger does not reach for something to press.
+    private func reach(_ one: XCUIElement, in app: XCUIApplication, at row: UInt = #line) {
+        let bar = app.navigationBars.firstMatch, box = message(app)
+        XCTAssertTrue(one.waitForExistence(timeout: 5), line: row)
+        XCTAssertTrue(box.waitForExistence(timeout: 5), line: row)
+        for _ in 1...12 {
+            // The pill that names the agent stands on the message box.
+            let top = bar.frame.maxY, foot = box.frame.minY - 56, place = one.frame
+            if place.minY >= top, place.maxY <= foot { return }
+            let middle = (top + foot) / 2, most = foot - top - 40
+            let far = max(-most, min(most, middle - place.midY))
+            finger(app, middle - far / 2)
+                .press(forDuration: 0.05, thenDragTo: finger(app, middle + far / 2), withVelocity: .default, thenHoldForDuration: 0.1)
+        }
+        XCTFail("\(one) is out of reach", line: row)
+    }
+
+    private func finger(_ app: XCUIApplication, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: y))
+    }
+
+    /// What was answered goes with the rest of the work, which folds away as the turn ends: opens that of the last.
+    private func openWork(_ app: XCUIApplication, at row: UInt = #line) {
+        XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 15), line: row)
+        sleep(1)
+        let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Worked for'"))
+        XCTAssertGreaterThan(work.count, 0, line: row)
+        work.element(boundBy: work.count - 1).tap()
+        sleep(1)
+    }
+
+    private func message(_ app: XCUIApplication) -> XCUIElement {
+        app.textViews["Message"].exists ? app.textViews["Message"] : app.textFields["Message"]
+    }
+
     /// The chat about the login form, from the Inbox. The row stands under the strip above the tabs at
     /// first; the list scrolls it clear.
     private func openLoginChat(_ app: XCUIApplication, again: Bool = false) {
