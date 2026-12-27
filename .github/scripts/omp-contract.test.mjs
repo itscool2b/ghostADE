@@ -18,6 +18,9 @@ test("what the model hears is one line", () => {
   const rawOutput = { content: [{ type: "text", text: "Plan approved.\n" }] };
   assert.equal(heardOf({ content: terminal, rawOutput }), "Plan approved.");
   assert.equal(heardOf({ rawOutput }), "Plan approved.");
+  // Of a command that took a second or more it says how long: a slow machine is no change.
+  const slow = { content: [{ type: "text", text: "Plan approved.\n\n[took 1.54s]" }] };
+  assert.equal(heardOf({ rawOutput: slow }), "Plan approved.");
   assert.equal(heardOf({}), "");
 });
 

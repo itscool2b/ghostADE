@@ -85,12 +85,19 @@ const ASKED = [
   },
 ];
 
-/** What its model hears: a result's text on one line. A command's is only in its raw output. */
+/**
+ * What its model hears: a result's text on one line. A command's is only in its raw output, and says
+ * how long it took when that was a second or more, which is the machine's doing and no fact.
+ */
 export function heardOf(update) {
   const texts = (list, textOf) => (Array.isArray(list) ? list.map(textOf).filter(Boolean) : []);
   const shown = texts(update?.content, (part) => part?.content?.text);
   const heard = shown.length > 0 ? shown : texts(update?.rawOutput?.content, (part) => part?.text);
-  return heard.join("\n").replace(/\s+/gu, " ").trim();
+  return heard
+    .join("\n")
+    .replace(/\[took [\d.]+s\]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 /**
