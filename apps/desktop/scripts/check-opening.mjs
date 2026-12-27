@@ -110,37 +110,35 @@ async function firstChatIsWhole(page, what) {
     assert.deepEqual(held, first, what(`a chat stands still, ${after} ms after it opened`));
   }
   assert.equal(frames[0].says, "", what("a draft that opens at once is not mentioned"));
-  // One that takes long enough to wonder is, and only then. It is held back until that was seen: a
-  // slow computer draws the chat itself in the time that any number here would give it.
+}
+
+/**
+ * A draft that takes long enough to wonder about is said to be opening, and only then. The clock
+ * stands still while it is looked at, and the draft is held back until that was seen: a slow
+ * computer draws the chat itself in the time that any number here would give it.
+ */
+async function slowDraftIsMentioned(browser, what) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  patience(page, 12000);
+  await page.clock.install();
   await page.goto(`${url}/?preview=tour&late=held&join=25`);
-  await row().waitFor();
-  const slow = page.evaluate(
-    () =>
-      new Promise((done) => {
-        let pressed = 0;
-        const press = () => {
-          pressed = performance.now();
-        };
-        addEventListener("click", press, { capture: true, once: true });
-        const seen = { says: "", waited: 0, last: "" };
-        const look = (now) => {
-          const says = document.querySelector(".composer-context-pending")?.textContent ?? "";
-          if (says && !seen.says) {
-            Object.assign(seen, { says, waited: Math.round(now - pressed) });
-            window.lateAnswers.release();
-          }
-          seen.last = says;
-          if ((seen.says && !says) || (pressed && now - pressed > 12000)) done(seen);
-          else requestAnimationFrame(look);
-        };
-        requestAnimationFrame(look);
-      }),
-  );
-  await row().click();
-  const { says, waited, last } = await slow;
-  assert.equal(says, "Opening draft…", what("a slow draft is said to be opening"));
-  assert.ok(waited >= 250, what(`not before it is slow, but ${waited} ms`));
-  assert.equal(last, "", what("nor once it is open"));
+  const row = page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
+  await row.waitFor();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await row.click();
+  // The chat itself is waited for a moment, and then drawn without its draft.
+  await page.clock.runFor(320);
+  await page.locator(".chat-composer").waitFor();
+  const says = page.locator(".composer-context-pending");
+  await page.clock.runFor(200);
+  assert.equal(await says.count(), 0, what("a draft is said to be opening before it is slow"));
+  await page.clock.runFor(150);
+  assert.equal(await says.textContent(), "Opening draft…", what("nothing says that it is slow"));
+  await page.evaluate(() => window.lateAnswers.release());
+  await page.clock.runFor(40);
+  await says.waitFor({ state: "detached" });
+  await context.close();
 }
 
 /**
@@ -497,6 +495,7 @@ async function inspect(engine, launcher) {
   try {
     await dialogsHoldTheirPlace(browser, (text) => `${engine}: ${text}`);
     await searchAsksAtOnce(browser, (text) => `${engine}: ${text}`);
+    await slowDraftIsMentioned(browser, (text) => `${engine}: ${text}`);
     await tabsOpenWhole(browser, (text) => `${engine}: ${text}`);
     await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;

@@ -377,41 +377,86 @@ async function fromRowMenu(page, name) {
 }
 
 /**
- * Opened again while the agent works, it stands there as it was last read. Stopping the agent before
- * the new answer reads once more, and nothing can be pressed on the old one.
+ * What was read while the agent worked is old once it ends: the repository is read again, and until
+ * that answer is there nothing can be pressed on the last one, not for a moment.
  */
 async function readsAfterStop(page, url) {
-  await page.goto(`${url}/?preview=git&changes&live&late`);
   const review = page.getByRole("button", { name: "Review commit", exact: true });
-  await review.waitFor();
-  await page.keyboard.press("Escape");
+  const stop = page.getByRole("button", { name: "Stop session", exact: true });
   const answers = (what) => page.evaluate((what) => window.lateAnswers[what](), what);
+  const open = async (more = "") => {
+    await page.goto(`${url}/?preview=git&changes&live&late${more}`);
+    await review.waitFor();
+    // Whenever it can be pressed, in a frame or between two.
+    await page.evaluate(() => {
+      window.__live = 0;
+      const look = () => {
+        const button = [...document.querySelectorAll("dialog button")].find(
+          (one) => one.textContent === "Review commit",
+        );
+        if (button && !button.disabled) window.__live += 1;
+      };
+      const frame = () => {
+        look();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      new MutationObserver(look).observe(document, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["disabled"],
+      });
+    });
+  };
+  /** Closed and opened again, it stands there as it was last read, and its new answer is held. */
+  const openAgain = async () => {
+    await page.keyboard.press("Escape");
+    await answers("hold");
+    await page.getByRole("button", { name: "Open Git workspace", exact: true }).click();
+    await review.waitFor();
+  };
+  const reads = () => page.evaluate(() => window.gitFixture.reads());
+  const readAgain = (last) =>
+    page.waitForFunction((last) => window.gitFixture.reads() > last, last);
+  const nothingLive = async (what) => {
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => window.__live), 0, what);
+  };
+  const live = () => page.waitForFunction(() => window.__live > 0);
+
+  // It ends by itself, after everything was read.
+  await open();
   await answers("hold");
-  await page.getByRole("button", { name: "Open Git workspace", exact: true }).click();
-  await review.waitFor();
-  const reads = await page.evaluate(() => {
-    // The frames in which it can be pressed.
-    window.__live = 0;
-    const look = () => {
-      const button = [...document.querySelectorAll("dialog button")].find(
-        (one) => one.textContent === "Review commit",
-      );
-      if (button && !button.disabled) window.__live += 1;
-      requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-    return window.gitFixture.reads();
-  });
-  // The repository is read again once the agent has stopped, and the first answer comes before that.
+  let last = await reads();
+  await page.evaluate(() => window.gitFixture.ends());
+  await readAgain(last);
+  await nothingLive("something can be pressed on what was read before the agent ended");
+  await answers("release");
+  await live();
+
+  // It is stopped before the first answer, which comes before that of the read that follows.
+  await open();
+  await openAgain();
+  last = await reads();
   await answers("hold");
-  await page.getByRole("button", { name: "Stop session", exact: true }).click();
-  await page.waitForFunction((reads) => window.gitFixture.reads() > reads, reads);
+  await stop.click();
+  await readAgain(last);
   await answers("release");
-  await page.waitForTimeout(200);
-  const early = await page.evaluate(() => window.__live);
-  assert.equal(early, 0, "nothing can be pressed on what was read before the agent stopped");
+  await nothingLive("something can be pressed on what was read before the agent stopped");
   await answers("release");
-  await page.waitForFunction(() => window.__live > 0);
+  await live();
+
+  // It does not stop. The read that the attempt took the place of is asked for again, and ends.
+  await open("&refuse-stop");
+  await openAgain();
+  last = await reads();
+  await stop.click();
+  await page.getByText("Claude Code is still running. Try to stop it again.").waitFor();
+  await readAgain(last);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  assert.equal(await refresh.isDisabled(), true, "it can be read again while it is being read");
+  await answers("release");
+  await page.waitForFunction((button) => !button.disabled, await refresh.elementHandle());
 }
 
 async function commitAndPush(page, url, out, engine) {

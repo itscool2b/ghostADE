@@ -403,13 +403,21 @@ const folderBusy: Pick<FolderBusyApi, "stop"> = {
     return { stopped: chatIds, kept: [], stopping: [] };
   },
 };
+/** The agent ends by itself, as the app hears of it: nobody pressed anything. */
+let ends = () => {};
 Object.assign(window, {
-  gitFixture: { calls: () => [...calls], sent: () => sent, reads: () => reads },
+  gitFixture: {
+    calls: () => [...calls],
+    sent: () => sent,
+    reads: () => reads,
+    ends: () => setTimeout(ends),
+  },
 });
 const answers = { api: late(api), projectTools: late(projectTools) };
 function Preview() {
   const [live, setLive] = useState(params.has("live"));
   const [open, setOpen] = useState(true);
+  ends = () => setLive(false);
   const ask = async (text: string) => {
     calls.push("ask-agent");
     if (params.has("refuse-send"))
@@ -434,6 +442,8 @@ function Preview() {
           allowIsolation
           onStop={async () => {
             calls.push("stop");
+            if (params.has("refuse-stop"))
+              throw new Error("Claude Code is still running. Try to stop it again.");
             setLive(false);
           }}
           onChanged={() => {

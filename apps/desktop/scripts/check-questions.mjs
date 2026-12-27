@@ -121,6 +121,13 @@ async function requestsWhole(page, url, out, engine, theme) {
   await answers("script");
   const more = card.getByRole("button", { name: "Show all 40 lines", exact: true });
   assert.equal(await more.getAttribute("aria-expanded"), "false");
+  // WebKit brings what takes the keyboard into view a moment later. A person's key comes after
+  // that; one that opens the text within that moment has it scroll to where the button went.
+  await more.evaluate(async (button) => {
+    button.focus();
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    await new Promise((done) => setTimeout(done));
+  });
   await more.press("Enter");
   const less = card.getByRole("button", { name: "Show less", exact: true });
   assert.equal(await less.getAttribute("aria-expanded"), "true");

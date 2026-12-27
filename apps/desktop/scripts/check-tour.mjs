@@ -1152,13 +1152,25 @@ async function keys(browser, label) {
   await t.gone();
 
   // Escape leaves the tour and the agent works on, also pressed twice; then it is the turn's again.
+  // By the keyboard's own clock the second press is a sixth of a second after the first, however
+  // long this computer takes to send it.
   await t.open("&open&working");
   await t.control("composer").waitFor();
   await page.getByTestId("sidebar-settings").click();
   await t.take("tools");
   await t.at(null);
+  await page.evaluate(() => {
+    const heard = (event) => {
+      window.__escape = event.timeStamp;
+    };
+    window.addEventListener("keydown", heard, { capture: true, once: true });
+  });
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const again = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    Object.defineProperty(again, "timeStamp", { value: window.__escape + 170 });
+    (document.activeElement ?? document.body).dispatchEvent(again);
+  });
   await t.gone();
   assert.equal((await t.acts()).stopped, 0, what("leaving the tour does not stop the agent"));
   await page.waitForTimeout(600);
