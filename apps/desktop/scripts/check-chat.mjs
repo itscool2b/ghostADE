@@ -245,6 +245,43 @@ async function rowsMakeRoom(page) {
 }
 
 /**
+ * In the page: from the fourth frame after the next press on, no frame is given for 600 ms, and the
+ * page's timeline stands still as it does between two frames. Timers run on.
+ */
+function framesComeLate() {
+  const { requestAnimationFrame: ask, cancelAnimationFrame: take } = window;
+  const held = new Map();
+  let holds = false;
+  window.__framesHeld = true;
+  window.requestAnimationFrame = (callback) => {
+    const id = ask((time) => {
+      if (holds) held.set(id, callback);
+      else callback(time);
+    });
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    held.delete(id);
+    take(id);
+  };
+  const goOn = () => {
+    delete document.timeline.currentTime;
+    Object.assign(window, { requestAnimationFrame: ask, cancelAnimationFrame: take });
+    holds = false;
+    for (const callback of held.values()) ask(callback);
+    window.__framesHeld = false;
+  };
+  const stop = () => {
+    const now = document.timeline.currentTime;
+    Object.defineProperty(document.timeline, "currentTime", { configurable: true, get: () => now });
+    holds = true;
+    setTimeout(goOn, 600);
+  };
+  const after = (frames) => ask(() => (frames > 1 ? after(frames - 1) : stop()));
+  addEventListener("click", () => after(4), { once: true, capture: true });
+}
+
+/**
  * What is opened in a chat opens under the line that was pressed (lib/chat/opening.ts), read in
  * every painted frame at the end of a chat. The line stays where it is while there is room under
  * it. For something longer it goes up, one way and no further than a quarter of the pane. Closing
@@ -291,7 +328,12 @@ async function pressedLineStays(context, engine) {
     const pane = await page.locator(".chat-transcript-shell").boundingBox();
     return (line - pane.y) / pane.height;
   };
-  const film = async (line) => {
+  /**
+   * With `late` its frames are held back from the fourth after the press on, for as long as it takes
+   * all the timers to come before the next one, as they may on a computer that stood still.
+   */
+  const film = async (line, late = false) => {
+    if (late) await page.evaluate(framesComeLate);
     const box = await line.boundingBox();
     const from = await line.evaluate(
       (node) => node.closest("[data-row-key]").getBoundingClientRect().top,
@@ -302,6 +344,7 @@ async function pressedLineStays(context, engine) {
     });
     await page.mouse.click(box.x + 24, box.y + box.height / 2);
     await settled(page);
+    if (late) await page.waitForFunction(() => window.__framesHeld === false);
     // It has come to rest by then, for the list as well (REST_MS in VirtualRows.tsx).
     await page.waitForTimeout(600);
     const stands = await page.evaluate(() => [...window.__stands]);
@@ -428,6 +471,11 @@ async function pressedLineStays(context, engine) {
         assert.ok(places.size > 2, what(`${part}, busy ${when}, jumps: ${[...places]}`));
         await film(line);
       }
+      // Until 27 December 2026 the timer that says "it is open" could come before the last step, and
+      // the list stood wherever the stop had caught it.
+      const held = way(await film(line, true));
+      assert.equal(held.went, up.went, what(`${part} stops on the way when its frames come late`));
+      await film(line);
     }
     if (calm) continue;
 

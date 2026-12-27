@@ -149,6 +149,7 @@ export function VirtualRows({
     | null
   >(null);
   const openingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The frame with its next step, or 0: the list has arrived. */
   const openingFrame = useRef(0);
   const [leadingHeight, setLeadingHeight] = useState(0);
   const leadingRef = useCallback((node: HTMLDivElement | null) => {
@@ -454,17 +455,22 @@ export function VirtualRows({
     readerScrolling.current = false;
     scroller.current?.dispatchEvent(new Event("scroll"));
   }, [scroller]);
+  const halt = useCallback(() => {
+    cancelAnimationFrame(openingFrame.current);
+    openingFrame.current = 0;
+  }, []);
   /** What was pressed is open, or its reader does something else. */
   const opened = useCallback(() => {
     if (openingTimer.current !== null) clearTimeout(openingTimer.current);
     openingTimer.current = null;
-    cancelAnimationFrame(openingFrame.current);
+    halt();
     if (opening.current === null) return;
     opening.current = null;
     stick.current?.rest();
-  }, [stick]);
+  }, [stick, halt]);
   /** Brings what was pressed into view as it opens (lib/chat/opening.ts). */
   const goAlong = (frame?: number) => {
+    halt();
     const pressed = opening.current;
     const element = scroller.current;
     const row = virtual.measurementsCache[rows.findIndex(({ key }) => key === pressed?.key)];
@@ -497,7 +503,6 @@ export function VirtualRows({
       virtual.scrollToOffset(end - element.clientHeight);
       queueMicrotask(sayMoved);
     }
-    cancelAnimationFrame(openingFrame.current);
     if (time < 1) openingFrame.current = requestAnimationFrame(goAlong);
   };
   const press = (target: EventTarget) => {
@@ -528,7 +533,10 @@ export function VirtualRows({
     stick.current?.hold();
     const look = () => {
       const busy = control.isConnected && control.matches(":disabled");
-      if (busy || element.querySelector(GLIDES_OPEN)) openingTimer.current = setTimeout(look, 100);
+      // After a long stop the timers may all come before the next frame, and the list stands
+      // wherever the stop has caught it.
+      const goes = openingFrame.current !== 0 || element.querySelector(GLIDES_OPEN) !== null;
+      if (busy || goes) openingTimer.current = setTimeout(look, 100);
       else opened();
     };
     // A slow computer keeps that frame waiting, and all that opens with it.
