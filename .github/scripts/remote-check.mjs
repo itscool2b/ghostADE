@@ -1,14 +1,23 @@
-// Runs a branch's checks on GitHub's machines (.github/workflows/check.yml) instead of this PC,
-// waits for them, prints each step's result and the failed steps' logs, and reports the month's
-// GitHub bill so far, which the owner asked to hear every time a build runs (24 November 2026).
+// Runs a branch's checks on GitHub's machines instead of this PC, waits for them, prints what failed
+// and why, and reports the month's GitHub bill so far, which the owner asked to hear every time a build
+// runs (24 November 2026).
+//
+//   node .github/scripts/remote-check.mjs --ci [--ref <branch or tag>] [--watch <run id>] [--no-wait]
+//
+// The full run a merge needs (.github/workflows/ci.yml), of everything and always all of it: the one
+// the branch's pull request started for this commit, or a new one. It tells each job as it ends, then
+// the first error of every check that failed and every check that needed a second try. Jobs that GitHub
+// itself dropped it asks for again, in the same run; what failed on its own account it never does.
 //
 //   node .github/scripts/remote-check.mjs [options]
+//
+// What one change needs while it is made (.github/workflows/check.yml):
 //     --os linux|windows|macos   the system to check on (linux)
 //     --tests "<args>"|none      arguments for cargo test (--workspace)
 //     --no-clippy                skip rustfmt and Clippy
 //     --no-frontend              skip pnpm lint, typecheck and the TypeScript tests
 //     --smoke stream|chat|all    smoke runs of the real app (none)
-//     --browser "<checks>"       browser checks separated by ";" (none)
+//     --browser "<checks>"       browser checks by name: "tour settings-1:webkit layout-*" (none)
 //     --ref <branch>             check that branch as GitHub has it (main, say) instead of this one
 //     --watch <run id>           wait for a run already started instead of starting one
 //     --no-wait                  start the run and return
@@ -21,7 +30,6 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const WORKFLOW = "check.yml";
 const SYSTEMS = ["linux", "windows", "macos"];
 const POLL_MS = 20_000;
 
@@ -46,6 +54,7 @@ export function parseOptions(argv) {
     args: joined,
     allowPositionals: true,
     options: {
+      ci: { type: "boolean", default: false },
       os: { type: "string", default: "linux" },
       tests: { type: "string", default: "--workspace" },
       "no-clippy": { type: "boolean", default: false },
@@ -61,6 +70,10 @@ export function parseOptions(argv) {
     throw new Error("--ref takes a branch name");
   }
   if (positionals.length > 0) throw new Error(`Unexpected argument: ${positionals[0]}`);
+  if (values.ci) {
+    const others = joined.filter((arg) => !/^--(?:ci|ref|watch|no-wait)\b/u.test(arg));
+    if (others.length > 0) throw new Error(`The full run is always all of it: ${others[0]}`);
+  }
   if (!SYSTEMS.includes(values.os)) throw new Error(`--os must be one of ${SYSTEMS.join(", ")}`);
   const smoke = values.smoke.trim() || "none";
   for (const scenario of smoke.split(/\s+/u)) {
@@ -72,6 +85,7 @@ export function parseOptions(argv) {
     throw new Error("--watch takes a run id");
   }
   return {
+    ci: values.ci,
     os: values.os,
     tests: values.tests.trim() || "none",
     clippy: !values["no-clippy"],
@@ -128,12 +142,59 @@ export function formatBill(bill) {
   return `${money(bill.total)} this month so far${parts ? ` (${parts})` : ""}`;
 }
 
+// What GitHub writes when a machine was not to be had, or was lost: nothing the code did.
+const DROPPED =
+  /not acquired by Runner|lost communication with the server|received a shutdown signal|hosted runner encountered an error/iu;
+
+/**
+ * Why a run did not pass, from its jobs and what GitHub notes on each.
+ *
+ * @param {{ id: number, name: string, conclusion: string,
+ *   notes: { annotation_level: string, title?: string, message?: string }[] }[]} jobs
+ */
+export function verdict(jobs) {
+  const said = ({ title, message }) => [title, message].filter(Boolean).join(": ");
+  const failed = jobs.filter(
+    ({ conclusion }) => !["success", "skipped", "neutral"].includes(conclusion),
+  );
+  const why = (job) => {
+    const errors = job.notes.filter(({ annotation_level: level }) => level === "failure");
+    // That a step ended with 1 says nothing beside what it failed on.
+    const telling = errors.filter(
+      ({ message = "" }) => !/^Process completed with exit code/u.test(message),
+    );
+    return (telling.length > 0 ? telling : errors).map(said);
+  };
+  // A machine that dies ends its job as cancelled, with or without a word.
+  const lost = (job) =>
+    job.conclusion === "cancelled" || why(job).some((text) => DROPPED.test(text));
+  return {
+    // The last job fails with any other and has nothing of its own to say.
+    failed: failed
+      .filter((job) => !lost(job) && job.name !== "everything passed")
+      .map((job) => ({ id: job.id, name: job.name, why: why(job) })),
+    dropped: failed.filter(lost).map(({ name }) => name),
+    flaky: jobs.flatMap((job) =>
+      job.notes.filter(({ title = "" }) => / is flaky$/u.test(title)).map(said),
+    ),
+  };
+}
+
 function gh(args, options = {}) {
-  return execFileSync("gh", args, {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", options.quiet ? "ignore" : "pipe"],
-  });
+  for (let left = options.tries ?? 1; ; left -= 1) {
+    try {
+      return execFileSync("gh", args, {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", options.quiet ? "ignore" : "pipe"],
+      });
+    } catch (error) {
+      // A question that changes nothing is asked again: a run is watched for longer than a
+      // connection holds.
+      if (left <= 1) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000);
+    }
+  }
 }
 
 function git(args) {
@@ -158,15 +219,41 @@ function billLine() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The run of this workflow for a commit that is still good to follow, or nothing. */
+function running(workflow, head) {
+  const fields = "databaseId,status,conclusion";
+  const runs = JSON.parse(
+    gh([
+      "run",
+      "list",
+      "--workflow",
+      workflow,
+      "--commit",
+      head,
+      "--limit",
+      "10",
+      "--json",
+      fields,
+    ]),
+  );
+  return runs.find((run) => run.conclusion !== "cancelled")?.databaseId;
+}
+
 /** Starts the run for the pushed branch (or --ref's) and returns its id. */
 async function start(options) {
+  const workflow = options.ci ? "ci.yml" : "check.yml";
   const branch = options.ref ?? git(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch === "HEAD") {
     throw new Error(
       "Check out a branch first, or name one with --ref: the run checks out a branch.",
     );
   }
-  const pushed = git(["ls-remote", "origin", `refs/heads/${branch}`]).split(/\s+/u)[0];
+  const [pushed] = git([
+    "ls-remote",
+    "origin",
+    `refs/heads/${branch}`,
+    `refs/tags/${branch}`,
+  ]).split(/\s+/u);
   if (options.ref !== undefined && !pushed) throw new Error(`GitHub has no branch ${branch}.`);
   const head = options.ref === undefined ? git(["rev-parse", "HEAD"]) : pushed;
   if (pushed !== head) {
@@ -174,8 +261,14 @@ async function start(options) {
       `Push ${branch} first: GitHub has ${pushed ? pushed.slice(0, 8) : "no such branch"}, this checkout has ${head.slice(0, 8)}.`,
     );
   }
+  if (options.ci) {
+    // The pull request's own run, or one somebody started: two of the same would take turns.
+    const already = running(workflow, head);
+    if (already !== undefined) return String(already);
+  }
   const since = Date.now() - 5_000;
-  gh(["workflow", "run", WORKFLOW, "--ref", branch, ...dispatchFields(options)]);
+  const fields = options.ci ? [] : dispatchFields(options);
+  gh(["workflow", "run", workflow, "--ref", branch, ...fields]);
   for (let attempt = 0; attempt < 30; attempt += 1) {
     await sleep(2_000);
     const runs = JSON.parse(
@@ -183,7 +276,7 @@ async function start(options) {
         "run",
         "list",
         "--workflow",
-        WORKFLOW,
+        workflow,
         "--branch",
         branch,
         "--event",
@@ -200,12 +293,26 @@ async function start(options) {
   throw new Error("The run did not appear within a minute; see the Actions tab.");
 }
 
-/** Waits for the run, printing each finished step once. Returns its conclusion. */
-async function watch(id) {
+const minutes = ({ startedAt, completedAt }) =>
+  `${Math.round((Date.parse(completedAt) - Date.parse(startedAt)) / 60_000)} min`;
+
+/** Waits for the run, printing each finished step once, or of a full run each job. */
+async function watch(id, whole) {
   const printed = new Set();
   for (;;) {
-    const run = JSON.parse(gh(["run", "view", id, "--json", "status,conclusion,jobs"]));
+    const run = JSON.parse(
+      gh(["run", "view", id, "--json", "status,conclusion,attempt,jobs"], { tries: 10 }),
+    );
     for (const job of run.jobs ?? []) {
+      if (whole) {
+        const key = `${run.attempt}/${job.databaseId}`;
+        if (job.status !== "completed" || printed.has(key)) continue;
+        printed.add(key);
+        const mark =
+          job.conclusion === "success" ? "ok  " : job.conclusion.slice(0, 4).toUpperCase();
+        console.log(`  ${mark} ${job.name}, ${minutes(job)}`);
+        continue;
+      }
       for (const step of job.steps ?? []) {
         const key = `${job.name}/${step.number}`;
         if (step.status !== "completed" || step.conclusion === "skipped" || printed.has(key))
@@ -216,8 +323,53 @@ async function watch(id) {
         );
       }
     }
-    if (run.status === "completed") return run.conclusion;
+    if (run.status === "completed") return run;
     await sleep(POLL_MS);
+  }
+}
+
+/** Each job with what GitHub notes on it: errors, warnings and why a machine was lost. */
+const noted = (jobs) =>
+  jobs.map((job) => ({
+    id: job.databaseId,
+    name: job.name,
+    conclusion: job.conclusion,
+    notes: JSON.parse(
+      gh(["api", `repos/{owner}/{repo}/check-runs/${job.databaseId}/annotations?per_page=100`], {
+        tries: 5,
+      }),
+    ),
+  }));
+
+/** Follows the full run to its end and tells what it found. Whether it passed. */
+async function follow(id) {
+  for (let again = 0; ; again += 1) {
+    const run = await watch(id, true);
+    const { failed, dropped, flaky } = verdict(noted(run.jobs));
+    if (run.conclusion !== "success" && failed.length === 0 && dropped.length > 0 && again < 3) {
+      console.log(`GitHub dropped ${dropped.join(", ")}: asking for them again.`);
+      gh(["run", "rerun", id, "--failed"], { tries: 3 });
+      await sleep(POLL_MS);
+      continue;
+    }
+    for (const job of failed) {
+      console.log(`\n${job.name} failed:`);
+      if (job.why.some((text) => !text.startsWith("Process completed")))
+        for (const text of job.why) console.log(`  ${text}`);
+      else
+        console.log(
+          gh(["run", "view", "--job", String(job.id), "--log-failed"])
+            .split("\n")
+            .slice(-60)
+            .join("\n"),
+        );
+    }
+    if (dropped.length > 0) console.log(`\nWithout a machine: ${dropped.join(", ")}`);
+    if (flaky.length > 0)
+      console.log(
+        `\nPassed only on a second try. Cure these, in the check or in the app:\n  ${flaky.join("\n  ")}`,
+      );
+    return run.conclusion === "success";
   }
 }
 
@@ -225,10 +377,17 @@ async function main() {
   const options = parseOptions(process.argv.slice(2));
   const id = options.watch ?? (await start(options));
   const url = gh(["run", "view", id, "--json", "url", "--jq", ".url"]).trim();
-  console.log(`Check run ${id}: ${url}`);
+  console.log(`${options.ci ? "CI" : "Check"} run ${id}: ${url}`);
   console.log(billLine());
   if (!options.wait) return;
-  const conclusion = await watch(id);
+  if (options.ci) {
+    const passed = await follow(id);
+    console.log(`\nCI run ${id}: ${passed ? "everything passed" : "not to be merged"}.`);
+    console.log(billLine());
+    process.exitCode = passed ? 0 : 1;
+    return;
+  }
+  const { conclusion } = await watch(id);
   console.log(`Check run ${id}: ${conclusion}.`);
   if (conclusion !== "success") {
     const log = gh(["run", "view", id, "--log-failed"]).split("\n");
