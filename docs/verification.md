@@ -39,14 +39,17 @@ do not add up to it: between them the code moved.
 | static checks | Linux | Lint, the style gate, types, unit tests, formatting, the workflows and their scripts |
 | website and relay runtimes | Linux | The built Worker, the relay in the Workers runtime, verified downloads |
 | browser | 8 Linux | Every browser check of the app and the site, but for what the Macs take |
-| browser on a Mac | 3 Mac | Chats and the site in Apple's own WebKit |
+| browser on a Mac | 2 Mac | Chats and the site in Apple's own WebKit |
 | rust tests | Windows, macOS, Linux | `cargo test --workspace`, the generated bindings, a real install of every one-click agent, the spikes |
 | clippy and the app | Windows, macOS, Linux | Clippy, the app built with its frontend, its smoke runs, Windows' WebDriver suite |
 
-- **Twenty jobs, five of them on Macs, is the most a run may have.** That is how many GitHub runs at once
-  for an account on its free plan. Until 27 December 2026 a run had 21 Mac jobs, and a cap of two at a
-  time on the browser ones: a full run took two to three hours, nearly all of it waiting for itself. A
-  larger plan or a paid service would buy more of the same machines, which nothing waits for now.
+- **Twenty jobs, four of them on Macs, is the most a run may have.** GitHub runs twenty at once for an
+  account on its free plan, five of them on Macs. Until 27 December 2026 a run had 21 Mac jobs, and a
+  cap of two at a time on the browser ones: a full run took two to three hours, nearly all of it
+  waiting for itself. A larger plan or a paid service would buy more of the same machines, which
+  nothing waits for now.
+- **One Mac of the five stays free**, for an iPhone build or a Check beside the run. The Mac's build of
+  the app takes longest in any case, so a fifth would end the run no sooner.
 - **A Mac does what only a Mac can**: its own build of Ghost, and in its own WebKit the chats, whose
   scrolling and keys go by the system, and the site, which has to be right in Safari. The rest of
   WebKit runs on Linux, three times as fast, and [once a night on Macs](#the-nights).

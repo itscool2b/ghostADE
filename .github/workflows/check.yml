@@ -139,9 +139,11 @@ jobs:
         run: |
           binary=target/debug/ghost
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
-          # Linux has no display on the runner: a virtual one, at the window's default size.
+          # Linux has no display on the runner: a virtual one, at the window's default size, and a session
+          # around it. The runner's own session knows of no display, so the desktop's portal started
+          # there never answered, and each launch waited 35 seconds for it (27 December 2026).
           display=()
-          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24"); fi
+          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session --); fi
           failed=0
           read -r -a scenarios <<< "$SMOKE"
           for scenario in "${scenarios[@]}"; do

@@ -136,7 +136,7 @@ test("what failed is told by its first errors, and the last job adds nothing to 
 test("a job GitHub had no machine for is told apart from one that failed", () => {
   const { failed, dropped } = verdict([
     job(
-      "browser on a Mac (1 of 3)",
+      "browser on a Mac (1 of 2)",
       "failure",
       error("The job was not acquired by Runner of type hosted even after multiple attempts"),
     ),
@@ -150,7 +150,7 @@ test("a job GitHub had no machine for is told apart from one that failed", () =>
   ]);
   assert.deepEqual(failed, []);
   assert.deepEqual(dropped, [
-    "browser on a Mac (1 of 3)",
+    "browser on a Mac (1 of 2)",
     "rust tests (macos-26-intel)",
     "clippy and the app (macos-26-intel)",
   ]);

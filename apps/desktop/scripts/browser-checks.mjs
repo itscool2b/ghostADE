@@ -133,6 +133,8 @@ const INSTALL = 25;
 const UNKNOWN = 60;
 /** GitHub's Intel Macs take about this many times as long as its Linux. */
 const MAC = 3;
+/** How many checks run at once on a machine of CI's: half its cores, on Linux and on a Mac. */
+const LANES = 2;
 
 /** Every check in every engine it has, as `tour:webkit`, with the seconds it takes on CI's Linux. */
 export const jobsOf = (checks, seconds = {}) =>
@@ -172,21 +174,26 @@ export function choose(jobs, { names = [], engines, on } = {}) {
 
 /**
  * The jobs over so many machines: the longest first, each to the machine that would be done with it
- * soonest. An engine a machine does not have yet costs it its installation, so most of them end up
- * with one or two.
+ * soonest, as it runs LANES of them at once. An engine a machine does not have yet costs it its
+ * installation before anything else, so most of them end up with one or two.
  */
 export function share(jobs, machines) {
-  const shares = Array.from({ length: machines }, () => ({ jobs: [], seconds: 0, engines: [] }));
+  const shares = Array.from({ length: machines }, () => ({
+    jobs: [],
+    engines: [],
+    lanes: Array.from({ length: LANES }, () => 0),
+  }));
   const longest = [...jobs].sort((a, b) => b.seconds - a.seconds || a.key.localeCompare(b.key));
   for (const job of longest) {
-    const after = (one) =>
-      one.seconds + job.seconds + (one.engines.includes(job.engine) ? 0 : INSTALL);
+    const install = (one) => (one.engines.includes(job.engine) ? 0 : INSTALL);
+    const after = (one) => Math.min(...one.lanes) + install(one) + job.seconds;
     const least = shares.reduce((best, one) => (after(one) < after(best) ? one : best));
-    least.seconds = after(least);
+    least.lanes = least.lanes.map((seconds) => seconds + install(least));
+    least.lanes[least.lanes.indexOf(Math.min(...least.lanes))] += job.seconds;
     least.jobs.push(job);
     if (!least.engines.includes(job.engine)) least.engines.push(job.engine);
   }
-  return shares;
+  return shares.map(({ lanes, ...one }) => ({ ...one, seconds: Math.max(...lanes) }));
 }
 
 /** Which share of how many: "3/8". */
@@ -435,7 +442,7 @@ async function main() {
   }
   if (values.list) {
     for (const job of mine.jobs) console.log(`${String(job.seconds).padStart(5)} s  ${job.key}`);
-    console.log(`${mine.jobs.length} checks, ${minutes(mine.seconds)} one after another`);
+    console.log(`${mine.jobs.length} checks, about ${minutes(mine.seconds)}, ${LANES} at once`);
     return;
   }
   if (mine.jobs.length === 0) throw new Error("Nothing to check");

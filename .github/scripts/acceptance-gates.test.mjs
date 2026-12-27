@@ -36,7 +36,7 @@ function through(job, name) {
 
 // Until 27 December 2026 a full run was twenty-one Mac jobs in a queue of five, two to three hours, and
 // a pull request was merged on greens gathered from several runs of parts.
-test("a full run waits for nothing of its own: twenty jobs at once, five of them on Macs", () => {
+test("a full run waits for nothing of its own: twenty jobs at once, and one Mac of five is left", () => {
   const machines = [...jobsOf(ci)].flatMap(([name, body]) => {
     const systems = through(body, "os");
     const shares = through(body, "shard");
@@ -47,7 +47,7 @@ test("a full run waits for nothing of its own: twenty jobs at once, five of them
   });
   // The last job starts when all others have ended.
   assert.ok(machines.length - 1 <= 20, `${machines.length - 1} jobs at once`);
-  assert.equal(machines.filter((machine) => machine.startsWith("macos-")).length, 5);
+  assert.equal(machines.filter((machine) => machine.startsWith("macos-")).length, 4);
 });
 
 test("the one job to look at before a merge needs every other, and takes nothing but success", () => {

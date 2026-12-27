@@ -5,9 +5,11 @@
 #
 # What runs where, and why (27 December 2026, when a full run took two to three hours):
 # - GitHub runs twenty of an account's jobs at once, five of them on Macs. So a run is at most twenty
-#   jobs, five of them on Macs, and none waits for another of its own. Two to three hours was twenty-one
-#   Mac jobs in that queue. Another plan or a paid service would buy more of the same machines, which
-#   nothing here is waiting for any more.
+#   jobs, and none waits for another of its own. Two to three hours was twenty-one Mac jobs in that
+#   queue. Another plan or a paid service would buy more of the same machines, which nothing here is
+#   waiting for any more.
+# - Four of its jobs are on Macs. A fifth would end the run no sooner, as the Mac's build of the app
+#   takes longest anyway; it is left for an iPhone build or a Check beside the run.
 # - Macs do what only a Mac can: its own build, and in its own WebKit the chats, whose scrolling and
 #   keys go by the system, and the site, which has to be right in Safari. All other browser checks run
 #   on Linux, three times as fast, and once a night on Macs (nightly-mac.yml).
@@ -228,15 +230,15 @@ jobs:
           retention-days: 7
 
   browser-mac:
-    name: browser on a Mac (${{ matrix.shard }} of 3)
+    name: browser on a Mac (${{ matrix.shard }} of 2)
     runs-on: macos-26-intel
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     env:
-      SHARE: --on mac --shard ${{ matrix.shard }}/3
+      SHARE: --on mac --shard ${{ matrix.shard }}/2
     steps: *browser-steps
 
   rust-tests:
@@ -291,8 +293,9 @@ jobs:
 
       # Setup's Install button, for real: npm installs every one-click agent into a prefix of its
       # own and detection must then find it. The fixture checks passed while this was broken on
-      # Windows (docs/setup-actions.md, "The real installation"). The test the step above built is
-      # started as it is: asked for alone, Cargo builds a part of the workspace again.
+      # Windows (docs/setup-actions.md, "The real installation"). Asked for in the whole workspace, it is
+      # the test the step above built; asked for in its package alone, a part of the workspace is built
+      # again. Cargo alone knows where it lies: on 27 December 2026 a new Rust had moved it.
       - name: Set up Node.js
         id: node
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os != 'Linux' }}
@@ -302,11 +305,7 @@ jobs:
       - name: Install each one-click agent for real and detect it
         if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         timeout-minutes: 20
-        working-directory: crates/ghost-agents
-        run: |
-          built=$(find ../../target/debug/deps -name 'real_install-*' \( -name '*.exe' -o ! -name '*.*' \) -type f)
-          [ "$(printf '%s\n' "$built" | grep -c .)" = 1 ] || { echo "::error::Not one real_install test: $built"; exit 1; }
-          "$built" --ignored --nocapture
+        run: cargo test --workspace --locked --test real_install -- --ignored --nocapture
 
       - name: Build the Windows spawning spike
         id: spawn-build
@@ -389,9 +388,11 @@ jobs:
         run: |
           binary=target/debug/ghost
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
-          # Linux has no display on the runner: a virtual one, at the window's default size.
+          # Linux has no display on the runner: a virtual one, at the window's default size, and a session
+          # around it. The runner's own session knows of no display, so the desktop's portal started
+          # there never answered, and each launch waited 35 seconds for it (27 December 2026).
           display=()
-          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24"); fi
+          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session --); fi
           "${display[@]}" bash .github/scripts/run-smoke.sh "$binary" stream
       - name: Smoke test the chat UI
         if: ${{ !cancelled() && steps.smoke-build.outcome == 'success' }}
@@ -399,9 +400,9 @@ jobs:
         run: |
           binary=target/debug/ghost
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
-          # Linux has no display on the runner: a virtual one, at the window's default size.
+          # A display and a session, as above.
           display=()
-          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24"); fi
+          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session --); fi
           "${display[@]}" bash .github/scripts/run-smoke.sh "$binary" chat
       - name: Install pinned external WebDriver bridge (Windows)
         id: webdriver-tools
