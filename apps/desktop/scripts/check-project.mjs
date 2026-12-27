@@ -64,6 +64,14 @@ const settled = (page) =>
       .getAnimations()
       .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
   );
+/**
+ * Presses a button once the page stands. The page grows to a form that opens in it, and what is under
+ * the form is not in sight yet, or still moves: a person looks for it first, a press from here does not.
+ */
+const press = async (button) => {
+  await settled(button.page());
+  await button.click();
+};
 // Contrast is read on what has finished drawing: a page still rolling up is part transparent.
 const axe = async (page, what) => {
   await settled(page);
@@ -412,7 +420,7 @@ try {
         await axe(page, `${engine} ${scheme}: the question before closing`);
         await page.getByTestId("overlay-keep").click();
         assert.equal(await page.getByTestId("project-env-name").inputValue(), "SENTRY_AUTH_TOKEN");
-        await page.getByTestId("project-env-save").click();
+        await press(page.getByTestId("project-env-save"));
         await counts(variables, 4, "added");
         await reads(message, "Added SENTRY_AUTH_TOKEN. Agents in ghost get it.", "added");
         assert.equal(await page.getByTestId("project-env-form").count(), 0);
@@ -426,7 +434,7 @@ try {
         assert.equal(await focused(page), "project-env-value");
         await page.getByTestId("project-env-value").fill("production");
         assert.equal(await words(page.getByTestId("project-env-save")), "Replace");
-        await page.getByTestId("project-env-save").click();
+        await press(page.getByTestId("project-env-save"));
         await reads(message, "Replaced NODE_ENV. Agents in ghost get the new value.", "replaced");
         assert.match(await words(nodeEnv), /production/);
 
@@ -445,7 +453,7 @@ try {
         await pasted.fill("API_URL=https://example.test\nWEBHOOK_SECRET=made-up-for-this-check");
         assert.equal(await words(page.getByTestId("project-env-paste-add")), "Add 2 variables");
         assert.equal(await filled(page), 1, "pasting adds no second filled button");
-        await page.getByTestId("project-env-paste-add").click();
+        await press(page.getByTestId("project-env-paste-add"));
         await counts(variables, 5, "pasted");
         await reads(
           message,
@@ -473,7 +481,7 @@ try {
         await reads(page.getByTestId("project-settings-message"), "Not saved yet.", "unsaved");
         assert.equal(await save.isDisabled(), false);
         assert.equal(await filled(page), 1, "Save is the one filled button");
-        await page.getByTestId("project-settings-discard").click();
+        await press(page.getByTestId("project-settings-discard"));
         assert.equal(await nameField.inputValue(), "ghost");
         await nameField.fill("ghost app");
         // Closing with it unsaved asks, on the Settings tab.
@@ -490,7 +498,7 @@ try {
           "the question is asked where the edit is",
         );
         await page.getByTestId("overlay-keep").click();
-        await save.click();
+        await press(save);
         await reads(page.getByTestId("project-settings-message"), "Saved.", "saved");
         await reads(panel.locator(".overlay-head h2"), "ghost app", "the title follows the name");
         await settled(page);
