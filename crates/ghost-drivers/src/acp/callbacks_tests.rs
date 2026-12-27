@@ -586,14 +586,21 @@ fn a_form_of_omp_that_only_asks_to_choose_goes_one_question_at_a_time() {
     );
     assert_eq!(answer(&[], None), None);
     assert_eq!(answer(&[4], None), None);
-    // One that says so itself needs no second one.
-    let mut own = places;
-    own["places"]["items"]["anyOf"][2] = json!({"const":"none","title":"None at all"});
-    let own = omp_form("Two things", own, json!(null));
-    assert_eq!(
-        shown(&own).1[1].1,
-        ["Home (Recommended)", "Shop", "None at all"]
-    );
+    // One that says so itself needs no second one. "none-ls" does not.
+    for (title, says_so) in [
+        ("None at all", true),
+        ("Neither (Recommended)", true),
+        ("None of the above.", true),
+        ("none-ls", false),
+        ("None of the tests may fail", false),
+    ] {
+        let mut own = places.clone();
+        own["places"]["items"]["anyOf"][2] = json!({"const":"n","title":title});
+        let own = omp_form("Two things", own, json!(null));
+        let mut labels = vec!["Home (Recommended)", "Shop", title];
+        labels.extend((!says_so).then_some("None of these"));
+        assert_eq!(shown(&own).1[1].1, labels);
+    }
 }
 
 /// A list (`<select>`) starts with its first entry by itself, which recommends nothing. One that
@@ -614,6 +621,44 @@ fn the_first_of_a_list_is_not_recommended_for_being_first() {
     assert_eq!(list("us"), ["Choose one", "Ohio (Recommended)"]);
     let group = omp_form("Fill in the form", database(), json!(null));
     assert_eq!(shown(&group).1[0].1[0], "Postgres (Recommended)");
+}
+
+/// A list may begin with an entry that has neither words nor a value: it is the choice of none,
+/// and goes back as it came. One that has either is known by it.
+#[test]
+fn an_entry_without_a_word_is_the_choice_of_none() {
+    let region = |first: Value| {
+        json!({"type":"string","title":"Region","default":"",
+        "oneOf":[first, {"const":"us","title":"Ohio"}]})
+    };
+    let blank = region(json!({"const":"","title":" "}));
+    let form = omp_form("Fill in the form", json!({"region":blank}), json!(null));
+    assert_eq!(shown(&form).1[0].1, ["None of these", "Ohio"]);
+    assert_eq!(
+        form.answer(&pick(&[("region", &[0], None)])),
+        accepted(json!({"region":""}))
+    );
+    let number = json!({"type":"number","title":"How many?"});
+    let several = json!({"type":"array","title":"Which?","items":{"anyOf":[{"const":""}]}});
+    let fields = json!({"region":blank,"n":number,"which":several});
+    let form = omp_form("Fill in the form", fields, json!(null));
+    let choices = |at: usize| match &whole(&form).1[at].kind {
+        UiFieldKind::Choice {
+            options, default, ..
+        } => (options.clone(), default.clone()),
+        other => panic!("{other:?}"),
+    };
+    let none = || "None of these".to_owned();
+    assert_eq!(choices(0), (vec![none(), "Ohio".into()], vec![0]));
+    assert_eq!(choices(2), (vec![none()], vec![]));
+    for (first, label) in [
+        (json!({"const":"","title":"Choose one"}), "Choose one"),
+        (json!({"const":"eu"}), "eu"),
+    ] {
+        let form = json!({"region":region(first)});
+        let form = omp_form("Fill in the form", form, json!(null));
+        assert_eq!(shown(&form).1[0].1[0], label);
+    }
 }
 
 /// The one text of a form that has to be written is a question, which takes no empty answer. An
@@ -940,9 +985,14 @@ fn a_required_choice_beside_other_fields_takes_another_answer() {
     assert_eq!(own(vec![other()]), accepted(json!({"db__other":"Other"})));
     // Its field alone is no choice, which the form says before it is sent.
     assert_eq!(own(vec![words()]), None);
-    // Words that are left there are not the answer once another choice is made.
-    let postgres = ("db", UiValue::Choices { selected: vec![0] });
-    assert_eq!(own(vec![postgres, words()]), accepted(json!({"db":"pg"})));
+    // What is written is the answer, as OMP takes it, and not what the agent chose for a start.
+    // The form leaves no words there once another choice is made.
+    let postgres = || ("db", UiValue::Choices { selected: vec![0] });
+    assert_eq!(
+        own(vec![postgres(), words()]),
+        accepted(json!({"db__other":"SQLite"}))
+    );
+    assert_eq!(own(vec![postgres()]), accepted(json!({"db":"pg"})));
 
     // A choice the agent called so itself stands for the field, and there is no second one.
     let mut properties = database();
@@ -1013,7 +1063,17 @@ fn only_the_field_named_and_titled_so_is_the_one_for_another_answer() {
         labels(its_own, json!(null)),
         ["Which?", "Its own", "How many?"]
     );
-    // Two groups have a field each. Names that are numbers come before every other in JavaScript.
+    // It stands under its group, although names that are numbers come before every other in
+    // JavaScript, and so does each of two groups' own.
+    let numbered = json!({"1":choices,"2":number,"3":choices,"1__other":field,"3__other":field});
+    let under = [
+        "Which?",
+        "Other answer",
+        "How many?",
+        "Which?",
+        "Other answer",
+    ];
+    assert_eq!(labels(numbered, json!(null)), under);
     for two in [
         json!({"a":choices,"a__other":field,"b":choices,"b__other":field}),
         json!({"1":choices,"2":choices,"1__other":field,"2__other":field}),
@@ -1139,6 +1199,63 @@ fn long_words_over_a_question_of_omp_go_into_the_chat() {
     assert_eq!(short.context, None);
 }
 
+/// The chat reads Markdown and OMP writes plain text: a word with marks that would be taken out of
+/// it is code there. What is code already, a link to the web and marks that count for nothing stay.
+#[test]
+fn words_above_a_card_are_read_to_the_letter() {
+    let story = "Two ways would work here. ".repeat(100);
+    let above = |words: &str| {
+        let form = omp_form(&format!("{story}\n\n{words}"), database(), json!(["db"]));
+        let read = form.context.unwrap();
+        read.strip_prefix(&format!("{story}\n\n"))
+            .map(str::to_owned)
+    };
+    for (words, read) in [
+        (
+            "Which of src/__tests__/app.test.ts and src/*.ts,test/*.ts?",
+            "Which of `src/__tests__/app.test.ts` and `src/*.ts,test/*.ts`?",
+        ),
+        (
+            "Add $HOME/bin:$PATH (or *.ts, *.js).",
+            "Add `$HOME/bin:$PATH` (or `*.ts`, `*.js`).",
+        ),
+        (
+            "(**Careful**: __init__.py!) _So_",
+            "(`**Careful**`: `__init__.py`!) `_So_`",
+        ),
+        ("From $5 to 5$", "From `$5` to `5$`"),
+        (r"\(x\) costs \$5", r"`\(x\)` costs `\$5`"),
+        ("It`s *so*", "`` It`s `` `*so*`"),
+        ("Not a_b_c, a__ or b__?", "Not a_b_c, `a__` or `b__`?"),
+        ("Call handlers[0](event).", "Call `handlers[0](event)`."),
+        // Where a line begins.
+        ("# Title", "`#` Title"),
+        (" > Quoted", " `>` Quoted"),
+        ("~~~ and on", "`~~~` and on"),
+        ("* One", "`*` One"),
+        ("+ One\n\n- +2 *a*b", "`+` One\n\n- +2 `*a*b`"),
+        // Its own code.
+        (
+            "Run `npm test *.ts`, (``a`b`` and *this*)",
+            "Run `npm test *.ts`, (``a`b`` and `*this*`)",
+        ),
+    ] {
+        assert_eq!(above(words).as_deref(), Some(read));
+    }
+    for words in [
+        "snake_case_name, some_other_one, $5 and US$10",
+        "$ npm install with $HOME and $PATH",
+        "2 * 3 * 4 # not > so + much",
+        "Only **kwargs and __all of $HOME",
+        r"C:\Users\me and C:\me",
+        "See [the docs](https://example.com/a), [the plan](docs/plan.md) or [b.ts](a/b.ts)",
+        "- One\n- Two",
+        "",
+    ] {
+        assert_eq!(above(words).as_deref(), Some(words));
+    }
+}
+
 /// What a card has no room for is read whole in the chat above it, and the card keeps how it
 /// begins: a choice and what it means, a question, what is said of one. The answer is by position,
 /// so it is never a shortened one.
@@ -1206,6 +1323,12 @@ fn what_a_card_cuts_is_read_whole_above_it() {
         form.context,
         Some(format!("Which way?\n\n- One: More of it\n- {long}"))
     );
+    let marks = json!([{"const":"a","title":"*.ts","description":"and *.js"}]);
+    let marks = json!({"way":{"type":"string","title":"Which of *a* way?","oneOf":marks},
+        "n":{"type":"number","title":"How many?"}});
+    let read = "Which of `*a*` way?\n\n- `*.ts`: and `*.js`";
+    let marks = omp_form("Fill in the form", marks, json!(null));
+    assert_eq!(marks.context.as_deref(), Some(read));
     let much = "It has to be said at length. ".repeat(80);
     let form = dialog(json!([{"const":"a","title":"One","description":much}]));
     assert_eq!(fields(&form)[0].2, ["One", "Other"]);

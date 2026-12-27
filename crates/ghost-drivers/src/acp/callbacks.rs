@@ -474,10 +474,13 @@ fn form(params: &Value) -> Result<UiCall, String> {
     } else {
         message
     };
-    let schema = params
+    let mut schema = params
         .get("requestedSchema")
         .and_then(Value::as_object)
+        .cloned()
         .ok_or("Form schema is missing.")?;
+    name_blanks(&mut schema);
+    let schema = &schema;
     if schema.get("type").and_then(Value::as_str) != Some("object")
         || schema
             .keys()
@@ -550,6 +553,28 @@ fn form(params: &Value) -> Result<UiCall, String> {
     Err(refused)
 }
 
+/// A list may begin with an entry that has neither words nor a value: it is the choice of none.
+fn name_blanks(schema: &mut Map<String, Value>) {
+    let blank = |entry: &Map<String, Value>, name: &str| {
+        let words = entry.get(name).and_then(Value::as_str);
+        words.is_none_or(|words| words.trim().is_empty())
+    };
+    let properties = schema.get_mut("properties").and_then(Value::as_object_mut);
+    for property in properties.into_iter().flat_map(Map::values_mut) {
+        for choices in ["/oneOf", "/items/anyOf"] {
+            let entries = property.pointer_mut(choices).and_then(Value::as_array_mut);
+            for entry in entries.into_iter().flatten() {
+                if let Some(entry) = entry.as_object_mut()
+                    && blank(entry, "title")
+                    && blank(entry, "const")
+                {
+                    entry.insert("title".into(), json!(NONE));
+                }
+            }
+        }
+    }
+}
+
 /// The words over a form as a message of the chat. OMP writes them as plain text: a paragraph is
 /// a line, a list has its marks, and other blocks of several lines (a diff, a table, a draft) keep
 /// theirs.
@@ -562,7 +587,11 @@ fn readable(message: &str) -> String {
         .split("\n\n")
         .map(|block| {
             if block.lines().count() < 2 || block.lines().all(marked) {
-                return block.to_owned();
+                return block
+                    .split('\n')
+                    .map(literal)
+                    .collect::<Vec<_>>()
+                    .join("\n");
             }
             let mut fence = "```".to_owned();
             while block.contains(&fence) {
@@ -572,6 +601,108 @@ fn readable(message: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// A line of plain text as a message shows it to the letter. The chat reads Markdown (`markdown.ts`),
+/// which would take the marks out of `src/__tests__` and `*.ts, *.js`: such a word is code there.
+/// What the agent has put between backticks is code already.
+fn literal(line: &str) -> String {
+    let pairs = pairs(line);
+    let mut text = String::new();
+    let (mut word, mut at) = (0, 0);
+    while let Some(letter) = line[at..].chars().next() {
+        let left = &line[at..];
+        let ticks = left.len() - left.trim_start_matches('`').len();
+        let own = left[ticks..].find(&left[..ticks]).filter(|_| ticks > 0);
+        let end = match own {
+            Some(length) => at + ticks + length + ticks,
+            None if letter.is_whitespace() => at + letter.len_utf8(),
+            None => {
+                at += ticks.max(letter.len_utf8());
+                continue;
+            }
+        };
+        push_word(&mut text, &line[word..at], &pairs);
+        text.push_str(&line[at..end]);
+        (word, at) = (end, end);
+    }
+    push_word(&mut text, &line[word..], &pairs);
+    text
+}
+
+/// The next word of a line, as code where the chat would take a mark of it for its own.
+fn push_word(text: &mut String, word: &str, pairs: &[char]) {
+    if !is_marked(word, pairs, text.trim().is_empty()) {
+        text.push_str(word);
+        return;
+    }
+    // The bracket it stands in and the comma after it are none of it.
+    let code = word.trim_start_matches('(');
+    let (before, code) = word.split_at(word.len() - code.len());
+    let opens = code.contains('(');
+    let kept = code.trim_end_matches(|end| ",.;:!?".contains(end) || (end == ')' && !opens));
+    let (code, after) = code.split_at(kept.len());
+    let mut ticks = "`".to_owned();
+    while code.contains(&ticks) {
+        ticks.push('`');
+    }
+    let room = if ticks.len() > 1 { " " } else { "" };
+    text.extend([before, &ticks, room, code, room, &ticks, after]);
+}
+
+/// The marks around an emphasis and a formula that count in a line: one alone is none.
+fn pairs(line: &str) -> Vec<char> {
+    let twice = |mark: &char| {
+        let marks = line.split(|letter| letter != *mark);
+        marks.filter(|marks| !marks.is_empty()).count() > 1
+    };
+    // A formula ends right after something and not before a digit: "$5 and $10" are amounts.
+    let ends = |(at, _): (usize, &str)| {
+        let last = line[..at].chars().next_back();
+        let next = line[at + 1..].chars().next();
+        last.is_some_and(|last| !last.is_whitespace())
+            && !next.is_some_and(|next| next.is_ascii_digit())
+    };
+    let formula = line.match_indices('$').any(ends);
+    let marks = ['*', '_', '$'].into_iter().filter(twice);
+    marks.filter(|mark| *mark != '$' || formula).collect()
+}
+
+/// Whether the chat would take a mark of a word for Markdown's or for that of a formula.
+fn is_marked(word: &str, pairs: &[char], first: bool) -> bool {
+    let mut last = None;
+    let mut letters = word.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let next = letters.peek().copied();
+        let counts = match letter {
+            '`' => true,
+            '\\' => next.is_some_and(|next| "$([".contains(next)),
+            '*' => next.is_some() && pairs.contains(&letter),
+            // Within a name it is a part of it, but for two.
+            '_' => next.is_some_and(|next| {
+                let within = last.is_some_and(char::is_alphanumeric) && next != letter;
+                !within && pairs.contains(&letter)
+            }),
+            '$' => pairs.contains(&letter),
+            _ => false,
+        };
+        if counts {
+            return true;
+        }
+        last = Some(letter);
+    }
+    // At its line's start a word can begin a heading, a quote, a list or a block of code.
+    let begins = || {
+        word.starts_with('>')
+            || word.starts_with("~~~")
+            || ["*", "+"].contains(&word)
+            || (!word.is_empty() && word.bytes().all(|mark| mark == b'#'))
+    };
+    // A link shows its words, but `handlers[0](event)` is none.
+    let called = word.split_once("](").is_some_and(|(label, target)| {
+        label.contains('[') && !label.starts_with(['[', '(']) && !target.starts_with("http")
+    });
+    (first && begins()) || called
 }
 
 /// The field for another answer that OMP adds to a group of choices: `<group>__other`, with more
@@ -697,11 +828,9 @@ impl Asked<'_> {
                     let default = property.get("default").filter(|one| !by_itself(one));
                     recommend(default, values, options);
                     let mut options = options.clone();
-                    let none = |one: &UiQuestionOption| {
-                        one.label.trim().to_lowercase().starts_with("none")
-                    };
+                    let none = options.iter().any(|one| says_none(&one.label));
                     // Several may all be left alone unless one is required: that is an answer too.
-                    if *multiple && !required && !self.dialog() && !options.iter().any(none) {
+                    if *multiple && !required && !self.dialog() && !none {
                         options.push(option(NONE));
                     }
                     (options, *multiple, other_key.is_some())
@@ -848,6 +977,17 @@ impl Asked<'_> {
                     others.push((group.clone(), other.clone()));
                 }
             }
+            // Each field for another answer stands under its group, as in OMP's form: names that
+            // are numbers came before every other.
+            let mut given = std::mem::take(properties);
+            for key in self.properties.keys().filter(|key| !self.is_other(key)) {
+                let other = self.others.iter().find(|(group, _)| group == key);
+                for key in std::iter::once(key).chain(other.map(|(_, other)| other)) {
+                    if let Some(property) = given.remove(key) {
+                        properties.insert(key.clone(), property);
+                    }
+                }
+            }
         }
         let message = if message.is_empty() {
             UNTITLED
@@ -921,7 +1061,7 @@ fn tell(property: &mut Map<String, Value>, bare: bool) -> Option<String> {
                 continue;
             }
             let line = more.map_or_else(|| name.clone(), |more| format!("{name}: {more}"));
-            choices.push(format!("- {}", line.replace('\n', " ")));
+            choices.push(literal(&format!("- {}", line.replace('\n', " "))));
             if !named(&name) {
                 match one.as_object_mut() {
                     Some(one) => one.insert("title".into(), short(&name)),
@@ -938,23 +1078,24 @@ fn tell(property: &mut Map<String, Value>, bare: bool) -> Option<String> {
     } else if told.is_empty() {
         return None;
     }
-    told.insert(0, title);
+    told.insert(0, readable(&title));
     Some(told.join("\n\n"))
 }
 
 const OTHER: &str = "Other";
 
 /// "Other" among the choices is Ghost's own. What is written beside it is the answer, and where
-/// nothing is, that word. OMP would take what is written before the one choice that was made.
+/// nothing is, that word. Words count before the one choice that was made, as OMP takes them: the
+/// form leaves none once another choice is, and what an agent chose for a start is nobody's answer.
 fn with_other(content: &mut Map<String, Value>, group: &str, other: &str) {
+    let written = content.contains_key(other);
     let chosen = match content.get_mut(group) {
-        Some(Value::String(value)) if value == other => {
-            content.remove(group);
-            true
-        }
-        Some(Value::String(_)) => {
-            content.remove(other);
-            false
+        Some(Value::String(value)) => {
+            let own = value == other;
+            if own || written {
+                content.remove(group);
+            }
+            own
         }
         Some(Value::Array(values)) => {
             let all = values.len();
@@ -963,9 +1104,30 @@ fn with_other(content: &mut Map<String, Value>, group: &str, other: &str) {
         }
         _ => false,
     };
-    if chosen {
-        content.entry(other).or_insert_with(|| json!(OTHER));
+    if chosen && !written {
+        content.insert(other.to_owned(), json!(OTHER));
     }
+}
+
+/// Whether a choice says that none of the others is meant, by all that it says: "none-ls" is one
+/// like any other. The window knows it by the same words (`questions.ts`).
+fn says_none(label: &str) -> bool {
+    const MORE: [&str; 7] = [
+        "",
+        " at all",
+        " for now",
+        " of these",
+        " of those",
+        " of them",
+        " of the above",
+    ];
+    let label = label.trim().to_lowercase();
+    let label = label.strip_suffix(" (recommended)").unwrap_or(&label);
+    let label = label.strip_suffix('.').unwrap_or(label);
+    let more = ["none", "neither"]
+        .iter()
+        .find_map(|none| label.strip_prefix(none));
+    more.is_some_and(|more| MORE.contains(&more))
 }
 
 /// What the agent chose for a start is what it recommends, and says so as Claude's choices do.

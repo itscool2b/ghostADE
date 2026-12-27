@@ -14,10 +14,21 @@ pub(crate) fn complaint(stderr: &str) -> Option<&str> {
 }
 
 /// What ended a Python program. The errors that led to it come first, each with a trace of its own,
-/// whose lines stand in; the error under it does not, whatever it is called.
+/// whose lines stand in; the error under it does not, whatever it is called. What went wrong while
+/// the program was cleared away comes last, and ended nothing: Python says that it ignored it.
 fn traced(stderr: &str) -> Option<&str> {
-    let (_, trace) = stderr.rsplit_once("Traceback (most recent call last):")?;
-    (trace.lines()).find(|line| line.starts_with(|first: char| !first.is_whitespace()))
+    let mut traces = stderr.split("Traceback (most recent call last):");
+    let mut before = traces.next()?;
+    let mut told = None;
+    for trace in traces {
+        let over = before.lines().next_back().unwrap_or_default();
+        if !over.starts_with("Exception ignored ") {
+            let error = |line: &&str| line.starts_with(|first: char| !first.is_whitespace());
+            told = trace.lines().find(error).or(told);
+        }
+        before = trace;
+    }
+    told
 }
 
 /// A Rust program's words, under the line that says where it gave up.
@@ -109,6 +120,29 @@ mod tests {
             (
                 format!("starting\nTraceback (most recent call last):\n{frame}"),
                 "starting",
+            ),
+            (
+                format!(
+                    "{}{because}Traceback (most recent call last):\n{frame}",
+                    traced("subprocess.TimeoutExpired: Command 'git' timed out")
+                ),
+                "subprocess.TimeoutExpired: Command 'git' timed out",
+            ),
+            // What it ignored as it went ended nothing.
+            (
+                format!(
+                    "{}Exception ignored in: <function Connection.__del__ at 0x7f0c>\n{}",
+                    traced("RuntimeError: no port is set"),
+                    traced("AttributeError: 'NoneType' object has no attribute 'close'")
+                ),
+                "RuntimeError: no port is set",
+            ),
+            (
+                format!(
+                    "no home folder\nException ignored in: <module 'threading'>\n{}",
+                    traced("SystemExit")
+                ),
+                "no home folder",
             ),
         ] {
             assert_eq!(complaint(&stderr), Some(said), "{stderr}");
