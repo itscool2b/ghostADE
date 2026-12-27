@@ -80,7 +80,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          # On a Mac, Node up to 24.22.1 dies of a fetch whose connection is reset (nodejs/undici#6075).
+          node-version: ">=24.22.2 <25"
           cache: pnpm
 
       - name: Install JS dependencies
