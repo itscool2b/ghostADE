@@ -8,8 +8,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
+use tokio::time::Instant;
 
 /// The methods that open a session: their `params.cwd` is the chat folder.
 pub const OPEN_METHODS: [&str; 6] = [
@@ -41,6 +43,21 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
         .collect();
     logs.sort();
     logs
+}
+
+/// The logs in `dir` that are not in `before`, once there is one, or none when `limit` is over. The
+/// log writer runs behind, and a log's file comes with its first record: an agent can have answered
+/// before it is there.
+pub async fn appeared(dir: &Path, before: &[PathBuf], limit: Duration) -> Vec<PathBuf> {
+    let deadline = Instant::now() + limit;
+    loop {
+        let mut logs = list(dir);
+        logs.retain(|log| !before.contains(log));
+        if !logs.is_empty() || Instant::now() >= deadline {
+            return logs;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// The files of one log, oldest first: `<spawn>.2.jsonl`, `<spawn>.1.jsonl`, then `<spawn>.jsonl`
@@ -432,6 +449,27 @@ mod tests {
         assert!(!has_prompt(&[
             json!({"d":"in","msg":{"type":"user","message":{"content":[]}}})
         ]));
+    }
+
+    #[tokio::test]
+    async fn a_log_that_comes_after_its_agent_answered_is_waited_for() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("chat");
+        let earlier = folder.join("019a-spawn.jsonl");
+        let later = folder.join("019b-spawn.jsonl");
+        let limit = Duration::from_secs(30);
+        let writer = async |log: &Path| {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            std::fs::create_dir_all(&folder).expect("the chat's folder");
+            std::fs::write(log, "{}\n").expect("write");
+        };
+        let (first, ()) = tokio::join!(appeared(&folder, &[], limit), writer(&earlier));
+        assert_eq!(first, std::slice::from_ref(&earlier));
+        let (second, ()) = tokio::join!(appeared(&folder, &first, limit), writer(&later));
+        assert_eq!(second, std::slice::from_ref(&later), "only the new one");
+        let short = Duration::from_millis(50);
+        let none = appeared(&folder, &[earlier, later], short).await;
+        assert_eq!(none, Vec::<PathBuf>::new(), "a start that left none");
     }
 
     #[test]
