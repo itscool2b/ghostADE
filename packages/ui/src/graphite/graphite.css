@@ -400,6 +400,20 @@
   isolation: isolate;
 }
 
+/* On its way it passes over the things between, and a press there is theirs. */
+:where(.g-segmented, .g-tabs, [data-glide])
+  :where(
+    .g-segment,
+    [aria-selected],
+    [aria-pressed],
+    [aria-checked],
+    [aria-current],
+    [data-selected],
+    [data-active]
+  )::before {
+  pointer-events: none;
+}
+
 /*
  * Segmented control (4.3): a pill outlined by one hairline, with the chosen segment a flat wash of
  * the theme's mark inside it, which slides to the next one chosen (glide.ts). No filled track and no

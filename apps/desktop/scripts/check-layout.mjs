@@ -39,6 +39,8 @@
  *    an engine draws it right (it knows `field-sizing`), --g-balance divides such a text as well.
  * 13. A card's line that stands by itself: the lines between the rows of a card all run from where
  *    its words begin to as far from its other edge, however deep a row stands in the card.
+ * 14. A wash that takes a press: that of what is chosen slides over the rows between, and whatever is
+ *    pressed there meanwhile is what the person means, not the row the wash belongs to.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -740,6 +742,17 @@ function probe({ strictGrid = false } = {}) {
         target: path(element),
         detail: `${path(boxes[0])} is a box among its words`,
       });
+  }
+
+  // 14. The wash of what is chosen. (A model pressed right after another was not taken.)
+  const marks =
+    ".g-segment, [aria-selected], [aria-pressed], [aria-checked], [aria-current], [data-selected], [data-active]";
+  for (const row of document.querySelectorAll(
+    `:is(.g-segmented, .g-tabs, [data-glide]) :is(${marks})`,
+  )) {
+    const wash = getComputedStyle(row, "::before");
+    if (wash.position === "absolute" && wash.pointerEvents !== "none" && !hidden(row))
+      findings.push({ kind: "wash", target: path(row), detail: "its wash takes a press" });
   }
 
   // 2. Padded block containers on the 4px grid.

@@ -3130,7 +3130,33 @@ async function planAndBuild(page) {
   const opus = chooser.locator('[data-picker-value="opus"]');
   assert.match(await opus.textContent(), /^Opus 5\.6/);
   await chooser.getByTestId("picker-more-models").click();
-  await chooser.locator('[data-picker-value="claude-opus-5-5"]').click();
+  // The wash of what is chosen slides over the models between, and a press there meanwhile is
+  // theirs: one pressed right after another was not taken.
+  const slid = await chooser.evaluate(async (menu) => {
+    const list = menu.querySelector(".chat-model-scroll").getBoundingClientRect();
+    const rows = [...menu.querySelectorAll("button[data-picker-value]")];
+    const next = rows.find((row) => row.dataset.pickerValue === "claude-opus-5-5");
+    next.click();
+    const taken = new Set();
+    let frames = 0;
+    for (let frame = 0; frame < 30; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (next.getAnimations({ subtree: true }).some((animation) => animation.id === "glide"))
+        frames++;
+      for (const row of rows) {
+        const box = row.getBoundingClientRect();
+        const middle = box.top + box.height / 2;
+        if (middle < list.top || middle > list.bottom) continue;
+        const pressed = document
+          .elementFromPoint(box.left + box.width / 2, middle)
+          ?.closest("button");
+        if (pressed !== row) taken.add(row.dataset.pickerValue);
+      }
+    }
+    return { frames, taken: [...taken] };
+  });
+  assert.ok(slid.frames > 0, "the wash of the chosen model does not slide");
+  assert.deepEqual(slid.taken, [], "the sliding wash took the presses of these models");
   await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.5" }).waitFor();
   await opus.click();
   await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.6" }).waitFor();
