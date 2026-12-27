@@ -584,7 +584,7 @@ fn install_failure(reply: &str) -> String {
 mod tests {
     use std::future::Future;
 
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpSocket};
 
     use super::*;
 
@@ -636,9 +636,10 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_listening_is_unreachable_not_a_panic() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Held and not listened on: a port given back can be another test's server a moment later.
+        let held = TcpSocket::new_v4().unwrap();
+        held.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        let port = held.local_addr().unwrap().port();
         assert!(matches!(
             Adb::at(port).version().await,
             Err(Error::AdbUnreachable(_))

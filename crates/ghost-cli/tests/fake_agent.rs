@@ -20,7 +20,7 @@ mod process {
     use ghost_cli::report::Outcome;
     use ghost_cli::smoke::{self, SmokeTimings};
 
-    use crate::common::{Machine, assert_no_failures, assert_passed, named_logs};
+    use crate::common::{Machine, assert_no_failures, assert_passed, ended, named_logs};
 
     const PROBE: ProbeTimings = ProbeTimings {
         commands: Duration::from_millis(500),
@@ -52,7 +52,7 @@ mod process {
         assert_eq!(result, Outcome::Passed, "{}", captured.text());
         assert!(captured.text().contains("No chat or prompt was started."));
         assert!(headless.manager.chats().await.expect("chats").is_empty());
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// Curates `log` into a fixture named `name` and checks that it replays as recorded. The
@@ -216,7 +216,7 @@ mod process {
             !headless.manager.has_live_sessions(),
             "the probe stopped every agent"
         );
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
         assert!(machine.registry_files().is_empty());
 
         for (log, name) in logs
@@ -270,7 +270,7 @@ mod process {
             assert_passed(&output, &format!("{step}: nothing left running"));
         }
         assert!(!headless.manager.has_live_sessions());
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// claude-acp and codex-acp keep a session only from its first prompt, so a probe, which
@@ -317,7 +317,7 @@ mod process {
         );
         assert_passed(&output, "7 resume: the options are back as they were");
         assert_passed(&output, "9 interrupt: the next start was ready");
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// Hermes 0.22.5 can't switch a session back to its configured model when that model's
@@ -366,7 +366,7 @@ mod process {
             output.contains("INFO  7 resume: model: the agent no longer offers auto:large and runs fake · auto:large (fake:auto:large); Ghost said so: \"The model you chose earlier (auto:large) isn't offered anymore; using fake · auto:large.\""),
             "{output}"
         );
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// codex-acp's effort follows its model: a model that offers no `ultra` sets `medium`, and
@@ -408,7 +408,7 @@ mod process {
             "{output}"
         );
         assert_passed(&output, "7 resume: the options are back as they were");
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// From its `nous` provider, which checks the model, Hermes 0.22.5 refuses the switch back to
@@ -453,7 +453,7 @@ mod process {
             "{output}"
         );
         assert_passed(&output, "7 resume: the options are back as they were");
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     /// Step 8: an agent that needs a sign-in shows its card, and its protocol log is offered as
@@ -491,7 +491,7 @@ mod process {
         let logs = named_logs(&output);
         let names: Vec<&str> = logs.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(names, ["probe-auth"], "{output}");
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
         curates_and_replays(&machine, &logs[0].0, "probe-auth");
     }
 
@@ -566,7 +566,7 @@ mod process {
             "one log per scenario:\n{output}"
         );
         assert!(!headless.manager.has_live_sessions());
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
         assert!(machine.registry_files().is_empty());
 
         for (log, name) in &logs {

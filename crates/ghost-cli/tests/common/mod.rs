@@ -5,9 +5,22 @@
 #![allow(dead_code, reason = "each test file uses its own part of the helpers")]
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use ghost_cli::headless::{EnvChoice, Headless, HeadlessConfig, Roots};
+use ghost_cli::headless::{Ended, EnvChoice, Headless, HeadlessConfig, Roots, SESSIONS_DEADLINE};
 use ghost_process::{EnvKey, EnvMap, EnvSource, ResolvedEnv};
+
+/// Ends a run as Ghost does and says how it went, with a minute for the store to save and close. A
+/// person who quits is made to wait five seconds for that, and the disk of a shared machine that
+/// runs these tests can stand still for longer.
+pub async fn ended(headless: &Headless) -> Ended {
+    let sessions = headless.manager.shutdown_all(SESSIONS_DEADLINE).await;
+    headless.store.shutdown(Duration::from_secs(60)).await;
+    Ended {
+        sessions: Some(sessions),
+        ..headless.shutdown().await
+    }
+}
 
 /// A machine for one test: a `PATH` folder, a home, the fake agent's state, the machine root
 /// (`run/`, `adapters/`) and the profile root, all in one temporary folder.
