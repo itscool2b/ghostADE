@@ -920,7 +920,6 @@ async fn answer(
 /// A question's answer from a bot's words: the choice they name, or the words themselves where
 /// the question takes any.
 fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
-    let named = |options: &[&str]| options.iter().position(|option| is_named(option, text));
     match prompt {
         UiPrompt::Input { .. } => Ok(UiAnswer::Input {
             text: text.to_owned(),
@@ -932,7 +931,7 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
         },
         UiPrompt::Select { options, .. } => {
             let options: Vec<&str> = options.iter().map(String::as_str).collect();
-            named(&options)
+            choice_named(&options, text)
                 .map(|index| UiAnswer::Select {
                     index: index as u32,
                 })
@@ -974,19 +973,25 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
     }
 }
 
-/// Whether a bot's words name a choice, as it is or as the bot read it: a character that nobody
-/// sees is written out there ([`seen`]).
-fn is_named(choice: &str, text: &str) -> bool {
-    let choice = choice.trim();
-    choice.eq_ignore_ascii_case(text) || seen(choice).eq_ignore_ascii_case(text)
+/// The choice that a bot's words name, as it is or as the bot read it: a character that nobody
+/// sees is written out there ([`seen`]). That one is recommended is said behind its name, which it
+/// is without that too.
+fn choice_named(choices: &[&str], text: &str) -> Option<usize> {
+    let is = |name: &str| name.eq_ignore_ascii_case(text) || seen(name).eq_ignore_ascii_case(text);
+    let whole = choices.iter().position(|choice| is(choice.trim()));
+    whole.or_else(|| {
+        choices.iter().position(|choice| {
+            let name = choice.trim().strip_suffix("(Recommended)");
+            name.is_some_and(|name| is(name.trim_end()))
+        })
+    })
 }
 
 fn one_answer(question: &UiQuestion, line: &str) -> Result<UiQuestionAnswer, Answer> {
-    let chosen = question
-        .options
-        .iter()
-        .position(|option| is_named(&option.label, line));
-    match chosen {
+    let choices: Vec<&str> = (question.options.iter())
+        .map(|option| option.label.as_str())
+        .collect();
+    match choice_named(&choices, line) {
         Some(index) => Ok(UiQuestionAnswer {
             question_id: question.id.clone(),
             selected: vec![index as u32],
@@ -1487,6 +1492,29 @@ mod tests {
         }
         let refused = in_words(&alike, "Yes").unwrap_err();
         assert!(refused.text.contains("No; N<U+200B>o"), "{}", refused.text);
+        // That one is recommended is no part of its name, unless another goes by that name.
+        let advised = UiPrompt::Select {
+            message: "Which?".into(),
+            options: ["Postgres (Recommended)", "SQLite (Recommended)", "SQLite"]
+                .map(String::from)
+                .to_vec(),
+        };
+        for (text, index) in [
+            ("postgres", 0),
+            ("Postgres (Recommended)", 0),
+            ("SQLite", 2),
+            ("SQLite (Recommended)", 1),
+        ] {
+            assert_eq!(
+                in_words(&advised, text).unwrap(),
+                UiAnswer::Select { index },
+                "{text}"
+            );
+        }
+        // Where a question takes any words, those that name a choice are that choice.
+        let one = question("a", &["Red (Recommended)", "Blue"], true);
+        let answer = one_answer(&one, "Red").unwrap();
+        assert_eq!((answer.selected, answer.text), (vec![0], None));
 
         let questions = UiPrompt::Questions {
             message: "Two things".into(),
