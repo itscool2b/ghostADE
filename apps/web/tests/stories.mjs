@@ -44,7 +44,7 @@ const ended = ([scene, last]) => {
   return Boolean(part) && Number.parseFloat(getComputedStyle(part).opacity) > 0.99;
 };
 /** What a scene shows last is not there yet. */
-const begun = ([scene, last]) => {
+const atFirst = ([scene, last]) => {
   const part = document.querySelector(scene).querySelector(last);
   return !part || Number.parseFloat(getComputedStyle(part).opacity) < 0.01;
 };
@@ -232,7 +232,7 @@ export async function chapterKept(page) {
   const place = [scene, TOLD[part][name]];
   await bring(page, `#${part} .chapter-scenes`);
   await titleOf(page, part, name).click();
-  await until(page, begun, place, "it plays from its beginning");
+  await until(page, atFirst, place, "it plays from its beginning");
   const again = againOf(page, part, name);
   await again.waitFor({ timeout: 2 * PATIENT });
   await until(page, ended, place, "it plays to its end");
@@ -245,7 +245,7 @@ export async function chapterKept(page) {
     `Play it again: ${await titleOf(page, part, name).textContent()}`,
   );
   await again.press("Enter");
-  await until(page, begun, place, "it plays again");
+  await until(page, atFirst, place, "it plays again");
   await again.waitFor({ state: "hidden" });
 }
 
@@ -277,7 +277,13 @@ export async function handoffTurns(page) {
       `the chat with ${agent} next`,
     );
   };
-  for (const agent of NEXT) {
+  // The one that has the chat already is a choice too: the turn goes to it, and no hand comes
+  // after that to pick another.
+  const [first, ...others] = NEXT;
+  await choose(first);
+  await page.locator(".handoff-chat .app-asked[data-in]").waitFor();
+  await shows(first);
+  for (const agent of others) {
     await choose(agent);
     await shows(agent);
   }
@@ -319,13 +325,41 @@ export async function windowPlays(page) {
   await replay.evaluate((el) => el.blur());
 }
 
-/** The three sheets play once by themselves when they come on screen, one after another. */
+/**
+ * The three sheets play once by themselves when they come on screen, one after another. The page keeps
+ * the order itself: on a busy machine a look from here comes after the next one has begun.
+ */
 export async function trustPlays(page) {
+  const begun = page.evaluate(
+    ([trust, within]) =>
+      new Promise((done) => {
+        const said = [];
+        const scenes = trust.map(([scene]) => document.querySelector(scene));
+        const watch = new MutationObserver((changes) => {
+          for (const { target } of changes) {
+            const at = scenes.indexOf(target);
+            const waited = at === 0 || Boolean(scenes[at - 1].querySelector(trust[at - 1][1]));
+            said.push(`${trust[at][0]} ${waited ? "in its turn" : "too soon"}`);
+          }
+          if (said.length >= scenes.length) end();
+        });
+        const rest = setTimeout(() => end(), within);
+        const end = () => {
+          watch.disconnect();
+          clearTimeout(rest);
+          done(said);
+        };
+        for (const scene of scenes) watch.observe(scene, { attributeFilter: ["data-started"] });
+      }),
+    [TRUST, 6 * PATIENT],
+  );
   await bring(page, "#trust .night-cards");
-  for (const [index, [scene, last]] of TRUST.entries()) {
-    await page.locator(`${scene}[data-started]`).waitFor({ timeout: 2 * PATIENT });
-    for (const [later] of TRUST.slice(index + 1))
-      assert.equal(await page.locator(`${later}[data-started]`).count(), 0, `${later} waits`);
+  assert.deepEqual(
+    await begun,
+    TRUST.map(([scene]) => `${scene} in its turn`),
+    "each waits for the last thing the one before it shows",
+  );
+  for (const [scene, last] of TRUST) {
     await page.locator(`${replayOf(scene)}[data-on]`).waitFor({ timeout: 2 * PATIENT });
     await until(page, ended, [scene, last], `${scene} ends`);
   }
@@ -334,7 +368,7 @@ export async function trustPlays(page) {
   const replay = page.locator(replayOf(scene));
   assert.equal(await replay.getAttribute("aria-label"), "Play it again");
   await replay.press("Enter");
-  await until(page, begun, [scene, last], `${scene} starts again`);
+  await until(page, atFirst, [scene, last], `${scene} starts again`);
 }
 
 /** Where motion is not welcome every scene stands at its end, and offers nothing to play. */
@@ -371,39 +405,44 @@ export async function libraryPlays(page, base) {
           .join("|"),
       );
   const before = await drawn(0);
-  const turns = page.evaluate(
-    (within) =>
-      new Promise((done) => {
-        const all = [...document.querySelectorAll(".library li")];
-        const [began, ended] = [[], []];
-        const watch = new MutationObserver((changes) => {
-          for (const { target } of changes)
-            (target.hasAttribute("data-plays") ? began : ended).push(all.indexOf(target));
-          if (ended.length >= all.length) end();
-        });
-        const rest = setTimeout(() => end(), within);
-        const end = () => {
-          watch.disconnect();
-          clearTimeout(rest);
-          done({ began, ended: ended.length });
-        };
-        for (const one of all) watch.observe(one, { attributeFilter: ["data-plays"] });
-      }),
-    2 * PATIENT,
-  );
+  /** Which drawings begin until so many have ended. The page keeps it: a busy machine looks too late. */
+  const playing = (count) =>
+    page.evaluate(
+      ([count, within]) =>
+        new Promise((done) => {
+          const all = [...document.querySelectorAll(".library li")];
+          const [began, ended] = [[], []];
+          const watch = new MutationObserver((changes) => {
+            for (const { target } of changes)
+              (target.hasAttribute("data-plays") ? began : ended).push(all.indexOf(target));
+            if (ended.length >= count) end();
+          });
+          const rest = setTimeout(() => end(), within);
+          const end = () => {
+            watch.disconnect();
+            clearTimeout(rest);
+            done({ began, ended: ended.length });
+          };
+          for (const one of all) watch.observe(one, { attributeFilter: ["data-plays"] });
+        }),
+      [count, 2 * PATIENT],
+    );
+  const turns = playing(12);
   await page.mouse.move(0, 0);
   await bring(page, ".library ul");
   const twelve = Array.from({ length: 12 }, (_, index) => index);
   assert.deepEqual(await turns, { began: twelve, ended: 12 }, "each plays once, in its turn");
   assert.equal(await drawn(0), before, "it ends on the picture it began with");
-  const entry = page.locator(".library li").nth(5);
-  await entry.hover();
-  assert.ok(await entry.evaluate((one) => one.hasAttribute("data-plays")), "it plays under a hand");
-  assert.equal(await page.locator(".library li[data-plays]").count(), 1, "that one alone");
+  const hand = playing(1);
+  await page.locator(".library li").nth(5).hover();
+  assert.deepEqual(await hand, { began: [5], ended: 1 }, "it plays under a hand, that one alone");
   await page.mouse.move(0, 0);
-  await page.locator(".library li[data-plays]").waitFor({ state: "detached" });
+  const games = await page
+    .locator("#games")
+    .evaluate((one) => [...document.querySelectorAll(".library li")].indexOf(one));
+  const linked = playing(1);
   await page.goto(`${base}/#games`);
-  await page.locator("#games[data-plays]").waitFor();
+  assert.deepEqual(await linked, { began: [games], ended: 1 }, "it plays when a link leads to it");
   const { top, bottom } = await page
     .locator("#games")
     .evaluate((one) => one.getBoundingClientRect().toJSON());

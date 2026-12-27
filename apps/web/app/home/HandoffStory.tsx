@@ -165,7 +165,9 @@ function NextScene() {
               name="next"
               value={agent}
               defaultChecked={agent === first}
-              onChange={() => {
+              // A press and the arrow keys are both a click. It is no change when that agent was
+              // chosen already, and React does not hear of one the scene itself has made.
+              onClick={() => {
                 setPicked(true);
                 chapter?.hold();
                 play.playFrom("chosen");
