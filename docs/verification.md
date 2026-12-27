@@ -102,8 +102,10 @@ A check that holds on a machine of any speed is written so:
 ### The nights
 
 `.github/workflows/nightly-mac.yml` runs on Macs, at 08:11 UTC, the WebKit checks that pull requests run
-on Linux, when `main` has changed since the last green night. A red night opens the issue labelled
-`nightly-mac`, or adds to it, and a green one closes it.
+on Linux, when `main` has changed since the last green night. A check that failed there, or passed only
+at its second try, opens the issue labelled `nightly-mac` or adds to it, and a night in which every check
+passed at once closes it (`.github/scripts/night-report.mjs`). A Mac that died under its part is no fault
+of the app: the night stays red, and the next one asks again.
 
 ### Caches
 

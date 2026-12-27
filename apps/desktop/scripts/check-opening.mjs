@@ -216,7 +216,12 @@ async function dialogsHoldTheirPlace(browser, what) {
     if (slow) await page.addInitScript(busy, slow);
     await page.goto(`${url}/?${at}&late${late}`);
     await open?.(page);
-    await page.waitForFunction((ms) => (window.__frames.at(-1)?.after ?? 0) > ms, ms);
+    // Until `ms` after it was asked for, and a while after it was drawn: a slow computer comes to
+    // that so late that there was nothing to look at yet (one of GitHub's Macs, 27 December 2026).
+    await page.waitForFunction((ms) => {
+      const shown = window.__frames.find(({ drawn }) => drawn)?.after;
+      return window.__frames.at(-1)?.after > Math.max(ms, shown + 300);
+    }, ms);
     const seen = await page.evaluate(() => ({ frames: window.__frames, ways: window.__ways }));
     return { page, context, ways: seen.ways, drawn: seen.frames.filter(({ drawn }) => drawn) };
   };
