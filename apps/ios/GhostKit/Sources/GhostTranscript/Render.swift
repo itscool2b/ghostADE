@@ -67,29 +67,117 @@ private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
     return calls
 }
 
-/// What Claude asks its questions with, and Oh My Pi.
-private let asksWith = ["AskUserQuestion", "ask"]
+/// What a call asks the person, who gets a card for it, as far as its input says it.
+private struct Asking {
+    let words: Units?
+    /// Oh My Pi writes its form as a page.
+    let page: Units?
+    /// The input was too long to keep: the page is its beginning.
+    let cut: Bool
 
-/// Each of these gets a card of its own, as the plan does that Claude hands in.
-private let carded = ExactSet(asksWith + ["ExitPlanMode"])
+    /// nil where it is no such call. The name of Claude's tool is its own. "ask" is Oh My Pi's, and may be
+    /// anybody's, a server's or an extension's: its input tells, a page since version 19 and a list of
+    /// questions before.
+    init?(_ call: ToolItem) {
+        let claudes = call.toolName?.same(as: "AskUserQuestion") == true
+        guard claudes || call.toolName?.same(as: "ask") == true else { return nil }
+        let input = call.rawInput
+        cut = input?["_auracode_truncated"]?.bool == true
+        page = input?[cut ? "preview" : "html"]?.string?.units
+        var questions: [JSONValue]?
+        if case .array(let listed)? = input?["questions"] { questions = listed }
+        words = questions?.first?["question"]?.string?.units
+        let begins = [#"{"html":"#, #"{"questions":"#]
+        let own = cut ? begins.contains { JS.startsWith(page ?? [], $0.units) } : page != nil || questions != nil
+        guard claudes || own else { return nil }
+    }
 
-/// Whether the first thing a call asks is `words`; nil is a call whose input is not here, or does not
-/// say it: Oh My Pi writes its form as a page.
-private func asks(_ call: ToolItem, _ words: String?) -> Bool {
-    var first: JSONValue?
-    if case .array(let questions)? = call.rawInput?["questions"] { first = questions.first?["question"] }
-    guard let first, !first.isNull else { return words == nil }
-    guard let words else { return false }
-    return first.string?.same(as: words) == true
+    /// How well a card that begins with `first` fits the call: 0 where it is another's.
+    func fits(_ first: Units) -> Int {
+        if let words {
+            if words == first { return 3 }
+            // The core cuts a long question for its card, and says so.
+            return first.last == 0x2026 && JS.startsWith(words, JS.slice(first, 0, -1)) ? 2 : 0
+        }
+        if let page, holds(page, first) { return 2 }
+        return page == nil || cut ? 1 : 0
+    }
 }
 
-/// Whether `words` are the beginning of the first thing a call asks: the core cuts a long question for
-/// its card, and says so.
-private func asks(_ call: ToolItem, beginningWith words: String?) -> Bool {
-    guard let words, words.utf16.last == 0x2026, case .array(let questions)? = call.rawInput?["questions"],
-        let whole = questions.first?["question"]?.string
-    else { return false }
-    return JS.startsWith(whole.units, JS.slice(words.units, 0, -1))
+/// The letters and digits of a text (`[\p{L}\p{N}]`): a page writes the rest of it in many ways.
+private func letters(_ text: Units) -> Units {
+    var kept = String.UnicodeScalarView()
+    for scalar in String(units: text).unicodeScalars {
+        if scalar.isASCII {
+            let unit = UInt16(scalar.value)
+            if JS.isAsciiLetter(unit) || JS.isDigit(unit) { kept.append(scalar) }
+            continue
+        }
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+            .decimalNumber, .letterNumber, .otherNumber:
+            kept.append(scalar)
+        default: break
+        }
+    }
+    return String(kept).units
+}
+
+/// What is read on a page: without its tags (`/<[^>]*>/`), and then without what it writes by a name or a
+/// number (`/&#?\w+;/`).
+private func read(_ page: Units) -> Units {
+    var text: Units = []
+    let last = page.lastIndex(of: 0x3E) ?? 0
+    var at = 0
+    while at < page.count {
+        if page[at] == 0x3C, at < last {
+            while page[at] != 0x3E { at += 1 }
+        } else {
+            text.append(page[at])
+        }
+        at += 1
+    }
+    var words: Units = []
+    at = 0
+    while at < text.count {
+        if text[at] == 0x26 {
+            let from = at + 1 < text.count && text[at + 1] == 0x23 ? at + 2 : at + 1
+            var end = from
+            while end < text.count, JS.isWord(text[end]) { end += 1 }
+            if end > from, end < text.count, text[end] == 0x3B {
+                at = end + 1
+                continue
+            }
+        }
+        words.append(text[at])
+        at += 1
+    }
+    return words
+}
+
+/// Whether a page holds a card's first line: in what is read on it, or in what a field is called.
+private func holds(_ page: Units, _ words: Units) -> Bool {
+    let line = JS.split(words, [0x0A]).lazy.map(letters).first { !$0.isEmpty } ?? []
+    return JS.includes(letters(read(page)), line) || JS.includes(letters(page), line)
+}
+
+/// The first words of a card that a call can have asked for; nil where it is nobody's call.
+private func firstWords(_ prompt: UiPrompt) -> Units? {
+    switch prompt {
+    case .questions(_, let questions): return questions.first?.question.units ?? []
+    // Oh My Pi's form, when it is one field to write in, or all of them at once.
+    case .input(let message, _): return message.units
+    // An MCP server's says whose it is.
+    case .form(_, nil, .array(let fields)): return fields.first?["label"]?.string?.units ?? []
+    default: return nil
+    }
+}
+
+/// Takes the newest of those that fit best out of them; nil where none does.
+private func takeBest<One>(_ all: inout [One], _ fit: (One) -> Int) -> One? {
+    let fits = all.map(fit)
+    guard let best = fits.max(), best > 0, let at = fits.lastIndex(of: best) else { return nil }
+    return all.remove(at: at)
 }
 
 /// The calls among a turn's items whose card stands beside them: the question, or the plan and what
@@ -97,28 +185,28 @@ private func asks(_ call: ToolItem, beginningWith words: String?) -> Bool {
 ///
 /// A question does not name its call, so what they ask tells which it is: of two at once each has
 /// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An agent
-/// asks again where its first try was refused, so the newest call is it.
+/// asks again where its first try was refused, so the newest call is it. Claude says its call and then
+/// asks; Oh My Pi asks and then says its call.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
     var calls = ExactSet()
-    var asking: [ToolItem] = []
+    var asking: [(id: String, call: Asking)] = []
+    var cards: [Units] = []
     for item in items {
         switch item {
-        case .tool(let tool) where asksWith.contains { tool.toolName?.same(as: $0) == true }: asking.append(tool)
-        case .question(let card):
-            // The first question a call can have asked for; nil where the card goes by no words of its own.
-            let first: String?
-            switch card.request.prompt {
-            case .questions(_, let questions): first = questions.first?.question
-            // Oh My Pi's form, when it is one field to write in, or all of them at once. An MCP server's
-            // says whose it is.
-            case .input, .form(_, nil, _): first = nil
-            default: continue
+        case .tool(let tool):
+            guard let call = Asking(tool) else { continue }
+            if takeBest(&cards, call.fits) == nil {
+                asking.append((tool.id, call))
+            } else {
+                calls.insert(tool.id)
             }
-            let left = asking.filter { !calls.contains($0.id) }
-            let call =
-                left.last { asks($0, first) } ?? left.last { asks($0, beginningWith: first) }
-                ?? left.last { asks($0, nil) }
-            if let call { calls.insert(call.id) }
+        case .question(let card):
+            guard let first = firstWords(card.request.prompt) else { continue }
+            if let asked = takeBest(&asking, { $0.call.fits(first) }) {
+                calls.insert(asked.id)
+            } else {
+                cards.append(first)
+            }
         case .permission(let card):
             if let call = card.request.toolCallId { calls.insert(call) }
         default: break
@@ -343,9 +431,14 @@ extension Transcript {
                 let display: ToolDisplayStatus =
                     tool.status == .failed && refused.contains(tool.id)
                     ? .declined : toolDisplayStatus(tool, end: segment.end, live: live)
-                // While such a call runs its card is on its way, and the working line is there.
+                // It gets a card of its own, as the plan does that Claude hands in. While such a call runs
+                // its card is on its way, and the working line is there.
                 let running = display == .pending || display == .inProgress
-                if carded.contains(tool.toolName ?? ""), running || cards.contains(tool.id) { return nil }
+                if running || cards.contains(tool.id),
+                    tool.toolName?.same(as: "ExitPlanMode") == true || Asking(tool) != nil
+                {
+                    return nil
+                }
                 content = .tool(tool, display: display)
             case .permission(let item): content = .permission(item)
             case .question(let item): content = .question(item)

@@ -277,6 +277,22 @@ private func formatWords(_ format: UiTextFormat) -> String {
     }
 }
 
+/// Whether commas part the thousands, as in "1,500": `/^[+-]?[1-9]\d{0,2}(,\d{3})+$/`.
+private func partsThousands(_ text: Units) -> Bool {
+    let signed = text.first == 0x2B || text.first == 0x2D
+    let parts = JS.split(signed ? Units(text.dropFirst()) : text, [0x2C])
+    return parts.count > 1 && parts.allSatisfy { $0.allSatisfy(JS.isDigit) } && (1...3).contains(parts[0].count)
+        && parts[0][0] != 0x30 && parts.dropFirst().allSatisfy { $0.count == 3 }
+}
+
+/// The number that was typed, or NaN. A comma parts the decimals where it can mean nothing else: half the
+/// world writes them so, and many a phone's number pad has no point. "1,500" can be two numbers, but only
+/// one of them is whole.
+private func typedNumber(_ typed: Units, whole: Bool) -> Double {
+    if partsThousands(typed) { return whole ? JS.toNumber(String(units: typed.filter { $0 != 0x2C })) : .nan }
+    return JS.toNumber(String(units: typed.map { $0 == 0x2C ? 0x2E : $0 }))
+}
+
 /// A field's answer, or why it cannot be sent. An empty optional field sends nothing.
 public struct FieldAnswer: Sendable, Hashable {
     public var value: UiFieldValue?
@@ -307,8 +323,12 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
     case .number(let integer, let minimum, let maximum, _):
         let raw: Units = if case .text(let text) = draft { JS.trim(text.units) } else { [] }
         if raw.isEmpty { return none(field.required ? "\(name) is required." : nil) }
-        let number = JS.toNumber(String(units: raw))
-        if !number.isFinite { return none("\(name) must be a number.") }
+        let number = typedNumber(raw, whole: integer)
+        if !number.isFinite {
+            return none(
+                partsThousands(raw)
+                    ? "Write \(question ? "it" : field.label) without a comma." : "\(name) must be a number.")
+        }
         if integer && !JS.isInteger(number) { return none("\(name) must be a whole number.") }
         if let minimum, number < minimum { return none("\(name) must be at least \(JS.numberString(minimum)).") }
         if let maximum, number > maximum { return none("\(name) must be at most \(JS.numberString(maximum)).") }

@@ -1009,6 +1009,13 @@ function transcriptTestCases(): void {
   const failed = (id: string) => ev.toolUpdate(id, { status: "failed" });
   const steps = (...events: GhostEvent[]) =>
     built(numbered([ev.turnStarted("t1"), ...events].map((event) => ["t1", event])));
+  /** A call whose input was too long to keep: how its JSON begins. */
+  const begun = (id: string, preview: unknown, tool_name = "ask") =>
+    ev.toolCall(id, {
+      tool_name,
+      title: "Ask",
+      raw_input: { _auracode_truncated: true, bytes: 40_000, preview },
+    } as Record<string, unknown>);
   const long = `Which of these? ${"\u00e9".repeat(1100)}`;
   const cut = card("q", `${long.slice(0, 1000)}\u2026`);
   transcriptCase("scenario/carded-question", `${CARDED}: on its way, there, and answered`, [
@@ -1023,8 +1030,15 @@ function transcriptTestCases(): void {
       ev.turnEnded("t1"),
     ),
     ...steps(asks("a", "Which?"), card("q", "Which?"), ev.turnEnded("t1", "cancelled")),
-    // One whose input was too long to keep.
+    // One whose input is not here, and one whose input was too long to keep, which says how it begins.
     ...steps(asks("a"), card("q", "Which?"), done("a")),
+    ...steps(
+      ...[
+        asks("b"),
+        begun("a", '{"questions":[{"question":"Which?","options":[', "AskUserQuestion"),
+      ],
+      ...[card("q", "Which?"), done("a"), done("b")],
+    ),
     // One the core cut for its card, among others that begin otherwise or say just that.
     ...steps(
       ...[asks("a", "Which of these?"), asks("c", "Which\u2026"), asks("d", "Where?")],
@@ -1045,7 +1059,9 @@ function transcriptTestCases(): void {
     // Not cut: another question that only begins like it.
     ...steps(asks("a", "Which one?"), card("q", "Which"), done("a")),
   ]);
-  transcriptCase("scenario/carded-plan", `${CARDED}: a plan by the call its request names`, [
+  const PLANNED =
+    "transcript.test.ts: draws no step for the plan it shows, and one for any other call";
+  transcriptCase("scenario/carded-plan", PLANNED, [
     ...steps(plans("p")),
     ...steps(plans("p"), asked("ask", "p"), done("p")),
     ...steps(
@@ -1143,36 +1159,173 @@ function transcriptTestCases(): void {
     ],
   );
 
-  // Oh My Pi's call holds its form as a page: any card of its own that came since is it, also one field
-  // to write in and a form shown whole, but none that a server asks for.
-  const own = (id: string) =>
-    ev.toolCall(id, { tool_name: "ask", title: "Ask", raw_input: { html: "<form>\u2026</form>" } });
+  // Oh My Pi's call holds its form as a page, and it asks before it says the call.
+  const PAGED =
+    "transcript.test.ts: knows Oh My Pi's call to ask by the page of its form, before its card and after";
+  const page = (words: string) => `<form><fieldset><legend>${words}</legend></fieldset></form>`;
+  const theirs = (id: string, raw_input: unknown, tool_name = "ask") =>
+    ev.toolCall(id, { tool_name, title: "Ask", raw_input } as Record<string, unknown>);
+  const own = (id: string, html = page("Which?")) => theirs(id, { html });
   const prompted = (prompt: Record<string, unknown>) =>
     ({ ...ev.question("q"), prompt }) as GhostEvent;
-  const form = (source: string | null) =>
-    prompted({ type: "form", message: "", source, fields: [] });
-  const line = prompted({ type: "input", message: "Which?", placeholder: null });
-  transcriptCase("scenario/carded-page", `${CARDED}: Oh My Pi's call holds its form as a page`, [
+  const form = (source: string | null, ...labels: string[]) =>
+    prompted({
+      type: "form",
+      message: "Fill in the form",
+      source,
+      fields: labels.map((label, at) => ({
+        id: `f${at}`,
+        label,
+        description: null,
+        required: false,
+        kind: { type: "boolean", default: null },
+      })),
+    });
+  const line = (message: string) => prompted({ type: "input", message, placeholder: null });
+  transcriptCase("scenario/carded-page", `${PAGED}: whose card it is`, [
     ...steps(own("a")),
-    ...[card("q", "Which?"), card("q"), line, form(null)].flatMap((its) =>
-      steps(own("a"), its, done("a")),
+    // On its way, done, or cancelled, and with its card on either side.
+    ...[card("q", "Which?"), line("Which?"), form(null, "Which?", "Where?"), form(null)].flatMap(
+      (its) => [
+        ...steps(its, own("a")),
+        ...steps(its, own("a"), done("a")),
+        ...steps(own("a"), its, failed("a")),
+      ],
     ),
+    // What is not of its form stands beside it: a server's, a yes or no, its plan, an extension's.
     ...[
-      form("deploy"),
-      form(""),
+      form("deploy", "Which?"),
+      form("", "Which?"),
+      form(null, "Where?", "Which?"),
+      card("q", "Plan: add a cache"),
+      line("Name the release"),
       prompted({ type: "confirm", message: "Which?" }),
       prompted({ type: "select", message: "Which?", options: ["This", "That"] }),
-      prompted({ type: "link", message: "", source: null, url: "https://example.com/" }),
+      prompted({ type: "link", message: "Which?", source: null, url: "https://example.com/" }),
       prompted({ type: "notify", message: "Which?" }),
       prompted({ type: "later", message: "Which?" }),
-    ].flatMap((other) => steps(own("a"), other, done("a"))),
-    // One the driver could not show stays a step, and the next one has the card.
-    ...steps(own("a"), failed("a"), own("b"), form(null), done("b")),
-    // Claude's, which says what it asks, is not taken for a card without words.
-    ...steps(asks("a", "Which?"), own("b"), line, done("a"), done("b")),
-    ...steps(asks("a", "Which?"), line, done("a")),
-    ...steps(ev.toolCall("a", { tool_name: "Ask" }), line, done("a")),
+    ].flatMap((other) => [
+      ...steps(other, own("a"), done("a")),
+      ...steps(own("a"), failed("a"), other),
+    ]),
+    // One that Ghost could not show stays a step, and the next one has the card.
+    ...steps(own("a"), failed("a"), card("q", "Which?"), own("b"), done("b")),
+    // The card that fits best, and of two that fit alike the newer one.
+    ...steps(
+      ...[card("q1", "Which?"), card("q2", "Why?"), own("a", page("Which? Why?")), own("b")],
+      ...[done("a"), done("b")],
+    ),
+    ...steps(
+      ...[card("q1", "Which?"), card("q2", "Which\u2026"), asks("a", "Which?")],
+      ...[asks("b", "Which other?"), done("a"), done("b")],
+    ),
+    ...steps(
+      ...[card("q1", "Which?"), card("q2", "Why?"), asks("a"), asks("b", "Which?")],
+      ...[done("a"), done("b")],
+    ),
+    // The call that fits best, also where another one is newer or a request names one of them.
+    ...steps(own("a"), begun("b", '{"html":"<style>'), line("Which?"), done("a"), done("b")),
+    ...steps(begun("a", '{"html":"<p>Which'), own("b", ""), line("Which?"), done("a"), done("b")),
+    ...steps(asks("a", "Which?"), own("b"), line("Which?"), done("a"), done("b")),
+    ...steps(
+      ...[asks("b", "Which?"), asks("a", "Which?"), asked("ask", "a"), card("q", "Which?")],
+      ...[done("a"), done("b")],
+    ),
+    // Before version 19 it was a list of questions, which say themselves which they are.
+    ...["Which?", "Why?", null].flatMap((question) =>
+      steps(card("q", "Which?"), theirs("a", { questions: [{ id: "db", question }] }), done("a")),
+    ),
+    ...steps(card("q"), theirs("a", { questions: [] }), done("a")),
+    // A long page is only its beginning: another card's words may stand further down.
+    ...[`{"html":"${page("Which?")}`, '{"html":"<style>p { color: red }', '{"questions":['].flatMap(
+      (preview) => steps(card("q", "Which?"), begun("a", preview), done("a")),
+    ),
+    // Anybody may call a tool "ask": that is a step like any other, and beside its request.
+    ...[
+      theirs("a", { question: "Which?" }),
+      theirs("a", null),
+      theirs("a", "<b>Which?</b>"),
+      theirs("a", { html: 3, questions: "Which?" }),
+      theirs("a", { preview: '{"html":"<b>Which?</b>' }),
+      theirs("a", { _auracode_truncated: 1, preview: '{"html":"<b>Which?</b>' }),
+      theirs("a", { _auracode_truncated: true, html: "<b>Which?</b>" }),
+      begun("a", '{"text":"<b>Which?</b>'),
+      begun("a", ' {"html":"<b>Which?</b>'),
+      begun("a", null),
+      theirs("a", { html: page("Which?") }, "Ask"),
+    ].flatMap((call) => [
+      ...steps(call),
+      ...steps(call, asked("p", "a"), done("a")),
+      ...steps(card("q", "Which?"), call, done("a")),
+    ]),
+    // Only what the core cut says so: this is the whole of one.
+    ...steps(theirs("a", { _auracode_truncated: "yes", html: page("Which?") }), done("a")),
   ]);
+
+  // Each of these in a turn of its own: what a page says, and how a card begins.
+  const written: readonly (readonly [page: string, card: string])[] = [
+    [page("Tom &amp; Jerry&rsquo;s <b>first</b>\n  house?"), "Tom & Jerry\u2019s first house?"],
+    [page("Which one?"), "Which one?\n\nThe one you have now."],
+    [page("Which one?"), "- - -\nWhich one?"],
+    [page("Which one?"), "Which\r\ntwo?"],
+    [page('<input name="db_name">'), "db name"],
+    [page("Which one?"), "Which two?"],
+    [page("Which one?"), "- - -\nWhich two?"],
+    [page("Version 2?"), "Version 3?"],
+    // Nothing to know it by.
+    ...["?!", "", "\n"].map((words) => [page("Which one?"), words] as const),
+    ...["", "Which?"].map((words) => ["", words] as const),
+    // Letters and digits of every kind, by their numbers, and what is neither.
+    ["<i>Caf<b>\u00e9", "Caf\u00e9?"],
+    ["<i>Caf<b>\u00e9", "Cafe\u0301?"],
+    ["<i>Caf<b>e\u0301", "Caf\u00e9?"],
+    ["<i>Caf<b>e\u0301", "Cafe?"],
+    ["Caf&eacute;", "Caf\u00e9?"],
+    ["\u{1d4b3}<b>\u{1d4b4}", "\u{1d4b3} \u{1d4b4}"],
+    ["\u01c5<b>\u02b0<b>\u00aa<b>\u6f22", "\u01c5 \u02b0 \u00aa \u6f22"],
+    ["\u0662<b>\u2167<b>\u00b2", "\u0662 \u2167 \u00b2"],
+    ...["\u01c5", "\u02b0", "\u00aa", "\u6f22", "\u0662", "\u2167", "\u00b2", "\u{1d4b3}"].map(
+      (words) => ["<b>Which?", words] as const,
+    ),
+    ["1\u20e3<b>a\u0903b\ue000_\u200d\u{1f600}c", "1abc"],
+    // Where a tag ends, and what is none.
+    ["a<i\n>b", "ab"],
+    ["a<i<b>c", "ac"],
+    ['a<i title="1 > 0">b', "a0b"],
+    ["a<i>b < c", "ab < c"],
+    ["a<i>b > c <", "ab > c <"],
+    ["<", "Which?"],
+    // The same of a name or a number for a character.
+    ...["a&amp;b", "a&#39;b", "a&#x27;b", "a&b_1;b", "a&am<i>p;b", "a&nbsp;&nbsp;b"].map(
+      (html) => [html, "ab"] as const,
+    ),
+    ...[
+      "a<i>& b;c",
+      "a<i>&b c;",
+      "a<i>&#b#c;",
+      "a<i>&b<i>&c",
+      "a<i>&b<i>;&c",
+      "a<i>;&;&#;bc&#",
+    ].map((html) => [html, "abc"] as const),
+    ["a<i>&\u00e9;b", "a\u00e9b"],
+  ];
+  transcriptCase(
+    "scenario/carded-words",
+    `${PAGED}: how a page writes its words`,
+    built(
+      numbered(
+        written.flatMap(([html, words], at) =>
+          [
+            ev.turnStarted(`t${at}`),
+            card(`q${at}`, words),
+            own(`a${at}`, html),
+            done(`a${at}`),
+            ev.turnEnded(`t${at}`),
+          ].map((event) => [`t${at}`, event] as const),
+        ),
+      ),
+    ),
+  );
 
   transcriptCase(
     "scenario/ignores-live-header-state",
@@ -4625,6 +4778,11 @@ function formsCalls(): void {
     "12abc",
     "",
     " ",
+    // forms.test.ts: reads a comma where it can part only the decimals
+    ...["1,5", " -0,25 ", "0,125", ",5", "5,", "1,5e3", "0x1,8", ","],
+    ...["1,500", "+12,345,678", "-999,000", " 1,500\u00a0", "0,500", "1000,000"],
+    ...["1,50", "1,5000", "1,,500", "1,500,", "1,500,00", "1,5,0", "1.500,5", "1,500.5", "1 000"],
+    ...["+-1,500", "++1,500", "1,5a0", "\u0661,500", "+,500", "+"],
   ]) {
     zoned("fieldAnswer", forms.fieldAnswer, "UTC", number(), { kind: "text", text: value });
     zoned(
@@ -4635,6 +4793,12 @@ function formsCalls(): void {
       { kind: "text", text: value },
     );
   }
+  // forms.test.ts: says how to write a number whose comma can mean two
+  for (const label of ["How much?", "Rate"])
+    for (const typed of ["1,500", "1,5,0"]) {
+      const draft = { kind: "text", text: typed };
+      zoned("fieldAnswer", forms.fieldAnswer, "UTC", { ...number(), label }, draft);
+    }
   zoned("initialDrafts", forms.initialDrafts, "UTC", [
     number({ default: 0.1 }),
     { ...number({ default: 1e21 }), id: "big" },
