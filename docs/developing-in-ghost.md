@@ -1027,6 +1027,10 @@ page, New chat was blank, and a chat stood at the window's left edge.
   what was just set. The install sheet read what detection had found that way, and in its fixture four
   of ten installs that had worked were called failed. What reads what is drawn waits for the drawing
   itself: an effect that answers (`drawn` in `InstallAgent.tsx`).
+- **What is moving** (`document.activeViewTransition`) is said only from macOS 26 on. While pictures of
+  the page move, a press meets the root and nothing on it. So whoever starts any tells `turn.ts` of
+  them (`flies`), which ends them for a press and hands it on; `check-turn.mjs` asks this of an engine
+  that does not say. Before 18 there are no such pictures, and a look simply changes.
 - **The corners of a box in a drawing** (`rx`, `ry`) come from its own attributes alone in 16, never
   from a stylesheet. Diagrams get them there (`RichBlocks.tsx`).
 - **`URL.canParse`** came with 17 and **`CSS.highlights`** with 17.2. Mermaid asks the first of every
