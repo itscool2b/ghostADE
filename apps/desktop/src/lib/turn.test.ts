@@ -33,7 +33,7 @@ describe("how one look gives way to the next", () => {
 });
 
 /** A page that can turn: the webview takes its picture when `shoot` is called. */
-async function page({ glass = "none", ink = "560ms" } = {}) {
+async function page({ glass = "none", ink = "560ms", pictures = true } = {}) {
   vi.resetModules();
   const heard = new Map<string, (event: object) => void>();
   const shots: (() => void)[] = [];
@@ -72,19 +72,21 @@ async function page({ glass = "none", ink = "560ms" } = {}) {
     activeElement: null,
     // What the page shows at a point; while pictures of it move, the root alone (watchPresses).
     elementFromPoint: vi.fn(() => null),
-    startViewTransition: (update: () => void | Promise<void>) => {
-      const ready = new Promise<void>((resolve) => {
-        shots.push(() => {
-          const waits = update();
-          if (waits) void waits.then(resolve);
-          else resolve();
+    startViewTransition:
+      pictures &&
+      ((update: () => void | Promise<void>) => {
+        const ready = new Promise<void>((resolve) => {
+          shots.push(() => {
+            const waits = update();
+            if (waits) void waits.then(resolve);
+            else resolve();
+          });
         });
-      });
-      const finished = new Promise<void>((resolve) => {
-        ends.push(resolve);
-      });
-      return { ready, finished, skipTransition };
-    },
+        const finished = new Promise<void>((resolve) => {
+          ends.push(resolve);
+        });
+        return { ready, finished, skipTransition };
+      }),
   });
   const module = await import("./turn");
   module.watchPresses(window);
@@ -122,6 +124,19 @@ describe("the window turning", () => {
     turn(look("light"), change);
     expect(change).toHaveBeenCalledTimes(1);
     expect(root.dataset.turn).toBeUndefined();
+  });
+
+  it("changes at once where nobody looks, or where the processor paints the window", async () => {
+    for (const where of ["hidden", "cpu"]) {
+      const { turn, press, root } = await page();
+      if (where === "cpu") root.dataset.paint = where;
+      else Object.assign(document, { visibilityState: where });
+      press();
+      const change = vi.fn();
+      void turn(look("light"), change);
+      expect(change).toHaveBeenCalledTimes(1);
+      expect(root.dataset.turn).toBeUndefined();
+    }
   });
 
   it("lets nothing ease to a look that simply changes, and everything again after it", async () => {
@@ -211,9 +226,13 @@ describe("the window turning", () => {
   };
 
   it("keeps a light page on glass until the window behind it is dark", async () => {
-    // With the turn, and under reduced motion, where the look simply changes.
-    for (const ink of ["560ms", "0ms"]) {
-      const { turn, press, shoot, finish, root } = await page({ glass: "mica", ink });
+    // With the turn, and under reduced motion or before Safari 18, where the look simply changes.
+    for (const [ink, pictures] of [
+      ["560ms", true],
+      ["0ms", true],
+      ["560ms", false],
+    ] as const) {
+      const { turn, press, shoot, finish, root } = await page({ glass: "mica", ink, pictures });
       root.dataset.theme = "light";
       const { first, ready } = windowBehind();
       press();
@@ -231,7 +250,7 @@ describe("the window turning", () => {
       ready();
       await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(1));
       expect(change).not.toHaveBeenCalled();
-      expect(root.dataset.turning).toBe(ink === "0ms" ? undefined : "");
+      expect(root.dataset.turning).toBe(ink === "0ms" || !pictures ? undefined : "");
       finish();
       expect(await settled(turned)).toBe(true);
     }
@@ -386,6 +405,37 @@ describe("the window turning", () => {
     );
     // Another click on the root is not this press's.
     click(root);
+    expect(button.dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a press on the ghost's flight on as well, and none once it has landed", async () => {
+    vi.stubGlobal("MouseEvent", class {});
+    const { flies, press, click, root } = await page();
+    const button = control();
+    vi.mocked(document.elementFromPoint).mockReturnValue(button as unknown as Element);
+    const flight = () => {
+      let land = () => {};
+      const finished = new Promise<undefined>((resolve) => {
+        land = () => resolve(undefined);
+      });
+      return { finished, land: () => land(), skipTransition: vi.fn() };
+    };
+    const [first, second] = [flight(), flight()];
+    flies(first as unknown as ViewTransition);
+    flies(second as unknown as ViewTransition);
+    // The one that gave way ends last, and is not the one that flies.
+    first.land();
+    await first.finished;
+    press(root);
+    click(root);
+    expect(first.skipTransition).not.toHaveBeenCalled();
+    expect(second.skipTransition).toHaveBeenCalledTimes(1);
+    expect(button.dispatchEvent).toHaveBeenCalledTimes(1);
+    second.land();
+    await second.finished;
+    press(root);
+    click(root);
+    expect(second.skipTransition).toHaveBeenCalledTimes(1);
     expect(button.dispatchEvent).toHaveBeenCalledTimes(1);
   });
 

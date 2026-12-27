@@ -60,6 +60,8 @@ let under: Element | null = null;
 /** What the turn on its way will do once the webview has its picture of the old look, and the window is ready. */
 let waiting: (() => void) | null = null;
 let running: ViewTransition | null = null;
+/** The ghost's flight to New chat: an older Safari's engine does not say itself what is moving. */
+let flying: ViewTransition | null = null;
 /** Settles once the page covers the window with the last look it was given: at once, or in its turn. */
 let shown: Promise<void> = Promise.resolve();
 
@@ -77,6 +79,15 @@ function passOn(click: MouseEvent, down: Element): void {
   meant.dispatchEvent(new MouseEvent("click", click));
 }
 
+/** Tells of a flight that has begun, so that a press ends it as it ends a turn (`watchPresses`). */
+export function flies(flight: ViewTransition): void {
+  flying = flight;
+  const landed = () => {
+    if (flying === flight) flying = null;
+  };
+  void flight.finished.then(landed, landed);
+}
+
 /**
  * Remembers the last press: where the pointer came down, or that it was a key.
  *
@@ -92,7 +103,7 @@ export function watchPresses(page: Window = window): void {
       press = { at: performance.now(), point: { x, y } };
       under = null;
       if (target !== document.documentElement) return;
-      const moving = document.activeViewTransition ?? running;
+      const moving = document.activeViewTransition ?? running ?? flying;
       if (!moving) return;
       moving.skipTransition();
       under = document.elementFromPoint(x, y);
@@ -179,12 +190,12 @@ export function turn(
     return shown;
   }
   const start = document.startViewTransition;
-  const able = typeof start === "function" && document.visibilityState === "visible";
-  const from = able && paint !== "cpu" ? hand() : null;
+  const asked = document.visibilityState === "visible" ? hand() : null;
+  const from = typeof start === "function" && paint !== "cpu" ? asked : null;
   const style = from && getComputedStyle(root);
   const duration = style ? milliseconds(style.getPropertyValue("--g-dur-ink")) : 0;
-  // Until it answers the page stays as it is, light and opaque.
-  const ready = from && kind === "shrink" && glass !== "none" ? windowFirst?.() : undefined;
+  // Until it answers the page stays as it is, light and opaque, whether it turns or simply changes.
+  const ready = asked && kind === "shrink" && glass !== "none" ? windowFirst?.() : undefined;
   // Choosing again while the window still turns shows the new choice at once.
   if (!from || !style || duration === 0 || running) {
     running?.skipTransition();

@@ -66,10 +66,12 @@ const pictured = (page) =>
 /** Whether a press at the middle of the window meets nothing but the root. */
 const covered = (page) =>
   page.evaluate(
-    () =>
-      typeof document.startViewTransition !== "function" ||
-      document.elementFromPoint(innerWidth / 2, innerHeight / 2) === document.documentElement,
+    () => document.elementFromPoint(innerWidth / 2, innerHeight / 2) === document.documentElement,
   );
+
+/** An older Safari's engine, which does not say what is moving. */
+const unsaid = () =>
+  Object.defineProperty(Document.prototype, "activeViewTransition", { get: () => undefined });
 
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
@@ -90,6 +92,8 @@ async function inspect(engine, launcher) {
     const mode = (name) => page.getByTestId(`appearance-${name}`);
     const theme = (id) => page.getByTestId(`theme-${id}`);
     await mode("dark").waitFor();
+    // Before Safari 18 the window has no pictures to turn: every look is simply there.
+    const turns = await page.evaluate(() => typeof document.startViewTransition === "function");
     const holdsKeys = (choice) =>
       choice.locator("input").evaluate((input) => input === document.activeElement);
     // An ordinary press first. WebKit gives the keyboard to no radio that is pressed.
@@ -101,7 +105,8 @@ async function inspect(engine, launcher) {
       await lasting(page, "20s");
       await press(page, first);
       await pictured(page);
-      assert.ok(await covered(page), `${engine}: the check has the page behind its pictures`);
+      if (turns)
+        assert.ok(await covered(page), `${engine}: the check has the page behind its pictures`);
       await lasting(page, "20ms");
       await press(page, second);
       await page.waitForFunction(there);
@@ -172,7 +177,6 @@ async function inspect(engine, launcher) {
         choice,
       );
       const pictures = await chosen.evaluate(() => window.pictures);
-      const turns = await chosen.evaluate(() => typeof document.startViewTransition === "function");
       assert.deepEqual(
         pictures,
         turns ? [{ marked, easing: [] }] : [],
@@ -192,10 +196,13 @@ async function inspect(engine, launcher) {
       }).observe(root, { attributeFilter: ["data-turn", "data-turn-glass"] });
     });
     await press(glass, glass.getByTestId("appearance-light"));
-    await glass.waitForFunction(() => window.grounds.at(-1)?.startsWith("still"));
+    if (turns) await glass.waitForFunction(() => window.grounds.at(-1)?.startsWith("still"));
+    else await glass.locator("html[data-theme=light]").waitFor();
     assert.deepEqual(
       await glass.evaluate(() => window.grounds),
-      ["grow, its own ground", "grow, clear", "grow, its own ground", "still, its own ground"],
+      turns
+        ? ["grow, its own ground", "grow, clear", "grow, its own ground", "still, its own ground"]
+        : [],
       `${engine}: a dark page on glass turns light`,
     );
     const opens = await glass.evaluate(() => {
@@ -317,21 +324,23 @@ async function inspect(engine, launcher) {
     await system.close();
 
     // The ghost on its way from the start screen: the rest of the window is not waiting for it.
-    const start = await open("preview=launch");
-    const ghost = start.locator(".launch-art");
-    await ghost.waitFor();
-    await lasting(start, "20s");
-    await press(start, start.getByRole("button", { name: "New chat", exact: true }).first());
-    await pictured(start);
-    const search = start.getByRole("button", { name: "Search", exact: true });
-    await press(start, search);
-    await start.waitForFunction(() =>
-      document.querySelector(
-        "dialog[open], [role=dialog], [aria-label=Search][aria-expanded=true]",
-      ),
-    );
-    assert.equal(await start.locator("html").getAttribute("data-ghost-flight"), null);
-    await start.close();
+    for (const said of [null, unsaid]) {
+      const start = await open("preview=launch", said);
+      const ghost = start.locator(".launch-art");
+      await ghost.waitFor();
+      await lasting(start, "20s");
+      await press(start, start.getByRole("button", { name: "New chat", exact: true }).first());
+      await pictured(start);
+      const search = start.getByRole("button", { name: "Search", exact: true });
+      await press(start, search);
+      await start.waitForFunction(() =>
+        document.querySelector(
+          "dialog[open], [role=dialog], [aria-label=Search][aria-expanded=true]",
+        ),
+      );
+      assert.equal(await start.locator("html").getAttribute("data-ghost-flight"), null);
+      await start.close();
+    }
 
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(`${engine}: a press while the window turns or the ghost flies is never lost`);

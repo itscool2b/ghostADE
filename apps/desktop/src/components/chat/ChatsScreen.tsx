@@ -52,6 +52,7 @@ import { type SetupApi, setupApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
 import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "../../lib/tour/stops";
+import { flies } from "../../lib/turn";
 import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
@@ -107,6 +108,7 @@ export function flyGhost(update: () => void): void {
   }
   root.setAttribute("data-ghost-flight", "");
   const flight = document.startViewTransition(() => flushSync(update));
+  flies(flight);
   void flight.finished.finally(() => root.removeAttribute("data-ghost-flight"));
 }
 
