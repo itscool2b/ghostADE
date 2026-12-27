@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use ghost_protocol::forms::UiFieldKind;
 use ghost_protocol::{CHOICE_CHARS, UiAnswer, UiPrompt, UiQuestion, UiQuestionOption};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -18,8 +19,8 @@ const MAX_OPTIONS: usize = 64;
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiCall {
     pub prompt: UiPrompt,
-    /// Full vendor plan text, rendered as transcript deltas before the approval card so the
-    /// card's normal size limit cannot turn approval into approval of an unseen truncated plan.
+    /// Full vendor plan text, and what else a card has no room for, rendered as transcript deltas
+    /// before the card, so that its size limit cannot turn an answer into one to words nobody saw.
     pub context: Option<String>,
     response: Response,
 }
@@ -29,10 +30,12 @@ enum Response {
     CursorQuestions(Vec<(String, Vec<String>)>),
     CursorPlan,
     Form(Vec<Field>),
-    /// A form shown whole, and its groups of choices with their field for another answer.
+    /// A form shown whole, its groups of choices that Ghost gave an "Other" to with their field for
+    /// it, and the cards of its deck.
     Fields {
         form: Elicitation,
         others: Vec<(String, String)>,
+        cards: Vec<String>,
     },
 }
 
@@ -124,11 +127,12 @@ impl UiCall {
                                 content.insert(other_key.clone()?, Value::String(text.clone()));
                             }
                             if *multiple {
+                                // "None of these" has no value: what is left then is nothing.
                                 json!(
                                     answer
                                         .selected
                                         .iter()
-                                        .map(|index| &values[*index as usize])
+                                        .filter_map(|index| values.get(*index as usize))
                                         .collect::<Vec<_>>()
                                 )
                             } else if let Some(index) = answer.selected.first() {
@@ -142,11 +146,27 @@ impl UiCall {
                 }
                 Some(json!({"action": "accept", "content": content}))
             }
-            (Response::Fields { form, others }, _, answer) => {
+            (
+                Response::Fields {
+                    form,
+                    others,
+                    cards,
+                },
+                _,
+                answer,
+            ) => {
                 let mut result = form.result(Some(answer))?;
                 if let Some(content) = result.get_mut("content").and_then(Value::as_object_mut) {
                     for (group, other) in others {
                         with_other(content, group, other);
+                    }
+                    for card in cards {
+                        // A card that is skipped is left out.
+                        if let Some(side) = content.remove(card)
+                            && side != SKIP.0
+                        {
+                            content.insert(card.clone(), json!(side == YES.0));
+                        }
                     }
                 }
                 Some(result)
@@ -208,10 +228,17 @@ pub fn request(method: &str, params: &Value, cursor: bool) -> DialectReply {
     }
 }
 
+/// Whether a name is shown whole.
+fn named(text: &str) -> bool {
+    text.chars().count() <= CHOICE_CHARS
+}
+
+/// Whether words are shown whole.
+fn escaped_fits(text: &str) -> bool {
+    serde_json::to_string(text).is_ok_and(|value| value.len() <= 2048)
+}
+
 fn fits_display(prompt: &UiPrompt) -> bool {
-    let named = |text: &str| text.chars().count() <= CHOICE_CHARS;
-    let escaped_fits =
-        |text: &str| serde_json::to_string(text).is_ok_and(|value| value.len() <= 2048);
     if !serde_json::to_vec(prompt).is_ok_and(|value| value.len() <= 6000) {
         return false;
     }
@@ -232,8 +259,21 @@ fn fits_display(prompt: &UiPrompt) -> bool {
                             .all(|option| named(&option.label) && escaped_fits(&option.description))
                 })
         }
-        // The rest of a form is held to its size as it is read.
-        UiPrompt::Form { message, .. } => escaped_fits(message),
+        UiPrompt::Form {
+            message, fields, ..
+        } => {
+            escaped_fits(message)
+                && fields.iter().all(|field| {
+                    named(&field.label)
+                        && field.description.as_deref().is_none_or(escaped_fits)
+                        && match &field.kind {
+                            UiFieldKind::Choice { options, .. } => {
+                                options.iter().all(|option| named(option))
+                            }
+                            _ => true,
+                        }
+                })
+        }
         _ => false,
     }
 }
@@ -394,8 +434,16 @@ fn append_plan_todos(context: &mut String, value: &Value) -> Result<(), &'static
 const NOTHING_SAID: &str = "Fill in the form";
 /// What its ask dialog calls the field for another answer.
 const OWN_ANSWER: &str = "Other (type your own)";
+/// How it ends the title of that field in a form (parted from the question by a long dash).
+const OTHER_ENDS: &str = " \u{2014} Other";
 /// Over questions that nothing else is said of.
 const UNTITLED: &str = "Oh My Pi needs your input";
+/// The answer to several choices of which none has to be made.
+const NONE: &str = "None of these";
+/// What a card of its deck can be told: the value here, and the word a person reads.
+const YES: (&str, &str) = ("yes", "Yes");
+const NO: (&str, &str) = ("no", "No");
+const SKIP: (&str, &str) = ("skip", "Skip");
 const TOO_LONG: &str = "This dialog exceeds the display limits; no answer was submitted.";
 
 /// How one of its requests is shown, under these words.
@@ -406,7 +454,7 @@ type Card<'a> = &'a dyn Fn(&str) -> Result<UiCall, String>;
 /// another answer; and the form its `ask` tool sends since 19.0 has one for every control.
 ///
 /// What asks to be chosen goes one question at a time, as Claude's does. A form with fields of
-/// other kinds, or with some that may be left out, is shown whole.
+/// other kinds is shown whole, and so is one that is too much for questions.
 fn form(params: &Value) -> Result<UiCall, String> {
     if params
         .get("sessionId")
@@ -476,13 +524,13 @@ fn form(params: &Value) -> Result<UiCall, String> {
         (!message.is_empty()).then(|| ("", readable(message)))
     };
     let questions = |over: &str| asked.questions(over).map_err(str::to_owned);
-    let fields = |over: &str| asked.fields(over, schema);
-    let cards: &[Card] = if asked.dialog() {
-        &[&questions]
-    } else if asked.one_by_one() {
-        &[&questions, &fields]
+    let fields = |over: &str| asked.fields(over, schema, false);
+    // Where what is said of its fields is too much together, all of it is read in the chat.
+    let bare = |over: &str| asked.fields(over, schema, true);
+    let cards: &[Card] = if asked.dialog() || asked.one_by_one() {
+        &[&questions, &fields, &bare]
     } else {
-        &[&fields]
+        &[&fields, &bare]
     };
     let mut refused = TOO_LONG.to_owned();
     for card in cards {
@@ -490,7 +538,11 @@ fn form(params: &Value) -> Result<UiCall, String> {
         let above = aside.clone().map(|(over, context)| (over, Some(context)));
         for (over, context) in std::iter::once(whole).chain(above) {
             match card(over) {
-                Ok(call) if fits_display(&call.prompt) => return Ok(UiCall { context, ..call }),
+                Ok(call) if fits_display(&call.prompt) => {
+                    let read: Vec<_> = context.into_iter().chain(call.context).collect();
+                    let context = (!read.is_empty()).then(|| read.join("\n\n"));
+                    return Ok(UiCall { context, ..call });
+                }
                 Ok(_) => TOO_LONG.clone_into(&mut refused),
                 Err(error) => refused = error,
             }
@@ -523,22 +575,26 @@ fn readable(message: &str) -> String {
         .join("\n\n")
 }
 
-/// The field for another answer that OMP puts after a group of choices: `<group>__other`, with more
-/// underscores where the form has a field of that name.
+/// The field for another answer that OMP adds to a group of choices: `<group>__other`, with more
+/// underscores where the form has a field of that name. Its title tells it from a field that only
+/// goes by such a name, wherever it stands: names that are numbers come before all the others.
 fn others(properties: &Map<String, Value>, required: &HashSet<&str>) -> Vec<(String, String)> {
-    let next = properties.keys().skip(1);
-    properties
-        .iter()
-        .zip(next)
-        .filter(|((group, property), other)| {
-            chooses(property)
-                && !required.contains(other.as_str())
-                && other
-                    .strip_prefix(group.as_str())
-                    .and_then(|rest| rest.strip_prefix("__other"))
-                    .is_some_and(|rest| rest.bytes().all(|more| more == b'_'))
+    let is_other = |group: &str, name: &str, property: &Value| {
+        let underscores = name
+            .strip_prefix(group)
+            .and_then(|rest| rest.strip_prefix("__other"));
+        let title = property.get("title").and_then(Value::as_str);
+        underscores.is_some_and(|rest| rest.bytes().all(|more| more == b'_'))
+            && title.is_some_and(|title| title == OWN_ANSWER || title.ends_with(OTHER_ENDS))
+            && !required.contains(name)
+    };
+    let groups = properties.iter().filter(|(_, property)| chooses(property));
+    groups
+        .filter_map(|(group, _)| {
+            let mut fields = properties.iter();
+            let (other, _) = fields.find(|(name, property)| is_other(group, name, property))?;
+            Some((group.clone(), other.clone()))
         })
-        .map(|((group, _), other)| (group.clone(), other.clone()))
         .collect()
 }
 
@@ -577,21 +633,15 @@ impl Asked<'_> {
             == 1
     }
 
-    /// Whether every field is a question that wants an answer. Several choices may all be left
-    /// alone unless one is required, a lone checkbox has its state, and of several texts each may
-    /// be left empty.
+    /// Whether every field is a question that wants an answer. A lone checkbox has its state, and
+    /// of several texts each may be left empty.
     fn one_by_one(&self) -> bool {
         let single = self.single();
-        self.properties
-            .iter()
-            .filter(|(key, _)| !self.is_other(key))
-            .all(
-                |(key, property)| match property.get("type").and_then(Value::as_str) {
-                    Some("array") => self.required.contains(key.as_str()),
-                    Some("string") if chooses(property) => true,
-                    _ => property.get("default").is_none() && (single || is_card(property)),
-                },
-            )
+        let mut fields = (self.properties.iter()).filter(|(key, _)| !self.is_other(key));
+        fields.all(|(_, property)| {
+            let card = || property.as_object().is_some_and(is_card);
+            chooses(property) || card() || (single && property.get("default").is_none())
+        })
     }
 
     /// The questions one at a time, or the one field to write in.
@@ -603,6 +653,7 @@ impl Asked<'_> {
         let alone = single && !message.is_empty();
         let mut said = message.is_empty();
         let mut placeholder = None;
+        let mut written = false;
         let mut questions = Vec::new();
         let mut fields = Vec::new();
         for (key, value) in self.properties {
@@ -613,19 +664,21 @@ impl Asked<'_> {
                 return Err("Invalid form property id.");
             }
             let property = value.as_object().ok_or("Invalid form property.")?;
+            // What a dialog's one field holds may be nothing, a form's only where it says so.
+            let required = key != "value" && self.required.contains(key.as_str());
+            let option = |label: &str| UiQuestionOption {
+                label: label.into(),
+                description: String::new(),
+            };
             let mut kind = property_kind(property)?;
             let (options, multi_select, allow_free_text) = match &mut kind {
                 FieldKind::Text => (Vec::new(), false, true),
                 FieldKind::Boolean => {
-                    let mut options = vec!["Yes", "No"];
+                    let mut options = vec![YES.1, NO.1];
                     // A card of its deck may be left without an answer.
-                    if key != "value" && !self.required.contains(key.as_str()) {
-                        options.push("Skip");
+                    if key != "value" && !required {
+                        options.push(SKIP.1);
                     }
-                    let option = |label: &str| UiQuestionOption {
-                        label: label.into(),
-                        description: String::new(),
-                    };
                     (options.into_iter().map(option).collect(), false, false)
                 }
                 FieldKind::Choices {
@@ -637,8 +690,23 @@ impl Asked<'_> {
                     *other_key = (self.others.iter())
                         .find(|(group, _)| group == key)
                         .map(|(_, other)| other.clone());
-                    recommend(property.get("default"), values, options);
-                    (options.clone(), *multiple, other_key.is_some())
+                    // A list (`<select>`) starts with its first entry by itself, which is no advice.
+                    let by_itself = |default: &&Value| {
+                        !*multiple
+                            && other_key.is_none()
+                            && default.as_str() == values.first().map(String::as_str)
+                    };
+                    let default = property.get("default").filter(|one| !by_itself(one));
+                    recommend(default, values, options);
+                    let mut options = options.clone();
+                    let none = |one: &UiQuestionOption| {
+                        one.label.trim().to_lowercase().starts_with("none")
+                    };
+                    // Several may all be left alone unless one is required: that is an answer too.
+                    if *multiple && !required && !self.dialog() && !options.iter().any(none) {
+                        options.push(option(NONE));
+                    }
+                    (options, *multiple, other_key.is_some())
                 }
             };
             let words = |name: &str| {
@@ -664,8 +732,12 @@ impl Asked<'_> {
                 }
                 // An input's example: OMP has no other place for it.
                 Some(example) if single && kind == FieldKind::Text && short(example) => {
-                    placeholder = Some(example.to_owned());
-                    asked.to_owned()
+                    placeholder = (!required).then(|| example.to_owned());
+                    if required {
+                        format!("{asked}\n\nFor example: {example}")
+                    } else {
+                        asked.to_owned()
+                    }
                 }
                 Some(more) => format!("{asked}\n\n{more}"),
             };
@@ -677,6 +749,8 @@ impl Asked<'_> {
                 multi_select,
                 allow_free_text,
             });
+            // The one field to write in, unless it has to have an answer: a question sees to that.
+            written |= single && kind == FieldKind::Text && !required;
             fields.push(Field {
                 key: key.clone(),
                 kind,
@@ -685,7 +759,7 @@ impl Asked<'_> {
         if questions.len() > MAX_QUESTIONS {
             return Err("Too many form questions.");
         }
-        let prompt = if fields.len() == 1 && fields[0].kind == FieldKind::Text {
+        let prompt = if written {
             let question = questions.remove(0).question;
             UiPrompt::Input {
                 message: if said {
@@ -711,33 +785,70 @@ impl Asked<'_> {
     }
 
     /// The whole form at once, as an MCP server's is shown. A group with a field for another
-    /// answer gets one more choice, to say that the field has it.
-    fn fields(&self, message: &str, schema: &Map<String, Value>) -> Result<UiCall, String> {
+    /// answer gets one more choice, to say that the field has it, and a card of its deck its three:
+    /// left alone, a checkbox would not tell a no from a card that was skipped. What a field has no
+    /// room for is read above the form; with `bare` everything that is said of the fields is.
+    fn fields(
+        &self,
+        message: &str,
+        schema: &Map<String, Value>,
+        bare: bool,
+    ) -> Result<UiCall, String> {
         let mut schema = schema.clone();
+        let mut cards = Vec::new();
+        let mut others = Vec::new();
+        let mut read = Vec::new();
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            for (key, property) in properties.iter_mut() {
+                let Some(property) = property.as_object_mut() else {
+                    continue;
+                };
+                if self.is_other(key) {
+                    property.insert("title".into(), json!("Other answer"));
+                    if bare {
+                        property.remove("description");
+                    }
+                    continue;
+                }
+                let required = self.required.contains(key.as_str());
+                if required && property.get("type").is_some_and(|kind| kind == "array") {
+                    property.entry("minItems").or_insert_with(|| json!(1));
+                }
+                if key == "value" {
+                    let title = || json!("Your answer");
+                    property.entry("title").or_insert_with(title);
+                }
+                read.extend(tell(property, bare));
+                if is_card(property) {
+                    let sides = [YES, NO, SKIP];
+                    let sides = sides[..if required { 2 } else { 3 }].iter();
+                    let side =
+                        |(value, word): &(&str, &str)| json!({"const": value, "title": word});
+                    property.insert("oneOf".into(), sides.map(side).collect());
+                    property.insert("type".into(), json!("string"));
+                    cards.push(key.clone());
+                }
+            }
             for (group, other) in &self.others {
-                let choices = properties
-                    .get_mut(group)
-                    .and_then(|group| {
-                        if group.get("items").is_some() {
-                            group["items"].get_mut("anyOf")
-                        } else {
-                            group.get_mut("oneOf")
-                        }
-                    })
-                    .and_then(Value::as_array_mut);
+                let choices = properties.get_mut(group).and_then(Value::as_object_mut);
+                let choices = choices.and_then(|group| {
+                    let choices = if group.contains_key("items") {
+                        group.get_mut("items")?.get_mut("anyOf")
+                    } else {
+                        group.get_mut("oneOf")
+                    };
+                    choices?.as_array_mut()
+                });
                 let Some(choices) = choices else { continue };
-                let named = |choice: &Value| {
+                let is_named = |choice: &Value| {
                     let title = choice.get("title").and_then(Value::as_str);
                     title.is_some_and(|title| title.eq_ignore_ascii_case(OTHER))
                 };
-                if !choices.iter().any(named) {
+                // One that the agent has itself goes back as its own, with the field beside it.
+                if !choices.iter().any(is_named) {
                     choices.push(json!({"const": other, "title": OTHER}));
+                    others.push((group.clone(), other.clone()));
                 }
-                properties[other]["title"] = json!("Other answer");
-            }
-            if let Some(value) = properties.get_mut("value").and_then(Value::as_object_mut) {
-                value.entry("title").or_insert_with(|| json!("Your answer"));
             }
         }
         let message = if message.is_empty() {
@@ -748,29 +859,104 @@ impl Asked<'_> {
         let (prompt, form) = crate::elicitation::form(message, None, &Value::Object(schema), None)?;
         Ok(UiCall {
             prompt,
-            context: None,
+            context: (!read.is_empty()).then(|| read.join("\n\n")),
             response: Response::Fields {
                 form,
-                others: self.others.clone(),
+                others,
+                cards,
             },
         })
     }
 }
 
-/// A card of its deck: a yes or no that may be skipped, with nothing chosen for it.
-fn is_card(property: &Value) -> bool {
+/// A card of its deck: a yes or no with nothing chosen for it. A checkbox always has its state.
+fn is_card(property: &Map<String, Value>) -> bool {
     property.get("type").and_then(Value::as_str) == Some("boolean")
+        && !property.contains_key("default")
+}
+
+/// What a field of a whole form has no room for, to be read above it: a long name, much said of it,
+/// a long choice and what one means, each whole. The field keeps the beginning of a name. With
+/// `bare` it keeps nothing that is said of it.
+fn tell(property: &mut Map<String, Value>, bare: bool) -> Option<String> {
+    let short = |name: &str| {
+        let kept: String = name.chars().take(CHOICE_CHARS - 1).collect();
+        json!(format!("{}…", kept.trim_end()))
+    };
+    let words = |from: &Map<String, Value>, name: &str| {
+        let words = from.get(name).and_then(Value::as_str);
+        words
+            .filter(|words| !words.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let title = words(property, "title").unwrap_or_default();
+    let mut told = Vec::new();
+    if let Some(more) = words(property, "description").filter(|more| bare || !escaped_fits(more)) {
+        told.push(readable(&more));
+        property.remove("description");
+    }
+    let list = if property.contains_key("items") {
+        property.get_mut("items").and_then(Value::as_object_mut)
+    } else {
+        Some(&mut *property)
+    };
+    let mut choices = Vec::new();
+    if let Some(list) = list {
+        // A plain list of values has no names to shorten: the values stand for them.
+        if let Some(values) = list.get("enum").cloned() {
+            list.entry("enumNames").or_insert(values);
+        }
+        let key = ["enumNames", "oneOf", "anyOf"]
+            .into_iter()
+            .find(|key| list.contains_key(*key));
+        let named_ones = key
+            .and_then(|key| list.get_mut(key))
+            .and_then(Value::as_array_mut);
+        for one in named_ones.into_iter().flatten() {
+            let more = one.as_object().and_then(|one| words(one, "description"));
+            let name = match one.as_object() {
+                Some(one) => words(one, "title").or_else(|| words(one, "const")),
+                None => one.as_str().map(str::to_owned),
+            };
+            let Some(name) = name else { continue };
+            if named(&name) && more.is_none() {
+                continue;
+            }
+            let line = more.map_or_else(|| name.clone(), |more| format!("{name}: {more}"));
+            choices.push(format!("- {}", line.replace('\n', " ")));
+            if !named(&name) {
+                match one.as_object_mut() {
+                    Some(one) => one.insert("title".into(), short(&name)),
+                    None => Some(std::mem::replace(one, short(&name))),
+                };
+            }
+        }
+    }
+    if !choices.is_empty() {
+        told.push(choices.join("\n"));
+    }
+    if !named(&title) {
+        property.insert("title".into(), short(&title));
+    } else if told.is_empty() {
+        return None;
+    }
+    told.insert(0, title);
+    Some(told.join("\n\n"))
 }
 
 const OTHER: &str = "Other";
 
 /// "Other" among the choices is Ghost's own. What is written beside it is the answer, and where
-/// nothing is, that word.
+/// nothing is, that word. OMP would take what is written before the one choice that was made.
 fn with_other(content: &mut Map<String, Value>, group: &str, other: &str) {
     let chosen = match content.get_mut(group) {
         Some(Value::String(value)) if value == other => {
             content.remove(group);
             true
+        }
+        Some(Value::String(_)) => {
+            content.remove(other);
+            false
         }
         Some(Value::Array(values)) => {
             let all = values.len();
