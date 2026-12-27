@@ -637,9 +637,23 @@ async function inspect(engine, launcher) {
       // A kept row can be opened before the database answers.
       await row("Ship the release notes").click();
       assert.equal(await page.evaluate(() => document.body.dataset.openedChat), "chat-notes");
+      // Nor does the word about a long wait move one: until 27 December 2026 it came above them and
+      // pushed all of them 48 px down. The folded sidebar has no room for it.
       const kept = await row("Fix the login flow").boundingBox();
-      await page.waitForTimeout(400);
+      await note.waitFor();
       assert.equal(await skeleton.count(), 0, "kept lists never show placeholders");
+      assert.deepEqual(
+        await row("Fix the login flow").boundingBox(),
+        kept,
+        "a row stays where it is while the wait is mentioned",
+      );
+      const fold = (folded) =>
+        page.locator(".chat-app").evaluate((app, folded) => {
+          app.dataset.sidebarCollapsed = folded;
+        }, folded);
+      await fold(true);
+      assert.equal(await note.isVisible(), false, "a folded sidebar mentions no wait");
+      await fold(false);
       // The database's answer: the deleted chat leaves, the new one rises in, the rest stay put.
       await answer();
       await row("Tidy the sidebar").waitFor();

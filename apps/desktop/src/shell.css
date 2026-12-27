@@ -2028,6 +2028,7 @@ details.setup-install-review[open] > summary::before {
     .chat-nav-shortcut > span,
     .chat-nav-action > span,
     .chat-project-scroll,
+    .chat-navigation > .chat-sidebar-empty,
     .chat-sidebar-search
   ) {
   display: none;

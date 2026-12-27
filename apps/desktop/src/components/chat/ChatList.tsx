@@ -608,11 +608,6 @@ export function ChatList({
           ) : null}
         </p>
       ) : null}
-      {late ? (
-        <p role="status" className="chat-sidebar-empty" data-testid="chats-opening">
-          Finishing the last session
-        </p>
-      ) : null}
       <Reveal list={scroll} part={sectionRef} for={sectionFolded || query ? null : reveal} />
       <MakeRoom list={scroll} order={held} still={chats === null || query !== "" || rail} />
       <div ref={scroll} className="chat-project-scroll" data-glide="">
@@ -795,6 +790,12 @@ export function ChatList({
           ) : null}
         </section>
       </div>
+      {/* Under the lists: above them it would push every row away from the hand that goes for one. */}
+      {late ? (
+        <p role="status" className="chat-sidebar-empty g-enter" data-testid="chats-opening">
+          Finishing the last session
+        </p>
+      ) : null}
     </nav>
   );
 }
