@@ -331,18 +331,23 @@ async function dialogsHoldTheirPlace(browser, what) {
       [step, 700],
     );
   /**
-   * A step that is short in three frames, and longer than that wait: the computer stands still in
-   * the third. The dialog hears of it in the first one, and its way has begun in the second.
+   * A step that is short for longer than that wait, on a computer that stands still in it. It stops
+   * in the first frame in which the dialog's way down counts its time, however far apart they are.
    */
   const stopped = () =>
     page.evaluate(async () => {
+      const dialog = document.querySelector("dialog[open]");
       const block = document.querySelector("[data-block]");
       window.__frames.length = 0;
-      const began = performance.now();
       block.style.height = "0px";
-      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
-      window.__moment = performance.now() - began;
-      while (performance.now() - began < window.__moment + 160);
+      window.__moment = Number.NaN;
+      for (let frame = 0; frame < 60 && !(window.__moment > 0); frame += 1) {
+        await new Promise(requestAnimationFrame);
+        const way = dialog.getAnimations().find(({ playState }) => playState === "running");
+        window.__moment = Number(way?.currentTime);
+      }
+      const stop = performance.now();
+      while (performance.now() - stop < 160);
       await new Promise((next) => setTimeout(next));
       block.style.height = "200px";
       await new Promise((next) => setTimeout(next, 500));
@@ -363,7 +368,7 @@ async function dialogsHoldTheirPlace(browser, what) {
     ["a step that is short until a computer goes on", stopped],
   ]) {
     let short = [];
-    for (let turn = 0, moment = Number.POSITIVE_INFINITY; moment > 70; turn += 1) {
+    for (let turn = 0, moment = Number.POSITIVE_INFINITY; !(moment <= 70); turn += 1) {
       assert.ok(turn < 12, what(`${name} is so for a moment, not for ${moment} ms`));
       await page.locator("dialog[open]:not([data-gliding])").waitFor();
       short = await step();
