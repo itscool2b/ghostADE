@@ -11,3 +11,17 @@ export function patience(page, ms = 30000) {
   page.setDefaultTimeout(process.env.CI ? Math.max(ms, 30000) : ms);
   page.setDefaultNavigationTimeout(60000);
 }
+
+/**
+ * Escape as a press by itself. One that comes straight after a press that closed something still
+ * belongs to that one (src/lib/chat/turnEscape.ts), and "straight after" is counted from when the
+ * closing could be seen. A computer that draws slowly shows it long after the press, so the wait
+ * begins there too: half a second counted from the press was too short for one of CI's Macs.
+ */
+export async function escapeByItself(page) {
+  await page.evaluate(
+    () => new Promise((seen) => requestAnimationFrame(() => requestAnimationFrame(seen))),
+  );
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Escape");
+}

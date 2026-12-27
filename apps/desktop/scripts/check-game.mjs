@@ -14,7 +14,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { patience } from "./patience.mjs";
+import { escapeByItself, patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const CHAT = "game-fixture-chat";
@@ -110,8 +110,9 @@ async function checkGameEscape(browser, url, engine) {
     await panel.getByTestId("game-view-game").press("Escape");
     assert.deepEqual(await stops(), [], `${engine}: Escape in the Game pane reached the agent`);
 
-    await page.waitForTimeout(500);
-    await message.press("Escape");
+    await message.focus();
+    await escapeByItself(page);
+    await page.waitForFunction(() => window.gameFixture.stops.length > 0);
     assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
   } finally {
     await page.close();

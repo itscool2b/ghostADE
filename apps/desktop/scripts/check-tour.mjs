@@ -43,7 +43,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
 import { shell } from "./native-shell.mjs";
-import { patience } from "./patience.mjs";
+import { escapeByItself, patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whatsNewData } from "./whats-new.mjs";
 
@@ -1146,9 +1146,8 @@ async function keys(browser, label) {
   await address.focus();
   await page.keyboard.press("Escape");
   await stands("browser", "Escape in a field is the field's");
-  await page.waitForTimeout(500);
   await t.card.locator("h2").focus();
-  await page.keyboard.press("Escape");
+  await escapeByItself(page);
   await t.gone();
 
   // Escape leaves the tour and the agent works on, also pressed twice; then it is the turn's again.
@@ -1173,8 +1172,7 @@ async function keys(browser, label) {
   });
   await t.gone();
   assert.equal((await t.acts()).stopped, 0, what("leaving the tour does not stop the agent"));
-  await page.waitForTimeout(600);
-  await page.keyboard.press("Escape");
+  await escapeByItself(page);
   await page.waitForFunction(() => window.tourFixture.acts().stopped > 0);
   await t.close();
 }

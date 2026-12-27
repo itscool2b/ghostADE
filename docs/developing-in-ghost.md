@@ -133,7 +133,9 @@ reproduce. Give the owner a way to try the finished change before any remote run
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
   `patience` (`apps/desktop/scripts/patience.mjs`): on CI it waits half a minute for anything,
   however short a time the check names, and everywhere a minute for a page, since the first one from
-  a new server compiles the app. Judge whether a chat moved by the words on the screen, not by its
+  a new server compiles the app. An Escape that is meant for the agent goes through
+  `escapeByItself` from the same file: a press straight after one that closed something is still
+  about that. Judge whether a chat moved by the words on the screen, not by its
   `scrollTop`, and press into it once it rests (`rests` in `check-chat.mjs`): Playwright scrolls to
   reach a button, "Latest" comes up under its pointer and takes the release. A check that begins
   with "this comes late" measures that it did. Let a page finish loading before it is loaded
@@ -470,8 +472,9 @@ Before a change that people can see is merged:
     in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`), which
     works wherever the keyboard is, and what may stop the turn is decided in one place
     (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
-    it, counted from when what it closed was seen to be gone. The keyboard goes to a web page only through what the person does in Ghost's own window,
-    never because the page asks, and never while they type in the chat. A page of the browser is a
+    it, counted from when what it closed was seen to be gone. The keyboard goes to a web page only
+    through what the person does in Ghost's own window, never because the page asks, and never while
+    they type in the chat. A page of the browser is a
     window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
     the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from never
     offers what was found for other words: what was found carries the question it answers, and until

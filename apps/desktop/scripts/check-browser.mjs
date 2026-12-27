@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { aside } from "./aside.mjs";
-import { patience } from "./patience.mjs";
+import { escapeByItself, patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 async function axe(page, label, scope = "aside[aria-label=Browser]") {
@@ -27,10 +27,11 @@ async function axe(page, label, scope = "aside[aria-label=Browser]") {
   );
 }
 
+/** Whether a page stands over the panel, loaded: its frame is there before anything is in it. */
 const frameShown = (page) =>
   page.evaluate(() => {
     const frames = [...document.querySelectorAll("iframe[data-fixture-page]")];
-    return frames.some((frame) => frame.style.display === "block");
+    return frames.some((frame) => frame.style.display === "block" && !!frame.contentWindow?.ipc);
   });
 
 async function until(fn, label, ms = 5000) {
@@ -220,9 +221,10 @@ async function checkSettingsEscape(browser, url, engine) {
       [],
       `${engine}: the second Escape in Settings reached the agent`,
     );
-    // A press of its own still stops the turn.
-    await page.waitForTimeout(600);
-    await message.press("Escape");
+    // A press by itself still stops the turn.
+    await message.focus();
+    await escapeByItself(page);
+    await until(async () => (await stops()).length > 0, `${engine}: Escape in the chat`);
     assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
   } finally {
     await page.close();
@@ -529,9 +531,8 @@ async function checkAnnotateKeys(browser, url, engine) {
     await page.evaluate(() => document.querySelector(".test-dialog")?.remove());
 
     // And the agent still has its own Escape, in the chat.
-    await page.waitForTimeout(500);
     await message.click();
-    await page.keyboard.press("Escape");
+    await escapeByItself(page);
     await until(async () => (await stops()).length > 0, `${engine}: Escape in the chat`);
     assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
   } finally {
