@@ -3041,6 +3041,15 @@ async function richAnswer(page, theme) {
     );
     await request.fulfill({ response, body });
   });
+  let layoutComes;
+  const layout = new Promise((come) => {
+    layoutComes = come;
+  });
+  const layoutFile = /\/dagre-/;
+  await page.route(layoutFile, async (file) => {
+    await layout;
+    await file.continue();
+  });
   await page.goto(`${url}/?preview=rich-answer`);
   await page.evaluate(() => {
     window.__cspViolations = [];
@@ -3054,6 +3063,15 @@ async function richAnswer(page, theme) {
   assert.equal(await ts.locator(".hljs-string").first().textContent(), '"row is not in the list"');
   await page.locator(".math-block .katex-display").waitFor();
   assert.ok((await page.locator(".math-inline .katex").count()) >= 3, "inline math is set");
+  // Mermaid draws in a box at the end of the page and waits for its layout there. The page is no
+  // higher than the window by it: what came into view then pushed the whole window up.
+  await page.locator('body > [id^="daura-diagram-"]').first().waitFor({ state: "attached" });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+    0,
+    "the page is higher than the window while a diagram is drawn",
+  );
+  layoutComes();
   const diagram = page.locator(".mermaid-block").filter({ hasText: "Reveal row" });
   await diagram.locator(".mermaid-diagram svg").waitFor();
   assert.match(await diagram.locator(".mermaid-diagram svg").textContent(), /Reveal row/);
@@ -3089,6 +3107,7 @@ async function richAnswer(page, theme) {
     [],
   );
   await page.unroute(route);
+  await page.unroute(layoutFile);
   await settled(page);
   assert.deepEqual(
     (
