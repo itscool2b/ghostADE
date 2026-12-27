@@ -25,6 +25,7 @@ import type {
   EventBatch,
   GhostEvent,
   HistoryPage,
+  ToolStatus,
 } from "../../desktop/src/bindings.ts";
 import type {
   Entry,
@@ -1059,8 +1060,12 @@ function transcriptTestCases(): void {
     ),
     // Claude's call comes before its card, whatever it holds.
     ...steps(lengthy("a", '{"html":"<b>Which?</b>'), card("q", "Which?"), done("a")),
-    // Its first question can be what was too long: its beginning tells then, or nothing does.
+    // Its first question can be what was too long: its beginning tells then, or nothing does. What an agent
+    // writes there itself need not be JSON.
     ...[
+      '{"questions":[{"question":"\\q","',
+      '{"questions":[{"question":"\n","',
+      '{"questions":[{"question":"\\u12","',
       `{"questions":[{"question":"Which?\\n${"\u00e9".repeat(400)}`,
       '{"questions":[{"question":"Which?\\"',
       '{"questions":[{"question":"Which?\\',
@@ -1374,6 +1379,113 @@ function transcriptTestCases(): void {
     // Only what the core cut says so: this is the whole of one.
     ...steps(theirs("a", { _auracode_truncated: "yes", html: page("Which?") }), done("a")),
     ...steps(card("q", "Which?"), own("a", '"question":"Why?" Which?'), done("a")),
+  ]);
+
+  // It says all the calls of a message at once and runs them in turn, so an ask that is not the first of its
+  // message stands before its card. What it returns tells what became of its form.
+  const TURNS =
+    "transcript.test.ts: knows Oh My Pi's call to ask where other calls of its message come first";
+  const field = (id: string, message = "Which?") =>
+    ({ ...ev.question(id), prompt: { type: "input", message, placeholder: null } }) as GhostEvent;
+  const read = ev.toolCall("read", { tool_name: "read", title: "Read", raw_input: { path: "a" } });
+  const says = (id: string, status: ToolStatus, ...texts: string[]) =>
+    ev.toolUpdate(id, {
+      status,
+      content: texts.map((text) => ({ type: "text", text, truncated: null })),
+    });
+  const gave = (id: string) => says(id, "completed", 'User answers:\n{\n  "db": "pg"\n}');
+  const cancelled = (id: string) => says(id, "failed", "Ask tool was cancelled by the user");
+  const left = (id: string) => says(id, "failed", "Ask interrupted by message");
+  const refusals = [
+    (id: string) => says(id, "completed", "Error: the form names {db} twice."),
+    (id: string) => says(id, "failed", "ACP client failed the formDialog elicitation"),
+  ];
+  const cutPage = (id: string) => begun(id, '{"html":"<style>');
+  transcriptCase("scenario/carded-in-turn", TURNS, [
+    ...[own, cutPage].flatMap((its) => {
+      const waits = [read, its("a"), done("read"), field("q")];
+      const two = [field("q1"), its("a"), its("b"), yes("q1"), gave("a"), field("q2")];
+      return [
+        // While its card waits, while it runs on, and when it is over.
+        ...steps(...waits),
+        ...steps(...waits, yes("q")),
+        ...[
+          [yes("q"), gave("a")],
+          [shut("q"), cancelled("a")],
+          [shut("q"), left("a")],
+        ].flatMap((over) => [
+          ...steps(...waits, ...over),
+          // What it asks next, and may not, takes no card, nor does it while it runs.
+          ...steps(...waits, ...over, its("b")),
+          ...refusals.flatMap((refused) => steps(...waits, ...over, its("b"), refused("b"))),
+        ]),
+        // The first of two asks before its call, the second after.
+        ...steps(...two),
+        ...steps(...two, yes("q2"), gave("b")),
+        // Dismissed, and asked once more in the same words: each stands with its own card.
+        ...steps(
+          ...[field("q1"), shut("q1"), its("a"), cancelled("a")],
+          ...[field("q2"), yes("q2"), its("b"), gave("b")],
+        ),
+        ...refusals.flatMap((refused) => [
+          // One that was refused, and the next has its card, also while its own call is still to come.
+          ...[[], [yes("q")], [shut("q")]].flatMap((over) =>
+            steps(its("a"), refused("a"), field("q"), ...over),
+          ),
+          // Refused first of its message, with one after it that is shown.
+          ...[[], [yes("q"), gave("b")]].flatMap((over) =>
+            steps(its("a"), its("b"), refused("a"), field("q"), ...over),
+          ),
+          // And one that was refused after a card of something else.
+          ...steps(field("q", "Approve the plan?"), yes("q"), its("a"), refused("a")),
+        ]),
+        // None is over while its card waits, and none runs on once that has its answer.
+        ...steps(its("a"), its("b"), field("q"), gave("a")),
+        ...steps(its("a"), gave("a"), field("q")),
+        ...steps(its("a"), its("b"), gave("b"), field("q"), yes("q")),
+        ...steps(field("q1"), field("q2"), yes("q1"), its("a")),
+      ];
+    }),
+    // Two that ask of one message each have their own.
+    ...[[], [field("q2", "Where?")]].flatMap((second) =>
+      steps(
+        ...[read, own("a"), own("b", page("Where?")), field("q1"), yes("q1"), gave("a")],
+        ...second,
+      ),
+    ),
+    // It may say all this in other words one day: its page tells then, as far as it can. Where that was cut,
+    // JSON from the start of a line, or what says that it was closed, tells of a form, in what it says first.
+    ...steps(field("q"), yes("q"), own("a"), says("a", "completed", "Postgres")),
+    ...[
+      [],
+      [""],
+      ["Postgres"],
+      ["{"],
+      ["one {"],
+      [" {"],
+      ["one\r{"],
+      ["one\u2028{"],
+      ["one\u0085{"],
+      ["Cancelled"],
+      ["it was cancelled"],
+      ["Interrupted"],
+      ["uninterrupted"],
+      ["Postgres", "{"],
+    ].flatMap((texts) =>
+      steps(field("q"), yes("q"), cutPage("a"), says("a", "completed", ...texts)),
+    ),
+    ...steps(
+      ...[field("q"), yes("q"), cutPage("a")],
+      ev.toolUpdate("a", {
+        status: "completed",
+        content: [{ type: "terminal", output: "Postgres", exit_code: 0, truncated: null }],
+      }),
+    ),
+    // A list of questions, and Claude's call, say nothing of a form.
+    ...[theirs("a", { questions: [{ id: "db", question: "Which?" }] }), begun("a", WHICH)].flatMap(
+      (call) => steps(call, field("q"), yes("q"), says("a", "completed", "Postgres")),
+    ),
+    ...steps(lengthy("a", '{"html":"<style>'), field("q"), yes("q"), says("a", "completed", "No")),
   ]);
 
   // Each of these in a turn of its own: what a page says, and how a card begins.

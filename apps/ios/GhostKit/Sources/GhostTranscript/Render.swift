@@ -73,6 +73,7 @@ private struct Card {
     let at: Int
     /// Its first words.
     let first: Units
+    let waits: Bool
     /// It was closed without an answer.
     let closed: Bool
 }
@@ -81,19 +82,23 @@ private struct Card {
 private struct Asking {
     let at: Int
     let id: String
+    let over: Bool
     let failed: Bool
     let words: Units?
     /// The form that Oh My Pi writes, or the beginning of an input that was too long to keep.
     let page: Units?
     let cut: Bool
-    /// It is said once its card was answered: so is Oh My Pi's, with a form.
-    let after: Bool
+    /// It is Oh My Pi's, with a form of its own.
+    let form: Bool
+    /// It says at its end that this form was never shown.
+    let unshown: Bool
 
     /// nil where it is no such call. The name of Claude's tool is its own. "ask" is Oh My Pi's, and may be
     /// anybody's, a server's or an extension's: its input tells, a page since version 19 and a list of
     /// questions before.
     init?(_ call: ToolItem, at: Int = 0) {
         (self.at, id, failed) = (at, call.id, call.status == .failed)
+        over = failed || call.status == .completed
         let claudes = call.toolName?.same(as: "AskUserQuestion") == true
         guard claudes || call.toolName?.same(as: "ask") == true else { return nil }
         let input = call.rawInput
@@ -101,12 +106,14 @@ private struct Asking {
         page = input?[cut ? "preview" : "html"]?.string?.units
         var questions: [JSONValue]?
         if case .array(let listed)? = input?["questions"] { questions = listed }
-        let form = JS.startsWith(page ?? [], #"{"html":"#.units)
-        let own = cut ? form || JS.startsWith(page ?? [], #"{"questions":"#.units) : page != nil || questions != nil
+        let written = JS.startsWith(page ?? [], #"{"html":"#.units)
+        let listed = JS.startsWith(page ?? [], #"{"questions":"#.units)
+        let own = cut ? written || listed : page != nil || questions != nil
         guard claudes || own else { return nil }
         // A list that is cut says its first question all the same, unless that is what was too long.
         words = questions?.first?["question"]?.string?.units ?? (cut ? keptQuestion(page ?? []) : nil)
-        after = !claudes && page != nil && (!cut || form)
+        form = !claudes && page != nil && (!cut || written)
+        unshown = form && !tellsOfForm(call.content.first)
     }
 
     /// How well it fits a card: 0 where that is another's.
@@ -120,8 +127,21 @@ private struct Asking {
             return first.last == 0x2026 && JS.startsWith(words, JS.slice(first, 0, -1)) ? 2 : 0
         }
         if let page, holds(page, first) { return 2 }
-        return page == nil || cut ? 1 : 0
+        // Where it was cut the words may stand further down.
+        return page == nil || (cut && !unshown) ? 1 : 0
     }
+
+    /// None is over while its card waits, and none runs on once that has its answer.
+    func inStep(_ card: Card) -> Int { over == card.waits ? 0 : fits(card) }
+}
+
+/// What a form gave stands in its call's result as JSON, from the start of a line, and what was closed says so
+/// (`/^\{|cancel|interrupt/m`). Anything else is why it was refused.
+private func tellsOfForm(_ result: ToolContent?) -> Bool {
+    guard case .text(let said, _)? = result else { return true }
+    let text = said.units
+    return text.indices.contains { text[$0] == 0x7B && ($0 == 0 || JS.isLineTerminator(text[$0 - 1])) }
+        || ["cancel", "interrupt"].contains { JS.includes(text, $0.units) }
 }
 
 /// The first question that a list of them holds whole, where the list was cut
@@ -252,11 +272,11 @@ private func firstWords(_ prompt: UiPrompt) -> Units? {
     }
 }
 
-/// Takes the newest of those that fit best out of them; nil where none does.
-private func takeBest<One>(_ all: inout [One], _ fit: (One) -> Int) -> One? {
+/// The newest of those that fit best; nil where none does.
+private func bestOf<One>(_ all: [One], _ fit: (One) -> Int) -> One? {
     let fits = all.map(fit)
     guard let best = fits.max(), best > 0, let at = fits.lastIndex(of: best) else { return nil }
-    return all.remove(at: at)
+    return all[at]
 }
 
 /// The calls among a turn's items whose card stands beside them: the question, or the plan and what
@@ -265,8 +285,8 @@ private func takeBest<One>(_ all: inout [One], _ fit: (One) -> Int) -> One? {
 /// A question does not name its call, so what they ask tells which it is: of two at once each has
 /// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An agent
 /// asks again where its first try was refused, so the newest call is it. Claude says its call and then
-/// asks. Oh My Pi's form asks and then says its call, so a card that comes after a call of its own is
-/// another's: that call never had one, and ended well all the same.
+/// asks. Oh My Pi's form asks and then says its call, unless other calls of the same message come first: it
+/// says all of them at once, and runs them in turn.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
     var carded = ExactSet()
     var calls: [Asking] = []
@@ -277,25 +297,28 @@ private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
             if let call = Asking(tool, at: at) { calls.append(call) }
         case .question(let card):
             guard let first = firstWords(card.request.prompt) else { continue }
-            cards.append(Card(at: at, first: first, closed: card.resolution.map { $0.answer == nil } ?? false))
+            let resolution = card.resolution
+            cards.append(Card(
+                at: at, first: first, waits: resolution == nil, closed: resolution.map { $0.answer == nil } ?? false))
         case .permission(let card):
             if let call = card.request.toolCallId { carded.insert(call) }
         default: break
         }
     }
-    /// Gives a call the card that stood there when it was said.
-    func lookBack(_ call: Asking) {
-        guard takeBest(&cards, { $0.at < call.at ? call.fits($0) : 0 }) != nil else { return }
+    func pair(_ call: Asking?, _ card: Card?) {
+        guard let call, let card else { return }
         calls.removeAll { $0.at == call.at }
-        carded.insert(call.id)
-    }
-    for call in calls where call.after { lookBack(call) }
-    for card in cards {
-        guard let call = takeBest(&calls, { !$0.after && $0.at < card.at ? $0.fits(card) : 0 }) else { continue }
         cards.removeAll { $0.at == card.at }
         carded.insert(call.id)
     }
-    for call in calls { lookBack(call) }
+    // Forms first, for it may have tried a list of questions before, as it asked until version 19. A call has
+    // the card that stood there when it was said, or else the one that came as its turn did.
+    for call in calls where call.form && !call.unshown {
+        pair(call, bestOf(cards) { $0.at < call.at ? call.inStep($0) : 0 })
+    }
+    for card in cards { pair(bestOf(calls) { $0.form && !$0.unshown ? $0.inStep(card) : 0 }, card) }
+    for card in cards { pair(bestOf(calls) { !$0.form && $0.at < card.at ? $0.fits(card) : 0 }, card) }
+    for call in calls { pair(call, bestOf(cards) { $0.at < call.at ? call.fits($0) : 0 }) }
     return carded
 }
 
