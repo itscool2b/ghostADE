@@ -186,7 +186,9 @@ private struct ChatContent: View {
         }
     }
 
-    var body: some View {
+    /// The chat and what opens over it. Not a part of `body`: all of it in one is more than Xcode 26.3 can
+    /// type check.
+    private var opened: some View {
         content
         .sheet(isPresented: $pickers) {
             if let summary {
@@ -231,6 +233,10 @@ private struct ChatContent: View {
         } message: {
             Text("It leaves the lists here and on your computer. Archived chats are in the project's Archived list.")
         }
+    }
+
+    var body: some View {
+        opened
         .task(id: chat?.segments.last?.end != nil) {
             // What the chat stands on: read when it opens, and again when a turn ends.
             if computer.offersReview { facts = try? await computer.connection.send(.facts(chatId), as: ChatFacts.self) }
