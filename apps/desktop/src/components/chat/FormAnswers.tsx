@@ -239,41 +239,44 @@ function Field({
       );
     case "choice":
       return (
-        <fieldset
-          className="chat-question chat-form-field"
-          data-field={field.id}
-          aria-describedby={describedBy}
-          disabled={busy}
-        >
-          <legend className="chat-form-label">{label}</legend>
-          <div className="chat-question-options" data-glide="">
-            {kind.options.map((option, index) => (
-              <label
-                className="chat-question-option"
-                // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
-                key={index}
-                data-selected={
-                  (draft?.kind === "choices" && draft.selected.includes(index)) || undefined
-                }
-              >
-                <input
-                  type={kind.multiple ? "checkbox" : "radio"}
-                  name={id}
-                  checked={draft?.kind === "choices" && draft.selected.includes(index)}
-                  disabled={busy}
-                  data-testid="form-choice"
-                  data-test-field={field.id}
-                  data-test-index={index}
-                  onChange={() => onChange(pickChoice(field, draft, index))}
-                />
-                <span className="chat-question-option-copy">
-                  <span>{option}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {after}
-        </fieldset>
+        // In a box of its own, as a question is (QuestionGroup.tsx).
+        <div>
+          <fieldset
+            className="chat-question chat-form-field"
+            data-field={field.id}
+            aria-describedby={describedBy}
+            disabled={busy}
+          >
+            <legend className="chat-form-label">{label}</legend>
+            <div className="chat-question-options" data-glide="">
+              {kind.options.map((option, index) => (
+                <label
+                  className="chat-question-option"
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
+                  key={index}
+                  data-selected={
+                    (draft?.kind === "choices" && draft.selected.includes(index)) || undefined
+                  }
+                >
+                  <input
+                    type={kind.multiple ? "checkbox" : "radio"}
+                    name={id}
+                    checked={draft?.kind === "choices" && draft.selected.includes(index)}
+                    disabled={busy}
+                    data-testid="form-choice"
+                    data-test-field={field.id}
+                    data-test-index={index}
+                    onChange={() => onChange(pickChoice(field, draft, index))}
+                  />
+                  <span className="chat-question-option-copy">
+                    <span>{option}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {after}
+          </fieldset>
+        </div>
       );
   }
 }

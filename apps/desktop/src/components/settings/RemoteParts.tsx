@@ -147,24 +147,27 @@ export function Kinds<Kind extends string>({
   readonly onChange: (choice: Kind) => void;
 }) {
   return (
-    <fieldset className="remote-kinds">
-      <legend>{legend}</legend>
-      <div className="remote-kind-row">
-        {choices.map((choice) => (
-          <label key={choice.id} className="remote-kind">
-            <input
-              type="radio"
-              name={name}
-              checked={value === choice.id}
-              data-autofocus={focus && value === choice.id ? "" : undefined}
-              onChange={() => onChange(choice.id)}
-            />
-            {choice.mark}
-            <span>{choice.label}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    // In a box of its own, as a question is (QuestionGroup.tsx): a dialog's form is such a column.
+    <div>
+      <fieldset className="remote-kinds">
+        <legend>{legend}</legend>
+        <div className="remote-kind-row">
+          {choices.map((choice) => (
+            <label key={choice.id} className="remote-kind">
+              <input
+                type="radio"
+                name={name}
+                checked={value === choice.id}
+                data-autofocus={focus && value === choice.id ? "" : undefined}
+                onChange={() => onChange(choice.id)}
+              />
+              {choice.mark}
+              <span>{choice.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </div>
   );
 }
 

@@ -29,6 +29,8 @@
  *    to it, and whatever brings a thing into view pushes the whole window up.
  * 10. A set's label only some engines draw: WebKit before macOS 15 makes the `legend` of a fieldset
  *    that is a grid as narrow as its longest word. The rows have the grid (.g-choices), not the set.
+ *    And up to Safari 26.0 it counts a legend twice in a set that stands straight in a flex column,
+ *    until the next layout: what is under it moves as it is pressed. A box of its own holds the set.
  * 11. A box that a focus can slide: up to WebKit 18 one that hides what is over its edge has room to
  *    scroll where its parts reach over its own padding, and whatever takes the focus in it moves all
  *    of it to the side. `overflow: clip` never scrolls.
@@ -101,6 +103,7 @@ export const MODES = [
   "recorded-tools",
   "questions",
   "questions&case=mixed#request",
+  "questions&case=form#request",
   "questions&case=group#question-step",
   "steering",
   "worktree-setup",
@@ -143,6 +146,7 @@ export const MODES = [
   "settings&page=remote&remote=on",
   // Remote access's other two lists, each a tab: with a row, and empty (the assistants' tiles).
   "settings&page=remote&remote=on&setting=Bots",
+  "settings&page=remote&remote=on&setting=Bots#call-back",
   "settings&page=remote&remote=on&setting=Automations",
   "settings&page=remote&setting=Bots",
   "settings&page=remote&setting=Automations",
@@ -324,6 +328,11 @@ const OPENERS = {
   request: async (page) => {
     await page.getByRole("button", { name: "Ask question", exact: true }).click();
     await page.getByRole("region", { name: "Waiting for your response" }).waitFor();
+  },
+  "call-back": async (page) => {
+    await page.getByRole("button", { name: /^Grok Bot/, expanded: false }).click();
+    await page.getByTestId("remote-bot-callback").click();
+    await page.locator("dialog[open]:not([data-waits])").waitFor();
   },
   "question-step": async (page) => {
     await OPENERS.request(page);
@@ -674,6 +683,18 @@ function probe({ strictGrid = false } = {}) {
     if (hidden(label) || getComputedStyle(label).position === "absolute") continue;
     if (getComputedStyle(label.parentElement).display.includes("grid"))
       findings.push({ kind: "legend", target: path(label), detail: "its set is a grid" });
+    // (The first press on a question's Next was lost.)
+    let around = label.parentElement.parentElement;
+    while (getComputedStyle(around).display === "contents") around = around.parentElement;
+    if (
+      getComputedStyle(around).display.includes("flex") &&
+      getComputedStyle(label).float === "none"
+    )
+      findings.push({
+        kind: "legend",
+        target: path(label),
+        detail: "its set stands in a flex box",
+      });
   }
 
   // 11. A box a focus can slide. (A new step of Link a bot stood 24px to the left of its dialog.)
