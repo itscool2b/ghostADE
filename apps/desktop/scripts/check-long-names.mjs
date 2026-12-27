@@ -144,23 +144,26 @@ async function inspect(engine, launcher) {
       reducedMotion: "reduce",
     });
     const errors = [];
-    const said = await Promise.all(
-      PLACES.map(async ([path, there, names]) => {
-        const page = await context.newPage();
-        patience(page, 12000);
-        uncaught(page, errors);
-        await page.goto(`${url}${path}`);
-        await there?.(page);
-        const found = [];
-        for (const [box, place, how] of names) {
-          await page.locator(place).first().waitFor();
-          found.push(...(await page.evaluate(strays, [box, place, how, NAME])));
-        }
-        await page.close();
-        return found;
-      }),
-    );
-    assert.deepEqual(said.flat(), [], `${engine}: a long name leaves its place`);
+    const said = [];
+    const look = async ([path, there, names]) => {
+      const page = await context.newPage();
+      patience(page, 12000);
+      uncaught(page, errors);
+      await page.goto(`${url}${path}`);
+      await there?.(page);
+      for (const [box, place, how] of names) {
+        await page.locator(place).first().waitFor();
+        said.push(...(await page.evaluate(strays, [box, place, how, NAME])));
+      }
+      await page.close();
+    };
+    // Three at a time: all of them at once, in both engines, took a slow Mac over a minute to open.
+    const left = [...PLACES];
+    const lane = async () => {
+      for (let next = left.shift(); next; next = left.shift()) await look(next);
+    };
+    await Promise.all([lane(), lane(), lane()]);
+    assert.deepEqual(said, [], `${engine}: a long name leaves its place`);
     assert.deepEqual(errors, [], `${engine}: no page error`);
     console.log(
       `${engine}: a long name goes on below or ends in dots, and nothing beside it moves away`,
