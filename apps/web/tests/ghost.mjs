@@ -296,15 +296,34 @@ export async function crowdLives(page) {
 
 /* --------------------------------------------------------------------------- where it stands */
 
-/** Nothing stands over a part's heading: the ghost sits beside it, or over it. */
+/**
+ * Nothing stands over a part's heading: the ghost's place is beside it, or over it. Every place in the
+ * window counts, whether the ghost is at it yet or not. The living one counts while it is drawn: once
+ * it has vanished, its box stays behind where nobody sees anything.
+ */
 export async function headingClear(page, heading) {
   await bring(page, heading);
-  const covered = await page.evaluate((heading) => {
+  const covered = await page.evaluate(async (heading) => {
     const title = document.querySelector(heading);
+    const places = [...document.querySelectorAll(".perch")].filter((place) => place.offsetWidth);
+    // The heading rises as the reader comes to it, and the film's window grows under its place.
+    const arrives = title.closest("[data-reveal]");
+    const late = performance.now() + 4000;
+    for (let last, still = 0; still < 3 && performance.now() < late; ) {
+      await new Promise(requestAnimationFrame);
+      const now = [title, ...places]
+        .map((el) => el.getBoundingClientRect())
+        .filter(({ top, bottom }) => bottom > 0 && top < window.innerHeight)
+        .map(({ left, top, width }) => [left, top, width].map(Math.round))
+        .join();
+      const come = !arrives || arrives.hasAttribute("data-revealed");
+      still = come && now === last ? still + 1 : 0;
+      last = now;
+    }
     const { left, top, width, height } = title.getBoundingClientRect();
     const nameOf = (el) =>
       el ? `${el.tagName.toLowerCase()}.${el.classList[0] ?? ""}` : "nothing";
-    const places = ({ left, top, right, bottom }) =>
+    const edges = ({ left, top, right, bottom }) =>
       [left, top, right, bottom].map(Math.round).join(" ");
     const upon = Array.from({ length: 24 }, (_, i) =>
       document.elementFromPoint(
@@ -321,8 +340,9 @@ export async function headingClear(page, heading) {
       lines.push(...range.getClientRects());
     }
     const met = [];
-    for (const ghost of document.querySelectorAll(".perch, .thread-ghost")) {
-      if (getComputedStyle(ghost.firstElementChild).visibility !== "visible") continue;
+    const living = document.querySelector(".thread-ghost");
+    const drawn = !living.querySelector(".g-ghost-body").hasAttribute("hidden");
+    for (const ghost of drawn ? [...places, living] : places) {
       const box = ghost.getBoundingClientRect();
       const line = lines.find(
         (line) =>
@@ -332,7 +352,7 @@ export async function headingClear(page, heading) {
           box.bottom > line.top + 1 &&
           box.top < line.bottom - 1,
       );
-      if (line) met.push(`${nameOf(ghost)} at ${places(box)} over words at ${places(line)}`);
+      if (line) met.push(`${ghost.className} at ${edges(box)} over words at ${edges(line)}`);
     }
     return [...new Set(upon.map(nameOf)), ...met];
   }, heading);
