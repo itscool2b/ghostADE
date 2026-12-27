@@ -657,7 +657,7 @@ try {
 
         // A file is deleted: the sheet is the next one's from then on, and waits empty for its
         // text instead of showing what is gone under another file's name.
-        await open("&late=300");
+        await open("&late");
         await tab("context");
         await page.waitForFunction(() =>
           document
@@ -668,15 +668,21 @@ try {
           const part = (name) =>
             document.querySelector(`[data-testid="project-file-sheet"] ${name}`);
           const seen = new Set();
+          const { hold, release } = window.lateAnswers;
+          hold();
           [...document.querySelectorAll('[data-testid="project-file-sheet"] button')]
             .find((button) => button.textContent === "Delete")
             .click();
+          // The next one's text is held back until the sheet was seen without it.
+          hold();
+          release();
           for (let frame = 0; frame < 600; frame++) {
             await new Promise(requestAnimationFrame);
             if (part("strong").textContent !== "preferences.md") continue;
             const text = part("textarea").value;
             seen.add(text.split("\n")[0]);
             if (text !== "" && !text.startsWith("# How to test")) break;
+            release();
           }
           return [...seen];
         });

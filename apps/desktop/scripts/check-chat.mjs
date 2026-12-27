@@ -1090,11 +1090,12 @@ async function keysGoAhead(context, engine) {
 
   // A chat that New chat made is in the list from the start, and what the core says of it before it
   // is open is not undone by its opening. What is typed after Send goes into its message box.
-  await page.goto(`${url}/?preview=tour&late=900&starting`);
+  await page.goto(`${url}/?preview=tour&late&starting`);
   await page.getByTestId("new-chat-button").click();
   await choose(page.getByLabel("Project folder", { exact: true }), "shop-folder");
   await page.getByTestId("new-chat-message").fill("Add a refund button");
   await page.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
+  await page.evaluate(() => window.lateAnswers.hold());
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.tourFixture.acts().created === 1);
   await row("tour-made-1").waitFor();
@@ -1110,6 +1111,7 @@ async function keysGoAhead(context, engine) {
   );
   const made = await now();
   assert.deepEqual([made.pane, made.row], ["New chat", "tour-made-1"], what("the one made"));
+  await page.evaluate(() => window.lateAnswers.release());
   await there("tour-made-1");
   // The fixture sends nothing, so the first message comes back into the box, above it.
   assert.match(await composer.inputValue(), /(^|\n)Then test it\.$/, what("typed after Send"));

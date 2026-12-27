@@ -61,21 +61,16 @@ async function ready() {
  * app's (src/dev/late.ts).
  */
 async function firstChatIsWhole(page, what) {
-  const open = async (late, ms) => {
-    await page.goto(`${url}/?preview=tour&late${late}`);
-    const row = page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
-    await row.waitFor();
+  const row = () => page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
+  const open = async (ms) => {
+    await page.goto(`${url}/?preview=tour&late`);
+    await row().waitFor();
     await page.evaluate(() => document.fonts.ready);
     const seen = page.evaluate(
       (ms) =>
         new Promise((done) => {
           const frames = [];
           let first = 0;
-          let pressed = 0;
-          const press = () => {
-            pressed = performance.now();
-          };
-          addEventListener("click", press, { capture: true, once: true });
           const look = (now) => {
             const footer = document.querySelector('[data-testid="turn-footer"]');
             const box = document.querySelector(".chat-composer");
@@ -83,7 +78,6 @@ async function firstChatIsWhole(page, what) {
               first ||= now;
               frames.push({
                 after: Math.round(now - first),
-                waited: Math.round(now - pressed),
                 actions: [...footer.querySelectorAll("button")]
                   .map((one) => `${one.getAttribute("aria-label")} ${one.offsetLeft}`)
                   .join(", "),
@@ -104,24 +98,49 @@ async function firstChatIsWhole(page, what) {
         }),
       ms,
     );
-    await row.click();
+    await row().click();
     return seen;
   };
-  const frames = await open("", 400);
+  const frames = await open(400);
   assert.match(frames[0].actions, /Read aloud/, what("the first frame of a chat has the speaker"));
   assert.match(frames[0].pickers, /·/, what("the first frame of a chat has the model's level"));
   for (const frame of frames) {
-    const { after, waited: _, ...held } = frame;
-    const { after: __, waited: ___, ...first } = frames[0];
+    const { after, ...held } = frame;
+    const { after: _, ...first } = frames[0];
     assert.deepEqual(held, first, what(`a chat stands still, ${after} ms after it opened`));
   }
   assert.equal(frames[0].says, "", what("a draft that opens at once is not mentioned"));
-  // One that takes long enough to wonder is, and only then.
-  const slow = await open("=900&join=25", 1200);
-  const said = slow.filter((frame) => frame.says);
-  assert.equal(said[0]?.says, "Opening draft…", what("a slow draft is said to be opening"));
-  assert.ok(said[0].waited >= 250, what(`not before it is slow, but ${said[0].waited} ms`));
-  assert.equal(slow.at(-1).says, "", what("nor once it is open"));
+  // One that takes long enough to wonder is, and only then. It is held back until that was seen: a
+  // slow computer draws the chat itself in the time that any number here would give it.
+  await page.goto(`${url}/?preview=tour&late=held&join=25`);
+  await row().waitFor();
+  const slow = page.evaluate(
+    () =>
+      new Promise((done) => {
+        let pressed = 0;
+        const press = () => {
+          pressed = performance.now();
+        };
+        addEventListener("click", press, { capture: true, once: true });
+        const seen = { says: "", waited: 0, last: "" };
+        const look = (now) => {
+          const says = document.querySelector(".composer-context-pending")?.textContent ?? "";
+          if (says && !seen.says) {
+            Object.assign(seen, { says, waited: Math.round(now - pressed) });
+            window.lateAnswers.release();
+          }
+          seen.last = says;
+          if ((seen.says && !says) || (pressed && now - pressed > 12000)) done(seen);
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+  await row().click();
+  const { says, waited, last } = await slow;
+  assert.equal(says, "Opening draft…", what("a slow draft is said to be opening"));
+  assert.ok(waited >= 250, what(`not before it is slow, but ${waited} ms`));
+  assert.equal(last, "", what("nor once it is open"));
 }
 
 /**
@@ -404,8 +423,8 @@ async function tabsOpenWhole(browser, what) {
 }
 
 /**
- * The history of a chat, and one step out of it that takes half a second to read: the list the
- * person pressed it in stands as it was until there is something in its place.
+ * The history of a chat, and one step out of it that is slow to read: the list the person pressed
+ * it in stands as it was until there is something in its place.
  */
 async function listStandsUntilRead(browser, what) {
   const context = await browser.newContext({
@@ -414,7 +433,7 @@ async function listStandsUntilRead(browser, what) {
   });
   const page = await context.newPage();
   patience(page, 12000);
-  await page.goto(`${url}/?preview=history&late=500`);
+  await page.goto(`${url}/?preview=history&late`);
   await page.getByLabel("Chat details and controls").first().click();
   await page.getByRole("button", { name: "Conversation history" }).click();
   const list = page.locator(".conversation-turns");
@@ -422,6 +441,7 @@ async function listStandsUntilRead(browser, what) {
   const frames = await list.evaluate(async (list) => {
     const stands = () => (list.isConnected ? `stands at ${list.offsetTop}` : "gone");
     const seen = [stands()];
+    window.lateAnswers.hold();
     [...list.querySelectorAll("button")].find((one) => one.textContent === "Fork here").click();
     const began = performance.now();
     while (performance.now() - began < 400) {
@@ -431,6 +451,7 @@ async function listStandsUntilRead(browser, what) {
     return seen;
   });
   assert.equal(frames.length, 1, what(`the history stands while a step is read: ${frames}`));
+  await page.evaluate(() => window.lateAnswers.release());
   await list.waitFor({ state: "detached" });
   await page.getByRole("heading", { name: "Review continuation" }).waitFor();
   await context.close();
@@ -526,7 +547,8 @@ async function inspect(engine, launcher) {
         );
 
       // Nothing kept: placeholders after a beat, then the lists, and never a word of alarm.
-      await page.goto(`${url}/?preview=opening&late=1500`);
+      const answer = () => page.evaluate(() => window.lateAnswers.release());
+      await page.goto(`${url}/?preview=opening&late=held`);
       await page.getByRole("heading", { name: "Projects" }).waitFor();
       const first = await page.evaluate(() => window.__first);
       assert.equal(first.placeholders, 0, "no placeholder on the first frame");
@@ -558,6 +580,7 @@ async function inspect(engine, launcher) {
       assert.equal(await note.count(), 0, "a short wait is not mentioned");
       await audit("placeholders");
       await page.screenshot({ path: resolve(out, `${engine}-placeholders-${theme}.png`) });
+      await answer();
       await row("Tidy the sidebar").waitFor();
       assert.equal(await skeleton.count(), 0, "the lists take the placeholders' place");
       assert.equal(await page.locator(".chat-projects[data-settled]").count(), 1);
@@ -565,17 +588,18 @@ async function inspect(engine, launcher) {
       assert.equal(await note.count(), 0);
 
       // A wait long enough to notice is named, quietly, and the name goes with the wait.
-      await page.goto(`${url}/?preview=opening&late=3200`);
+      await page.goto(`${url}/?preview=opening&late=held`);
       await note.waitFor();
       assert.equal(await note.textContent(), "Finishing the last session");
       assert.equal(await note.getAttribute("role"), "status");
       assert.equal(await fault.count(), 0, "starting is not a fault");
       await page.screenshot({ path: resolve(out, `${engine}-late-${theme}.png`) });
+      await answer();
       await row("Tidy the sidebar").waitFor();
       assert.equal(await note.count(), 0);
 
       // Lists kept from the last launch: on the first frame, at rest, with no placeholder at all.
-      await page.goto(`${url}/?preview=opening&kept&late=1500`);
+      await page.goto(`${url}/?preview=opening&kept&late=held`);
       await row("Fix the login flow").waitFor();
       assert.equal(await row("A chat deleted since").count(), 1);
       assert.equal(await row("Tidy the sidebar").count(), 0);
@@ -591,6 +615,7 @@ async function inspect(engine, launcher) {
       await page.waitForTimeout(400);
       assert.equal(await skeleton.count(), 0, "kept lists never show placeholders");
       // The database's answer: the deleted chat leaves, the new one rises in, the rest stay put.
+      await answer();
       await row("Tidy the sidebar").waitFor();
       assert.equal(await row("A chat deleted since").count(), 0);
       await page.waitForFunction(() => window.__arrived.size > 0);
@@ -626,7 +651,7 @@ async function inspect(engine, launcher) {
     });
     const page = await still.newPage();
     patience(page, 12000);
-    await page.goto(`${url}/?preview=opening&late=1500`);
+    await page.goto(`${url}/?preview=opening&late=held`);
     const skeleton = page.getByTestId("chats-skeleton");
     await skeleton.waitFor();
     const motion = await skeleton
@@ -634,6 +659,7 @@ async function inspect(engine, launcher) {
       .first()
       .evaluate((item) => getComputedStyle(item, "::before").animationDuration);
     assert.equal(motion, "0s", "no sheen with reduced motion");
+    await page.evaluate(() => window.lateAnswers.release());
     await page.getByRole("button", { name: "Tidy the sidebar", exact: false }).waitFor();
     const settle = await page
       .locator(".chat-projects")

@@ -381,39 +381,37 @@ async function fromRowMenu(page, name) {
  * the new answer reads once more, and nothing can be pressed on the old one.
  */
 async function readsAfterStop(page, url) {
-  await page.goto(`${url}/?preview=git&changes&live&late=700`);
+  await page.goto(`${url}/?preview=git&changes&live&late`);
   const review = page.getByRole("button", { name: "Review commit", exact: true });
   await review.waitFor();
   await page.keyboard.press("Escape");
+  const answers = (what) => page.evaluate((what) => window.lateAnswers[what](), what);
+  await answers("hold");
   await page.getByRole("button", { name: "Open Git workspace", exact: true }).click();
   await review.waitFor();
   const reads = await page.evaluate(() => {
-    window.__pressed = [];
+    // The frames in which it can be pressed.
+    window.__live = 0;
     const look = () => {
       const button = [...document.querySelectorAll("dialog button")].find(
         (one) => one.textContent === "Review commit",
       );
-      window.__pressed.push([window.gitFixture.reads(), button ? !button.disabled : false]);
+      if (button && !button.disabled) window.__live += 1;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
     return window.gitFixture.reads();
   });
+  // The repository is read again once the agent has stopped, and the first answer comes before that.
+  await answers("hold");
   await page.getByRole("button", { name: "Stop session", exact: true }).click();
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("dialog button")].some(
-      (one) => one.textContent === "Review commit" && !one.disabled,
-    ),
-  );
-  assert.ok(
-    (await page.evaluate(() => window.gitFixture.reads())) > reads,
-    "the repository is read again once the agent has stopped",
-  );
-  const early = await page.evaluate(
-    (reads) => window.__pressed.filter(([at, live]) => live && at <= reads).length,
-    reads,
-  );
+  await page.waitForFunction((reads) => window.gitFixture.reads() > reads, reads);
+  await answers("release");
+  await page.waitForTimeout(200);
+  const early = await page.evaluate(() => window.__live);
   assert.equal(early, 0, "nothing can be pressed on what was read before the agent stopped");
+  await answers("release");
+  await page.waitForFunction(() => window.__live > 0);
 }
 
 async function commitAndPush(page, url, out, engine) {

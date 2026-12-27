@@ -345,7 +345,7 @@ export function TourWindow() {
     mobile ??= new FakeMobile();
     // The tour's chat is a game's, so the header shows the Game button the tour stops at.
     game ??= Object.assign(new FakeGame(), { everyChat: true });
-    const join = Number(params.get("join")) || CORE_MS;
+    const join = Number(params.get("join")) || undefined;
     const core = new FakeTransport({
       accounts: createAccountsFixture(["Work"]),
       pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
@@ -359,9 +359,12 @@ export function TourWindow() {
             joins.push(id);
             if (id === closed) {
               // Its view asks again as it comes (StrictMode), which is the same opening.
-              setTimeout(() => {
-                closed = null;
-              }, join + AHEAD_MS);
+              setTimeout(
+                () => {
+                  closed = null;
+                },
+                (join ?? CORE_MS) + AHEAD_MS,
+              );
               throw new Error("This chat could not be read.");
             }
             const chat = chats.find((entry) => entry.id === id);

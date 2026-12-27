@@ -209,9 +209,10 @@ try {
 
       // Another scope: what stands there until its files are read is the last one's, and takes
       // nothing. (A change reviewed in that moment was written into the other project's file.)
-      await page.goto(`${url}/?preview=instructions&late=900`);
+      await page.goto(`${url}/?preview=instructions&late`);
       const written = page.getByLabel("Text of AGENTS.md");
       await written.fill("For the first project.");
+      await page.evaluate(() => window.lateAnswers.hold());
       await choose(page.getByRole("combobox", { name: "Applies to" }), { label: "Website" });
       const taken = (control) =>
         control.click({ trial: true, timeout: 250 }).then(
@@ -228,6 +229,7 @@ try {
         "nothing can be used while another scope is read",
       );
       await page.getByText("Reading instruction files…", { exact: true }).waitFor();
+      await page.evaluate(() => window.lateAnswers.release());
       await page.waitForFunction(() => !document.querySelector(".instructions [inert]"));
       assert.equal(await review.isDisabled(), true, "the draft stays with its own scope");
       await written.fill("For the website.");
