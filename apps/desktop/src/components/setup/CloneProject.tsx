@@ -304,48 +304,51 @@ export function CloneBody({
               </p>
             ) : null}
           </div>
-          <fieldset className="setup-field clone-fieldset">
-            <legend>Clone into</legend>
-            <div className="clone-place">
-              <button
-                type="button"
-                className="clone-parent"
-                disabled={picking}
-                title={view.parent ?? undefined}
-                aria-label={view.parent ? `Folder ${view.parent}, change` : "Choose a folder"}
-                aria-invalid={parentProblem ? true : undefined}
-                aria-describedby={awaitingParent ? `${ids}-place-hint` : undefined}
-                onClick={choose}
-              >
-                <FolderOpen size={16} aria-hidden="true" />
-                <span>{view.parent ? folderName(view.parent) : "Choose a folder"}</span>
-              </button>
-              <span className="clone-separator" aria-hidden="true">
-                {separator}
-              </span>
-              <input
-                className="g-input clone-name"
-                aria-label="Folder name"
-                value={view.name}
-                placeholder={view.check?.name ?? "folder"}
-                spellCheck={false}
-                autoComplete="off"
-                maxLength={100}
-                aria-invalid={controller.problem("name") ? true : undefined}
-                aria-describedby={placeProblem ? `${ids}-place-problem` : undefined}
-                onChange={(event) => controller.setName(event.currentTarget.value)}
-              />
-            </div>
-            {placeProblem ? (
-              <p id={`${ids}-place-problem`} className="ui-error clone-problem">
-                {placeProblem}
-              </p>
-            ) : awaitingParent ? (
-              <p id={`${ids}-place-hint`} className="clone-hint">
-                {controller.problem("parent")}
-              </p>
-            ) : null}
-          </fieldset>
+          {/* In a box of its own, as a question is (QuestionGroup.tsx). */}
+          <div>
+            <fieldset className="setup-field clone-fieldset">
+              <legend>Clone into</legend>
+              <div className="clone-place">
+                <button
+                  type="button"
+                  className="clone-parent"
+                  disabled={picking}
+                  title={view.parent ?? undefined}
+                  aria-label={view.parent ? `Folder ${view.parent}, change` : "Choose a folder"}
+                  aria-invalid={parentProblem ? true : undefined}
+                  aria-describedby={awaitingParent ? `${ids}-place-hint` : undefined}
+                  onClick={choose}
+                >
+                  <FolderOpen size={16} aria-hidden="true" />
+                  <span>{view.parent ? folderName(view.parent) : "Choose a folder"}</span>
+                </button>
+                <span className="clone-separator" aria-hidden="true">
+                  {separator}
+                </span>
+                <input
+                  className="g-input clone-name"
+                  aria-label="Folder name"
+                  value={view.name}
+                  placeholder={view.check?.name ?? "folder"}
+                  spellCheck={false}
+                  autoComplete="off"
+                  maxLength={100}
+                  aria-invalid={controller.problem("name") ? true : undefined}
+                  aria-describedby={placeProblem ? `${ids}-place-problem` : undefined}
+                  onChange={(event) => controller.setName(event.currentTarget.value)}
+                />
+              </div>
+              {placeProblem ? (
+                <p id={`${ids}-place-problem`} className="ui-error clone-problem">
+                  {placeProblem}
+                </p>
+              ) : awaitingParent ? (
+                <p id={`${ids}-place-hint`} className="clone-hint">
+                  {controller.problem("parent")}
+                </p>
+              ) : null}
+            </fieldset>
+          </div>
           {review ? (
             <div className="clone-review">
               <CommandWell command={review.command} />

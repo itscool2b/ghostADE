@@ -333,22 +333,22 @@
   font-weight: var(--g-weight-medium);
 }
 
-/* "Clone into" groups the folder and the name; the fieldset draws nothing of its own. */
+/* "Clone into" groups the folder and the name; the fieldset draws nothing of its own. A label of a
+   set is no part of a flex box in every engine: its room is its own margin's. */
 .clone-fieldset {
+  display: block;
   min-width: 0;
   padding: 0;
   border: 0;
 }
 
 .clone-fieldset > legend {
-  float: left;
-  width: 100%;
   margin: 0 0 var(--g-space-6);
   padding: 0;
 }
 
-.clone-fieldset > legend + * {
-  clear: both;
+.clone-place + * {
+  margin-top: var(--g-space-6);
 }
 
 .clone-place {
