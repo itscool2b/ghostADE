@@ -1,29 +1,43 @@
 //! What a program that failed says of it.
 
-/// The line of its error output that says what went wrong. Node and Python print where a thrown
-/// error came from before its own words (`file:///…/codex.js:107`, `Traceback (most recent call
-/// last):`), so the error's own line is looked for first. Other programs say it at once.
+/// The line of its error output that says what went wrong. Programs in JavaScript, Python and Rust
+/// print where an error came from before its own words (`file:///…/codex.js:107`, `Traceback (most
+/// recent call last):`, `thread 'main' panicked at src/main.rs:4:5:`), so the error's own line is
+/// looked for first. Other programs say it at once.
 pub(crate) fn complaint(stderr: &str) -> Option<&str> {
-    let lines = || {
-        stderr
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-    };
-    lines()
-        .find(|line| names_an_error(line))
+    let lines = || stderr.lines().filter(|line| !line.trim().is_empty());
+    traced(stderr)
+        .or_else(|| panicked(lines()))
+        .or_else(|| lines().find(|line| names_an_error(line.trim())))
         .or_else(|| lines().next())
+        .map(str::trim)
 }
 
-/// `Error: …`, `TypeError [ERR_INVALID_URL]: …`, `json.decoder.JSONDecodeError: …`.
+/// What ended a Python program. The errors that led to it come first, each with a trace of its own,
+/// whose lines stand in; the error under it does not, whatever it is called.
+fn traced(stderr: &str) -> Option<&str> {
+    let (_, trace) = stderr.rsplit_once("Traceback (most recent call last):")?;
+    let mut lines = trace.lines().skip(1);
+    lines.find(|line| line.starts_with(|first: char| !first.is_whitespace()))
+}
+
+/// A Rust program's words, under the line that says where it gave up.
+fn panicked<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    lines.find(|line| line.contains(" panicked at ") && line.trim_end().ends_with(':'))?;
+    lines.next()
+}
+
+/// `Error: …`, `TypeError [ERR_INVALID_URL]: …`, `json.decoder.JSONDecodeError: …`, and `error: …`,
+/// which is how Bun calls it.
 fn names_an_error(line: &str) -> bool {
     let Some((name, _)) = line.split_once(": ") else {
         return false;
     };
     let name = name.split_once(" [").map_or(name, |(name, _)| name);
-    (name.ends_with("Error") || name.ends_with("Exception"))
-        && (name.chars())
-            .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '_'))
+    name.eq_ignore_ascii_case("error")
+        || (name.ends_with("Error") || name.ends_with("Exception"))
+            && (name.chars())
+                .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '_'))
 }
 
 #[cfg(test)]
@@ -52,6 +66,67 @@ mod tests {
             (
                 "Traceback\nmy_tool.StartException: no home\n",
                 "my_tool.StartException: no home",
+            ),
+            // Bun shows the lines around it, and writes it small.
+            (
+                "11 | const addon = join(home, \"addon.node\");\n12 | if (!existsSync(addon))\n13 |   throw new Error(\"No addon\");\n              ^\nerror: No addon at /opt/omp/addon.node\n      at load (/opt/omp/cli.js:13:9)\n\nBun v1.3.4 (Linux x64)\n",
+                "error: No addon at /opt/omp/addon.node",
+            ),
+            (
+                "thread 'main' (812) panicked at core/src/config.rs:88:14:\nno home folder\nnote: run with `RUST_BACKTRACE=1`\n",
+                "no home folder",
+            ),
+        ] {
+            assert_eq!(complaint(stderr), Some(said));
+        }
+    }
+
+    #[test]
+    fn the_error_that_ended_a_python_program_is_the_one_that_is_told() {
+        let frame = "  File \"/opt/hermes/run.py\", line 3, in start\n    raise it\n";
+        let traced = |error: &str| format!("Traceback (most recent call last):\n{frame}{error}\n");
+        let because = "\nDuring handling of the above exception, another exception occurred:\n\n";
+        for (stderr, said) in [
+            (
+                [
+                    &*traced("KeyError: 'port'"),
+                    because,
+                    &traced("RuntimeError: no port is set"),
+                ]
+                .concat(),
+                "RuntimeError: no port is set",
+            ),
+            // Not every one is called an error, and one may have nothing to say.
+            (
+                traced("subprocess.TimeoutExpired: Command 'git' timed out after 5 seconds"),
+                "subprocess.TimeoutExpired: Command 'git' timed out after 5 seconds",
+            ),
+            (traced("AssertionError"), "AssertionError"),
+            (
+                format!("starting\n{}bye\n", traced("KeyboardInterrupt")),
+                "KeyboardInterrupt",
+            ),
+            // A trace that was cut off is no reason to say nothing.
+            (
+                format!("starting\nTraceback (most recent call last):\n{frame}"),
+                "starting",
+            ),
+        ] {
+            assert_eq!(complaint(&stderr), Some(said), "{stderr}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_warns_first_is_quoted_from_its_error() {
+        for (stderr, said) in [
+            (
+                "warning: the file is old\nerror: no such file\n",
+                "error: no such file",
+            ),
+            ("starting\nERROR: no key\n", "ERROR: no key"),
+            (
+                "nothing panicked at all\nreally\n",
+                "nothing panicked at all",
             ),
         ] {
             assert_eq!(complaint(stderr), Some(said));
