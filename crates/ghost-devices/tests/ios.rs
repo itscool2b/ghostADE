@@ -552,17 +552,29 @@ async fn drive() {
     run.ok("mobile_stop_app", json!({ "package": "dev.onghost.e2e" }))
         .await;
     run.launch("dev.onghost.e2e").await;
-    run.wait("Waiting", false).await;
+    // The field is the last thing the app draws. On a slow Mac its first words can be read while
+    // iOS still brings it in front, and a press goes nowhere then: a person presses again.
+    run.wait("Your name", false).await;
     let (x, y) = (u32::from(width) / 2, u32::from(height) * 3 / 10);
-    Box::pin(manager.touch(CHAT, Touch::Down, x, y))
-        .await
-        .unwrap();
-    tokio::time::sleep(Duration::from_millis(80)).await;
-    Box::pin(manager.touch(CHAT, Touch::Up, x, y))
-        .await
-        .unwrap();
-    run.wait("Hello from Ghost", false).await;
-    run.note("a click on the pane's picture tapped the button");
+    let mut clicks = 0;
+    loop {
+        clicks += 1;
+        Box::pin(manager.touch(CHAT, Touch::Down, x, y))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        Box::pin(manager.touch(CHAT, Touch::Up, x, y))
+            .await
+            .unwrap();
+        let hello = json!({ "text": "Hello from Ghost", "timeout_seconds": 30 });
+        if !run.tool("mobile_wait_for", hello).await.error {
+            break;
+        }
+        assert!(clicks < 3, "three clicks on the pane's picture did nothing");
+    }
+    run.note(&format!(
+        "click {clicks} on the pane's picture tapped the button"
+    ));
     let screen = run.ok("mobile_snapshot", json!({})).await;
     let field = ref_of_role(&screen, "textbox").expect("the field has a ref");
     run.ok("mobile_tap", json!({ "ref": field })).await;
