@@ -1,23 +1,22 @@
 /** Browser acceptance for real ChatsScreen header routing. Synthetic metadata only. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/header-labels-browser");
-const url = values.server ?? "http://127.0.0.1:1461";
-const require = createRequire(import.meta.url);
+const server = await previewServer(values.server);
+const url = server.url;
 const config = JSON.parse(await readFile(resolve(app, "src-tauri/tauri.conf.json"), "utf8"));
 const windowConfig = config.app.windows.find((window) => window.label === "main");
 assert.ok(windowConfig.minWidth > 0 && windowConfig.minHeight > 0);
@@ -57,22 +56,7 @@ const cases = [
     path: "C:/Projects/notes",
   },
 ];
-let server;
-let serverOutput = "";
 await mkdir(out, { recursive: true });
-
-async function ready() {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      // The owned Vite process has not bound its port yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
 
 async function inspect(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
@@ -168,32 +152,11 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1461", "--strictPort"],
-      {
-        cwd: app,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  if (server?.exitCode === null) {
-    const exited = new Promise((resolve) => server.once("exit", resolve));
-    server.kill();
-    await exited;
-  }
+  server.close();
 }

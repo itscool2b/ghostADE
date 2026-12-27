@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -82,11 +83,11 @@ export async function checkSessionFallback(browser, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
-  const url = process.env.CHECK_URL ?? "http://localhost:1426";
+  const { checkEngines } = await import("./engines.mjs");
+  const url = await previewUrl();
   const out = fileURLToPath(new URL("../../../target/session-fallback-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch();
     try {
       await checkSessionFallback(browser, url, out, engine);

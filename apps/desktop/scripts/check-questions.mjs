@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { CHOICES, REQUESTS } from "../src/dev/requests.ts";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -899,13 +900,13 @@ async function questionsIn(theme, browser, url, out, engine) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/questions-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch();
     try {
-      await checkQuestions(browser, process.env.CHECK_URL ?? "http://127.0.0.1:1468", out, engine);
+      await checkQuestions(browser, await previewUrl(), out, engine);
       console.log(
         engine +
           ": question docking, keyboard answers, pending/error/withdraw/reattach, draft retention and whole requests passed",

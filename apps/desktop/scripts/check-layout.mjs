@@ -48,15 +48,14 @@
  *     [--focus-steps 120] [--strict-grid]
  * The report is written to target/layout-browser/<engine>.json.
  */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 
 /** Every ?preview= mode main.tsx routes, the chat harness's own and the other screens'. */
 export const MODES = [
@@ -503,7 +502,7 @@ const OPENERS = {
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
     themes: { type: "string", default: "light,dark" },
     "strict-grid": { type: "boolean", default: false },
     modes: { type: "string" },
@@ -516,12 +515,11 @@ const { values } = parseArgs({
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/layout-browser");
-const port = "1489";
-const url = values.server ?? `http://127.0.0.1:${port}`;
+const server = await previewServer(values.server);
+const url = server.url;
 const modes = values.modes ? values.modes.split(",") : MODES;
 const sizes = values.sizes.split(",").map((size) => size.split("x").map(Number));
 const focusSteps = Number(values["focus-steps"]);
-const require = createRequire(import.meta.url);
 
 /** Runs in the page: the four static probes. Returns plain findings. */
 function probe({ strictGrid = false } = {}) {
@@ -1142,41 +1140,9 @@ async function walkFocus(page) {
   return { findings, stops: visited.size };
 }
 
-async function ready() {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
-
-let server;
-let serverOutput = "";
 const totals = {};
 try {
   await mkdir(out, { recursive: true });
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", port, "--strictPort"],
-      {
-        cwd: app,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     if (!launcher) throw new Error(`Unsupported engine: ${engine}`);
@@ -1265,5 +1231,5 @@ try {
     process.exitCode = 1;
   } else console.log(`All ${Object.keys(totals).length} views are clean.`);
 } finally {
-  server?.kill();
+  server.close();
 }

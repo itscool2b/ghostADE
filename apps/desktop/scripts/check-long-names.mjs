@@ -7,14 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
-import { chromium, webkit } from "playwright";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
-const url = values.server ?? process.env.CHECK_URL ?? "http://localhost:1448";
+const url = values.server ?? (await previewUrl());
 const NAME = "enterprise_billing_and_invoice_reconciliation_".repeat(4);
 
 const toolCalls = async (page) => {

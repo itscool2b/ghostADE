@@ -5,13 +5,14 @@
  * project names that project.
  */
 import assert from "node:assert/strict";
-import { chromium, webkit } from "playwright";
 import { choose, chosen } from "./choose.mjs";
+import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
-const url = process.argv[2] ?? "http://127.0.0.1:1474";
-for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+const url = process.argv[2] ?? (await previewUrl());
+for (const [engine, launcher] of checkEngines()) {
   const browser = await launcher.launch({ headless: true });
   try {
     for (const theme of ["light", "dark"]) {

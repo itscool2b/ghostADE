@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { choose, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /**
@@ -310,13 +311,13 @@ export async function checkProjectMemory(browser, url, out, engine) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = resolve("target/project-memory-browser");
   await mkdir(out, { recursive: true });
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
-      await checkProjectMemory(browser, process.argv[2] ?? "http://127.0.0.1:1464", out, engine);
+      await checkProjectMemory(browser, process.argv[2] ?? (await previewUrl()), out, engine);
       console.log(`${engine}: project memory browser fixtures passed`);
     } finally {
       await browser.close();

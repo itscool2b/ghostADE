@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { goesAlong } from "./along.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { whole } from "./whole.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -557,16 +558,16 @@ async function blockedCommit(page, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/settings-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
       patience(page);
-      await checkGitReview(page, process.env.CHECK_URL ?? "http://localhost:1426", out, engine);
+      await checkGitReview(page, await previewUrl(), out, engine);
       console.log(
         `${engine}: reviewed Git workspace, pull request, worktree recreation (from the dialog and a start error) and merge conflict flows passed`,
       );

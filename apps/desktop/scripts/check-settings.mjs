@@ -1,13 +1,10 @@
 /** Synthetic command responses exercise production settings without touching native state. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { checkAutomaticCheckpoints } from "./check-automatic-checkpoints.mjs";
 import { checkFactorySettings } from "./check-factory-settings.mjs";
 import { checkGitReview } from "./check-git-review.mjs";
@@ -24,7 +21,9 @@ import { checkTerminalSettings } from "./check-terminal-settings.mjs";
 import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
+import { checkEngines, engineList } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
@@ -43,38 +42,16 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // access, a fifth; part 1 is everything else. Without `--part`, all four run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { engines: { type: "string", default: "chromium,webkit" }, part: { type: "string" } },
+  options: { engines: { type: "string", default: engineList() }, part: { type: "string" } },
 });
 if (values.part !== undefined && !["1", "2", "3", "4"].includes(values.part))
   throw new Error(`--part is 1, 2, 3 or 4, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
-const launchers = Object.entries({ chromium, webkit }).filter(([engine]) =>
-  values.engines.split(",").includes(engine),
-);
+const launchers = checkEngines().filter(([engine]) => values.engines.split(",").includes(engine));
 assert.ok(launchers.length > 0, `No supported engine in --engines ${values.engines}`);
-const url = positionals[0] ?? "http://127.0.0.1:1464";
+const server = await previewServer(positionals[0]);
+const url = server.url;
 const out = resolve(app, "../../target/settings-browser");
-const require = createRequire(import.meta.url);
-const server = positionals[0]
-  ? null
-  : spawn(
-      process.execPath,
-      [
-        resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "1464",
-        "--strictPort",
-      ],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-let output = "";
-if (server)
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      output = (output + data).slice(-8192);
-    });
 
 /**
  * A tab in a context of its own, whose uncaught errors join `errors`. The pages, Git review and
@@ -422,18 +399,6 @@ async function checkPages(page, engine) {
 
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server?.exitCode != null) throw new Error(output);
-    try {
-      ready = (await fetch(url)).ok;
-    } catch {
-      /* The owned server is still starting. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output || "The preview server did not start.");
   for (const [engine, launcher] of launchers) {
     const browser = await launcher.launch({ headless: true });
     try {
@@ -489,5 +454,5 @@ try {
     }
   }
 } finally {
-  server?.kill();
+  server.close();
 }

@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { aside } from "./aside.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 
 // Sheets fade in and controls settle their colours; audit only once every finite animation ends.
 const settled = (page) =>
@@ -97,10 +98,10 @@ export async function checkProjectTools(page, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/settings-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, type] of Object.entries({ chromium, webkit })) {
+  for (const [engine, type] of checkEngines()) {
     const browser = await type.launch();
     try {
       const context = await browser.newContext({
@@ -109,7 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       });
       const page = await context.newPage();
       patience(page);
-      await checkProjectTools(page, process.env.CHECK_URL ?? "http://127.0.0.1:1438", out, engine);
+      await checkProjectTools(page, await previewUrl(), out, engine);
       console.log(`${engine}: reviewed project terminals and editor dispatch passed`);
     } finally {
       await browser.close();

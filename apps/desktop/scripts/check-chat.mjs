@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { painted, paints } from "./painted.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /**
@@ -1985,7 +1985,7 @@ const settled = (page) =>
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
     part: { type: "string" },
   },
 });
@@ -1994,10 +1994,8 @@ if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
 const runs = (part) => values.part === undefined || values.part === part;
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/chat-browser");
-const url = values.server ?? "http://127.0.0.1:1457";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
+const server = await previewServer(values.server);
+const url = server.url;
 await mkdir(out, { recursive: true });
 
 /** The queue's waits (`?preview=queue-*`): the words its head says and the actions it offers. */
@@ -2040,19 +2038,6 @@ const QUEUE_CASES = [
     action: "Recreate folder",
   },
 ];
-
-async function ready() {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
 
 async function workingLifecycle(page, engine, theme) {
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "no-preference" });
@@ -5309,19 +5294,6 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1457", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
@@ -5349,8 +5321,8 @@ try {
 } catch (error) {
   // A page that never loads may be the dev server's doing (a reload, a failed transform): say
   // what it said last.
-  if (serverOutput) console.error(`The dev server's last output:\n${serverOutput}`);
+  if (server.said()) console.error(`The dev server's last output:\n${server.said()}`);
   throw error;
 } finally {
-  server?.kill();
+  server.close();
 }

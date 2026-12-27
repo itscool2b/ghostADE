@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 export async function checkSetupRecovery(browser, url) {
@@ -239,10 +240,10 @@ export async function checkSetupRecovery(browser, url) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium } = await import("playwright");
+  const { chromium } = await import("./engines.mjs");
   const browser = await chromium.launch();
   try {
-    await checkSetupRecovery(browser, process.env.CHECK_URL ?? "http://localhost:1478");
+    await checkSetupRecovery(browser, await previewUrl());
     console.log(
       "Chromium: setup compose/edit/reorder, owner completion, restart and chatless recovery passed",
     );

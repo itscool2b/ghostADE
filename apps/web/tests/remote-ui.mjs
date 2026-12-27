@@ -8,8 +8,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, firefox, webkit } from "playwright";
+import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
+import { freePort } from "../../desktop/scripts/preview-server.mjs";
 import { CHOICES, REQUESTS } from "../../desktop/src/dev/requests.ts";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -32,12 +33,13 @@ const pictures = (names) =>
     })),
   );
 const host = "127.0.0.1";
-const base = `http://${host}:1493/`;
+const port = String(await freePort());
+const base = `http://${host}:${port}/`;
 // React Router's development plugins can keep Node alive after Vite closes. Give the
 // fixture its own process, like the desktop suite, and stop only that process on exit.
 const require = createRequire(import.meta.url);
 const vite = join(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-const server = spawn(process.execPath, [vite, "--host", host, "--port", "1493", "--strictPort"], {
+const server = spawn(process.execPath, [vite, "--host", host, "--port", port, "--strictPort"], {
   cwd: web,
   windowsHide: true,
   stdio: ["ignore", "inherit", "inherit"],

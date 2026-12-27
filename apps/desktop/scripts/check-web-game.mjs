@@ -12,12 +12,12 @@ import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromium, webkit } from "playwright";
+import { checkEngines, engineList } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { engines: { type: "string", default: "chromium,webkit" } },
+  options: { engines: { type: "string", default: engineList() } },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const clockScript = resolve(app, "src-tauri/src/browser/game.js");
@@ -295,6 +295,6 @@ async function check(engine, launcher) {
   }
 }
 
-for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+for (const [engine, launcher] of checkEngines()) {
   if (values.engines.split(",").includes(engine)) await check(engine, launcher);
 }

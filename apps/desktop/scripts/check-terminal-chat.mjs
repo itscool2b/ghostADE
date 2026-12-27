@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { insideWell } from "./edges.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /**
@@ -199,18 +200,13 @@ export async function checkTerminalChat(browser, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/terminal-chat-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkTerminalChat(
-        browser,
-        process.env.CHECK_URL ?? "http://localhost:1448",
-        out,
-        engine,
-      );
+      await checkTerminalChat(browser, await previewUrl(), out, engine);
       console.log(
         `${engine}: terminal chat input, exit, Back to Chat and left-out servers passed in both appearances`,
       );

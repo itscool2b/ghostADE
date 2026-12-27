@@ -11,47 +11,30 @@
  * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit] [--only dialogs]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { fewAtOnce } from "./lanes.mjs";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
     only: { type: "string" },
   },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/opening-browser");
-// The fixture suite hands its own server over in CHECK_URL; alone, this check starts one.
-const given = values.server ?? process.env.CHECK_URL;
-const url = given ?? "http://127.0.0.1:1463";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
+const server = await previewServer(values.server);
+const url = server.url;
 await mkdir(out, { recursive: true });
-
-async function ready() {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      // Not up yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`The preview server did not start.\n${serverOutput}`);
-}
 
 /**
  * The first chat a window opens has everything it holds in the first frame that draws it: the app
@@ -715,24 +698,11 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!given) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1463", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  server?.kill();
+  server.close();
 }

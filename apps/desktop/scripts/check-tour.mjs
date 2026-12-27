@@ -32,25 +32,24 @@
  *        [--at-once 4]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { shell } from "./native-shell.mjs";
 import { escapeByItself, patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whatsNewData } from "./whats-new.mjs";
 
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
     only: { type: "string" },
     // Its parts share nothing, so they fly side by side: fewer on a small machine.
     "at-once": {
@@ -60,12 +59,8 @@ const { values } = parseArgs({
   },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// The fixture suite hands its own server over in CHECK_URL; alone, this check starts one.
-const given = values.server ?? process.env.CHECK_URL;
-const url = given ?? "http://127.0.0.1:1464";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
+const server = await previewServer(values.server);
+const url = server.url;
 
 /** The stop whose control is only there with `&run`: a worktree that saved a Run command. */
 const NEEDS_COMMAND = "run";
@@ -84,18 +79,6 @@ const SYSTEMS = [
 const SHELL = ".terminal-panel .xterm-accessibility-tree";
 /** Where a terminal asks for the graphics card and there is none, as in WebKit on GitHub's Macs. */
 const NO_CARD = "WebGL: context lost.";
-
-async function ready() {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      // Not up yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`The preview server did not start.\n${serverOutput}`);
-}
 
 /** Runs in the page: where the current stop's ring, ghost, card and control are. */
 function measure() {
@@ -1870,19 +1853,6 @@ async function inspect(engine, launcher, names) {
 try {
   const names = values.only?.split(",") ?? Object.keys(PARTS);
   for (const name of names) assert.ok(PARTS[name], `Unknown part: ${name}`);
-  if (!given) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1464", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   const failed = [];
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
@@ -1899,5 +1869,5 @@ try {
     process.exitCode = 1;
   }
 } finally {
-  server?.kill();
+  server.close();
 }

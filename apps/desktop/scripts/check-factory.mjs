@@ -15,22 +15,21 @@
  * Usage: node scripts/check-factory.mjs [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { goesAlong } from "./along.mjs";
 import { choose, chosen } from "./choose.mjs";
 import { endsApart } from "./edges.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { engines: { type: "string", default: "chromium,webkit" } },
+  options: { engines: { type: "string", default: engineList() } },
 });
 
 const settled = (page) =>
@@ -41,26 +40,9 @@ const settled = (page) =>
   );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const origin = "http://127.0.0.1:1482";
 const out = resolve(app, "../../target/factory-browser");
-const server = spawn(
-  process.execPath,
-  [
-    resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "1482",
-    "--strictPort",
-  ],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (part) => {
-    output = (output + part).slice(-8192);
-  });
+const server = await previewServer();
+const origin = server.url;
 const calls = (page) => page.evaluate(() => window.coordinatorFixture.calls());
 const given = (page) => page.evaluate(() => window.coordinatorFixture.tasks());
 const state = (page) => page.evaluate(() => window.coordinatorFixture.snapshot());
@@ -100,16 +82,6 @@ const shows = async (page, status, numbers) => {
 
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let i = 0; i < 150; i++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(origin)).ok;
-    } catch {}
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
   const launchers = { chromium, webkit };
   for (const engine of values.engines.split(",")) {
     const launcher = launchers[engine];
@@ -724,5 +696,5 @@ try {
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

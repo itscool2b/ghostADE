@@ -26,15 +26,16 @@
  */
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
-import { chromium, webkit } from "playwright";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { told } from "./told.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
-const url = values.server ?? process.env.CHECK_URL ?? "http://localhost:1448";
+const url = values.server ?? (await previewUrl());
 
 /** How long the turn and the flight take from now on. */
 const lasting = (page, time) =>

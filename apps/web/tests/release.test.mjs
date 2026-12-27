@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { checkEngines } from "../../desktop/scripts/engines.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = resolve(app, "../..");
@@ -136,7 +136,7 @@ try {
   const base = `http://127.0.0.1:${server.address().port}`;
   // Inspect the already rendered document with scripting disabled. No request leaves this test.
   try {
-    for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+    for (const [engine, launcher] of checkEngines()) {
       const browser = await launcher.launch();
       try {
         const context = await browser.newContext({

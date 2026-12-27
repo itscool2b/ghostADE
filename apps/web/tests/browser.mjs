@@ -8,7 +8,7 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, firefox, webkit } from "playwright";
+import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import {
   AGENTS,
   agentsChosen,

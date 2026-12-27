@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 export async function checkDashboard(browser, url, out, engine) {
@@ -346,13 +347,13 @@ async function checkMoves(browser, url, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/dashboard-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkDashboard(browser, process.env.CHECK_URL ?? "http://localhost:1448", out, engine);
+      await checkDashboard(browser, await previewUrl(), out, engine);
       console.log(
         `${engine}: dashboard lanes, cards, tasks, programs, stop, AI line edits and empty board passed in both appearances and sizes`,
       );

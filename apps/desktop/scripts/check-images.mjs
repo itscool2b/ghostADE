@@ -4,9 +4,10 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { checkEngines } from "./engines.mjs";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const out = fileURLToPath(new URL("../../../target/images-browser/", import.meta.url));
@@ -48,9 +49,7 @@ async function picturesHaveTheirPlace(browser, what) {
     };
   };
   await page.addInitScript({ content: painted(recorded) });
-  await page.goto(
-    `${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=images&one&late&picture=900`,
-  );
+  await page.goto(`${await previewUrl()}/?preview=images&one&late&picture=900`);
   await page.waitForFunction(() => window.__words.filter(({ here }) => here).length > 20);
   const seen = await page.evaluate(() => window.__words);
   const [{ here, ...first }] = seen;
@@ -70,7 +69,7 @@ async function picturesHaveTheirPlace(browser, what) {
   await page.close();
 }
 
-for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+for (const [engine, launcher] of checkEngines()) {
   const browser = await launcher.launch();
   try {
     await picturesHaveTheirPlace(browser, (text) => `${engine}: ${text}`);
@@ -88,7 +87,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       page.on("request", (request) => {
         if (request.url().includes("example.invalid")) remote.push(request.url());
       });
-      await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=images`);
+      await page.goto(`${await previewUrl()}/?preview=images`);
       const input = page.getByTestId("composer-input");
       await page
         .getByRole("button", { name: "View Draft screen.png", exact: true })
@@ -257,7 +256,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         await page.screenshot({ path: resolve(out, `${engine}-${theme}-${width}.png`) });
       }
       await page.setViewportSize({ width: 960, height: 800 });
-      await page.goto(`${process.env.CHECK_URL ?? "http://127.0.0.1:1471"}/?preview=new-plain`);
+      await page.goto(`${await previewUrl()}/?preview=new-plain`);
       await page.getByRole("button", { name: "Files and images", exact: true }).click();
       await page
         .getByRole("button", { name: "View Screen.png", exact: true })

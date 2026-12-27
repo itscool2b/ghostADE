@@ -1,14 +1,13 @@
 /** Explicit installer review and cancellation using the production terminal and synthetic IPC. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { insideWell } from "./edges.mjs";
+import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 import { whole } from "./whole.mjs";
 
@@ -22,34 +21,11 @@ const settled = (page) =>
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/setup-actions-browser");
-const url = "http://127.0.0.1:1467/setup-actions.html";
-const require = createRequire(import.meta.url);
-const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-const server = spawn(
-  process.execPath,
-  [vite, "--host", "127.0.0.1", "--port", "1467", "--strictPort"],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (data) => {
-    output = (output + data).slice(-8192);
-  });
+const server = await previewServer();
+const url = `${server.url}/setup-actions.html`;
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(url)).ok;
-    } catch {
-      /* Owned fixture server starting. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
       const context = await browser.newContext({
@@ -449,5 +425,5 @@ try {
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

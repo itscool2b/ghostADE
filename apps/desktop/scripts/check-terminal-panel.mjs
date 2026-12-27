@@ -17,16 +17,15 @@
  * Usage: node scripts/check-terminal-panel.mjs [--server URL] [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
 import { insideWell } from "./edges.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const settled = (page) =>
@@ -37,28 +36,12 @@ const settled = (page) =>
   );
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/terminal-panel-browser");
-const port = "1426";
-const url = values.server ?? `http://127.0.0.1:${port}`;
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
-
-async function ready() {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 const calls = (page) => page.evaluate(() => window.terminalPanelFixture.calls());
 /** Every size a shell was started with or told of, once a size still to come has had its time. */
@@ -454,24 +437,11 @@ async function inspect(engine, launcher) {
 
 try {
   await mkdir(out, { recursive: true });
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", port, "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  server?.kill();
+  server.close();
 }

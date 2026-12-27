@@ -53,13 +53,28 @@ const workspace = new WorkspaceStore(workspaceApi);
 installDraftQuit();
 installQuitQuestion();
 
+/** Whether this page is one of the previews the browser checks look at (`dev/`). */
+const isPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("preview");
+/**
+ * A preview begins with its typefaces in place, as the app's window does (lib/ready.ts keeps that
+ * hidden until they are). What opens at once would otherwise be laid out in the system's face first
+ * and stand where that face put it.
+ */
+const previewFaces = (): Promise<false> =>
+  Promise.all(
+    ['1em "Timeless Sans"', '1em "Geist Mono Variable"'].map((face) => document.fonts.load(face)),
+  ).then(
+    () => false,
+    () => false,
+  );
+
 const container = document.getElementById("root");
 // The native window stays hidden until App paints. Resolve the active profile's appearance first,
 // including after a profile switch reload; an unavailable profile uses the system theme. Beside
 // it, read the sidebar this profile last showed (two small files, never the database), so the
 // first frame the window shows already holds the person's projects and chats.
 const appearanceReady =
-  inTauri() && !(import.meta.env.DEV && new URLSearchParams(location.search).has("preview"))
+  inTauri() && !isPreview
     ? installProfileEvents()
         .then(() => Promise.all([setupApi.snapshot().catch(() => null), readLaunchLists()]))
         .then(([setup, lists]) => {
@@ -76,10 +91,12 @@ const appearanceReady =
           );
         })
         .catch(() => false)
-    : Promise.resolve(false);
+    : isPreview
+      ? previewFaces()
+      : Promise.resolve(false);
 void appearanceReady.then((setUp) => {
   if (container) {
-    if (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")) {
+    if (import.meta.env.DEV && isPreview) {
       const mode = new URLSearchParams(location.search).get("preview");
       // A preview stands for a copy that accepted the current Terms of Service and Privacy
       // Policy; `&legal=new` shows the notice a copy that never did sees (lib/legal.ts).

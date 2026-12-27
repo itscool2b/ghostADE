@@ -7,7 +7,7 @@
  * New chat's stage and Settings > Agents, in light and in dark: `checkThemes` takes the one to look
  * at. In Chromium the painted dots of a page of Settings, a chat, a menu, a dialog, a request and a
  * meter are read in Windows' high contrast, with the dark ones.
- * Usage: node scripts/check-themes.mjs (CHECK_URL defaults to http://localhost:1448).
+ * Usage: node scripts/check-themes.mjs (CHECK_URL names a server to use).
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 /** What Settings lists, in order: the saved name, then the name a person reads. */
@@ -420,20 +421,14 @@ async function checkContrast(browser, url, out) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/themes-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
       for (const appearance of ["light", "dark"])
-        await checkThemes(
-          browser,
-          process.env.CHECK_URL ?? "http://localhost:1448",
-          out,
-          engine,
-          appearance,
-        );
+        await checkThemes(browser, await previewUrl(), out, engine, appearance);
       console.log(
         `${engine}: the theme gallery, keyboard, persistence and every theme's accessibility passed in both appearances`,
       );
