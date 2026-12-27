@@ -93,6 +93,7 @@ export class DialogPlace {
       fill: "backwards",
     });
     this.#way = way;
+    if (height < from.height) this.#setOff(way);
     way.finished.then(
       () => {
         if (this.#way === way) this.#arrive(node);
@@ -100,6 +101,19 @@ export class DialogPlace {
       () => {},
     );
   };
+
+  /**
+   * A way down begins in the first frame after the lull. A slow computer may give that one late, and
+   * by the delay alone the dialog would be well on its way in it: it would jump there, and dip for a
+   * step that is over by the same frame.
+   */
+  #setOff(way: Animation): void {
+    requestAnimationFrame(() => {
+      if (this.#way !== way) return;
+      if (Number(way.currentTime) > LULL_MS) way.currentTime = LULL_MS;
+      else this.#setOff(way);
+    });
+  }
 
   /** At the height its content gives it, wherever it was on its way. */
   #arrive(node: HTMLElement): void {

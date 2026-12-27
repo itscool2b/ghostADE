@@ -330,6 +330,24 @@ async function dialogsHoldTheirPlace(browser, what) {
         }),
       [step, 700],
     );
+  /**
+   * A step that is short in three frames, and longer than that wait: the computer stands still in
+   * the third. The dialog hears of it in the first one, and its way has begun in the second.
+   */
+  const stopped = () =>
+    page.evaluate(async () => {
+      const block = document.querySelector("[data-block]");
+      window.__frames.length = 0;
+      const began = performance.now();
+      block.style.height = "0px";
+      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      window.__moment = performance.now() - began;
+      while (performance.now() - began < window.__moment + 160);
+      await new Promise((next) => setTimeout(next));
+      block.style.height = "200px";
+      await new Promise((next) => setTimeout(next, 500));
+      return [...window.__frames];
+    });
   const grown = await after([200]);
   assert.deepEqual(
     [new Set(grown.map((one) => one.top)).size, grown.at(-1).top, grown.at(-1).height],
@@ -337,19 +355,23 @@ async function dialogsHoldTheirPlace(browser, what) {
     what("a dialog that grows holds its top"),
   );
   // The moment is shorter than a dialog waits before it goes down (LULL_MS, dialogPlace.ts). On a
-  // busy computer, CI's Macs now and then, it can be longer: then it was none, and comes again.
-  let short = [];
-  for (let turn = 0, moment = Number.POSITIVE_INFINITY; moment > 70; turn += 1) {
-    assert.ok(turn < 12, what(`a step is short for a moment, not for ${moment} ms`));
-    await page.locator("dialog[open]:not([data-gliding])").waitFor();
-    short = await after([0, 200]);
-    moment = await page.evaluate(() => window.__moment);
+  // busy computer, CI's Macs now and then, it can be longer: then it was none, and comes again. And
+  // the first frame after that wait may come late: until 27 December 2026 the dialog was halfway
+  // down in it, and went up again.
+  for (const [name, step] of [
+    ["a step that is short for a moment", () => after([0, 200])],
+    ["a step that is short until a computer goes on", stopped],
+  ]) {
+    let short = [];
+    for (let turn = 0, moment = Number.POSITIVE_INFINITY; moment > 70; turn += 1) {
+      assert.ok(turn < 12, what(`${name} is so for a moment, not for ${moment} ms`));
+      await page.locator("dialog[open]:not([data-gliding])").waitFor();
+      short = await step();
+      moment = await page.evaluate(() => window.__moment);
+    }
+    const heights = [...new Set(short.map((one) => one.height))];
+    assert.deepEqual(heights, [height + 200], what(`${name} moves nothing`));
   }
-  assert.deepEqual(
-    [...new Set(short.map((one) => one.height))],
-    [height + 200],
-    what("a step that is short for a moment moves nothing"),
-  );
   const high = (await after([500])).at(-1);
   assert.deepEqual(
     [high.top, high.top + high.height],
