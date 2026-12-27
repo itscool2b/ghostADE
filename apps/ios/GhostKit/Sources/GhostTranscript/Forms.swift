@@ -376,11 +376,67 @@ public func formAnswer(_ fields: [UiField], _ drafts: OrderedMap<FieldDraft>, ti
         errors: errors)
 }
 
+/// A group of choices and the field for an answer of one's own beside it. Oh My Pi names that field
+/// `<group>__other`, with more underscores where its form has one of that name; Ghost's driver calls it
+/// "Other answer" and puts the choice that stands for it, "Other", there.
+struct OwnAnswer {
+    var group: UiField
+    var own: UiField
+    /// Where "Other" stands among the group's choices.
+    var other: Int
+}
+
+/// The pair a field belongs to, found from either of the two.
+func ownAnswer(_ fields: [UiField], _ id: String) -> OwnAnswer? {
+    for group in fields {
+        guard case .choice(let options, _, _, _, _) = group.kind else { continue }
+        let name = "\(group.id)__other".units
+        let own = fields.first { field in
+            guard case .text = field.kind, field.label.same(as: "Other answer") else { return false }
+            let its = field.id.units
+            return JS.startsWith(its, name) && its.dropFirst(name.count).allSatisfy { $0 == 0x5F }
+        }
+        let other = options.firstIndex { JS.lowercased($0).same(as: "other") }
+        if let own, let other, id.same(as: group.id) || id.same(as: own.id) {
+            return OwnAnswer(group: group, own: own, other: other)
+        }
+    }
+    return nil
+}
+
 /// A choice field after the person picks `index`: one choice replaces another, many toggle.
 public func pickChoice(_ field: UiField, _ draft: FieldDraft?, _ index: Int) -> FieldDraft {
     let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
-    guard case .choice(_, true, _, _, _) = field.kind else { return .choices([index]) }
-    return .choices(selected.contains(index) ? selected.filter { $0 != index } : selected + [index])
+    guard case .choice(let options, true, _, _, _) = field.kind else { return .choices([index]) }
+    return .choices(toggled(options, selected, index))
+}
+
+/// The form once the person changed one field of it. Words written as an answer of one's own choose
+/// "Other": where the agent made a choice for a start both would be sent, and one of them lost. Once "Other"
+/// is not chosen any more none are left there, and once they are gone it is not chosen: one choice goes back
+/// to the agent's.
+public func changeField(
+    _ fields: [UiField], _ drafts: OrderedMap<FieldDraft>, _ id: String, _ draft: FieldDraft
+) -> OrderedMap<FieldDraft> {
+    var changed = drafts
+    changed[id] = draft
+    guard let pair = ownAnswer(fields, id) else { return changed }
+    let group = pair.group, chosen = changed[group.id]
+    var stands = false, multiple = false
+    if case .choices(let selected)? = chosen { stands = selected.contains(pair.other) }
+    if case .choice(_, let several, _, _, _) = group.kind { multiple = several }
+    if id.same(as: group.id) {
+        if !stands { changed[pair.own.id] = .text("") }
+        return changed
+    }
+    func isWritten(_ one: FieldDraft?) -> Bool {
+        if case .text(let text)? = one { !JS.trim(text.units).isEmpty } else { false }
+    }
+    let written = isWritten(draft)
+    if written ? stands : !stands || !isWritten(drafts[id]) { return changed }
+    let start = written || multiple ? nil : initialDrafts([group])[group.id]
+    changed[group.id] = start ?? pickChoice(group, chosen, pair.other)
+    return changed
 }
 
 // MARK: JSON, as the desktop's TypeScript holds these

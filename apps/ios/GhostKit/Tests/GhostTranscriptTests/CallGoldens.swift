@@ -177,7 +177,11 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
         return .string(
             permissionResolutionLabel(try a[0].arg(PermissionResolution.self), options: try a[1].arg([PermissionOption].self)))
     case "settledQuestion":
-        return try .golden(settledQuestion(try a[0].arg(UiPrompt.self), try a[1].optional(QuestionResolution.self)))
+        // The writer ran in UTC, or in the zone it says.
+        return try .golden(
+            settledQuestion(
+                try a[0].arg(UiPrompt.self), try a[1].optional(QuestionResolution.self),
+                timeZone: try zone(a.count > 2 ? a[2] : .string("UTC"))))
     case "isStartFailure": return .bool(isStartFailure(try a[0].arg(ErrorKind.self)))
     case "errorActions":
         let context = a[1]
@@ -204,6 +208,7 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
         let drafts = try a[1].map(QuestionDraft.self)
         return try questionsAnswer(try a[0].arg([UiQuestion].self), Dictionary(drafts.map { ($0.key, $0.value) }) { $1 })
             .map(JSONValue.golden) ?? .null
+    case "saysNone": return .bool(saysNone(try a[0].text))
     case "chooseQuestionOption":
         return try .golden(
             chooseQuestionOption(try a[0].arg(UiQuestion.self), try a[1].arg(QuestionDraft.self), try a[2].int))
@@ -221,6 +226,12 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
         return try .goldenMap(initialDrafts(try a[1].arg([UiField].self), timeZone: try zone(a[0]))) { try json($0) }
     case "pickChoice":
         return try json(pickChoice(try a[0].arg(UiField.self), try a[1].optional(FieldDraft.self), try a[2].int))
+    case "changeField":
+        return try .goldenMap(
+            changeField(
+                try a[0].arg([UiField].self), try a[1].map(FieldDraft.self), try a[2].text,
+                try a[3].arg(FieldDraft.self))
+        ) { try json($0) }
     case "acceptsFormat":
         return .bool(acceptsFormat(try a[1].arg(UiTextFormat.self), try a[2].text, timeZone: try zone(a[0])))
     case "localDateTime": return .string(localDateTime(try a[1].text, timeZone: try zone(a[0])))

@@ -1,3 +1,4 @@
+public import Foundation
 public import GhostWire
 
 // The words the chat screens use for protocol values (`present.ts`): pure, so the goldens check
@@ -108,30 +109,80 @@ private enum Given {
     var isUnread: Bool { if case .unread = self { true } else { false } }
 }
 
-/// What a form's field was given, where the form was sent.
-private func given(_ field: UiField, in answer: UiAnswer?) -> Given {
-    guard case .form(true, .array(let values))? = answer,
-        let value = values.first(where: { $0["id"]?.string?.same(as: field.id) == true })?["value"]
-    else { return .nothing }
+/// A day or a moment as it is read, "Dec 26, 2026, 9:30 AM": an agent is sent "2026-12-26" and
+/// "2026-12-26T14:30:00.000Z". Any other text is as it was typed.
+private func dated(_ text: String, _ format: UiTextFormat?, _ timeZone: TimeZone) -> String {
+    // `/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?$/`
+    let shape = "0000-00-00T00:00".units
+    let local: Units =
+        switch format {
+        case .dateTime: localDateTime(text, timeZone: timeZone).units
+        case .date: text.units
+        default: []
+        }
+    guard local.count == 10 || local.count == 16,
+        zip(local, shape).allSatisfy({ unit, place in place == 0x30 ? JS.isDigit(unit) : unit == place })
+    else { return text }
+    func number(_ at: Int) -> Int { Int(local[at] - 0x30) * 10 + Int(local[at + 1] - 0x30) }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    guard months.indices.contains(number(5) - 1) else { return text }
+    let date = "\(months[number(5) - 1]) \(number(8)), \(String(units: JS.slice(local, 0, 4)))"
+    if local.count == 10 { return date }
+    let hour = number(11), minute = String(units: JS.slice(local, 14))
+    return "\(date), \(hour % 12 == 0 ? 12 : hour % 12):\(minute) \(hour < 12 ? "AM" : "PM")"
+}
+
+/// What a form's field was sent; nil where the form was not, or nothing was for this one.
+private func sent(_ field: UiField, in answer: UiAnswer?) -> JSONValue? {
+    guard case .form(true, .array(let values))? = answer else { return nil }
+    return values.first { $0["id"]?.string?.same(as: field.id) == true }?["value"]
+}
+
+private func given(_ field: UiField, in answer: UiAnswer?, _ timeZone: TimeZone) -> Given {
+    guard let value = sent(field, in: answer) else { return .nothing }
     switch UiValue(json: value) {
-    case .text(let text): return Given(typed(text))
+    case .text(let text):
+        guard case .text(let format, _, _, _) = field.kind else { return Given(typed(text)) }
+        return Given(typed(dated(text, format, timeZone)))
     case .number(let number): return .words(number.map(JS.numberString) ?? "null")
     case .boolean(let flag): return .words(flag ? "Yes" : "No")
-    case .choices(let selected):
-        var options: [String] = []
-        if case .choice(let offered, _, _, _, _) = field.kind { options = offered }
-        return Given(picked(selected.map { choice($0, of: options) }))
+    case .choices(let selected): return Given(picked(options(field, selected)))
     case nil: return .unread
     }
 }
 
+private func options(_ field: UiField, _ selected: [Int]) -> [String] {
+    var options: [String] = []
+    if case .choice(let offered, _, _, _, _) = field.kind { options = offered }
+    return selected.map { choice($0, of: options) }
+}
+
+/// What the fields of a form were given, where it was sent.
+private func formParts(_ fields: [UiField], _ answer: UiAnswer?, _ timeZone: TimeZone)
+    -> [(asked: String, given: Given)]
+{
+    fields.compactMap { field in
+        let its = (asked: field.label, given: given(field, in: answer, timeZone))
+        guard let pair = ownAnswer(fields, field.id) else { return its }
+        if field.id.same(as: pair.own.id) { return nil }
+        // An answer of one's own is part of the group's, in place of the choice that stands for it.
+        guard case .text(let words)? = sent(pair.own, in: answer).flatMap(UiValue.init(json:)), let own = typed(words)
+        else { return its }
+        var selected: [Int] = []
+        if case .choices(let all)? = sent(field, in: answer).flatMap(UiValue.init(json:)) { selected = all }
+        return (field.label, Given(picked(options(field, selected.filter { $0 != pair.other }) + [own])))
+    }
+}
+
 /// What was asked, part by part: the agent's choices as they were read, the person's own as typed.
-private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?) -> [(asked: String, given: Given)] {
+private func answered(_ prompt: UiPrompt, _ answer: UiAnswer?, _ timeZone: TimeZone)
+    -> [(asked: String, given: Given)]
+{
     let parts: [(asked: String, given: Given)]
     switch prompt {
     case .notify, .link, .unknown: parts = []
     case .form(_, _, let fields):
-        parts = UiField.fields(fields).map { ($0.label, given($0, in: answer)) }
+        parts = formParts(UiField.fields(fields), answer, timeZone)
     case .questions(let message, let questions):
         // Until December 2026 one thing Oh My Pi asked had only its field's name ("value") for words.
         let nameless = questions.count == 1 && hasOwnWords(message)
@@ -215,9 +266,11 @@ private func wordsOver(_ prompt: UiPrompt, _ rows: [Answered]) -> String? {
 
 /// A question once it is answered, or closed without an answer (nil where nobody knows how it went):
 /// the line it leaves in the chat, and what that opens to.
-public func settledQuestion(_ sent: UiPrompt, _ resolution: QuestionResolution?) -> SettledQuestion {
+public func settledQuestion(
+    _ sent: UiPrompt, _ resolution: QuestionResolution?, timeZone: TimeZone = .current
+) -> SettledQuestion {
     let prompt = askedPrompt(sent)
-    let all = answered(prompt, resolution?.answer)
+    let all = answered(prompt, resolution?.answer, timeZone)
     let rows = all.map { Answered(asked: $0.asked, answer: $0.given.isUnread ? "Answered" : $0.given.words) }
     let over = wordsOver(prompt, rows)
     var parts = "", from: String?, address: String?

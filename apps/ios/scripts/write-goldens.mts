@@ -1007,6 +1007,8 @@ function transcriptTestCases(): void {
   const plans = (id: string) => ev.toolCall(id, { tool_name: "ExitPlanMode", title: "Plan" });
   const done = (id: string) => ev.toolUpdate(id, { status: "completed" });
   const failed = (id: string) => ev.toolUpdate(id, { status: "failed" });
+  const shut = (id: string) => ev.questionResolved(id, null);
+  const yes = (id: string) => ev.questionResolved(id, { type: "questions", answers: [] });
   const steps = (...events: GhostEvent[]) =>
     built(numbered([ev.turnStarted("t1"), ...events].map((event) => ["t1", event])));
   /** A call whose input was too long to keep: how its JSON begins. */
@@ -1040,11 +1042,14 @@ function transcriptTestCases(): void {
       ...[card("q", "Which?"), done("a"), done("b")],
     ),
     // One the core cut for its card, among others that begin otherwise or say just that.
-    ...steps(
-      ...[asks("a", "Which of these?"), asks("c", "Which\u2026"), asks("d", "Where?")],
-      ...[asks("b", long), asks("e", `${long.slice(0, 999)}?`)],
-      cut,
-      ...["a", "b", "c", "d", "e"].map(failed),
+    ...[[], [shut("q")], [yes("q")]].flatMap((over) =>
+      steps(
+        ...[asks("a", "Which of these?"), asks("c", "Which\u2026"), asks("d", "Where?")],
+        ...[asks("b", long), asks("e", `${long.slice(0, 999)}?`)],
+        cut,
+        ...over,
+        ...["a", "b", "c", "d", "e"].map(failed),
+      ),
     ),
     ...steps(asks("a", long), asks("b", `${long}!`), cut, done("a"), done("b")),
     ...steps(asks("a", [long]), asks("b"), cut, done("a"), done("b")),
@@ -1128,6 +1133,31 @@ function transcriptTestCases(): void {
       ),
       ...steps(asks("a"), done("a")),
       ...steps(card("q", "Which?"), asks("a", "Which?"), done("a")),
+      // One that failed had its card only where that was closed without an answer.
+      ...[[], [yes("q")], [shut("q")]].flatMap((over) => [
+        ...steps(asks("a", "Which?"), card("q", "Which?"), ...over, failed("a")),
+        ...steps(
+          ...[asks("a", "Which?"), failed("a"), asks("b", "Which?"), card("q", "Which?")],
+          ...[...over, failed("b")],
+        ),
+        ...steps(
+          ...[asks("a", "Which?"), card("q", "Which?"), ...over, failed("a"), asks("b", "Which?")],
+          ...[card("q2", "Which?"), done("b")],
+        ),
+      ]),
+      // The call before a card has it, and one that comes after it waits for its own.
+      ...steps(
+        ...[asks("a", "Which?"), card("q", "Which?"), asks("b", "Which?"), done("a"), done("b")],
+      ),
+      ...steps(
+        ...[card("q1", "Which?"), asks("a", "Which?"), card("q2", "Which?"), asks("b", "Which?")],
+        ...[done("a"), done("b")],
+      ),
+      ...steps(card("q1", "Which?"), card("q2", "Which?"), asks("a"), asks("b"), done("a")),
+      // What is asked again in the same words has yet to get its own.
+      ...steps(
+        ...[asks("a", "Which?"), card("q", "Which?"), done("a"), asks("b", "Which?"), done("b")],
+      ),
       // What a server asks, or a question about something else, is no card of a call's.
       ...[asks("a", "Which?"), asks("a")].flatMap((call) => [
         ...steps(call, failed("a"), ev.question("form")),
@@ -1208,8 +1238,33 @@ function transcriptTestCases(): void {
       ...steps(other, own("a"), done("a")),
       ...steps(own("a"), failed("a"), other),
     ]),
-    // One that Ghost could not show stays a step, and the next one has the card.
-    ...steps(own("a"), failed("a"), card("q", "Which?"), own("b"), done("b")),
+    // One that Ghost could not show stays a step, and the next one has the card: while it waits, once it
+    // is answered, and where it was closed.
+    ...[
+      own("a"),
+      begun("a", '{"html":"<style>'),
+      theirs("a", { questions: [{ question: "Which?" }] }),
+    ].flatMap((first) =>
+      [
+        [],
+        [own("b"), done("b")],
+        [yes("q")],
+        [yes("q"), own("b"), done("b")],
+        [shut("q"), own("b"), failed("b")],
+      ].flatMap((then) => steps(first, failed("a"), card("q", "Which?"), ...then)),
+    ),
+    ...[[], [yes("q")], [shut("q")]].flatMap((over) =>
+      steps(card("q", "Which?"), ...over, own("a"), failed("a")),
+    ),
+    // A call has one card: the next is that of a call whose page nobody can read.
+    ...steps(
+      ...[begun("x", '{"html":"<style>'), card("q1", "Which?"), own("a"), card("q2", "Which?")],
+      ...[done("a"), done("x")],
+    ),
+    // A page's call has the card before it, whatever else could have it.
+    ...steps(own("a"), card("q", "Which?"), own("b"), done("a"), done("b")),
+    ...steps(asks("a", "Which?"), card("q", "Which?"), own("b"), done("a"), done("b")),
+    ...steps(own("a"), card("q", "Which?"), asks("b", "Which?"), done("a"), done("b")),
     // The card that fits best, and of two that fit alike the newer one.
     ...steps(
       ...[card("q1", "Which?"), card("q2", "Why?"), own("a", page("Which? Why?")), own("b")],
@@ -1281,6 +1336,56 @@ function transcriptTestCases(): void {
     ["<i>Caf<b>e\u0301", "Caf\u00e9?"],
     ["<i>Caf<b>e\u0301", "Cafe?"],
     ["Caf&eacute;", "Caf\u00e9?"],
+    // What a page writes by a name or a number is told by the letters around it.
+    ["Wof&uuml;r? Gr&#246;&szlig;e?", "Wof\u00fcr? Gr\u00f6\u00dfe?"],
+    ["Wof&uuml;r?", "Wof\u00fcr denn?"],
+    ["Wofr?", "Wof\u00fcr?"],
+    ["The DB&nbsp;now?", "DB\u306f\u4f55\u3067\u3059\u304b"],
+    ["<b title='&uuml;'>ab", "\u00e9a\u00e9b\u00e9"],
+    ...["\u00e9a", "\u00e9ab", "a\u00e9\u00e8", "\u{1d4b3}ab", "\u{1d4b3}abc", "\u00e9"].map(
+      (words) => ["a&uuml;b&amp;c", words] as const,
+    ),
+    ['<input name="gr&ouml;sse">', "Gr\u00f6sse"],
+    ['<input name="gr&ouml;sse">', "gr\u00f6 ouml sse"],
+    ["x<b>a\u0142b&amp;", "a\u0144b"],
+    // The numbers of a list are nowhere in its page.
+    ["<ol><li>Open the door</li><li>Count</li></ol>", "1. Open the door\n2. Count"],
+    ...[
+      "1) Open",
+      " \u00a012.\tOpen",
+      "1.Open",
+      "1 Open",
+      "1.\u0085Open",
+      "1.. Open",
+      "\u0661. Open",
+      "-1. Open",
+      "1. 2. Open",
+      "1. \nOpen",
+      "1.",
+      "1.\r\nOpen",
+      "1. Close",
+    ].map((words) => ["<li>Open", words] as const),
+    ["1. Open", "1. Open"],
+    // A list to choose from within the sentence that asks, and a field to write in.
+    ["Deploy to <select><option>Staging</option></select> now?", "Deploy to now?"],
+    ...[
+      "a<SELECT id=x>1</select>b<Select>2</SELECT>c",
+      "a<textarea>1</textarea>b<select>2</select>c",
+      "a<select>1</textarea>2</select>bc",
+      "a<select\n>1</select>bc",
+      "a<select\u00e9>1</select>bc",
+      "a<select>1<select>2</select>bc",
+      "a<select>1</select>bc</select>2",
+      "a<select>1</select >bc",
+      "a<selected>1</select>bc",
+      "a<select2>1</select>bc",
+      "a< select>1</select>bc",
+      "a<\u017felect>1</\u017felect>bc",
+      "a<select>1bc",
+      "a<select",
+      "a<button>1</button>bc",
+    ].map((html) => [html, "abc"] as const),
+    ["a<select>1</select>b", "a1b"],
     ["\u{1d4b3}<b>\u{1d4b4}", "\u{1d4b3} \u{1d4b4}"],
     ["\u01c5<b>\u02b0<b>\u00aa<b>\u6f22", "\u01c5 \u02b0 \u00aa \u6f22"],
     ["\u0662<b>\u2167<b>\u00b2", "\u0662 \u2167 \u00b2"],
@@ -4260,6 +4365,119 @@ function presentCalls(): void {
   for (const [prompt, answer] of empty)
     for (const by of ["user", "auto", "agent", "turn", "system", "other"])
       r.call("settledQuestion", present.settledQuestion, prompt, { answer, by });
+  // An answer of one's own is part of its group's, in place of the choice that stands for it.
+  const field = (id: string, label: string, kind: Record<string, unknown>) => ({
+    ...{ id, label, description: null, required: false },
+    kind,
+  });
+  const words = (format: string | null = null) => ({
+    ...{ type: "text", format, min_length: null, max_length: null, default: null },
+  });
+  const group = (multiple: boolean, ...options: string[]) => ({
+    ...{ type: "choice", options, multiple, min_items: null, max_items: null, default: [] },
+  });
+  const sent = (...values: (readonly [id: string, value: Record<string, unknown>])[]) => ({
+    ...{ type: "form", accept: true },
+    values: values.map(([id, value]) => ({ id, value })),
+  });
+  const chosen = (...selected: number[]) => ({ type: "choices", selected });
+  const wrote = (text: string) => ({ type: "text", text });
+  const settledForm = (fields: unknown[], ...given: unknown[]) => {
+    for (const answer of given)
+      r.call(
+        "settledQuestion",
+        present.settledQuestion,
+        { type: "form", message: "Fill", source: null, fields },
+        { answer, by: "user" },
+      );
+  };
+  for (const multiple of [false, true])
+    settledForm(
+      [
+        field("db", "Which?", group(multiple, "Postgres", "SQLite", "Other")),
+        field("db__other", "Other answer", words()),
+        field("why", "Why?", words()),
+      ],
+      ...[
+        null,
+        sent(),
+        { ...sent(["db", chosen(2)], ["db__other", wrote("Mine")]), accept: false },
+      ],
+      ...[sent(["db", chosen(0)]), sent(["db", chosen(2)]), sent(["db__other", wrote("Mine")])],
+      ...[sent(["db", chosen(2)], ["db__other", wrote("Mine")]), sent(["why", wrote("So")])],
+      ...[sent(["db", chosen(2, 0, 9)], ["db__other", wrote(" My own \n")], ["why", wrote("So")])],
+      ...[sent(["db", chosen(1)], ["db__other", wrote(" \n")]), sent(["db", chosen()])],
+      ...[sent(["db__other", wrote("Mine")], ["db", chosen(2)], ["db__other", wrote("Later")])],
+    );
+  // It is found by its name and Ghost's words for it, and stands beside the group where it is neither.
+  for (const [id, label, options, more] of [
+    ["db__other", "Other answer", ["A", "OTHER"], []],
+    ["db__other__", "Other answer", ["Other", "other"], []],
+    ["db__other_", "Other answer", ["A", "Other"], [field("db__other", "Other", words())]],
+    ["db__other", "Other answers", ["A", "Other"], []],
+    ["db__others", "Other answer", ["A", "Other"], []],
+    ["db__other_2", "Other answer", ["A", "Other"], []],
+    ["db_other", "Other answer", ["A", "Other"], []],
+    ["x__other", "Other answer", ["A", "Other"], []],
+    ["db__other", "Other answer", ["A", "Other "], []],
+    ["db__other", "Other answer", ["A", "Another"], []],
+    ["db__other", "Other answer", [], []],
+  ] as const)
+    settledForm(
+      [...more, field(id, label, words()), field("db", "Which?", group(false, ...options))],
+      sent(["db", chosen(1)], [id, wrote("Mine")]),
+      sent(["db", chosen(0)], ["db__other", wrote("Its own")]),
+    );
+  settledForm(
+    [
+      ...[field("a", "First?", group(false, "Other")), field("b", "Second?", group(true, "Other"))],
+      ...[field("b__other", "Other answer", words()), field("a__other", "Other answer", words())],
+      field("c__other", "Other answer", { type: "boolean", default: null }),
+      field("c", "Third?", group(false, "Other")),
+      field("d__other", "Other answer", group(false, "Other")),
+      field("d", "Fourth?", group(false, "Other")),
+    ],
+    sent(["b__other", wrote("Two")], ["a__other", wrote("One")], ["c", chosen(0)]),
+  );
+  // A day and a moment as they are read, wherever the person is.
+  const when = [
+    field("day", "Which day?", words("date")),
+    field("at", "When?", words("date_time")),
+  ];
+  const plainly = [field("day", "Which day?", words()), field("at", "When?", words("email"))];
+  const inZoneOf = (zone: string, fields: unknown[], day: string, at: string) =>
+    r.call(
+      "settledQuestion",
+      (prompt: unknown, resolution: unknown, z: string) =>
+        inZone(z, () => present.settledQuestion(prompt, resolution)),
+      { type: "form", message: "Fill", source: null, fields },
+      { answer: sent(["day", wrote(day)], ["at", wrote(at)]), by: "user" },
+      zone,
+    );
+  for (const zone of ["UTC", "America/New_York", "Asia/Kolkata", "Pacific/Chatham"])
+    for (const at of [
+      "2026-12-26T14:30:00.000Z",
+      "2026-07-01T04:05:00.000Z",
+      "2026-12-31T23:59:59Z",
+    ])
+      inZoneOf(zone, when, "2026-12-26", at);
+  for (const [day, at] of [
+    ["2026-01-05", "2026-12-26T00:00:00Z"],
+    ["2026-13-01", "2026-12-26T12:00:00Z"],
+    ["2026-00-10", "2026-12-26T11:59:59Z"],
+    ["2026-02-30", "2026-12-26"],
+    ["0099-10-31", "0099-10-31T10:00:00Z"],
+    ["2026-1-01", "tomorrow"],
+    [" 2026-12-26", " "],
+    ["2026-12-26\n", "+010000-01-01T00:00:00Z"],
+    ["2026-12-26T09:05", "2026-12-26T09:05"],
+    ["2026-12-26T9:05", "2026-12-26T09:05:00+02:00"],
+    ["2026-12-26T09:05:00", "T09:05:00"],
+    ["2026/12/26", "2026-13-26T09:05:00Z"],
+    ["\uff12\uff10\uff12\uff16-12-26", ""],
+    ["2026-12-2", "-000001-01-01T00:00:00Z"],
+  ])
+    for (const fields of [when, plainly]) inZoneOf("UTC", fields, day, at);
   // An address is read as it was while it waited.
   for (const url of ["https://ships.example.com/\u202eni", "https://a.b/\u200b?q=\u00ad", ""])
     r.call(
@@ -4536,6 +4754,65 @@ function questionsCalls(): void {
     [multiple],
     new Map([[multiple.id, { selected: [1, 0], text: "x" }]]),
   );
+  // questions.test.ts: "None of these" stands by itself
+  for (const label of [
+    ...["None of these", "none", "None.", "Neither", "NEITHER of THEM", "none of those."],
+    ...["None of the above", "None of the above (Recommended)", "None. (recommended)"],
+    ...["None at all", "neither at all.", "None for now", "None for now (recommended)"],
+    ...[
+      " None of these\n",
+      "\u00a0None\ufeff",
+      "None\u0085",
+      "none-ls",
+      "None of the tests may fail",
+    ],
+    ...["No", "", "Nonebot", "None of", "None of the", "None  of these", "None of these.."],
+    ...[
+      "None at all of these",
+      "None for now at all",
+      "None at",
+      "None for",
+      "at all",
+      "Not at all",
+    ],
+    ...[
+      "None (recommended).",
+      "None of these(recommended)",
+      "of these",
+      "(recommended)",
+      "All or none",
+    ],
+  ])
+    r.call("saysNone", questions.saysNone, label);
+  const several = {
+    ...multiple,
+    options: ["Lint", "None of these", "Test", "Neither"].map((label) => ({
+      label,
+      description: "",
+    })),
+  };
+  for (const start of [
+    ...[empty, { selected: [], text: "More" }, { selected: [0, 2], text: "More" }],
+    ...[
+      { selected: [1], text: "" },
+      { selected: [3, 0, 1], text: "" },
+      { selected: [7, 1], text: "" },
+    ],
+  ]) {
+    for (const index of [0, 1, 2, 3])
+      r.call("chooseQuestionOption", questions.chooseQuestionOption, several, start, index);
+    for (const typed of ["Other", " \n", ""])
+      r.call("writeQuestionText", questions.writeQuestionText, several, start, typed);
+  }
+  const alone = { ...several, multi_select: false };
+  r.call(
+    "chooseQuestionOption",
+    questions.chooseQuestionOption,
+    alone,
+    { selected: [0], text: "" },
+    1,
+  );
+  r.call("writeQuestionText", questions.writeQuestionText, alone, { selected: [1], text: "" }, " ");
   callsCase(
     "questions",
     "chat/questions.ts: grouped question input (questions.test.ts and more).",
@@ -4645,6 +4922,53 @@ function formsCalls(): void {
     1,
   );
   r.call("pickChoice", forms.pickChoice, text("t", false), both, 1);
+  // forms.test.ts: an answer of one's own beside a group of choices, one change after the other.
+  const choiceOf = (multiple: boolean, start: number[], ...options: string[]) => ({
+    ...tags,
+    id: "db",
+    kind: { ...tags.kind, options, multiple, max_items: null, default: start },
+  });
+  const own = { ...text("db__other", false), label: "Other answer" };
+  const chosen = (...selected: number[]) => ["db", { kind: "choices", selected }] as const;
+  const typed = (words: string, id = own.id) => [id, { kind: "text", text: words }] as const;
+  const changes = (all: unknown[], ...each: (readonly [id: string, draft: unknown])[]) => {
+    let drafts = forms.initialDrafts(all);
+    for (const [id, draft] of each)
+      drafts = r.call("changeField", forms.changeField, all, drafts, id, draft);
+  };
+  const one = [choiceOf(false, [0], "Postgres", "SQLite", "Other"), own, text("why", false)];
+  changes(one, typed("M"), typed("My"), typed(""), typed(" "), typed("My"), chosen(1), chosen(2));
+  changes(one, chosen(1), typed("My"), typed(""));
+  changes(one, chosen(2), typed(" "), typed(""), chosen());
+  changes(one, typed("So", "why"), typed("My"), typed("", "why"), typed("My", "nobody"));
+  const lower = [own, choiceOf(false, [], "A", "other")];
+  changes(lower, typed("My"), typed(""), typed("\u200b"), typed("\u00a0\n"));
+  const several = [choiceOf(true, [0], "Home", "Shop", "Other", "None"), own];
+  changes(several, typed("Garage"), chosen(0, 2, 1), chosen(0), typed("Garage"), typed(""));
+  changes(several, chosen(1), typed("Garage"), typed(""));
+  changes(several, chosen(3), typed("Garage"), chosen(3), typed("Garage"), chosen());
+  const choices = choiceOf(false, [0], "A", "Other");
+  const more = { ...own, id: "db__other__" };
+  changes([choices, text("db__other", false), more], typed("B", more.id), typed("B"));
+  for (const [first, second] of [
+    [choices, { ...own, id: "db__others" }],
+    [choices, { ...own, id: "x__other" }],
+    [choices, { ...choices, id: own.id, label: own.label }],
+    [choiceOf(false, [0], "A", "B"), own],
+    [text("db", false), own],
+  ])
+    changes([first, second], typed("B", second?.id));
+  // Drafts that are not there, and one of another kind than its field.
+  for (const drafts of [[], [["db", typed("words")[1]]], [["db__other", chosen(1)[1]]]])
+    for (const change of [typed("My"), typed(""), chosen(2), chosen(0)])
+      r.call("changeField", forms.changeField, one, new Map(drafts), ...change);
+  const noneOf = {
+    ...tags,
+    kind: { ...tags.kind, options: ["Lint", "None of these", "Test"], default: [] },
+  };
+  for (const selected of [[], [2, 0], [1]])
+    for (const index of [0, 1, 2])
+      r.call("pickChoice", forms.pickChoice, noneOf, { kind: "choices", selected }, index);
   zoned("formAnswer", forms.formAnswer, "UTC", [tags], draftsOf([["tags", both]]));
   for (const [format, good, bad] of [
     ["email", "ops@example.com", "ops@example"],

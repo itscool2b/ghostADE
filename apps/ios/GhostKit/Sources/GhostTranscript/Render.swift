@@ -67,8 +67,20 @@ private func refusedCalls(_ items: some Sequence<Item>) -> ExactSet {
     return calls
 }
 
+/// The card of a question, where it stands among the turn's items.
+private struct Card {
+    let at: Int
+    /// Its first words.
+    let first: Units
+    /// It was closed without an answer.
+    let closed: Bool
+}
+
 /// What a call asks the person, who gets a card for it, as far as its input says it.
 private struct Asking {
+    let at: Int
+    let id: String
+    let failed: Bool
     let words: Units?
     /// Oh My Pi writes its form as a page.
     let page: Units?
@@ -78,7 +90,8 @@ private struct Asking {
     /// nil where it is no such call. The name of Claude's tool is its own. "ask" is Oh My Pi's, and may be
     /// anybody's, a server's or an extension's: its input tells, a page since version 19 and a list of
     /// questions before.
-    init?(_ call: ToolItem) {
+    init?(_ call: ToolItem, at: Int = 0) {
+        (self.at, id, failed) = (at, call.id, call.status == .failed)
         let claudes = call.toolName?.same(as: "AskUserQuestion") == true
         guard claudes || call.toolName?.same(as: "ask") == true else { return nil }
         let input = call.rawInput
@@ -92,8 +105,11 @@ private struct Asking {
         guard claudes || own else { return nil }
     }
 
-    /// How well a card that begins with `first` fits the call: 0 where it is another's.
-    func fits(_ first: Units) -> Int {
+    /// How well it fits a card: 0 where that is another's.
+    func fits(_ card: Card) -> Int {
+        // Nothing fails of what was answered, nor while the card waits: that call has had no card.
+        if failed && !card.closed { return 0 }
+        let first = card.first
         if let words {
             if words == first { return 3 }
             // The core cuts a long question for its card, and says so.
@@ -123,8 +139,7 @@ private func letters(_ text: Units) -> Units {
     return String(kept).units
 }
 
-/// What is read on a page: without its tags (`/<[^>]*>/`), and then without what it writes by a name or a
-/// number (`/&#?\w+;/`).
+/// What is read on a page: without its tags (`/<[^>]*>/`), and then without the letters it writes so.
 private func read(_ page: Units) -> Units {
     var text: Units = []
     let last = page.lastIndex(of: 0x3E) ?? 0
@@ -137,8 +152,13 @@ private func read(_ page: Units) -> Units {
         }
         at += 1
     }
+    return uncoded(text)
+}
+
+/// Without each letter that a page writes by its name or its number: `f&uuml;r` (`/&#?\w+;/`).
+private func uncoded(_ text: Units) -> Units {
     var words: Units = []
-    at = 0
+    var at = 0
     while at < text.count {
         if text[at] == 0x26 {
             let from = at + 1 < text.count && text[at + 1] == 0x23 ? at + 2 : at + 1
@@ -155,10 +175,47 @@ private func read(_ page: Units) -> Units {
     return words
 }
 
+/// A page without what can be chosen or written in it: a list to choose from may stand within the sentence
+/// that asks, and is no part of it (`/<(select|textarea)\b[\s\S]*?<\/\1>/gi`).
+private func spoken(_ page: Units) -> Units {
+    let folded = page.map(JS.foldAscii)
+    let fields = ["select", "textarea"].map { (opens: "<\($0)".units, closes: "</\($0)>".units) }
+    var text: Units = []
+    var at = 0
+    while at < page.count {
+        if let field = fields.first(where: { JS.matches(folded, $0.opens, at: at) }) {
+            let from = at + field.opens.count
+            let end = from < page.count && !JS.isWord(page[from]) ? JS.indexOf(folded, field.closes, from: from) : -1
+            if end >= 0 {
+                at = end + field.closes.count
+                continue
+            }
+        }
+        text.append(page[at])
+        at += 1
+    }
+    return text
+}
+
+/// A line without the number a list gives it, which is nowhere in its page (`/^\s*\d+[.)]\s/`).
+private func unnumbered(_ line: Units) -> Units {
+    let number = line.drop(while: JS.isSpace), rest = number.drop(while: JS.isDigit)
+    guard rest.count < number.count, rest.first == 0x2E || rest.first == 0x29, let next = rest.dropFirst().first,
+        JS.isSpace(next)
+    else { return line }
+    return Units(rest.dropFirst(2))
+}
+
 /// Whether a page holds a card's first line: in what is read on it, or in what a field is called.
 private func holds(_ page: Units, _ words: Units) -> Bool {
-    let line = JS.split(words, [0x0A]).lazy.map(letters).first { !$0.isEmpty } ?? []
-    return JS.includes(letters(read(page)), line) || JS.includes(letters(page), line)
+    let line = JS.split(words, [0x0A]).lazy.map { letters(unnumbered($0)) }.first { !$0.isEmpty } ?? []
+    let places = [read(spoken(page)), page].map(letters)
+    if places.contains(where: { JS.includes($0, line) }) { return true }
+    // A letter it writes by its name or its number is told by those around it, where they are most of the line.
+    func plain(_ text: Units) -> Units { text.filter { (0x20...0x7E).contains($0) } }
+    let known = plain(line)
+    return uncoded(page).count < page.count && known.count * 2 > line.count
+        && places.contains { JS.includes(plain($0), known) }
 }
 
 /// The first words of a card that a call can have asked for; nil where it is nobody's call.
@@ -186,33 +243,37 @@ private func takeBest<One>(_ all: inout [One], _ fit: (One) -> Int) -> One? {
 /// A question does not name its call, so what they ask tells which it is: of two at once each has
 /// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An agent
 /// asks again where its first try was refused, so the newest call is it. Claude says its call and then
-/// asks; Oh My Pi asks and then says its call.
+/// asks; Oh My Pi, with a page, asks and then says its call.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
-    var calls = ExactSet()
-    var asking: [(id: String, call: Asking)] = []
-    var cards: [Units] = []
-    for item in items {
+    var carded = ExactSet()
+    var calls: [Asking] = []
+    var cards: [Card] = []
+    for (at, item) in items.enumerated() {
         switch item {
         case .tool(let tool):
-            guard let call = Asking(tool) else { continue }
-            if takeBest(&cards, call.fits) == nil {
-                asking.append((tool.id, call))
-            } else {
-                calls.insert(tool.id)
-            }
+            if let call = Asking(tool, at: at) { calls.append(call) }
         case .question(let card):
             guard let first = firstWords(card.request.prompt) else { continue }
-            if let asked = takeBest(&asking, { $0.call.fits(first) }) {
-                calls.insert(asked.id)
-            } else {
-                cards.append(first)
-            }
+            cards.append(Card(at: at, first: first, closed: card.resolution.map { $0.answer == nil } ?? false))
         case .permission(let card):
-            if let call = card.request.toolCallId { calls.insert(call) }
+            if let call = card.request.toolCallId { carded.insert(call) }
         default: break
         }
     }
-    return calls
+    /// Gives a call the card that stood there when it was said.
+    func lookBack(_ call: Asking) {
+        guard takeBest(&cards, { $0.at < call.at ? call.fits($0) : 0 }) != nil else { return }
+        calls.removeAll { $0.at == call.at }
+        carded.insert(call.id)
+    }
+    for call in calls where call.page != nil { lookBack(call) }
+    for card in cards {
+        guard let call = takeBest(&calls, { $0.at < card.at ? $0.fits(card) : 0 }) else { continue }
+        cards.removeAll { $0.at == card.at }
+        carded.insert(call.id)
+    }
+    for call in calls { lookBack(call) }
+    return carded
 }
 
 /// Why a turn ended, as its footer says it.
