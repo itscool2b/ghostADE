@@ -558,6 +558,9 @@ try {
           await words(page.getByTestId("project-factory-open")),
           "Open coordinator chat",
         );
+        // The page grows to its numbers as they arrive: a press before that has to scroll it first, and
+        // the button moves away under the press.
+        await whole(page.getByTestId("project-factory-open"));
         await page.getByTestId("project-factory-open").click();
         // Return directly to the one existing coordinator.
         await page.waitForFunction(() => document.body.dataset.openedChat !== undefined);
