@@ -644,7 +644,8 @@ describe("what a tool's status mark shows", () => {
     const others = [asks("a", "Which of these?"), asks("c", "Which…"), asks("d", "Where?")];
     const all = [...others, asks("b", long), asks("e", `${long.slice(0, 999)}?`), cut];
     const over = ["a", "b", "c", "d", "e"].map((id) => ev.toolUpdate(id, { status: "failed" }));
-    expect(steps(true, ...all, ...over)).toEqual(["a", "c", "d", "e", "question"]);
+    const shut = (id: string) => ev.questionResolved(id, null);
+    expect(steps(true, ...all, shut("q"), ...over)).toEqual(["a", "c", "d", "e", "question"]);
     const dots = [asks("a", "Go on…"), asks("b", "Go on with this?"), card("q", "Go on…")];
     expect(steps(true, ...dots, done("a"), done("b"))).toEqual(["b", "question"]);
     // Not cut: another question that only begins like it.
@@ -676,6 +677,18 @@ describe("what a tool's status mark shows", () => {
       done("b"),
     ];
     expect(steps(true, ...again)).toEqual(["a", "question"]);
+    const dismissed = [shut("q"), ev.toolUpdate("b", { status: "failed" })];
+    expect(steps(true, ...again.slice(0, 4), ...dismissed)).toEqual(["a", "question"]);
+    // One that was closed had its card, whatever comes after in the same words.
+    const closed = [asks("a", "Which?"), card("q1", "Which?"), shut("q1"), failed];
+    expect(steps(true, ...closed)).toEqual(["question"]);
+    expect(steps(true, ...closed, asks("b", "Which?"), card("q2", "Which?"), done("b"))).toEqual([
+      "question",
+      "question",
+    ]);
+    // A card has one call: what is asked again in the same words has yet to get its own.
+    const twice = [asks("a", "Which?"), card("q", "Which?"), done("a"), asks("b", "Which?")];
+    expect(steps(true, ...twice, done("b"))).toEqual(["question", "b"]);
     // What a server asks, or a question about something else, is no card of a call's.
     expect(steps(true, asks("a", "Which?"), failed, ev.question("form"))).toEqual([
       "a",
@@ -725,11 +738,12 @@ describe("what a tool's status mark shows", () => {
     });
     const done = (id: string) => ev.toolUpdate(id, { status: "completed" });
     const failed = (id: string) => ev.toolUpdate(id, { status: "failed" });
+    const shut = ev.questionResolved("q", null);
 
     // It asks first and says its call then: that is on its way, done, or was cancelled.
     expect(steps(true, own("a"))).toEqual([]);
     for (const its of [one("Which?"), field("Which?"), whole("Which?")])
-      for (const over of [[], [done("a")], [failed("a")]]) {
+      for (const over of [[], [done("a")], [shut, failed("a")]]) {
         expect(steps(true, card("q", its), own("a"), ...over)).toEqual(["question"]);
         // Should it ever say its call first, that is no other.
         expect(steps(true, own("a"), card("q", its), ...over)).toEqual(["question"]);
@@ -746,10 +760,30 @@ describe("what a tool's status mark shows", () => {
       expect(steps(true, card("q", other), own("a"), done("a"))).toEqual(["question", "a"]);
       expect(steps(true, own("a"), failed("a"), card("q", other))).toEqual(["a", "question"]);
     }
-    // One that Ghost could not show stays a step, and the next one has the card.
-    expect(
-      steps(true, own("a"), failed("a"), card("q", one("Which?")), own("b"), done("b")),
-    ).toEqual(["question", "b"]);
+    // One that Ghost could not show stays a step, and the next one has the card: while it waits,
+    // once it is answered, and where it was closed.
+    const again = [failed("a"), card("q", one("Which?"))];
+    const yes = ev.questionResolved("q", { type: "questions", answers: [] });
+    const cutOff = { _auracode_truncated: true, bytes: 40_000, preview: '{"html":"<style>' };
+    for (const first of [
+      own("a"),
+      ev.toolCall("a", { tool_name: "ask", raw_input: cutOff }),
+      ev.toolCall("a", { tool_name: "ask", raw_input: { questions: [{ question: "Which?" }] } }),
+    ])
+      for (const then of [[], [yes], [yes, own("b"), done("b")], [shut, own("b"), failed("b")]])
+        expect(steps(true, first, ...again, ...then)).toEqual(["a", "question"]);
+    // Nor is what was answered before the card of one that could not be shown.
+    expect(steps(true, card("q", one("Which?")), yes, own("a"), failed("a"))).toEqual([
+      "question",
+      "a",
+    ]);
+    // A call has one card: the next is that of a call whose page nobody can read.
+    const unread = ev.toolCall("x", { tool_name: "ask", raw_input: cutOff });
+    const [first, second] = [card("q1", one("Which?")), card("q2", one("Which?"))];
+    expect(steps(true, unread, first, own("a"), second, done("a"), done("x"))).toEqual([
+      "question",
+      "question",
+    ]);
     const [here, there] = [card("q1", one("Where?")), card("q2", one("When?"))];
     expect(
       steps(true, here, there, own("a", "Where?"), own("b", "When?"), done("a"), done("b")),
@@ -761,12 +795,21 @@ describe("what a tool's status mark shows", () => {
       ["Which one?", "Which one?\n\nThe one you have now."],
       ["Which one?", "- - -\nWhich one?"],
       ['<input name="db_name">', "db name"],
+      ["<ol><li>Open the door</li><li>Count</li></ol>", "1. Open the door\n2. Count"],
+      ["Deploy to <select><option>Staging</option></select> now?", "Deploy to now?"],
+      ["Wof&uuml;r? Gr&#246;&szlig;e?", "Wofür? Größe?"],
     ] as const)
       expect(steps(true, card("q", one(read)), own("a", written), done("a")), read).toEqual([
         "question",
       ]);
-    for (const other of ["Which two?", "- - -\nWhich two?"])
-      expect(steps(true, card("q", one(other)), own("a", "Which one?"), done("a")), other).toEqual([
+    for (const [written, other] of [
+      ["Which one?", "Which two?"],
+      ["Which one?", "- - -\nWhich two?"],
+      ["Wof&uuml;r?", "Wofür denn?"],
+      ["Wofr?", "Wofür?"],
+      ["The DB&nbsp;now?", "DBは何ですか"],
+    ] as const)
+      expect(steps(true, card("q", one(other)), own("a", written), done("a")), other).toEqual([
         "question",
         "a",
       ]);

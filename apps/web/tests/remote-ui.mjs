@@ -1241,6 +1241,11 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
     assert.deepEqual(await wrong(), ["This is required."]);
     await inFocus("Anything else?", "a mistake told for the first time");
     await keyboard(0);
+    // Words of one's own choose "Other", which stands for them, and go with it.
+    await write("Other answer (optional)", "Garage");
+    assert.deepEqual(await held(), ["orbit", "2", true, false, true, "Garage", false, ""]);
+    await press(field("Other"));
+    assert.deepEqual(await held(), ["orbit", "2", true, false, false, "", false, ""]);
     await press(button("Decline"), "Enter");
     await refused.waitFor();
     await press(button("Dismiss"), "Enter");

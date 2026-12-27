@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { UiField } from "../../bindings";
 import {
   acceptsFormat,
+  changeField,
+  type FieldDraft,
   fieldAnswer,
   formAnswer,
   initialDrafts,
@@ -100,6 +102,9 @@ describe("MCP forms", () => {
     expect(steppedNumber(free, "0,1", 1)).toBe("1.1");
     expect(steppedNumber(free, "", 1)).toBe("1");
     expect(steppedNumber(free, "ten", 1)).toBe("ten");
+    // An id or an account's number is whole, to its last digit.
+    expect(steppedNumber(free, "1234567890123456", 1)).toBe("1234567890123457");
+    expect(steppedNumber(kind(true, null, null), "9007199254740990", -1)).toBe("9007199254740989");
     const whole = kind(true, 1, 3);
     expect(steppedNumber(whole, "1.5", 1)).toBe("2");
     expect(steppedNumber(whole, "2.5", -1)).toBe("2");
@@ -171,6 +176,89 @@ describe("MCP forms", () => {
     expect(formAnswer([tags], new Map([["tags", both]])).errors.get("tags")).toBe(
       "Choose at most 2 for Tags.",
     );
+  });
+
+  describe("an answer of one's own beside a group of choices", () => {
+    const group = (multiple: boolean, start: number[], ...options: string[]): UiField => ({
+      ...{ id: "db", label: "Which?", description: null, required: false },
+      kind: { type: "choice", options, multiple, min_items: null, max_items: null, default: start },
+    });
+    const own: UiField = { ...text("db__other", false), label: "Other answer" };
+    const chosen = (...selected: number[]): FieldDraft => ({ kind: "choices", selected });
+    const typed = (words: string): FieldDraft => ({ kind: "text", text: words });
+    /** What stands in both after these changes, one after the other. */
+    const stands = (fields: UiField[], ...changes: (FieldDraft | [string, FieldDraft])[]) => {
+      let drafts = initialDrafts(fields);
+      for (const change of changes) {
+        const id = "kind" in change ? (change.kind === "text" ? "db__other" : "db") : change[0];
+        drafts = changeField(fields, drafts, id, "kind" in change ? change : change[1]);
+      }
+      const [choice, words] = [drafts.get("db"), drafts.get("db__other")];
+      return [
+        choice?.kind === "choices" ? choice.selected : null,
+        words?.kind === "text" ? words.text : null,
+      ];
+    };
+
+    it("is chosen as it is written, whatever the agent chose for a start", () => {
+      const fields = [group(false, [0], "Postgres", "SQLite", "Other"), own];
+      expect(stands(fields)).toEqual([[0], ""]);
+      expect(stands(fields, typed("M"), typed("My"))).toEqual([[2], "My"]);
+      // Another choice leaves no words that nobody would hear of.
+      expect(stands(fields, typed("My"), chosen(1))).toEqual([[1], ""]);
+      // Without its words the agent's choice is back; "Other" alone is one as well.
+      expect(stands(fields, chosen(1), typed("My"), typed(""))).toEqual([[0], ""]);
+      expect(stands(fields, chosen(2), typed(" "), typed(""))).toEqual([[2], ""]);
+      // The agent's own choice of that name is it as well.
+      const its = [group(false, [], "A", "other"), own];
+      expect(stands(its, typed("My"))).toEqual([[1], "My"]);
+      expect(stands(its, typed("My"), typed(""))).toEqual([[], ""]);
+    });
+
+    it("goes with the others where several can be chosen", () => {
+      const fields = [group(true, [0], "Home", "Shop", "Other", "None"), own];
+      expect(stands(fields, typed("Garage"))).toEqual([[0, 2], "Garage"]);
+      expect(stands(fields, typed("Garage"), chosen(0, 2, 1))).toEqual([[0, 2, 1], "Garage"]);
+      expect(stands(fields, typed("Garage"), chosen(0))).toEqual([[0], ""]);
+      expect(stands(fields, typed("Garage"), typed(""))).toEqual([[0], ""]);
+      expect(stands(fields, chosen(1), typed("Garage"), typed(""))).toEqual([[1], ""]);
+      expect(stands(fields, chosen(3), typed("Garage"))).toEqual([[2], "Garage"]);
+    });
+
+    it("is found by its name and Ghost's words for it", () => {
+      const choices = group(false, [0], "A", "Other");
+      const more = { ...own, id: "db__other__" };
+      // One of the form's own has that name.
+      const its = [choices, text("db__other", false), more];
+      const words = (fields: UiField[], id: string) =>
+        changeField(fields, initialDrafts(fields), id, typed("B")).get("db");
+      expect(words(its, "db__other__")).toEqual(chosen(1));
+      expect(words(its, "db__other")).toEqual(chosen(0));
+      const others = [
+        [choices, { ...own, id: "db__others" }],
+        [choices, { ...own, id: "x__other" }],
+        [choices, { ...choices, id: own.id, label: own.label }],
+        [group(false, [0], "A", "B"), own],
+        [text("db", false), own],
+      ];
+      for (const fields of others) {
+        const [first, second] = [fields[0], fields[1]] as [UiField, UiField];
+        expect(changeField(fields, initialDrafts(fields), second.id, typed("B")).get("db")).toEqual(
+          initialDrafts([first]).get("db"),
+        );
+      }
+    });
+  });
+
+  it("leaves nothing beside a choice of a form that says none of the others", () => {
+    const kind = { type: "choice", multiple: true, min_items: null, max_items: null } as const;
+    const field: UiField = {
+      ...{ id: "x", label: "X", description: null, required: false },
+      kind: { ...kind, options: ["A", "None"], default: [0] },
+    };
+    const none = pickChoice(field, { kind: "choices", selected: [0] }, 1);
+    expect(none).toEqual({ kind: "choices", selected: [1] });
+    expect(pickChoice(field, none, 0)).toEqual({ kind: "choices", selected: [0] });
   });
 
   it("sends a local date and time as the moment it names, as RFC 3339 wants", () => {

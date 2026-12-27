@@ -782,8 +782,14 @@ async function questionsIn(theme, browser, url, out, engine) {
       ["name: input", "workers: input", "places__other: input", "tests: input", "notes: textarea"],
     );
     await fieldInput("name").fill("orbit");
-    await form.getByRole("checkbox", { name: "Other", exact: true }).check();
+    // Words beside a group of choices choose "Other" for it, and go with it.
+    const other = form.getByRole("checkbox", { name: "Other", exact: true });
+    await fieldInput("places__other").fill("Attic");
+    assert.equal(await other.isChecked(), true);
+    await other.uncheck();
+    assert.equal(await fieldInput("places__other").inputValue(), "");
     await fieldInput("places__other").fill("Garage");
+    assert.equal(await other.isChecked(), true);
     // A mistake in it is one like any other: said at the field, and that is gone to.
     await fieldInput("notes").fill("");
     await form.getByRole("button", { name: "Submit", exact: true }).click();
@@ -833,6 +839,11 @@ async function questionsIn(theme, browser, url, out, engine) {
       await became.locator("dd").last().innerText(),
       "Keep it small.\nThanks.\nNo hurry.",
     );
+    // What was written beside the choices is one answer with them.
+    assert.deepEqual((await became.locator("dt, dd").allTextContents()).slice(4, 8), [
+      ...["Which places?", "Home, Garage"],
+      ...["Write tests too", "No"],
+    ]);
 
     // A step in the browser: where it leads, set apart; Decline refuses.
     await open("link");

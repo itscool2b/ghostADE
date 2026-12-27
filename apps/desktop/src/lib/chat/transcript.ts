@@ -819,15 +819,44 @@ function askedBy({ toolName, rawInput }: ToolItem): Asked | null {
 /** The letters and digits of a text: a page writes the rest of it in many ways. */
 const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
 
+/** A letter that a page writes by its name or its number: `f&uuml;r`. */
+const CODED = /&#?\w+;/g;
+
 /** Whether a page holds a card's first line: in what is read on it, or in what a field is called. */
 function holds(page: string, words: string): boolean {
-  const line = words.split("\n").map(letters).find(Boolean) ?? "";
-  const read = page.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "");
-  return letters(read).includes(line) || letters(page).includes(line);
+  // The numbers of a list are nowhere in its page.
+  const lines = words.split("\n").map((line) => letters(line.replace(/^\s*\d+[.)]\s/, "")));
+  const line = lines.find(Boolean) ?? "";
+  // A list to choose from may stand within the sentence that asks, and is no part of it.
+  const spoken = page.replace(/<(select|textarea)\b[\s\S]*?<\/\1>/gi, "").replace(/<[^>]*>/g, "");
+  const places = [letters(spoken.replace(CODED, "")), letters(page)];
+  if (places.some((place) => place.includes(line))) return true;
+  // What it writes so is told by the letters around it, where they are most of the line.
+  const plain = (text: string) => text.replace(/[^ -~]+/g, "");
+  return (
+    page.search(CODED) !== -1 &&
+    plain(line).length * 2 > line.length &&
+    places.some((place) => plain(place).includes(plain(line)))
+  );
 }
 
-/** How well a card that begins with these words fits a call: 0 where it is another's. */
-function fits({ words, page, cut }: Asked, first: string): number {
+/** A call that asks the person something, and the card of a question, each where it stands. */
+interface Call extends Asked {
+  readonly at: number;
+  readonly id: string;
+  readonly failed: boolean;
+}
+interface Card {
+  readonly at: number;
+  readonly first: string;
+  /** It was closed without an answer. */
+  readonly closed: boolean;
+}
+
+/** How well a call fits a card: 0 where it is another's. */
+function fits({ words, page, cut, failed }: Call, { first, closed }: Card): number {
+  // Nothing fails of what was answered, nor while the card waits: that call has had no card.
+  if (failed && !closed) return 0;
   if (words !== null) {
     if (words === first) return 3;
     // The core cuts a long question for its card, and says so.
@@ -867,29 +896,40 @@ function takeBest<T>(all: T[], fit: (one: T) => number): T | undefined {
  * A question does not name its call, so what they ask tells which it is: of two at once each has
  * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
  * agent asks again where its first try was refused, so the newest call is it. Claude says its call
- * and then asks; Oh My Pi asks and then says its call.
+ * and then asks; Oh My Pi, with a page, asks and then says its call.
  */
 function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
-  const calls = new Set<string>();
-  const asking: { readonly id: string; readonly asked: Asked }[] = [];
-  const cards: string[] = [];
-  for (const item of items) {
-    const asked = item.kind === "tool" ? askedBy(item) : null;
-    if (item.kind === "tool" && asked !== null) {
-      if (takeBest(cards, (first) => fits(asked, first)) === undefined)
-        asking.push({ id: item.id, asked });
-      else calls.add(item.id);
+  const carded = new Set<string>();
+  const calls: Call[] = [];
+  const cards: Card[] = [];
+  items.forEach((item, at) => {
+    if (item.kind === "tool") {
+      const asked = askedBy(item);
+      if (asked !== null)
+        calls.push({ ...asked, at, id: item.id, failed: item.status === "failed" });
     }
-    const first = item.kind === "question" ? firstOf(item.request.prompt) : null;
-    if (first !== null) {
-      const call = takeBest(asking, (call) => fits(call.asked, first));
-      if (call === undefined) cards.push(first);
-      else calls.add(call.id);
+    if (item.kind === "question") {
+      const first = firstOf(item.request.prompt);
+      if (first !== null) cards.push({ at, first, closed: item.resolution?.answer === null });
     }
     if (item.kind === "permission" && item.request.tool_call_id !== null)
-      calls.add(item.request.tool_call_id);
+      carded.add(item.request.tool_call_id);
+  });
+  /** Gives a call the card that stood there when it was said. */
+  const lookBack = (call: Call) => {
+    if (!takeBest(cards, (card) => (card.at < call.at ? fits(call, card) : 0))) return;
+    calls.splice(calls.indexOf(call), 1);
+    carded.add(call.id);
+  };
+  calls.filter(({ page }) => page !== null).forEach(lookBack);
+  for (const card of [...cards]) {
+    const call = takeBest(calls, (call) => (call.at < card.at ? fits(call, card) : 0));
+    if (call === undefined) continue;
+    cards.splice(cards.indexOf(card), 1);
+    carded.add(call.id);
   }
-  return calls;
+  [...calls].forEach(lookBack);
+  return carded;
 }
 
 /** Why a turn ended, as its footer says it. */

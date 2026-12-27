@@ -4,6 +4,7 @@
  * reaches the agent, so a mistake shows at its field instead of as a refused answer.
  */
 import type { UiAnswer, UiField, UiFieldValue, UiTextFormat } from "../../bindings";
+import { toggled } from "./questions";
 
 /** Text and number fields hold what was typed; a flag holds `null` until touched. */
 export type FieldDraft =
@@ -110,8 +111,9 @@ export function steppedNumber(
   const next = kind.integer ? (by > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1) : from + by;
   const least = kind.minimum ?? Number.NEGATIVE_INFINITY;
   const most = kind.maximum ?? Number.POSITIVE_INFINITY;
-  // Fifteen digits are what a number holds: 2.2 less 1 is 1.2, not 1.2000000000000002.
-  return String(Number(Math.min(Math.max(next, least), most).toPrecision(15)));
+  const kept = Math.min(Math.max(next, least), most);
+  // Fifteen digits are what a fraction holds: 2.2 less 1 is 1.2, not 1.2000000000000002.
+  return String(Number.isInteger(kept) ? kept : Number(kept.toPrecision(15)));
 }
 
 /** A field's answer, or why it cannot be sent. An empty optional field sends nothing. */
@@ -207,10 +209,52 @@ export function pickChoice(
   const selected = draft?.kind === "choices" ? draft.selected : [];
   if (field.kind.type !== "choice" || !field.kind.multiple)
     return { kind: "choices", selected: [index] };
-  return {
-    kind: "choices",
-    selected: selected.includes(index)
-      ? selected.filter((item) => item !== index)
-      : [...selected, index],
-  };
+  return { kind: "choices", selected: toggled(field.kind.options, selected, index) };
+}
+
+/**
+ * A group of choices and the field for an answer of one's own beside it, found from either. Oh My
+ * Pi names the field `<group>__other`, with more underscores where its form has one of that name;
+ * Ghost's driver calls it "Other answer" and puts the choice that stands for it, "Other", there.
+ */
+export function ownAnswer(fields: readonly UiField[], id: string) {
+  for (const group of fields) {
+    if (group.kind.type !== "choice") continue;
+    const own = fields.find(
+      (field) =>
+        field.kind.type === "text" &&
+        field.label === "Other answer" &&
+        field.id.startsWith(`${group.id}__other`) &&
+        /^_*$/.test(field.id.slice(group.id.length + "__other".length)),
+    );
+    const other = group.kind.options.findIndex((label) => label.toLowerCase() === "other");
+    if (own !== undefined && other !== -1 && (id === group.id || id === own.id))
+      return { group, own, other, multiple: group.kind.multiple };
+  }
+  return null;
+}
+
+/**
+ * The form once the person changed one field of it. Words written as an answer of one's own choose
+ * "Other": where the agent made a choice for a start both would be sent, and one of them lost. Once
+ * "Other" is not chosen any more none are left there, and once they are gone it is not chosen: one
+ * choice goes back to the agent's.
+ */
+export function changeField(
+  fields: readonly UiField[],
+  drafts: FormDrafts,
+  id: string,
+  draft: FieldDraft,
+): Map<string, FieldDraft> {
+  const changed = new Map(drafts).set(id, draft);
+  const pair = ownAnswer(fields, id);
+  if (pair === null) return changed;
+  const { group, own, other, multiple } = pair;
+  const chosen = changed.get(group.id);
+  const stands = chosen?.kind === "choices" && chosen.selected.includes(other);
+  if (id === group.id) return stands ? changed : changed.set(own.id, { kind: "text", text: "" });
+  const written = (one: FieldDraft | undefined) => one?.kind === "text" && one.text.trim() !== "";
+  if (written(draft) ? stands : !stands || !written(drafts.get(id))) return changed;
+  const start = written(draft) || multiple ? undefined : initialDrafts([group]).get(group.id);
+  return changed.set(group.id, start ?? pickChoice(group, chosen, other));
 }

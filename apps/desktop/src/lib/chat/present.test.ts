@@ -328,6 +328,97 @@ describe("a question that no longer waits", () => {
     );
   });
 
+  it("tells an answer of one's own with its group's choices", () => {
+    const words = {
+      type: "text" as const,
+      format: null,
+      min_length: null,
+      max_length: null,
+      default: null,
+    };
+    const places = (options: string[]): UiPrompt => ({
+      ...form,
+      fields: [
+        field("places", {
+          type: "choice",
+          options,
+          multiple: true,
+          min_items: null,
+          max_items: null,
+          default: [],
+        }),
+        { ...field("places__other", words), label: "Other answer" },
+        field("notes", words),
+      ],
+    });
+    const prompt = places(["Home", "Shop", "Other"]);
+    const answer = (selected: number[] | null, own: string | null): UiAnswer => ({
+      type: "form",
+      accept: true,
+      values: [
+        ...(selected === null
+          ? []
+          : [{ id: "places", value: { type: "choices" as const, selected } }]),
+        ...(own === null
+          ? []
+          : [{ id: "places__other", value: { type: "text" as const, text: own } }]),
+      ],
+    });
+    for (const [selected, own, told] of [
+      // It stands for "Other", which is not said beside it.
+      [[0, 2], "Garage", "Home, Garage"],
+      [[2], "Garage", "Garage"],
+      [[1], "Garage", "Shop, Garage"],
+      [null, "Garage", "Garage"],
+      // That word is the answer where nothing is written.
+      [[2], " ", "Other"],
+      [[0, 2], null, "Home, Other"],
+      [[], null, null],
+      [null, null, null],
+    ] as const)
+      expect(by(prompt, answer(selected && [...selected], own)).rows).toEqual([
+        { asked: "The places", answer: told },
+        { asked: "The notes", answer: null },
+      ]);
+    expect(by(prompt, answer([0, 2], "Garage")).words).toBe("You answered: Home, Garage");
+    // Not sent, it was given nothing.
+    const declined = { ...answer([0], "Garage"), accept: false } as UiAnswer;
+    expect(by(prompt, declined).rows.map((row) => row.answer)).toEqual([null, null]);
+    // Without a choice that stands for it, it is a field like any other.
+    expect(by(places(["Home", "Shop"]), answer([0], "Garage")).rows).toEqual([
+      { asked: "The places", answer: "Home" },
+      { asked: "Other answer", answer: "Garage" },
+      { asked: "The notes", answer: null },
+    ]);
+  });
+
+  it("reads a day and a moment as people write them", () => {
+    const told = (format: "date" | "date_time" | "email" | null, text: string) => {
+      const kind = { type: "text" as const, min_length: null, max_length: null, default: null };
+      const prompt: UiPrompt = { ...form, fields: [field("when", { ...kind, format })] };
+      const values = [{ id: "when", value: { type: "text" as const, text } }];
+      return by(prompt, { type: "form", accept: true, values }).rows[0]?.answer;
+    };
+    expect(told("date", "2026-12-26")).toBe("Dec 26, 2026");
+    expect(told("date", "2027-01-05")).toBe("Jan 5, 2027");
+    // Sent as a moment, read in local time.
+    for (const [hour, minute, time] of [
+      [0, 0, "12:00 AM"],
+      [9, 5, "9:05 AM"],
+      [12, 30, "12:30 PM"],
+      [23, 59, "11:59 PM"],
+    ] as const) {
+      const moment = new Date(2026, 11, 26, hour, minute).toISOString();
+      expect(told("date_time", moment)).toBe(`Dec 26, 2026, ${time}`);
+    }
+    // What is no date, or was asked for as something else, stays as it was typed.
+    for (const text of ["2026-13-01", "2026-00-01", "soon", "12026-12-26"])
+      expect(told("date", text)).toBe(text);
+    expect(told("date_time", "soon")).toBe("soon");
+    expect(told(null, "2026-12-26")).toBe("2026-12-26");
+    expect(told("email", "2026-12-26")).toBe("2026-12-26");
+  });
+
   it("says that a link was opened, and which", () => {
     expect(by(link, { type: "confirm", yes: true })).toEqual({
       words: "Opened in the browser",

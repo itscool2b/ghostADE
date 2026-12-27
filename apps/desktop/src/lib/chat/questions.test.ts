@@ -5,6 +5,7 @@ import {
   EMPTY_QUESTION_DRAFT,
   type QuestionDraft,
   questionsAnswer,
+  saysNone,
   writeQuestionText,
 } from "./questions";
 
@@ -62,6 +63,34 @@ describe("grouped question input", () => {
       selected: [0],
       text: "Also mention risks",
     });
+  });
+
+  it("leaves nothing beside the choice that says none of the others", () => {
+    const options = ["Shop", "Garage", "None of these"].map((label) => ({
+      label,
+      description: "",
+    }));
+    const places: UiQuestion = { ...multiple, options };
+    const pick = (draft: QuestionDraft, ...picked: number[]) =>
+      picked.reduce((draft, index) => chooseQuestionOption(places, draft, index), draft);
+    const none = pick(EMPTY_QUESTION_DRAFT, 1, 0, 2);
+    expect(none).toEqual({ selected: [2], text: "" });
+    expect(pick(none, 1, 0)).toEqual({ selected: [0, 1], text: "" });
+    expect(pick(none, 2)).toEqual(EMPTY_QUESTION_DRAFT);
+    // An answer of one's own is something too.
+    expect(writeQuestionText(places, none, "Cellar")).toEqual({ selected: [], text: "Cellar" });
+    expect(writeQuestionText(places, none, " ")).toEqual({ selected: [2], text: " " });
+    const cellar = writeQuestionText(places, pick(EMPTY_QUESTION_DRAFT, 0), "Cellar");
+    expect(cellar).toEqual({ selected: [0], text: "Cellar" });
+    expect(pick(cellar, 2)).toEqual({ selected: [2], text: "" });
+  });
+
+  it("knows that choice by all that it says", () => {
+    const none = ["None", " none of the above.", "Neither", "None at all", "None for now"];
+    for (const label of [...none, "None of them (Recommended)"])
+      expect(saysNone(label), label).toBe(true);
+    for (const label of ["none-ls", "None of the tests may fail", "Nonesuch", "Take none", ""])
+      expect(saysNone(label), label).toBe(false);
   });
 
   it("rejects blank, duplicate, out-of-range and conflicting answers before submission", () => {

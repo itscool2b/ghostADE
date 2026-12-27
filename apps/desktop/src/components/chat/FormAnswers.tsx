@@ -9,6 +9,7 @@ import {
 import type { UiAnswer, UiField } from "../../bindings";
 import { seen } from "../../lib/chat/asked";
 import {
+  changeField,
   type FieldDraft,
   type FormDrafts,
   formAnswer,
@@ -63,7 +64,7 @@ export function FormAnswers({
   const form = useRef<HTMLFormElement>(null);
   const { answer, errors } = formAnswer(fields, drafts);
   const change = (id: string, draft: FieldDraft) =>
-    setDrafts((current) => new Map(current).set(id, draft));
+    setDrafts((current) => changeField(fields, current, id, draft));
   return (
     <form
       ref={form}

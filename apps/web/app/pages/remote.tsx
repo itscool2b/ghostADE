@@ -44,6 +44,7 @@ import {
   seen,
 } from "../../../desktop/src/lib/chat/asked";
 import {
+  changeField,
   type FieldDraft,
   type FormDrafts,
   formAnswer,
@@ -2371,7 +2372,7 @@ function FormFields({
           field={field}
           draft={drafts.get(field.id)}
           error={tried ? errors.get(field.id) : undefined}
-          onChange={(draft) => setDrafts((all) => new Map(all).set(field.id, draft))}
+          onChange={(draft) => setDrafts((all) => changeField(fields, all, field.id, draft))}
         />
       ))}
       <div className="remote-card-actions">

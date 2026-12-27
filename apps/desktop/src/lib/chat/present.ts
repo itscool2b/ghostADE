@@ -13,10 +13,13 @@ import type {
   UiAnswer,
   UiField,
   UiPrompt,
+  UiTextFormat,
+  UiValue,
   UsageInfo,
 } from "../../bindings";
 import { formatCost, formatCount } from "../format";
 import { askedPrompt, seen } from "./asked";
+import { localDateTime, ownAnswer } from "./forms";
 import type { PermissionResolution, QuestionResolution } from "./transcript";
 
 /** The words the chat screens use for protocol values: pure, so tests check them directly. */
@@ -152,26 +155,60 @@ export interface SettledQuestion {
 /** Words as the person typed them; `null` where they sent none. */
 const typed = (text: string | null | undefined): string | null => (text?.trim() ? text : null);
 
-function fieldAnswer(field: UiField, answer: UiAnswer | null): string | null {
-  const given =
-    answer?.type === "form" && answer.accept
-      ? answer.values.find((item) => item.id === field.id)?.value
-      : undefined;
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/**
+ * A day or a moment as it is read, "Dec 26, 2026, 9:30 AM": an agent is sent "2026-12-26" and
+ * "2026-12-26T14:30:00.000Z". Any other text is as it was typed.
+ */
+function dated(text: string, format: UiTextFormat | null): string {
+  const local = format === "date_time" ? localDateTime(text) : format === "date" ? text : "";
+  const parts = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?$/.exec(local);
+  const month = MONTHS[Number(parts?.[2]) - 1];
+  if (!parts || month === undefined) return text;
+  const [, year, , day, hour, minute] = parts;
+  const date = `${month} ${Number(day)}, ${year}`;
+  if (hour === undefined) return date;
+  return `${date}, ${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? "AM" : "PM"}`;
+}
+
+function fieldAnswer(field: UiField, given: UiValue | undefined): string | null {
   switch (given?.type) {
     case undefined:
       return null;
     case "text":
-      return typed(given.text);
+      return typed(field.kind.type === "text" ? dated(given.text, field.kind.format) : given.text);
     case "number":
       return String(given.number);
     case "boolean":
       return given.value ? "Yes" : "No";
-    case "choices": {
-      const options = field.kind.type === "choice" ? field.kind.options : [];
-      const picked = given.selected.map((index) => options[index] ?? `Choice ${index + 1}`);
-      return picked.join(", ") || null;
-    }
+    case "choices":
+      return picked(field, given.selected).join(", ") || null;
   }
+}
+
+function picked(field: UiField, selected: readonly number[]): string[] {
+  const options = field.kind.type === "choice" ? field.kind.options : [];
+  return selected.map((index) => options[index] ?? `Choice ${index + 1}`);
+}
+
+/** What the fields of a form were given, where it was sent. */
+function formRows(fields: readonly UiField[], answer: UiAnswer | null): readonly Answered[] {
+  const values = answer?.type === "form" && answer.accept ? answer.values : [];
+  const given = (field: UiField) => values.find((item) => item.id === field.id)?.value;
+  return fields.flatMap((field) => {
+    const pair = ownAnswer(fields, field.id);
+    if (pair === null) return [{ asked: field.label, answer: fieldAnswer(field, given(field)) }];
+    if (pair.own === field) return [];
+    // An answer of one's own is part of the group's, in place of the choice that stands for it.
+    const words = given(pair.own);
+    const own = words?.type === "text" ? typed(words.text) : null;
+    const chosen = given(field);
+    const selected = chosen?.type === "choices" ? chosen.selected : [];
+    const others = own === null ? selected : selected.filter((index) => index !== pair.other);
+    const all = [...picked(field, others), ...(own === null ? [] : [own])];
+    return [{ asked: field.label, answer: all.join(", ") || null }];
+  });
 }
 
 /** What was asked, part by part: the agent's choices as they were read, the person's own as typed. */
@@ -181,10 +218,7 @@ function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[
     case "link":
       return [];
     case "form":
-      return prompt.fields.map((field) => ({
-        asked: field.label,
-        answer: fieldAnswer(field, answer),
-      }));
+      return formRows(prompt.fields, answer);
     case "questions": {
       // Until December 2026 one thing Oh My Pi asked had only its field's name ("value") for words.
       const { message, questions } = prompt;
