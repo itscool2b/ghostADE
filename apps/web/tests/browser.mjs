@@ -1541,7 +1541,52 @@ async function waking({ open, base }) {
     wake("macOS", 390),
     wake("Linux", 1440),
     wake("none", 390),
+    wakesLate({ open, base }),
   ]);
+}
+
+/**
+ * The home page on a slow phone or a busy computer: its scripts come after the four seconds in which it
+ * keeps its motion. It stays whole, and what is no motion works as it does everywhere: the bar, its
+ * menus, and the row of agents, which no transition of its own drags behind the script.
+ */
+async function wakesLate({ open, base }) {
+  const { page, failures } = await open({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+  });
+  let come;
+  const scripts = new Promise((go) => {
+    come = go;
+  });
+  await page.route(/\.js$/, (route) => scripts.then(() => route.fallback()));
+  await page.goto(base, { waitUntil: "commit" });
+  await until(
+    page,
+    () =>
+      document.querySelector(".footer-base") &&
+      !document.documentElement.classList.contains("js") &&
+      !document.documentElement.hasAttribute("data-ready"),
+    null,
+    "a page that waits too long for its scripts gives its motion up",
+  );
+  await groundIs(page, PAGE, 1, "has its line while nothing would take the page's white away");
+  const row = () =>
+    page.locator(".reel-row").evaluate((el) => getComputedStyle(el).transitionProperty);
+  assert.equal(await row(), "transform", "without a script the row finds its own way");
+  come();
+  await ready(page);
+  await groundIs(page, PAGE, 0, "is clear at the top once the scripts are there");
+  assert.notEqual(await row(), "transform", "the script moves the row, and nothing else does");
+  const position = () =>
+    page.locator(".site-nav").evaluate((nav) => getComputedStyle(nav).position);
+  await page.getByRole("navigation", { name: "Main" }).locator("summary").first().press("Enter");
+  assert.equal(await position(), "sticky", "a menu that is open leaves the bar where it is");
+  await groundIs(page, PAGE, 1, "has the page's white behind an open menu");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
+  await groundIs(page, PAGE, 1, "is white over a page that came late");
+  assert.deepEqual(failures, []);
 }
 
 /** The pages beside the home page, in motion: one ghost lives on each, and one button is filled. */

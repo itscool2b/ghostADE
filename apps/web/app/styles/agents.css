@@ -235,7 +235,7 @@
       translate calc(var(--on) * var(--d-swap)) var(--s-out);
   }
   /* The row is moved by a script (home/reel.ts); without one it finds its own way. */
-  html:not(.js) .reel-row {
+  html:not(.js, [data-ready]) .reel-row {
     transition: transform 800ms var(--s-glide);
   }
   /* It rolls in as the reader comes to it. */

@@ -36,7 +36,8 @@
   }
 }
 
-html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
+/* A page whose scripts came late has given its motion up (enhance.tsx), and its bar works all the same. */
+html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
   opacity: 0;
 }
 
@@ -317,7 +318,7 @@ html.js .site-nav[data-bare]:not([data-moved], :has(details[open]))::before {
 }
 
 /* An unhydrated menu scrolls away with its fragment link. */
-html:not(.js) .site-nav:has(details[open]) {
+html:not(.js, [data-ready]) .site-nav:has(details[open]) {
   position: relative;
 }
 
