@@ -9,8 +9,8 @@
  *   Each is taken in a wide window and in an upright one, dot for dot for every screen (WINDOWS).
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
  *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
- *   page's opening in miniature (opening.mjs): the statement, the ghost half out of its blue, and
- *   the app's window rising from it, cut off by the card's foot.
+ *   page's opening in miniature (opening.mjs): the statement, and the app's window under it, cut off
+ *   by the card's foot, with the ghost looking over its edge.
  *
  * Usage: node apps/web/scripts/product-images.mjs [--server http://127.0.0.1:1427]
  *   [--only film|agents|og] [--out folder]

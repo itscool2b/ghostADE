@@ -4,7 +4,7 @@
  * shows the one that matches the reader's appearance (<picture> in README.md).
  *
  * - hero: the home page's opening in miniature (opening.mjs): the window at work, with its chats, one
- *   of them, and the page that chat is about, rising from the ghost's blue, the ghost half out of it.
+ *   of them, and the page that chat is about, and the ghost looking over its edge.
  * - menu: the model menu with Plan and build open.
  * - plan: a plan waiting for review, offering Accept and build with.
  *
@@ -45,11 +45,11 @@ async function write(name, photograph, options) {
 
 /** GitHub shows it some 840 points wide, whatever color its page has. */
 async function hero(appearance) {
-  const wide = 1200;
+  const wide = 1280;
   const app = await appWindow(browser, url, { appearance, wide });
   await write(
     `hero-${appearance}.webp`,
-    await opening(browser, { app, appearance, wide, width: 1280 }),
+    await opening(browser, { app, appearance, wide, width: wide }),
   );
 }
 

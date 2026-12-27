@@ -1,8 +1,8 @@
 /**
  * The home page's opening in miniature (app/styles/home.css), for the pictures the product is shown
- * with elsewhere: the band of the ghost's blue, the ghost half out of it, and the app's own window
- * rising from it; on a link's card the statement over them as well. The colors are the site's own
- * tokens and the letters its own face.
+ * with elsewhere: the app's own window and the ghost looking over its edge from behind it; on a
+ * link's card the statement over them as well. The colors are the site's own tokens and the letters
+ * its own face.
  */
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -45,8 +45,8 @@ export async function appWindow(browser, url, { appearance, wide }) {
 
 /**
  * One such picture, `width` points wide and `height` high, or as high as it needs to be. With
- * `statement` it is a card on white, cut off at its foot; without, only the band and the window,
- * the band a block of its own and nothing behind them.
+ * `statement` it is a card on white, cut off at its foot; without, only the window and the ghost,
+ * and nothing behind them.
  */
 export async function opening(browser, { app, appearance, wide, width, height, statement }) {
   const font = await readFile(
@@ -67,20 +67,17 @@ export async function opening(browser, { app, appearance, wide, width, height, s
     header svg { height: 40px; }
     h1 { margin: 0; font-weight: var(--s-heavy); font-size: 116px; line-height: 0.98; font-variation-settings: var(--s-cut); letter-spacing: var(--s-tracking-9); white-space: nowrap; }
     .stage { position: relative; }
-    .stage::before { content: ""; position: absolute; inset: 0 0 auto; background: var(--s-block); }
     .out { position: absolute; bottom: 100%; width: 190px; translate: -50% 33%; }
-    figure { position: relative; width: ${wide}px; margin: 0 auto; padding-top: 40px; }
+    figure { position: relative; width: ${wide}px; margin: 0 auto; }
     img { width: 100%; }
     .card { height: ${height}px; background: var(--s-bg); padding-top: 70px; }
-    .card .stage { margin-top: 54px; }
-    .card .stage::before { height: 400px; }
+    .card .stage { margin-top: 94px; }
     .card .out { left: 87%; }
     .card img { border-radius: 18px; box-shadow: var(--m-float); }
-    .block { padding-top: 120px; }
-    .block .stage::before { height: 440px; border-radius: 28px; }
-    .block .out { left: 83%; }
-    .block img { border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
-  </style></head><body class="${statement ? "card" : "block"}">
+    .bare { padding-top: 120px; }
+    .bare .out { left: 83%; }
+    .bare img { border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
+  </style></head><body class="${statement ? "card" : "bare"}">
     ${statement ? `<header>${lockup}</header><h1>${statement.join("<br>")}</h1>` : ""}
     <div class="stage">${ghost}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
   </body></html>`;

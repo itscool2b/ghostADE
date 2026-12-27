@@ -182,7 +182,7 @@ const glideTo = (page, selector) =>
 /**
  * The opening: the statement's two sentences, each whole, beside each other or on a phone one under
  * the other, and the app stand in the middle of the page, the one button is on the first screen, and
- * the app's window stands on its field.
+ * the app's window is as wide as the page's column, so its sides stand under the bar's.
  */
 async function checkOpening(page) {
   const seen = await page.evaluate(() => {
@@ -202,7 +202,7 @@ async function checkOpening(page) {
     const beside = Math.abs(first.top - second.top) < 1;
     const rows = beside ? [{ left: first.left, right: second.right }] : lines;
     const app = bounds(".hero-window .app");
-    const field = bounds(".hero-stage");
+    const column = bounds(".hero-copy");
     const off = ({ left, right }) => (left + right - page) / 2;
     return {
       lines: lines.length,
@@ -212,8 +212,7 @@ async function checkOpening(page) {
       inside: Math.min(...lines.flatMap((line) => [line.left, page - line.right])),
       margin: app.left,
       below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
-      field: [field.left, page - field.right],
-      stands: app.top - field.top,
+      column: [app.left - column.left, column.right - app.right].map(Math.round),
     };
   });
   const label = JSON.stringify(seen);
@@ -229,8 +228,11 @@ async function checkOpening(page) {
   assert.ok(seen.inside >= 0, `the statement is on the page ${label}`);
   assert.ok(seen.margin >= 19, `the app keeps to the page's margin ${label}`);
   assert.ok(seen.below > 0, `the button is on the first screen ${label}`);
-  assert.deepEqual(seen.field, [0, 0], "the field runs from one side to the other");
-  assert.ok(seen.stands > 0, `the window stands on the field ${label}`);
+  assert.deepEqual(
+    seen.column.map(Math.abs),
+    [0, 0],
+    `the window is as wide as the page's column ${label}`,
+  );
 }
 
 async function checkButtonMotion(page, reduced) {
@@ -630,8 +632,8 @@ async function still({ open, base, name }) {
   await facesFetched(page, "the home page");
   for (const [width, height, windows] of [
     [1142, 1272, 1],
-    [1440, 900, 1.34],
-    [1280, 720, 1.6],
+    [1440, 900, 1],
+    [1280, 720, 1.25],
   ]) {
     await resize(page, width, height);
     await partsFit(page, windows);

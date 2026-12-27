@@ -75,8 +75,8 @@
 }
 
 /*
- * The ghost, half behind the card as it stands half out of the blue on the website. It comes up
- * once the card has landed and goes down with it, unseen while the panel is still clear.
+ * The ghost, half behind the card as it stands half behind the app's window on the website. It
+ * comes up once the card has landed and goes down with it, unseen while the panel is still clear.
  */
 .whats-new-ghost {
   position: absolute;

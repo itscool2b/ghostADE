@@ -534,7 +534,7 @@ Before a change that people can see is merged:
     `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
     "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
 14. **On the website**: white in both system appearances, every part within one window, no more blue
-    fields than the three there are, light pictures only, one filled button in view, complete
+    fields than the two there are, light pictures only, one filled button in view, complete
     without JavaScript, still under reduced motion, no sideways scroll.
 
 The tour stop and the changelog line below are part of the same habit: a feature is introduced

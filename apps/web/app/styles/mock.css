@@ -202,7 +202,7 @@
   padding: var(--edge);
   border-radius: 20px;
   background: var(--m-window);
-  box-shadow: var(--m-pop);
+  box-shadow: var(--m-float);
 }
 .app-name {
   overflow: hidden;

@@ -143,6 +143,39 @@ export async function twirlsUnderWords(page) {
   assert.ok(air > 0, `the phone's ghost twirls ${Math.round(-air)}px into the words over it`);
 }
 
+/**
+ * The opening's ghost lives behind the app's window. At each of its places along the window's edge
+ * all of it is behind the window until it comes up, clear of the round corners.
+ */
+async function hidesBehind(page) {
+  await toTop(page);
+  const seen = await page.evaluate(() => {
+    const perch = document.querySelector(".hero-ghost");
+    const ghost = perch.querySelector(".g-ghost");
+    const app = document.querySelector(".hero .app");
+    const { left, right, top } = app.getBoundingClientRect();
+    const { at, pose } = perch.dataset;
+    // What stands in front of it is asked as a press is, which a ghost otherwise never takes.
+    ghost.style.pointerEvents = "auto";
+    const seen = ["home", "west", "mid"].flatMap((place) => {
+      Object.assign(perch.dataset, { at: place, pose: "down" });
+      const box = ghost.getBoundingClientRect();
+      const middle = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+      const behind =
+        box.top >= top &&
+        box.left > left + 16 &&
+        box.right < right - 16 &&
+        app.contains(document.elementFromPoint(...middle));
+      Object.assign(perch.dataset, { pose: "up" });
+      return behind && ghost.getBoundingClientRect().top < top ? [] : [place];
+    });
+    Object.assign(perch.dataset, { at, pose });
+    ghost.style.removeProperty("pointer-events");
+    return seen;
+  });
+  assert.deepEqual(seen, [], "the opening's ghost comes up from behind the app's window");
+}
+
 /** Where motion is not welcome a ghost stands in every part, whole, still, as the HTML has it. */
 export async function ghostsRest(page, html) {
   await eventually(
@@ -151,6 +184,7 @@ export async function ghostsRest(page, html) {
     "no ghost goes along",
   );
   await placed(page);
+  await hidesBehind(page);
   assert.equal(await seenIn(page, LIVING), 0, "the one that goes along is nowhere");
   for (const place of PLACES) {
     const here = place === CROWD ? await crowdStands(page, html) : 1;
@@ -171,8 +205,8 @@ export async function ghostsRest(page, html) {
 }
 
 /**
- * The opening's ghost comes and goes by itself: out of the blue at one place, gone, and up at
- * another. It is held while the reader is elsewhere, and in a hidden tab.
+ * The opening's ghost comes and goes by itself: up from behind the window at one place, gone, and
+ * back at another. It is held while the reader is elsewhere, and in a hidden tab.
  */
 export async function heroVisits(page) {
   await toTop(page);
@@ -201,7 +235,7 @@ export async function heroVisits(page) {
   assert.ok(places.size > 2, `the opening's ghost turns up at one place after another: ${said}`);
   assert.ok(
     said.some((one) => one.endsWith(" down")) && said.some((one) => /(?:up|out)$/.test(one)),
-    `it comes out of the blue: ${said}`,
+    `it comes up from behind the window: ${said}`,
   );
   const stirs = () =>
     changes(page, ".hero-ghost, .hero-ghost *", ["data-at", "data-pose", "d"], 2 * REST);

@@ -71,8 +71,9 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
+| 27 December | No field of blue behind the opening's window: it stands on the white page. |
 | 24 December | No picture on it is dark, and nothing stands on black. |
-| 24 December | Big fields of blue are few: the opening, the phone and the close. |
+| 24 December | Big fields of blue are few: the phone and the close. |
 | 24 December | No part is taller than one window. Cards in a row are one set. |
 | 24 December | Nothing dense fades over something dense. |
 | 24 December | The whole phone is shown, moving and bold. No theme wall, no Games part, no list of what shipped. |
@@ -356,11 +357,11 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ### The rules of the page
 
-- **White, ink and three fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 20px corners), with white cards on it. A big field of blue is allowed in three places: a band behind the opening's window and the close, in the ghost's `#8cc3ff`, and the phone, in cobalt, `#146ef5`. Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
+- **White, ink and two fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 20px corners), with white cards on it. A big field of blue is allowed in two places: the phone, in cobalt, `#146ef5`, and the close, in the ghost's `#8cc3ff`. The opening has none ("that blue background, like that rectangle in the hero, looks weird"). Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
 - **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
 - **Aside's and Grok's type.** One scale in `base.css`, read from their pages: small print 12/16, controls 14/20, text 14/22 and 15/22, a lead 16/24 and 18/26, a heading inside a part 20 to 24px, a part's title 28 to 44, and 40 to 64 for the opening alone. The column is 1120px wide, the bar 56px high, a button 34 and the page's one action 40. Nothing is ever set larger to fill a space: the space stays empty.
 - **Headings are medium.** Statements are solid ink at 500 (`--s-heavy`), tight (0.03 to 0.04em), sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
-- **One window a part.** Every part fits a window of 1142 by 1272. In one of 1440 by 900 only the opening runs on, its app window standing on the page below the edge, and the library by a little.
+- **One window a part.** Every part fits a window of 1142 by 1272, and one of 1440 by 900, the opening with the whole of its app window. In one of 1280 by 720 only the opening runs on.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
 - **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
@@ -373,7 +374,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 | Part | What it is | After |
 | --- | --- | --- |
-| Opening | a two-line statement in the middle, one ink pill, the plans you bring, and the app's window rising out of a band of the ghost's blue and standing on the page below it; the ghost twirls, goes and pops up elsewhere round it | Aside |
+| Opening | a statement in one line in the middle, the plans you bring, one ink pill, and the app's window, as wide as the page's column, on the white page with nothing behind it; the ghost comes up from behind its edge, twirls, goes and pops up elsewhere round it | Aside |
 | Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. A line says how it signs in and what its window shows, and one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
 | Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
 | The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |

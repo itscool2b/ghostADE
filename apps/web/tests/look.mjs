@@ -27,8 +27,9 @@ export async function partsFit(page, windows = 1) {
 }
 
 /**
- * A big field of blue is the opening's, the phone's and the close's, which runs on to the page's end,
- * and nothing else ever has one ("a few is fine, not a lot", 24 December 2026).
+ * A big field of blue is the phone's and the close's, which runs on to the page's end, and nothing
+ * else ever has one ("a few is fine, not a lot", 24 December 2026). The opening least of all ("that
+ * blue background, like that rectangle in the hero, looks weird", 27 December).
  */
 export async function fieldsBlue(page) {
   const fields = await page.evaluate(() => {
@@ -52,7 +53,7 @@ export async function fieldsBlue(page) {
       }
     return [...found];
   });
-  assert.deepEqual(fields, ["top", "remote", "download", "site-footer"], "the big fields of blue");
+  assert.deepEqual(fields, ["remote", "download", "site-footer"], "the big fields of blue");
 }
 
 /**

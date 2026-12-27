@@ -59,7 +59,7 @@ All four were walked from top to bottom in light at 1440 pixels, as they load an
 
 ### Tried on the way, and turned down
 
-So that nobody proposes them again: a painted sky with clouds behind the opening and the close; the ghost shaded like satin; a serif for statements; app pictures scattered over the page as Attio scatters photographs (the film took their place); pale blue tints as grounds, and a blue stage in every part; titles of up to 176px at a weight of 650, larger than Aside or Grok sets anything; windows that fade over one another; the handoff and the factory as stories several screens tall; a wall of sixteen themes, a part for games and a list of what shipped; a ring of agents' marks round the last statement; and a dark part.
+So that nobody proposes them again: a painted sky with clouds behind the opening and the close; the ghost shaded like satin; a serif for statements; app pictures scattered over the page as Attio scatters photographs (the film took their place); pale blue tints as grounds, and a blue stage in every part; a field and then a band of the ghost's blue behind the opening's window (Aside has its painted sky there, and none of the four a flat colour); titles of up to 176px at a weight of 650, larger than Aside or Grok sets anything; windows that fade over one another; the handoff and the factory as stories several screens tall; a wall of sixteen themes, a part for games and a list of what shipped; a ring of agents' marks round the last statement; and a dark part.
 
 ## Gruvbox and Appearance, 14 December 2026
 

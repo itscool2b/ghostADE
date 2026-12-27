@@ -63,7 +63,7 @@ const GLANCE = 1.4;
 
 /**
  * The opening, laid out as Aside's: the statement in one line, one line under it, one button, and the
- * app at work, rising out of a band of the ghost's own blue. The ghost comes and goes out of that.
+ * app at work on the white page. The ghost comes and goes from behind the app's window.
  */
 export function Hero() {
   const ghost = useRef<GhostHandle>(null);

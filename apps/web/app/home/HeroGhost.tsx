@@ -7,8 +7,8 @@ import { settle } from "./Thread";
 type Pose = "down" | "peek" | "up" | "out";
 /**
  * What it does at a place, one after another, all over again (home.css says where each place is):
- * it leaps out of the blue, twirls and drops back in, pops out of the air behind the statement,
- * leans in from the side of the screen, or only looks over the edge first.
+ * it leaps out from behind the window, twirls and drops back, pops out of the air behind the
+ * statement, leans in from the side of the screen, or only looks over the edge first.
  */
 const VISITS: readonly { readonly at: string; readonly how: "leap" | "pop" | "lean" | "peek" }[] = [
   { at: "home", how: "leap" },
@@ -18,7 +18,7 @@ const VISITS: readonly { readonly at: string; readonly how: "leap" | "pop" | "le
   { at: "west", how: "leap" },
   { at: "home", how: "peek" },
   { at: "port", how: "lean" },
-  { at: "far", how: "leap" },
+  { at: "mid", how: "leap" },
 ];
 
 /** How long it stands about between two tricks, and is away between two places, in ms. */
@@ -61,13 +61,13 @@ async function show(
     box.getBoundingClientRect();
     box.removeAttribute("data-jump");
   };
-  /** Leaps out of the blue and does its magic in the air over it. */
+  /** Leaps out from behind the window and does its magic in the air over it. */
   const leap = async (trick: "twirl" | "vanish") => {
     box.dataset.pose = "out";
     await wait(120, over);
     await ghost[trick]();
   };
-  // The first time, the blue it comes out of is still on its way up (home.css, `hero-wait`).
+  // The first time, the window it comes from behind is still on its way up (home.css, `hero-wait`).
   const opening = box.getAnimations();
   if (opening.length) {
     box.dataset.pose = "down";
@@ -121,8 +121,8 @@ async function show(
 }
 
 /**
- * The ghost of the opening. In print, and where motion is not welcome, it stands half out of the
- * blue at one end. Awake, it twirls, pops out of the page and turns up somewhere else.
+ * The ghost of the opening. In print, and where motion is not welcome, it looks over the window's
+ * edge at one end. Awake, it twirls, pops out of the page and turns up somewhere else.
  */
 export function HeroGhost({
   ghost,
