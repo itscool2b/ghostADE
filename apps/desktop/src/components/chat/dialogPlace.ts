@@ -8,6 +8,8 @@ const MARGIN = 16;
 const STEP = 28;
 /** It keeps its height for this long before it goes down: a step is often short for a frame or two. */
 const LULL_MS = 100;
+/** What a frame counts for in that at most, however late it came. */
+const FRAME_MS = 25;
 
 /**
  * Where a dialog stands for as long as it is open. It opens in the middle of the window and holds
@@ -89,11 +91,12 @@ export class DialogPlace {
     const way = send(node, [at(from.height, from.top), at(height, this.#top)], {
       duration,
       easing,
-      delay: height < from.height ? LULL_MS : 0,
-      fill: "backwards",
     });
     this.#way = way;
-    if (height < from.height) this.#setOff(way);
+    if (height < from.height) {
+      way.playbackRate = 0;
+      this.#setOff(way, LULL_MS, performance.now());
+    }
     way.finished.then(
       () => {
         if (this.#way === way) this.#arrive(node);
@@ -103,15 +106,16 @@ export class DialogPlace {
   };
 
   /**
-   * A way down begins in the first frame after the lull. A slow computer may give that one late, and
-   * by the delay alone the dialog would be well on its way in it: it would jump there, and dip for a
-   * step that is over by the same frame.
+   * A way down stands at its beginning until the lull is over, and the lull is counted in frames. On
+   * a computer that stood still meanwhile the time alone is long over in the next frame, with what
+   * the step is waiting for still to come: the dialog went down in it and up again.
    */
-  #setOff(way: Animation): void {
-    requestAnimationFrame(() => {
+  #setOff(way: Animation, left: number, before: number): void {
+    requestAnimationFrame((now) => {
       if (this.#way !== way) return;
-      if (Number(way.currentTime) > LULL_MS) way.currentTime = LULL_MS;
-      else this.#setOff(way);
+      const still = left - Math.min(now - before, FRAME_MS);
+      if (still > 0) this.#setOff(way, still, now);
+      else way.playbackRate = 1;
     });
   }
 

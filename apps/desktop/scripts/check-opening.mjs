@@ -15,7 +15,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { fewAtOnce } from "./lanes.mjs";
 import { painted } from "./painted.mjs";
@@ -290,84 +290,63 @@ async function dialogsHoldTheirPlace(browser, what) {
   );
   const [{ top, height }] = drawn;
   assert.equal(Math.round(top + height / 2), 450, what("a dialog opens in the middle"));
-  const after = (step) =>
-    page.evaluate(
-      ([step, ms]) =>
-        new Promise((done) => {
-          const body = document.querySelector("dialog[open] .g-dialog-body");
-          const block = document.querySelector("[data-block]") ?? document.createElement("div");
-          block.setAttribute("data-block", "");
-          const set = (height) => {
-            block.style.height = `${height}px`;
-            if (!block.isConnected) body.prepend(block);
-          };
-          window.__frames.length = 0;
-          const began = performance.now();
-          set(step[0]);
-          if (step[1] !== undefined)
-            setTimeout(() => {
-              set(step[1]);
-              window.__moment = performance.now() - began;
-            }, 30);
-          setTimeout(() => done([...window.__frames]), ms);
-        }),
-      [step, 700],
-    );
+  const after = (tall) =>
+    page.evaluate(async (tall) => {
+      const body = document.querySelector("dialog[open] .g-dialog-body");
+      const block = document.querySelector("[data-block]") ?? document.createElement("div");
+      block.setAttribute("data-block", "");
+      window.__frames.length = 0;
+      block.style.height = `${tall}px`;
+      if (!block.isConnected) body.prepend(block);
+      await new Promise((next) => setTimeout(next, 700));
+      return [...window.__frames];
+    }, tall);
   /**
-   * A step that is short for longer than that wait, on a computer that stands still in it. It stops
-   * in the first frame in which the dialog's way down counts its time, however far apart they are.
+   * A step that is short for two frames, or one in which the computer stands still for `ms` between
+   * them, longer than a dialog waits before it goes down (LULL_MS, dialogPlace.ts). It is counted in
+   * frames, so that a slow computer gets the same step.
    */
-  const stopped = () =>
-    page.evaluate(async () => {
-      const dialog = document.querySelector("dialog[open]");
+  const short = (ms) =>
+    page.evaluate(async (ms) => {
+      const frame = () => new Promise(requestAnimationFrame);
       const block = document.querySelector("[data-block]");
       window.__frames.length = 0;
       block.style.height = "0px";
-      window.__moment = Number.NaN;
-      for (let frame = 0; frame < 60 && !(window.__moment > 0); frame += 1) {
-        await new Promise(requestAnimationFrame);
-        const way = dialog.getAnimations().find(({ playState }) => playState === "running");
-        window.__moment = Number(way?.currentTime);
+      await frame();
+      await frame();
+      if (ms) {
+        for (const stop = performance.now() + ms; performance.now() < stop; );
+        await frame();
+        await frame();
       }
-      const stop = performance.now();
-      while (performance.now() - stop < 160);
-      await new Promise((next) => setTimeout(next));
       block.style.height = "200px";
       await new Promise((next) => setTimeout(next, 500));
       return [...window.__frames];
-    });
-  const grown = await after([200]);
+    }, ms);
+  const grown = await after(200);
   assert.deepEqual(
     [new Set(grown.map((one) => one.top)).size, grown.at(-1).top, grown.at(-1).height],
     [1, top, height + 200],
     what("a dialog that grows holds its top"),
   );
-  // The moment is shorter than a dialog waits before it goes down (LULL_MS, dialogPlace.ts). On a
-  // busy computer, CI's Macs now and then, it can be longer: then it was none, and comes again. And
-  // the first frame after that wait may come late: until 27 December 2026 the dialog was halfway
-  // down in it, and went up again.
-  for (const [name, step] of [
-    ["a step that is short for a moment", () => after([0, 200])],
-    ["a step that is short until a computer goes on", stopped],
+  // Until 27 December 2026 a computer that stood still for longer than the wait had the dialog
+  // halfway down in its next frame, or in the one after that, and up again.
+  for (const [name, ms] of [
+    ["a step that is short for a moment", 0],
+    ["a step that is short until a computer goes on", 160],
   ]) {
-    let short = [];
-    for (let turn = 0, moment = Number.POSITIVE_INFINITY; !(moment <= 70); turn += 1) {
-      assert.ok(turn < 12, what(`${name} is so for a moment, not for ${moment} ms`));
-      await page.locator("dialog[open]:not([data-gliding])").waitFor();
-      short = await step();
-      moment = await page.evaluate(() => window.__moment);
-    }
-    const heights = [...new Set(short.map((one) => one.height))];
+    await page.locator("dialog[open]:not([data-gliding])").waitFor();
+    const heights = [...new Set((await short(ms)).map((one) => one.height))];
     assert.deepEqual(heights, [height + 200], what(`${name} moves nothing`));
   }
-  const high = (await after([500])).at(-1);
+  const high = (await after(500)).at(-1);
   assert.deepEqual(
     [high.top, high.top + high.height],
     [900 - 16 - high.height, 900 - 16],
     what("a dialog goes up once there is no more room under it"),
   );
   await page.setViewportSize({ width: 960, height: 640 });
-  const small = await after([0]);
+  const small = await after(0);
   assert.ok(
     small.at(-1).top >= 16 && small.at(-1).top + small.at(-1).height <= 640 - 16,
     what("a dialog stays inside a window that becomes smaller"),
