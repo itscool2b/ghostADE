@@ -577,37 +577,51 @@ fn name_blanks(schema: &mut Map<String, Value>) {
 
 /// The words over a form as a message of the chat. OMP writes them as plain text: a paragraph is
 /// a line, a list has its marks, and other blocks of several lines (a diff, a table, a draft) keep
-/// theirs.
+/// theirs. Only such a one begins with room, and it can have empty lines within it.
 fn readable(message: &str) -> String {
     let marked = |line: &str| {
         let line = line.trim_start_matches(|first: char| first.is_ascii_digit());
         line.starts_with("- ") || line.starts_with(". ")
     };
-    message
-        .split("\n\n")
-        .map(|block| {
-            if block.lines().count() < 2 || block.lines().all(marked) {
-                return block
-                    .split('\n')
-                    .map(literal)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-            }
-            let mut fence = "```".to_owned();
-            while block.contains(&fence) {
-                fence.push('`');
-            }
-            format!("{fence}\n{block}\n{fence}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    // Each block, and whether it keeps its lines.
+    let mut blocks: Vec<(String, bool)> = Vec::new();
+    for block in message.split("\n\n") {
+        let goes_on = block.is_empty() || block.starts_with([' ', '\t', '\n']);
+        if goes_on && let Some((kept, true)) = blocks.last_mut() {
+            kept.extend(["\n\n", block]);
+            continue;
+        }
+        let block = block.trim_start_matches('\n');
+        let several = block.lines().count() > 1 && !block.lines().all(marked);
+        blocks.push((block.into(), several || block.starts_with([' ', '\t'])));
+    }
+    let read = blocks.iter().map(|(block, kept)| {
+        if !kept {
+            return block
+                .split('\n')
+                .map(literal)
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        let mut fence = "```".to_owned();
+        while block.contains(&fence) {
+            fence.push('`');
+        }
+        format!("{fence}\n{}\n{fence}", block.trim_end())
+    });
+    read.collect::<Vec<_>>().join("\n\n")
 }
 
 /// A line of plain text as a message shows it to the letter. The chat reads Markdown (`markdown.ts`),
 /// which would take the marks out of `src/__tests__` and `*.ts, *.js`: such a word is code there.
 /// What the agent has put between backticks is code already.
 fn literal(line: &str) -> String {
-    let pairs = pairs(line);
+    let mut pairs = pairs(line);
+    // The backtick before a `$` lets it end a formula that begins at another one of the line.
+    let coded = |word: &str| word.contains('$') && is_marked(word, &pairs, false);
+    if line.split_whitespace().any(coded) {
+        pairs.push('$');
+    }
     let mut text = String::new();
     let (mut word, mut at) = (0, 0);
     while let Some(letter) = line[at..].chars().next() {

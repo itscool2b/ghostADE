@@ -154,6 +154,24 @@ describe("MCP forms", () => {
       ]);
   });
 
+  it("leaves out an optional group that nothing is chosen of, whatever its least number", () => {
+    const some = (required: boolean): UiField => ({
+      ...{ id: "tags", label: "Tags", description: null, required },
+      kind: {
+        ...{ type: "choice", options: ["a", "b", "c"], multiple: true },
+        ...{ min_items: 2, max_items: null, default: [0, 1] },
+      },
+    });
+    const told = (required: boolean, ...selected: number[]) => {
+      const { value, error } = fieldAnswer(some(required), { kind: "choices", selected });
+      return error ?? (value === null ? "nothing" : selected);
+    };
+    expect(told(false)).toBe("nothing");
+    expect(told(false, 1)).toBe("Choose at least 2 for Tags.");
+    expect(told(false, 1, 2)).toEqual([1, 2]);
+    expect(told(true)).toBe("Choose at least 2 for Tags.");
+  });
+
   it("starts from the server's defaults and toggles choices by position", () => {
     const tags: UiField = {
       id: "tags",
@@ -206,9 +224,14 @@ describe("MCP forms", () => {
       expect(stands(fields, typed("M"), typed("My"))).toEqual([[2], "My"]);
       // Another choice leaves no words that nobody would hear of.
       expect(stands(fields, typed("My"), chosen(1))).toEqual([[1], ""]);
-      // Without its words the agent's choice is back; "Other" alone is one as well.
-      expect(stands(fields, chosen(1), typed("My"), typed(""))).toEqual([[0], ""]);
+      // Without its words what stood there is back: the agent's choice, or the person's own.
+      expect(stands(fields, typed("My"), typed(""))).toEqual([[0], ""]);
+      expect(stands(fields, chosen(1), typed("M"), typed("My"), typed(""))).toEqual([[1], ""]);
+      const twice = [typed("My"), chosen(1), typed("No"), typed(" ")];
+      expect(stands(fields, ...twice)).toEqual([[1], " "]);
+      // "Other" that they chose themselves is an answer alone as well.
       expect(stands(fields, chosen(2), typed(" "), typed(""))).toEqual([[2], ""]);
+      expect(stands(fields, chosen(2), typed("My"), typed(""))).toEqual([[2], ""]);
       // The agent's own choice of that name is it as well.
       const its = [group(false, [], "A", "other"), own];
       expect(stands(its, typed("My"))).toEqual([[1], "My"]);
@@ -223,6 +246,15 @@ describe("MCP forms", () => {
       expect(stands(fields, typed("Garage"), typed(""))).toEqual([[0], ""]);
       expect(stands(fields, chosen(1), typed("Garage"), typed(""))).toEqual([[1], ""]);
       expect(stands(fields, chosen(3), typed("Garage"))).toEqual([[2], "Garage"]);
+      expect(stands(fields, chosen(3), typed("Garage"), typed(""))).toEqual([[3], ""]);
+      // What was chosen beside the words stays without them, and "Other" where it was chosen.
+      expect(stands(fields, typed("Garage"), chosen(0, 2, 1), typed(""))).toEqual([[0, 1], ""]);
+      expect(stands(fields, typed("Garage"), chosen(2), typed(""))).toEqual([[], ""]);
+      expect(stands(fields, chosen(0, 2), typed("Garage"), typed(""))).toEqual([[0, 2], ""]);
+      expect(stands(fields, chosen(2), typed("Garage"), chosen(2, 1), typed(""))).toEqual([
+        [2, 1],
+        "",
+      ]);
     });
 
     it("is found by its name and Ghost's words for it", () => {
@@ -232,7 +264,7 @@ describe("MCP forms", () => {
       const its = [choices, text("db__other", false), more];
       const words = (fields: UiField[], id: string) =>
         changeField(fields, initialDrafts(fields), id, typed("B")).get("db");
-      expect(words(its, "db__other__")).toEqual(chosen(1));
+      expect(words(its, "db__other__")).toMatchObject(chosen(1));
       expect(words(its, "db__other")).toEqual(chosen(0));
       const others = [
         [choices, { ...own, id: "db__others" }],
@@ -273,6 +305,23 @@ describe("MCP forms", () => {
       new Date("2026-11-05T08:30").getTime(),
     );
     expect(localDateTime("not a date")).toBe("");
+    // The input shows no seconds, and the server's own moment keeps them where it is left alone.
+    const its = "2026-11-05T08:30:15.250Z";
+    const given = text("when", true, { format: "date_time", default: its });
+    const sent = (words: string) => {
+      const { value } = fieldAnswer(given, { kind: "text", text: words });
+      return value?.value.type === "text" ? value.value.text : null;
+    };
+    expect(sent(localDateTime(its))).toBe(its);
+    expect(sent("2026-11-06T09:00")).toBe(new Date("2026-11-06T09:00").toISOString());
+    expect(formAnswer([given], initialDrafts([given])).answer).toMatchObject({
+      values: [{ value: { text: its } }],
+    });
+    // A text of any other kind stays as it was typed, whatever moment it could name.
+    const year = text("year", true, { default: "2026" });
+    expect(formAnswer([year], initialDrafts([year])).answer).toMatchObject({
+      values: [{ value: { text: "2026" } }],
+    });
     for (const [format, good, bad] of [
       ["email", "ops@example.com", "ops@example"],
       ["uri", "https://example.com/x", "example.com"],

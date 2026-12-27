@@ -788,10 +788,11 @@ function inputOf(value: Value | null | undefined, key: string): Value | null {
 /** What a call asks the person, as far as its input says it. */
 interface Asked {
   readonly words: string | null;
-  /** Oh My Pi writes its form as a page. */
+  /** The form that Oh My Pi writes, or the beginning of an input that was too long to keep. */
   readonly page: string | null;
-  /** The input was too long to keep: the page is its beginning. */
   readonly cut: boolean;
+  /** It is said once its card was answered: so is Oh My Pi's, with a form. */
+  readonly after: boolean;
 }
 
 /**
@@ -808,11 +809,15 @@ function askedBy({ toolName, rawInput }: ToolItem): Asked | null {
     ? typeof page === "string" && /^\{"(html|questions)":/.test(page)
     : typeof page === "string" || Array.isArray(questions);
   if (toolName === "ask" && !own) return null;
+  const text = typeof page === "string" ? page : null;
   const first = Array.isArray(questions) ? inputOf(questions[0], "question") : null;
+  // A list that is cut says its first question all the same, unless that is what was too long.
+  const kept = cut ? /"question":("(?:[^"\\]|\\.)*")/.exec(text ?? "")?.[1] : undefined;
   return {
-    words: typeof first === "string" ? first : null,
-    page: typeof page === "string" ? page : null,
+    words: typeof first === "string" ? first : kept === undefined ? null : JSON.parse(kept),
+    page: text,
     cut,
+    after: toolName === "ask" && text !== null && (!cut || text.startsWith('{"html":')),
   };
 }
 
@@ -896,7 +901,8 @@ function takeBest<T>(all: T[], fit: (one: T) => number): T | undefined {
  * A question does not name its call, so what they ask tells which it is: of two at once each has
  * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
  * agent asks again where its first try was refused, so the newest call is it. Claude says its call
- * and then asks; Oh My Pi, with a page, asks and then says its call.
+ * and then asks. Oh My Pi's form asks and then says its call, so a card that comes after a call of
+ * its own is another's: that call never had one, and ended well all the same.
  */
 function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   const carded = new Set<string>();
@@ -921,9 +927,12 @@ function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
     calls.splice(calls.indexOf(call), 1);
     carded.add(call.id);
   };
-  calls.filter(({ page }) => page !== null).forEach(lookBack);
+  // First, for it may have tried a list of questions before, as it asked until version 19.
+  calls.filter(({ after }) => after).forEach(lookBack);
   for (const card of [...cards]) {
-    const call = takeBest(calls, (call) => (call.at < card.at ? fits(call, card) : 0));
+    const call = takeBest(calls, (call) =>
+      !call.after && call.at < card.at ? fits(call, card) : 0,
+    );
     if (call === undefined) continue;
     cards.splice(cards.indexOf(card), 1);
     carded.add(call.id);

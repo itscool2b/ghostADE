@@ -1224,13 +1224,26 @@ fn words_above_a_card_are_read_to_the_letter() {
             "(`**Careful**`: `__init__.py`!) `_So_`",
         ),
         ("From $5 to 5$", "From `$5` to `5$`"),
+        // One that is code for another mark would end a formula that began at the one before.
+        (
+            "Remove $HOME/.cache and $TMP/*.log, and every *.bak?",
+            "Remove `$HOME/.cache` and `$TMP/*.log`, and every `*.bak`?",
+        ),
+        (
+            "- $HOME: where $TMP/__a and __b go",
+            "- `$HOME`: where `$TMP/__a` and `__b` go",
+        ),
         (r"\(x\) costs \$5", r"`\(x\)` costs `\$5`"),
         ("It`s *so*", "`` It`s `` `*so*`"),
+        (
+            "Keep $HOME and $TMP, not *.ts or *.js",
+            "Keep $HOME and $TMP, not `*.ts` or `*.js`",
+        ),
         ("Not a_b_c, a__ or b__?", "Not a_b_c, `a__` or `b__`?"),
         ("Call handlers[0](event).", "Call `handlers[0](event)`."),
         // Where a line begins.
         ("# Title", "`#` Title"),
-        (" > Quoted", " `>` Quoted"),
+        ("\u{a0}> Quoted", "\u{a0}`>` Quoted"),
         ("~~~ and on", "`~~~` and on"),
         ("* One", "`*` One"),
         ("+ One\n\n- +2 *a*b", "`+` One\n\n- +2 `*a*b`"),
@@ -1253,6 +1266,47 @@ fn words_above_a_card_are_read_to_the_letter() {
         "",
     ] {
         assert_eq!(above(words).as_deref(), Some(words));
+    }
+}
+
+/// What the agent wrote as code can have empty lines and begins where it wants to: it stays one
+/// block with its room, and the words before it stay words.
+#[test]
+fn code_above_a_card_keeps_its_empty_lines_and_its_room() {
+    let story = "Two ways would work here. ".repeat(100);
+    let above = |words: &str| {
+        let form = omp_form(&format!("{story}\n\n{words}"), database(), json!(["db"]));
+        let read = form.context.unwrap();
+        read.strip_prefix(&format!("{story}\n\n"))
+            .map(str::to_owned)
+    };
+    let kept = |code: &str| format!("```\n{code}\n```");
+    let class = "class A:\n    x = 1\n\n    def f(self):\n        return 1\n\n\tdef g(self): ...\n\n\n    y = 2";
+    for (words, read) in [
+        (class.to_owned(), kept(class)),
+        // Four and more line ends are empty lines as well.
+        (
+            "a:\n  b\n\n\n\n  c\n\n\n\nWhich?".into(),
+            format!("{}\n\nWhich?", kept("a:\n  b\n\n\n\n  c")),
+        ),
+        // One line that begins with room, alone and under words, which are none of it.
+        ("    return 1".into(), kept("    return 1")),
+        (
+            "Drop this *line*, not *that*:\n\n\treturn 1\n\n  and this".into(),
+            format!(
+                "Drop this `*line*`, not `*that*`:\n\n{}",
+                kept("\treturn 1\n\n  and this")
+            ),
+        ),
+        // A list is none, and what begins at the edge may be anything.
+        (
+            "- One\n- Two\n\n    return 1\n\nWhich?".into(),
+            format!("- One\n- Two\n\n{}\n\nWhich?", kept("    return 1")),
+        ),
+        ("One\n\n\nTwo".into(), "One\n\nTwo".into()),
+        ("\u{a0}One".into(), "\u{a0}One".into()),
+    ] {
+        assert_eq!(above(&words), Some(read));
     }
 }
 

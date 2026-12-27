@@ -704,17 +704,30 @@ describe("what a tool's status mark shows", () => {
       bytes: 40_000,
       preview: json,
     });
-    const lengthy = ev.toolCall("a", {
-      tool_name: "AskUserQuestion",
-      raw_input: cutInput('{"questions":[{"question":"Which?","options":['),
-    });
-    expect(steps(true, asks("b"), lengthy, card("q", "Which?"), done("a"), done("b"))).toEqual([
+    const lengthy = (id: string, json: string) =>
+      ev.toolCall(id, { tool_name: "AskUserQuestion", raw_input: cutInput(json) });
+    const begun = lengthy("a", '{"questions":[{"question":"Which?","options":[');
+    expect(steps(true, asks("b"), begun, card("q", "Which?"), done("a"), done("b"))).toEqual([
       "b",
       "question",
     ]);
+    // It is as sure of its card as one that was kept whole, wherever its words stand in it: the
+    // first try that was refused is not the one whose card was closed.
+    const quoted = lengthy("b", '{"questions":[{"header":"DB","question":"\\"Which\\" one?","opt');
+    const [tried, gone] = [asks("a", '"Which" one?'), card("q", '"Which" one?')];
+    const refused = ev.toolUpdate("b", { status: "failed" });
+    expect(steps(true, tried, failed, quoted, gone, shut("q"), refused)).toEqual(["a", "question"]);
+    // It comes after a card that has its call, and gets the next.
+    const next = [asks("b", "Where?"), card("q1", "Where?"), done("b"), begun];
+    expect(steps(true, ...next, done("a"))).toEqual(["question", "a"]);
+    expect(steps(true, ...next, card("q2", "Which?"), done("a"))).toEqual(["question", "question"]);
+    // Its first question can be what was too long: its beginning tells then.
+    const endless = lengthy("a", `{"questions":[{"question":"Which?\\n${"é".repeat(400)}`);
+    const whole = card("q", `Which?\n${"é".repeat(900)}`);
+    expect(steps(true, asks("b"), endless, whole, done("a"), done("b"))).toEqual(["b", "question"]);
   });
 
-  it("knows Oh My Pi's call to ask by the page of its form, before its card and after", () => {
+  it("knows Oh My Pi's call to ask by the page of its form, which it says after its card", () => {
     const page = (words: string) => `<form><fieldset><legend>${words}</legend></fieldset></form>`;
     const own = (id: string, words = "Which?") =>
       ev.toolCall(id, { tool_name: "ask", raw_input: { html: page(words) } });
@@ -745,8 +758,10 @@ describe("what a tool's status mark shows", () => {
     for (const its of [one("Which?"), field("Which?"), whole("Which?")])
       for (const over of [[], [done("a")], [shut, failed("a")]]) {
         expect(steps(true, card("q", its), own("a"), ...over)).toEqual(["question"]);
-        // Should it ever say its call first, that is no other.
-        expect(steps(true, own("a"), card("q", its), ...over)).toEqual(["question"]);
+        // A form it refused itself ends well and had no card: the next card is not its.
+        const refused = [own("b"), done("b"), card("q", its)];
+        expect(steps(true, ...refused)).toEqual(["b", "question"]);
+        expect(steps(true, ...refused, own("a"), ...over)).toEqual(["b", "question"]);
       }
     expect(steps(false, card("q", one("Which?")), own("a"))).toEqual(["question"]);
 
@@ -777,13 +792,15 @@ describe("what a tool's status mark shows", () => {
       "question",
       "a",
     ]);
-    // A call has one card: the next is that of a call whose page nobody can read.
+    // A call has one card, also one whose page nobody can read.
     const unread = ev.toolCall("x", { tool_name: "ask", raw_input: cutOff });
     const [first, second] = [card("q1", one("Which?")), card("q2", one("Which?"))];
-    expect(steps(true, unread, first, own("a"), second, done("a"), done("x"))).toEqual([
+    expect(steps(true, first, own("a"), done("a"), second, unread, done("x"))).toEqual([
       "question",
       "question",
     ]);
+    expect(steps(true, first, own("a"), done("a"), unread, done("x"))).toEqual(["question", "x"]);
+    expect(steps(true, unread, done("x"), first)).toEqual(["x", "question"]);
     const [here, there] = [card("q1", one("Where?")), card("q2", one("When?"))];
     expect(
       steps(true, here, there, own("a", "Where?"), own("b", "When?"), done("a"), done("b")),
@@ -824,9 +841,9 @@ describe("what a tool's status mark shows", () => {
       expect(steps(true, card("q", one("Which?")), long(kept), done("a"))).toEqual(["question"]);
     // Where a whole page holds them, they are that one's.
     const cut = long('{"html":"<style>', "b");
-    expect(steps(true, own("a"), done("a"), cut, done("b"), card("q", one("Which?")))).toEqual([
-      "b",
+    expect(steps(true, card("q", one("Which?")), own("a"), done("a"), cut, done("b"))).toEqual([
       "question",
+      "b",
     ]);
 
     // Before version 19 it was a list of questions, which say themselves which they are.
@@ -839,6 +856,10 @@ describe("what a tool's status mark shows", () => {
       "question",
       "a",
     ]);
+    // It may have said it before its card.
+    const begun = long('{"questions":[{"id":"db","question":"Which?","options":[');
+    for (const call of [listed("a", "Which?"), begun])
+      expect(steps(true, call, card("q", one("Which?")), done("a"))).toEqual(["question"]);
 
     // Anybody may call a tool "ask": that is a step like any other, and beside its request.
     const inputs: Value[] = [{ question: "Which?" }, null, { preview: '{"html":"' }];

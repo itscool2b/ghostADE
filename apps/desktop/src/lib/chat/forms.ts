@@ -6,11 +6,18 @@
 import type { UiAnswer, UiField, UiFieldValue, UiTextFormat } from "../../bindings";
 import { toggled } from "./questions";
 
+interface ChoicesDraft {
+  readonly kind: "choices";
+  readonly selected: readonly number[];
+  /** What is chosen without the words that chose "Other": see `changeField`. */
+  readonly before?: readonly number[];
+}
+
 /** Text and number fields hold what was typed; a flag holds `null` until touched. */
 export type FieldDraft =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "flag"; readonly value: boolean | null }
-  | { readonly kind: "choices"; readonly selected: readonly number[] };
+  | ChoicesDraft;
 
 export type FormDrafts = ReadonlyMap<string, FieldDraft>;
 
@@ -132,8 +139,11 @@ export function fieldAnswer(
     case "text": {
       const raw = draft?.kind === "text" ? draft.text : "";
       if (raw.trim() === "") return none(field.required ? `${name} is required.` : null);
-      // A datetime-local input has no zone or seconds: it is sent as the moment it names.
-      const text = kind.format === "date_time" ? isoMoment(raw) : raw;
+      // A datetime-local input has no zone or seconds: it is sent as the moment it names, and
+      // the server's own, left as it was, to the second.
+      const its = kind.default;
+      const moment = its !== null && raw === localDateTime(its) ? its : raw;
+      const text = kind.format === "date_time" ? isoMoment(moment) : raw;
       const length = [...text].length;
       if (kind.min_length !== null && length < kind.min_length)
         return none(`${name} needs at least ${kind.min_length} characters.`);
@@ -172,7 +182,7 @@ export function fieldAnswer(
         if (selected.length === 0) return none(field.required ? `Choose one${forIt}.` : null);
         return some({ type: "choices", selected: selected.slice(0, 1) });
       }
-      if (selected.length === 0 && !field.required && kind.min_items === null) return none();
+      if (selected.length === 0 && !field.required) return none();
       if (kind.min_items !== null && selected.length < kind.min_items)
         return none(`Choose at least ${kind.min_items}${forIt}.`);
       if (kind.max_items !== null && selected.length > kind.max_items)
@@ -205,7 +215,7 @@ export function pickChoice(
   field: UiField,
   draft: FieldDraft | undefined,
   index: number,
-): FieldDraft {
+): ChoicesDraft {
   const selected = draft?.kind === "choices" ? draft.selected : [];
   if (field.kind.type !== "choice" || !field.kind.multiple)
     return { kind: "choices", selected: [index] };
@@ -229,7 +239,7 @@ export function ownAnswer(fields: readonly UiField[], id: string) {
     );
     const other = group.kind.options.findIndex((label) => label.toLowerCase() === "other");
     if (own !== undefined && other !== -1 && (id === group.id || id === own.id))
-      return { group, own, other, multiple: group.kind.multiple };
+      return { group, own, other };
   }
   return null;
 }
@@ -237,8 +247,8 @@ export function ownAnswer(fields: readonly UiField[], id: string) {
 /**
  * The form once the person changed one field of it. Words written as an answer of one's own choose
  * "Other": where the agent made a choice for a start both would be sent, and one of them lost. Once
- * "Other" is not chosen any more none are left there, and once they are gone it is not chosen: one
- * choice goes back to the agent's.
+ * "Other" is not chosen any more none are left there. Once they are gone it is not chosen either,
+ * unless the person chose it: what they or the agent had chosen until then stands again.
  */
 export function changeField(
   fields: readonly UiField[],
@@ -249,12 +259,21 @@ export function changeField(
   const changed = new Map(drafts).set(id, draft);
   const pair = ownAnswer(fields, id);
   if (pair === null) return changed;
-  const { group, own, other, multiple } = pair;
+  const { group, own, other } = pair;
   const chosen = changed.get(group.id);
-  const stands = chosen?.kind === "choices" && chosen.selected.includes(other);
-  if (id === group.id) return stands ? changed : changed.set(own.id, { kind: "text", text: "" });
-  const written = (one: FieldDraft | undefined) => one?.kind === "text" && one.text.trim() !== "";
-  if (written(draft) ? stands : !stands || !written(drafts.get(id))) return changed;
-  const start = written(draft) || multiple ? undefined : initialDrafts([group]).get(group.id);
-  return changed.set(group.id, start ?? pickChoice(group, chosen, other));
+  if (chosen?.kind !== "choices") return changed;
+  const stands = chosen.selected.includes(other);
+  if (id === group.id) {
+    if (!stands) return changed.set(own.id, { kind: "text", text: "" });
+    // The words still hold it there, beside what else is chosen now.
+    const last = drafts.get(id);
+    if (last?.kind !== "choices" || last.before === undefined) return changed;
+    return changed.set(id, { ...chosen, before: chosen.selected.filter((at) => at !== other) });
+  }
+  const written = draft.kind === "text" && draft.text.trim() !== "";
+  if (written && !stands)
+    return changed.set(group.id, { ...pickChoice(group, chosen, other), before: chosen.selected });
+  if (!written && stands && chosen.before !== undefined)
+    return changed.set(group.id, { kind: "choices", selected: chosen.before });
+  return changed;
 }

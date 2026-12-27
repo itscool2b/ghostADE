@@ -5,30 +5,49 @@
 /// recent call last):`, `thread 'main' panicked at src/main.rs:4:5:`), so the error's own line is
 /// looked for first. Other programs say it at once.
 pub(crate) fn complaint(stderr: &str) -> Option<&str> {
-    let lines = || stderr.lines().filter(|line| !line.trim().is_empty());
-    traced(stderr)
+    let told = counting(stderr);
+    let lines = || told.iter().copied();
+    traced(&told)
         .or_else(|| panicked(lines()))
         .or_else(|| lines().find(|line| names_an_error(line.trim())))
         .or_else(|| lines().next())
+        // Where it ignored whatever went wrong, the last of that is all there is to tell.
+        .or_else(|| written(stderr).last())
         .map(str::trim)
 }
 
-/// What ended a Python program. The errors that led to it come first, each with a trace of its own,
-/// whose lines stand in; the error under it does not, whatever it is called. What went wrong while
-/// the program was cleared away comes last, and ended nothing: Python says that it ignored it.
-fn traced(stderr: &str) -> Option<&str> {
-    let mut traces = stderr.split("Traceback (most recent call last):");
-    let mut before = traces.next()?;
-    let mut told = None;
-    for trace in traces {
-        let over = before.lines().next_back().unwrap_or_default();
-        if !over.starts_with("Exception ignored ") {
-            let error = |line: &&str| line.starts_with(|first: char| !first.is_whitespace());
-            told = trace.lines().find(error).or(told);
+/// The lines that say something.
+fn written(stderr: &str) -> impl Iterator<Item = &str> {
+    stderr.lines().filter(|line| !line.trim().is_empty())
+}
+
+/// They without what went wrong while a Python program was cleared away. That ended nothing, and
+/// Python says so: "Exception ignored in: <function …>", mostly with a trace, then the error.
+fn counting(stderr: &str) -> Vec<&str> {
+    let mut lines = written(stderr).peekable();
+    let mut counting = Vec::new();
+    while let Some(line) = lines.next() {
+        if line.starts_with("Exception ignored ") {
+            let traced = |line: &&str| line.starts_with(' ') || line.starts_with(TRACE);
+            while lines.next_if(traced).is_some() {}
+            lines.next();
+        } else {
+            counting.push(line);
         }
-        before = trace;
     }
-    told
+    counting
+}
+
+const TRACE: &str = "Traceback (most recent call last):";
+
+/// What ended a Python program. The errors that led to it come first, each with a trace of its own,
+/// whose lines stand in; the error under it does not, whatever it is called.
+fn traced<'a>(lines: &[&'a str]) -> Option<&'a str> {
+    let error = |line: &&str| !line.starts_with(char::is_whitespace);
+    let traces = lines.split(|line| line.contains(TRACE)).skip(1);
+    traces
+        .filter_map(|trace| trace.iter().copied().find(error))
+        .last()
 }
 
 /// A Rust program's words, under the line that says where it gave up.
@@ -143,6 +162,32 @@ mod tests {
                     traced("SystemExit")
                 ),
                 "no home folder",
+            ),
+            // Nor does the name of such an error say what went wrong, with a trace or without.
+            (
+                format!(
+                    "no home folder\nException ignored in: <function Pipe.__del__ at 0x7f0c>\n{}",
+                    traced("ValueError: I/O operation on closed pipe")
+                ),
+                "no home folder",
+            ),
+            (
+                "bad flag\nException ignored in: <stdout>\nBrokenPipeError: [Errno 32] Broken pipe\n"
+                    .into(),
+                "bad flag",
+            ),
+            (
+                format!(
+                    "Exception ignored in: <module 'threading'>\n{}ValueError: no port is set\n",
+                    traced("SystemExit")
+                ),
+                "ValueError: no port is set",
+            ),
+            // It is told where there is nothing else.
+            (
+                "Exception ignored in: <stdout>\nOSError: [Errno 28] No space left on device\n"
+                    .into(),
+                "OSError: [Errno 28] No space left on device",
             ),
         ] {
             assert_eq!(complaint(&stderr), Some(said), "{stderr}");
