@@ -64,6 +64,12 @@ test("a Mac gets the icon in layers beside the picture that the systems before 2
   const icons = config("tauri.macos.conf.json").bundle.icon;
   assert.deepEqual(icons, [...config("tauri.conf.json").bundle.icon, "icons/Ghost.icon"]);
   const layers = JSON.parse(drawn.get("icons/Ghost.icon/icon.json"));
+  const white = { solid: "srgb:1.00000,1.00000,1.00000,1.00000" };
+  assert.deepEqual(
+    layers["fill-specializations"],
+    [{ value: white }, { appearance: "dark", value: white }],
+    "a tile that does not say it is white in dark is darkened by the system",
+  );
   for (const group of layers.groups) {
     assert.deepEqual(
       [group.shadow.kind, group.specular, group.translucency.enabled],
@@ -81,25 +87,35 @@ test("the ghost has two eyes at every size Windows draws, and stands clear of it
   const frames = pictures("icon.ico", drawn.get("icons/icon.ico"));
   for (const { width, height, rgba } of frames) {
     assert.equal(width, height);
-    const blue = (x, y) => rgba[(y * width + x) * 4 + 2] / 255;
+    // How much of the ghost a pixel has. Its blue is 8c in red where the white tile is ff.
+    const blue = (x, y) => {
+      const at = (y * width + x) * 4;
+      return ((255 - rgba[at]) / (255 - 0x8c)) * (rgba[at + 3] / 255);
+    };
     // Through the middle of the eyes: ghost, eye, ghost, eye, ghost.
     const y = Math.round(height * 0.375);
     const row = Array.from({ length: width }, (_, x) => blue(x, y));
-    const dark = row.map((value) => value < 0.5);
+    const clear = row.map((value) => value < 0.5);
     const from = row.findIndex((value) => value > 0.9);
     const to = width - 1 - [...row].reverse().findIndex((value) => value > 0.6);
     let eyes = 0;
-    for (let x = from; x <= to; x++) if (dark[x] && !dark[x - 1]) eyes++;
+    for (let x = from; x <= to; x++) if (clear[x] && !clear[x - 1]) eyes++;
     assert.equal(eyes, 2, `${width}px: ${row.map((value) => value.toFixed(1)).join(" ")}`);
     for (let i = 0; i < width; i++)
+      // The hairline of a large tile counts for a quarter.
       for (const [x, edge] of [
         [i, 0],
         [i, height - 1],
         [0, i],
         [width - 1, i],
       ])
-        assert.ok(blue(x, edge) < 0.2, `${width}px: the ghost touches the edge at ${x}, ${edge}`);
+        assert.ok(blue(x, edge) < 0.3, `${width}px: the ghost touches the edge at ${x}, ${edge}`);
   }
+});
+
+test("a program built again takes the icons as they are now", () => {
+  // tauri-build puts Windows' into the program and says nothing of it to Cargo.
+  assert.match(readFileSync(resolve(tauri, "build.rs"), "utf8"), /"cargo:rerun-if-changed=icons"/);
 });
 
 test("a small tile without a drawing of its own is refused, never shrunk", () => {

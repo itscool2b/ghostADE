@@ -907,15 +907,18 @@ test("the site manifest and raster icons point to the generated ghost at each si
     assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a", src);
     const { width, height, rgba } = pixels(png);
     assert.equal(`${width}x${height}`, sizes, src);
-    // The sheet's icon: the ghost's own blue on its near black tile.
+    // The sheet's white icon, as everywhere (the owner, 27 December 2026).
     const color = (across, down) => {
       const at = (Math.floor(down * height) * width + Math.floor(across * width)) * 4;
       return Buffer.from(rgba).toString("hex", at, at + 3);
     };
-    assert.equal(color(0.04, 0.5), "080808", `${src} stands on another tile`);
+    assert.equal(color(0.04, 0.5), "ffffff", `${src} stands on another tile`);
     assert.equal(color(0.5, 0.6), "8cc3ff", `${src} is drawn in another blue`);
   }
-  assert.match(await readFile(new URL("favicon.svg", root), "utf8"), /#080808.*#8cc3ff/s);
+  assert.match(
+    await readFile(new URL("favicon.svg", root), "utf8"),
+    /<rect [^>]*#ffffff.*#8cc3ff/s,
+  );
 });
 
 test("the home page describes the site and desktop app in JSON-LD", async () => {

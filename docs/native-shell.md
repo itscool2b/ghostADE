@@ -46,8 +46,8 @@ launch, macOS Dock reopen and notification clicks restore and focus it. If tray 
 closing follows the normal guarded quit path instead of leaving an unreachable hidden application.
 On Linux a missing AppIndicator library counts as a failed installation: the shell checks for it
 first, since the tray would otherwise panic loading it.
-The tray is the ghost on its dark tile, in the size the screen's scale asks for. A dot in its corner is
-white while agents work and amber when one needs you, with the count in its tooltip. macOS draws the
+The tray is the ghost on its white tile, in the size the screen's scale asks for. A dot in its corner is
+ink while agents work and orange when one needs you, with the count in its tooltip. macOS draws the
 ghost in the menu bar's own color, with the count beside it, and gets a Dock badge. The application
 icon keeps its colors on either system theme.
 

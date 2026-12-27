@@ -15,8 +15,8 @@ export const LOGO_VIEWBOX = [1092, 1000] as const;
 /** The ghost's own blue. In the app and on the website it is the token `--g-ghost`. */
 export const LOGO_COLOR = "#8cc3ff";
 
-/** The tile behind the ghost on an app icon, from the sheet. */
-export const LOGO_TILE = "#080808";
+/** The tile behind the ghost on every icon: of the sheet's two, the white one (the owner, 27 December 2026). */
+export const LOGO_TILE = "#ffffff";
 
 /** The ghost's outline, without its eyes: nine curves, from the left flank round the feet. */
 export const LOGO_OUTLINE_PATH =
@@ -120,7 +120,7 @@ export interface LogoSvgOptions {
   readonly padding?: number;
   /** Logo colour. Default the ghost's own blue. */
   readonly color?: string;
-  /** Tile colour, or null for none. Default the sheet's near black. */
+  /** Tile colour, or null for none. Default the sheet's white. */
   readonly background?: string | null;
   /** Tile corner radius as a fraction of the size. Default the sheet's, the macOS icon shape. */
   readonly radius?: number;

@@ -40,8 +40,8 @@ export interface Picture {
   readonly rgba: Uint8Array;
 }
 
-/** The hairline round the tile of a large icon, from the sheet. */
-const RIM = "#25272d";
+/** The hairline round the tile of a large icon, from the sheet: on white it still has an edge. */
+export const RIM = "#e3e5eb";
 
 /** A path of M, L, Q, C and Z commands as polygons. */
 export function outline(d: string): Shape {
@@ -265,7 +265,7 @@ function standing(side: number, share: number): Box {
   return { x, y: Math.round((side - height) / 2 + side * APP_ICON.low), width, height };
 }
 
-/** The app's icon: the ghost on its near black tile, which may leave room round itself (`tile`). */
+/** The app's icon: the ghost on its white tile, which may leave room round itself (`tile`). */
 export function icon(size: number, tile = size): Picture {
   const inset = (size - tile) / 2;
   const small = SMALL[tile];
@@ -326,24 +326,19 @@ export function plate(size: number, share: number = APP_ICON.ghost): Picture {
   );
 }
 
-/** What a layered icon stands on, and the systems that take it. */
-export interface Layered {
-  readonly tile: string;
-  /** The tile where somebody has their icons dark, if it is another. */
-  readonly dark?: string;
-  /** As Icon Composer names them: "shared" is every system whose icons are squares. */
-  readonly squares: "shared" | readonly string[];
-}
-
 /**
  * The icon in layers, as Apple's Icon Composer keeps it: the files of its folder, by their path in it.
  *
  * An icon that is one picture is lit by the system since macOS 26: the ghost is shaded from its head
  * down, and a small icon stands in a grey frame. Of this one the system knows the parts, and that the
- * ghost takes no light, so it is as flat as the logo at every size. Where somebody has their icons
- * tinted or clear the ghost is white.
+ * ghost takes no light, so it is as flat as the logo at every size. Its tile is white where somebody
+ * has their icons dark too, and it has to say so: a system darkens a tile that says nothing. Where
+ * they are tinted or clear the system draws the tile, and the ghost is white.
+ *
+ * `squares` are the systems that take it, as Icon Composer names them: "shared" is every one whose
+ * icons are squares.
  */
-export function layered({ tile, dark, squares }: Layered): ReadonlyMap<string, string> {
+export function layered(squares: "shared" | readonly string[]): ReadonlyMap<string, string> {
   const side = 1024;
   const [across, down] = LOGO_VIEWBOX;
   const { x, y, width, height } = standing(side, APP_ICON.ghost);
@@ -352,14 +347,10 @@ export function layered({ tile, dark, squares }: Layered): ReadonlyMap<string, s
     solid: `srgb:${[...channels(hex), 255].map((value) => (value / 255).toFixed(5)).join(",")}`,
   });
   const icon = {
-    ...(dark
-      ? {
-          "fill-specializations": [
-            { value: solid(tile) },
-            { appearance: "dark", value: solid(dark) },
-          ],
-        }
-      : { fill: solid(tile) }),
+    "fill-specializations": [
+      { value: solid(LOGO_TILE) },
+      { appearance: "dark", value: solid(LOGO_TILE) },
+    ],
     groups: [
       {
         layers: [

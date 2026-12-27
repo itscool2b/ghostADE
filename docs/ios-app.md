@@ -151,8 +151,8 @@ this is how they are kept here.
   system's face, and widgets, navigation titles and segmented controls keep the system's. Its contract
   ships beside it ([third-party/README.md](../third-party/README.md)).
 - **The icon** is the ghost on its tile as the owner's sheet sets it, in layers (`AppIcon.icon`), written
-  by `apps/ios/scripts/write-icon.mjs`: on white in light, on near black in dark, and a white ghost where
-  icons are tinted or clear. As one picture iOS would light it: a bright edge, a shadow at its foot.
+  by `apps/ios/scripts/write-icon.mjs`: on white in light and in dark, and a white ghost where icons are
+  tinted or clear. As one picture iOS would light it: a bright edge, a shadow at its foot.
 - **The phone's own theme.** The app wears the theme of the computer in view. Settings > Theme lists
   them all with a spot of each one's colour, for a phone that should wear another.
 

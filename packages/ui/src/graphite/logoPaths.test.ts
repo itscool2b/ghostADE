@@ -133,7 +133,7 @@ describe("the logo", () => {
     ]);
   });
 
-  it("writes a standalone icon SVG, the blue ghost on the sheet's near black tile", () => {
+  it("writes a standalone icon SVG, the blue ghost on the sheet's white tile", () => {
     const svg = logoSvg({ size: 512 });
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="512" height="512"/);
     expect(svg).toContain(`<rect width="512" height="512" rx="115" fill="${LOGO_TILE}"/>`);

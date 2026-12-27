@@ -400,7 +400,7 @@ fn update_tray(app: &tauri::AppHandle, counts: Counts) {
     }
 }
 
-/// The ghost on its dark tile, drawn for the size the notification area has at this screen scale (16px
+/// The ghost on its white tile, drawn for the size the notification area has at this screen scale (16px
 /// at 100%, 24px at 150%), so Windows never shrinks one. scripts/app-icons.mjs draws them.
 #[cfg(windows)]
 fn tray_icon() -> tauri::image::Image<'static> {
@@ -437,15 +437,15 @@ fn tray_icon() -> tauri::image::Image<'static> {
     tauri::include_image!("icons/tray/menu-bar.png")
 }
 
-/// White while agents work and amber once one waits for you: the app's own blue is the ghost's here.
+/// Ink while agents work and orange once one waits for you: the app's own blue is the ghost's here.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-const BADGE_ACTIVE: [u8; 4] = [242, 244, 248, 255];
+const BADGE_ACTIVE: [u8; 4] = [11, 13, 18, 255];
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-const BADGE_ATTENTION: [u8; 4] = [255, 184, 0, 255];
+const BADGE_ATTENTION: [u8; 4] = [255, 149, 0, 255];
 
-/// What parts the badge from the ghost, and from a light taskbar: the icon's own dark tile.
+/// What parts the badge from the ghost, and from a dark taskbar: the icon's own white tile.
 #[cfg(any(windows, target_os = "linux"))]
-const BADGE_RING: [u8; 4] = [8, 8, 8, 255];
+const BADGE_RING: [u8; 4] = [255, 255, 255, 255];
 /// The menu bar draws a template's opacity alone, so there the ring is a gap.
 #[cfg(target_os = "macos")]
 const BADGE_RING: [u8; 4] = [0, 0, 0, 0];

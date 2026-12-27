@@ -30,7 +30,6 @@ import {
 } from "../../../packages/ui/scripts/icon.mts";
 import {
   LOGO_COLOR,
-  LOGO_TILE,
   LOGO_VIEWBOX,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
@@ -142,7 +141,7 @@ export const appIcons = () =>
   new Map([
     ["icons/icon.ico", ico(WINDOWS.map((size) => icon(size)))],
     ["icons/icon.icns", icns(inset)],
-    ...[...layered({ tile: LOGO_TILE, squares: ["macOS"] })].map(([path, text]) => [
+    ...[...layered(["macOS"])].map(([path, text]) => [
       `icons/Ghost.icon/${path}`,
       Buffer.from(text),
     ]),

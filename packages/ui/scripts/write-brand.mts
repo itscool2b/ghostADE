@@ -16,13 +16,10 @@ import {
   WORDMARK_PATH,
   WORDMARK_WIDTH,
 } from "../src/graphite/logoPaths.ts";
-import { icon, plate, png } from "./icon.mts";
+import { icon, plate, png, RIM } from "./icon.mts";
 
-/** The sheet's two grounds: what the name is lettered in on each, and the icon's tile and hairline. */
-const GROUNDS = {
-  dark: { letters: "#f2f4f8", tile: LOGO_TILE, rim: "#25272d" },
-  light: { letters: "#0b0d12", tile: "#ffffff", rim: "#e3e5eb" },
-} as const;
+/** What the name is lettered in on each of the sheet's two grounds. */
+const LETTERS = { dark: "#f2f4f8", light: "#0b0d12" } as const;
 
 const [ACROSS, DOWN] = LOGO_VIEWBOX;
 /** One em of the lettering, how high its capitals are, and where its first letter begins. */
@@ -73,8 +70,8 @@ function stacked(letters: string): string {
   );
 }
 
-/** The app's icon (06). */
-function tile({ tile: ground, rim }: { readonly tile: string; readonly rim: string }): string {
+/** The app's icon (06, the white one). */
+function tile(): string {
   const size = 1024;
   const [width, line] = [size * APP_ICON.ghost, size * 0.004];
   const [radius, inner] = [size * APP_ICON.corner, size - line];
@@ -83,7 +80,7 @@ function tile({ tile: ground, rim }: { readonly tile: string; readonly rim: stri
     size,
     size,
     `<rect x="${n(line / 2)}" y="${n(line / 2)}" width="${n(inner)}" height="${n(inner)}" rx="${n(radius)}" ` +
-      `fill="${ground}" stroke="${rim}" stroke-width="${n(line)}"/>` +
+      `fill="${LOGO_TILE}" stroke="${RIM}" stroke-width="${n(line)}"/>` +
       ghostAt((size - width) / 2, y, width),
   );
 }
@@ -93,13 +90,12 @@ export const brandFiles = (): ReadonlyMap<string, string | Buffer> =>
   new Map<string, string | Buffer>([
     ["ghost.svg", alone(LOGO_PATH)],
     ["ghost-small.svg", alone(LOGO_SMALL_PATH)],
-    ["lockup-on-dark.svg", beside(GROUNDS.dark.letters)],
-    ["lockup-on-light.svg", beside(GROUNDS.light.letters)],
-    ["stacked-on-dark.svg", stacked(GROUNDS.dark.letters)],
-    ["stacked-on-light.svg", stacked(GROUNDS.light.letters)],
-    ["icon-dark.svg", tile(GROUNDS.dark)],
-    ["icon-light.svg", tile(GROUNDS.light)],
-    ["icon-dark.png", png(icon(1024))],
+    ["lockup-on-dark.svg", beside(LETTERS.dark)],
+    ["lockup-on-light.svg", beside(LETTERS.light)],
+    ["stacked-on-dark.svg", stacked(LETTERS.dark)],
+    ["stacked-on-light.svg", stacked(LETTERS.light)],
+    ["icon.svg", tile()],
+    ["icon.png", png(icon(1024))],
     // A whole square: whoever shows an account's picture cuts a circle from it.
     ["github-avatar.png", png(plate(1024, 0.66), true)],
   ]);
