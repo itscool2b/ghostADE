@@ -21,19 +21,12 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { insideWell } from "./edges.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 const { values } = parseArgs({
   options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },

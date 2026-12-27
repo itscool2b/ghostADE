@@ -11,18 +11,11 @@
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
 import { endsApart } from "./edges.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 /** The three lists, a tab each: `show` brings one into view. */
 function listsOf(page) {

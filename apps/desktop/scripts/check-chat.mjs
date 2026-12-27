@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { painted, paints } from "./painted.mjs";
@@ -1062,6 +1062,7 @@ async function headerHasRoom(context, engine) {
 async function keysGoAhead(context, engine) {
   const page = await context.newPage();
   if (engine === "chromium") await withoutCache(page);
+  await page.clock.install();
   const composer = page.getByTestId("composer-input");
   const what = (words) => `${engine}, a chat on its way: ${words}`;
   const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
@@ -1085,27 +1086,35 @@ async function keysGoAhead(context, engine) {
     );
   };
   /**
+   * The page's clock stands from here: the chat asked for is on its way for as long as a slow machine
+   * takes to press what comes next, and not for the third of a second the app gives it.
+   */
+  const stand = async () => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+  /** The first chat, open and with the keyboard, whose answers take most of what the app waits. */
+  const opened = async (query = "") => {
+    await page.goto(`${url}/?preview=tour&open&late=280${query}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await composer.click();
+  };
+  /**
    * The second chat is asked for from the first, whose message box holds a thought, and `act` is
-   * done before it is there. A machine that was too slow for that does it again.
+   * done before it is there.
    */
   const onItsWay = async (query, act) => {
-    for (let go = 0; go < 8; go += 1) {
-      await page.goto(`${url}/?preview=tour&open&late=280${query}`);
-      await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
-      await composer.click();
-      await page.keyboard.press("ControlOrMeta+2");
-      await there("tour-search");
-      await composer.fill("In search: ");
-      await page.keyboard.press("ControlOrMeta+1");
-      await there("tour-checkout");
-      await composer.fill("half a thought");
-      await page.keyboard.press("ControlOrMeta+2");
-      const before = await now();
-      await act();
-      const after = await now();
-      if (before.pane === "tour-checkout" && after.pane === "tour-checkout") return after;
-    }
-    throw new Error(what("it was there before anything could be pressed"));
+    await opened(query);
+    await page.keyboard.press("ControlOrMeta+2");
+    await there("tour-search");
+    await composer.fill("In search: ");
+    await page.keyboard.press("ControlOrMeta+1");
+    await there("tour-checkout");
+    await composer.fill("half a thought");
+    await stand();
+    await page.keyboard.press("ControlOrMeta+2");
+    await act();
+    const after = await now();
+    assert.equal(after.pane, "tour-checkout", what("the one before it stands until then"));
+    await page.clock.resume();
+    return after;
   };
   const acts = () => page.evaluate(() => window.tourFixture.acts());
 
@@ -1143,9 +1152,11 @@ async function keysGoAhead(context, engine) {
   // Out of Search, which gives the keyboard back to the message box it was opened from.
   await onItsWay("", async () => {
     await page.keyboard.press("ControlOrMeta+1");
+    await page.clock.resume();
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox", { name: "Search and commands" }).fill("catalog");
     await page.getByRole("option", { name: "Add search to the catalog" }).waitFor();
+    await stand();
     await page.keyboard.press("Enter");
     await page.keyboard.type("found");
   });
@@ -1172,19 +1183,13 @@ async function keysGoAhead(context, engine) {
       const view = document.querySelector('[data-testid="chat-view"]');
       return [view.dataset.testChatId, view.contains(document.activeElement)];
     });
-  for (let go = 0; ; go += 1) {
-    assert.ok(go < 8, what("it was there before Find could be asked for"));
-    await page.goto(`${url}/?preview=tour&open&late=280`);
-    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
-    await composer.click();
-    await page.keyboard.press("ControlOrMeta+2");
-    const before = await now();
-    await page.keyboard.press("ControlOrMeta+f");
-    const [pane] = await seen();
-    if (before.pane !== "tour-checkout") continue;
-    assert.equal(pane, "tour-search", what("Find brings it at once"));
-    break;
-  }
+  await opened();
+  await stand();
+  await page.keyboard.press("ControlOrMeta+2");
+  assert.equal((await now()).pane, "tour-checkout", what("the one before it stands until Find"));
+  await page.keyboard.press("ControlOrMeta+f");
+  assert.equal((await seen())[0], "tour-search", what("Find brings it at once"));
+  await page.clock.resume();
   await page.getByTestId("find-bar").waitFor();
   assert.deepEqual(await seen(), ["tour-search", true], what("Find is open in it"));
 
@@ -1267,27 +1272,25 @@ async function wordsWaitForTheirChat(context, engine) {
     );
   };
   /** The first chat, with a word in its message box. Each chat takes most of a second to answer. */
-  const first = async (query = "") => {
-    await page.goto(`${url}/?preview=tour&open&late&join=900${query}`);
+  const first = async (query = "", join = "&join=900") => {
+    await page.goto(`${url}/?preview=tour&open&late${join}${query}`);
     await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
     await box.click();
     await page.keyboard.type("First");
   };
-  /** `type` in the second chat's view, which has no message box yet. */
+  const answers = (what) => page.evaluate((what) => window.lateAnswers[what](), what);
+  /** `type` in the second chat's view, which has no message box until its answer is let go. */
   const early = async (type) => {
-    for (let go = 0; ; go += 1) {
-      assert.ok(go < 8, what("it had one before anything could be typed"));
-      await first();
-      await page.keyboard.press("ControlOrMeta+2");
-      await page.keyboard.type("one");
-      const slow = '[data-test-chat-id="tour-search"][data-test-phase="attaching"]';
-      await page.locator(slow).waitFor();
-      await type();
-      const { phase, keyboard } = await pane();
-      if (phase !== "attaching") continue;
-      assert.equal(keyboard, "typing-ahead", what("the keyboard waits"));
-      return;
-    }
+    await first("", "");
+    await answers("hold");
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.keyboard.type("one");
+    const slow = '[data-test-chat-id="tour-search"][data-test-phase="attaching"]';
+    await page.locator(slow).waitFor();
+    await type();
+    const waits = { phase: "attaching", keyboard: "typing-ahead" };
+    assert.deepEqual(await pane(), waits, what("the keyboard waits"));
+    await answers("release");
   };
 
   await early(async () => {
@@ -1296,9 +1299,11 @@ async function wordsWaitForTheirChat(context, engine) {
   });
   await written("tour-search", "one two", "what was typed on the way and in its empty view");
   await page.keyboard.type("!");
+  await answers("hold");
   await page.keyboard.press("ControlOrMeta+3");
   await page.keyboard.type("later");
   await page.keyboard.press("ControlOrMeta+1");
+  await answers("release");
   await written("tour-checkout", "First", "the one it began in");
   await page.keyboard.press("ControlOrMeta+3");
   await written("tour-guide", "later", "one that was passed by");
@@ -1331,8 +1336,8 @@ async function wordsWaitForTheirChat(context, engine) {
     await page.locator("dialog[open]").waitFor();
     await page.keyboard.press("Escape");
     await page.locator("dialog[open]").waitFor({ state: "detached" });
+    await page.keyboard.type(" two");
   });
-  await page.keyboard.type(" two");
   await written("tour-search", "one two", "Search closed over it");
 
   // A word that an input method still composes is not torn from it when the message box comes.
@@ -1968,14 +1973,6 @@ async function readerGoesFirst(context, engine) {
   }
   await page.close();
 }
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 // `[--server URL] [--engines chromium,webkit] [--part 1|2|3]`: each engine and each part is a check of
 // its own in browser-checks.mjs, so that several machines can share them. Part 1 is how a chat opens,

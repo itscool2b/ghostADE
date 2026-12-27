@@ -87,6 +87,14 @@ the check or in the app. More than once it was the app: a page that jumped, an E
 agent, a bar that never got its ground. Only what the log shows to be the machine's own fault, a lost
 network say, is let go. `node .github/scripts/remote-check.mjs --browser "<check>"` runs one alone.
 
+A check that holds on a machine of any speed is written so:
+
+- It waits for what is to be so, not for a number of milliseconds.
+- What has to happen before an answer comes, happens while the fixture holds that answer
+  (`window.lateAnswers`, `src/dev/late.ts`), or while the page's clock stands (`page.clock`).
+- It audits through `scripts/audit.mjs`, which lets the page come to rest first. What fades in has
+  another contrast on its way.
+
 ### The nights
 
 `.github/workflows/nightly-mac.yml` runs on Macs, at 08:11 UTC, the WebKit checks that pull requests run

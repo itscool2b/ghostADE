@@ -10,7 +10,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { insideWell } from "./edges.mjs";
 import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";

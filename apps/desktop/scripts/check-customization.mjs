@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { choose, chosen } from "./choose.mjs";
 import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";

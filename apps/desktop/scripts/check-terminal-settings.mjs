@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
@@ -25,14 +25,6 @@ const TOOLS = [
   "List the chat's commands",
   "See the project's variable names",
 ];
-
-// A switch settles its colours; audit once every finite transition has ended.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 export async function checkTerminalSettings(browser, url, engine) {
   for (const appearance of ["light", "dark"]) {

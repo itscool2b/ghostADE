@@ -1,15 +1,7 @@
 /** The About page opens bundled third-party notices in a dialog without leaving settings. */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import AxeBuilder, { settled } from "./audit.mjs";
 
 export async function checkNotices(page, out, engine) {
   await page.getByRole("button", { name: "View", exact: true }).click();

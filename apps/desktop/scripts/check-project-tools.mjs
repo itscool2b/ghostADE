@@ -2,18 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
 import { aside } from "./aside.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 export async function checkProjectTools(page, url, out, engine) {
   await page.goto(`${url}/?preview=project-tools`);

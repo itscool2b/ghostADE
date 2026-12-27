@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";

@@ -19,8 +19,8 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
 import { LOCKUP } from "../../../packages/ui/src/graphite/logoPaths.ts";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels, offered } from "./choose.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
@@ -57,14 +57,6 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/setup-browser");
 const server = await previewServer(values.server);
 const url = server.url;
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 /** Everything one engine is asked. `errors` holds what the pages threw, and stays empty. */
 class Setup {

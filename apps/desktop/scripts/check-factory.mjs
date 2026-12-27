@@ -19,8 +19,8 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
 import { goesAlong } from "./along.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen } from "./choose.mjs";
 import { endsApart } from "./edges.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
@@ -31,13 +31,6 @@ import { uncaught } from "./uncaught.mjs";
 const { values } = parseArgs({
   options: { engines: { type: "string", default: engineList() } },
 });
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/factory-browser");

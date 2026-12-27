@@ -37,7 +37,7 @@ import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { choose } from "./choose.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { shell } from "./native-shell.mjs";
@@ -190,11 +190,17 @@ function measure() {
   };
 }
 
-/** Keeps what every card says of the count from the moment it stands, in `tourCounts`. */
+/**
+ * Keeps what every card says of the count from the moment it stands, in `tourCounts`, and how many
+ * times the tour's offer came, in `tourOffers`.
+ */
 function counting() {
   const said = new Map();
+  const offers = new Set();
   window.tourCounts = () => [...said.values()];
+  window.tourOffers = () => offers.size;
   new MutationObserver(() => {
+    for (const offer of document.querySelectorAll('[data-testid="tour-offer"]')) offers.add(offer);
     for (const card of document.querySelectorAll('[data-testid="tour-card"][data-placed]')) {
       const [count, title] = [".tour-count", "h2"].map((it) => card.querySelector(it)?.textContent);
       if (!said.has(card)) said.set(card, { title, counts: [] });
@@ -209,6 +215,34 @@ function counting() {
   });
 }
 
+/**
+ * Gives the page `tourRests(find)`: what the tour measures, and where the part is that `find` finds,
+ * once that part, the card and the ghost have kept their places. A pane glides in, and what stood
+ * there gets off it, however long a frame takes here: until 27 December 2026 that was looked at 600
+ * ms after the pane came, when a busy machine was still at it.
+ */
+function resting() {
+  const corners = (node) => {
+    const { left, top, right, bottom } = node?.getBoundingClientRect() ?? {};
+    return { left, top, right, bottom };
+  };
+  const named = (name) => document.querySelector(`[data-testid="${name}"]`);
+  window.tourRests = async (find) => {
+    const began = performance.now();
+    let [last, since, frames] = ["", began, 0];
+    // Longer than the tour takes to look at its control again (WATCH_MS, Flight.tsx).
+    for (let now = began; frames < 4 || now - since < 200; now = performance.now()) {
+      if (now - began > 10_000) break;
+      await new Promise(requestAnimationFrame);
+      const places = [named("tour-card"), named("tour-ghost"), find()].map(corners);
+      const here = JSON.stringify(places);
+      frames += 1;
+      if (here !== last) [last, since, frames] = [here, performance.now(), 0];
+    }
+    return { state: window.tourMeasure(), box: corners(find()) };
+  };
+}
+
 const apart = (a, b) =>
   a.left >= b.right || a.right <= b.left || a.top >= b.bottom || a.bottom <= b.top;
 
@@ -219,6 +253,7 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
   patience(page, 15000);
   await page.addInitScript({ content: `window.tourMeasure = ${measure};` });
   await page.addInitScript(counting);
+  await page.addInitScript(resting);
   const errors = [];
   let bare = false;
   uncaught(page, errors);
@@ -449,6 +484,7 @@ async function flight(browser, label, look, command) {
   assert.equal(waiting.layer.pointer, "none", what("the layer takes no clicks"));
   assert.match(waiting.layer.background, /rgba\(0, 0, 0, 0\)|transparent/, what("no fill"));
   await t.audit("the offer");
+  assert.equal(await page.evaluate(() => window.tourOffers()), 1, what("it is offered once"));
 
   await offer.getByRole("button", { name: "Take the tour" }).click();
   const flown = [];
@@ -658,9 +694,9 @@ async function rules(browser, label) {
 
 /**
  * A pane as the tour leaves it to be looked at: asked for before it is opened, and seen from inside
- * the page a moment after it shows what it is for (`words`). The tour goes on by itself soon after,
- * and on a slow machine a question from out here comes too late. With `press` you press in it, as
- * soon as there is something to press.
+ * the page once it shows what it is for (`words`) and everything stands. The tour goes on by itself
+ * soon after, and on a slow machine a question from out here comes too late. With `press` you press
+ * in it, as soon as there is something to press.
  */
 const opening = (page, pane, { words = null, press = false } = {}) =>
   page.evaluate(
@@ -676,25 +712,14 @@ const opening = (page, pane, { words = null, press = false } = {}) =>
       }
       if (press)
         drawn(words ?? pane).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-      await new Promise((done) => setTimeout(done, 600));
-      const { left, top, right, bottom } = drawn(pane)?.getBoundingClientRect() ?? {};
-      return {
-        state: window.tourMeasure(),
-        box: { left, top, right, bottom },
-        acts: window.tourFixture.acts(),
-      };
+      const rests = await window.tourRests(() => drawn(pane));
+      return { ...rests, acts: window.tourFixture.acts() };
     },
     { pane, words, press },
   );
 
 /** The same for what stays until you do something about it. */
-async function standing(page, opened) {
-  const box = await opened.evaluate((node) => {
-    const { left, top, right, bottom } = node.getBoundingClientRect();
-    return { left, top, right, bottom };
-  });
-  return { state: await page.evaluate(measure), box };
-}
+const standing = (opened) => opened.evaluate((node) => window.tourRests(() => node));
 
 /** What a try opened can be seen: neither the card nor the ghost is over it. */
 function leaves(what, stop, seen) {
@@ -717,9 +742,9 @@ async function openAgents({ page, control, what }) {
   await page.waitForFunction(() =>
     /Pick one/.test(document.querySelector(".tour-step")?.textContent ?? ""),
   );
-  await page.waitForTimeout(500);
-  const after = await page.evaluate(measure);
-  leaves(what, "agents", await standing(page, list));
+  const seen = await standing(list);
+  leaves(what, "agents", seen);
+  const after = seen.state;
   for (const part of ["card", "ghost"])
     assert.ok(
       Math.hypot(after[part].left - before[part].left, after[part].bottom - before[part].bottom) <
@@ -791,8 +816,7 @@ async function tries(browser, label) {
   assert.equal(await t.chat(), "tour-checkout", what("the first chat stands for them all"));
   await page.getByTestId("chat-view-terminal").click();
   await page.getByTestId("terminal-rehearsal").waitFor();
-  await page.waitForTimeout(600);
-  leaves(what, "chat-view", await standing(page, page.locator(".terminal-rehearsal-words")));
+  leaves(what, "chat-view", await standing(page.locator(".terminal-rehearsal-words")));
   assert.equal(
     await page.getByTestId("terminal-chat").count(),
     0,
@@ -822,7 +846,7 @@ async function tries(browser, label) {
     "browser-divider",
     what("with the browser open the divider itself is the control"),
   );
-  leaves(what, "browser-divider", await standing(page, page.locator(".browser-panel")));
+  leaves(what, "browser-divider", await standing(page.locator(".browser-panel")));
   await page.keyboard.press("ArrowRight");
   await t.at("device");
   assert.equal(

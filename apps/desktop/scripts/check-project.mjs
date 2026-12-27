@@ -24,7 +24,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
@@ -40,12 +40,6 @@ const out = resolve(app, "../../target/project-browser");
 const server = await previewServer();
 const origin = server.url;
 
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 /**
  * Presses a button once the page stands. The page grows to a form that opens in it, and what is under
  * the form is not in sight yet, or still moves: a person looks for it first, a press from here does not.

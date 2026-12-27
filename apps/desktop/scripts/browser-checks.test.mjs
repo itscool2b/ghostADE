@@ -54,6 +54,15 @@ test("every check there is runs, by itself or as part of another", async () => {
   );
 });
 
+test("a check audits a page that stands (audit.mjs), not one that is still fading in", async () => {
+  const files = (await readdir(scripts)).filter((file) => /^check-.*\.mjs$/.test(file));
+  const around = [];
+  for (const file of files)
+    if ((await readFile(join(scripts, file), "utf8")).includes("@axe-core/playwright"))
+      around.push(file);
+  assert.deepEqual(around, []);
+});
+
 test("a check in parts runs in all of them", async () => {
   for (const file of await readdir(scripts)) {
     if (!/^check-.*\.mjs$/.test(file)) continue;

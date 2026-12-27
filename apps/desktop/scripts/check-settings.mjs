@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { checkAutomaticCheckpoints } from "./check-automatic-checkpoints.mjs";
 import { checkFactorySettings } from "./check-factory-settings.mjs";
 import { checkGitReview } from "./check-git-review.mjs";
@@ -25,14 +25,6 @@ import { checkEngines, engineList } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: each engine and each part is a check of

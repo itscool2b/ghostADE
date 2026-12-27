@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -27,13 +27,6 @@ const KINDS = [
   "Review and tests",
   "Research",
 ];
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 const words = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
 

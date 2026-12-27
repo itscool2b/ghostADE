@@ -25,7 +25,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { shell } from "./native-shell.mjs";
 import { patience } from "./patience.mjs";
@@ -41,14 +41,6 @@ const { values } = parseArgs({
   },
 });
 const parts = values.only.split(",");
-
-// The card rises in and its words flip up; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const server = await previewServer(values.server);
