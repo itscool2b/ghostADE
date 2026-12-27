@@ -20,7 +20,8 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
    computer: messages, steps, thoughts, plans, requests, the working line. A request shows all it
    would act on, character for character: a long command or change is folded over a button that
    opens it to its end ("Show all 40 lines"), and what did not all reach the phone says so, and that
-   the rest is on the computer. Send, queue, stop, answer, start a chat, choose the model, thinking
+   the rest is on the computer. A form that an agent or an MCP server asks with has all its fields,
+   and a mistake is told at its own; only a link waits for the computer. Send, queue, stop, answer, start a chat, choose the model, thinking
    level or agent. Ghost checks the choice on the computer before confirming it and follows the chat
    the computer returns after a handoff. The computer must be idle in
    that chat to switch agents or accounts. In **Settings > Remote access > Devices**, expand
@@ -170,7 +171,7 @@ this is how they are kept here.
   the desktop's real connection task (`demo_host`), through the app path.
 - The app on a simulator: `apps/ios/scripts/project.sh`, then build and run the `Ghost` scheme; the UI
   tests run against the computer in a box (pairing, pasting a copied link as text and as an address
-  alone, answering, reading all of a long command, sending, queueing and cancelling tonight's work,
+  alone, answering, filling in a form, reading all of a long command, sending, queueing and cancelling tonight's work,
   changes and a diff, renaming, editing a brief, and the accessibility audit). The paste tests tap
   Paste and wait for the app's answer: the system's paste control reports itself on to the tests even
   when it is drawn off.
