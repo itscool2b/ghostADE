@@ -1145,7 +1145,7 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
     the sealed vectors (`tests/push-vectors.json`).
   - `corepack pnpm --filter @ghost/web test`: the browser's channel against the shared
     vectors, the page's headers, chat drafts, photo checks and queue updates.
-  - `apps/desktop/scripts/check-remote.mjs` (part of `check:settings`): the Settings page.
+  - `apps/desktop/scripts/check-remote.mjs` (in `settings-3` of the browser checks): the Settings page.
   - `corepack pnpm --filter @ghost/relay worker:e2e`: everything together on this machine.
     It needs the website built and `cargo build -p ghost-remote --example demo_host`, a stand-in
     computer with a scripted agent. The demo answers every request Ghost for iPhone makes: a

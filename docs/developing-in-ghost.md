@@ -31,7 +31,8 @@ many gigabytes of memory.
     them, `--no-clippy` skips rustfmt and Clippy.
   - `--os windows --smoke stream`: the real app built with its frontend and smoke-run on Windows
     (`--os macos` likewise; scenarios are those of `run-smoke.sh`).
-  - `--browser "check:chat --engines chromium; check:settings"`: browser checks, `;` between them.
+  - `--browser "tour settings-1:webkit layout-*"`: browser checks by name, on the system `--os` names
+    ([their list](verification.md#the-browser-checks)).
   - `--no-wait` returns once it starts; `--watch <run id>` waits for a run already going.
   - A new or changed Tauri command or type needs `apps/desktop/src/bindings.ts` regenerated, which
     takes a build. The workspace's tests write it, so after them Check compares it with what is
@@ -43,10 +44,12 @@ many gigabytes of memory.
   anything Hermes touches; its `hermes-evidence-<channel>` artifact holds every command's output,
   the protocol logs and ready-made replay fixtures.
 
-  A branch's run starts from main's build cache. The first run on a system with none builds cold
-  (CI once took 27 minutes of Clippy on Windows), so after a merge that changes dependencies, run
-  Check on `main` too: `--ref main` (a worktree cannot check main out).
-- **CI** is the full run on every system, before a release.
+  A branch's run starts from `main`'s build of the dependencies, which the Rust caches workflow keeps
+  fresh by itself ([caches](verification.md#caches)).
+- **CI** (`.github/workflows/ci.yml`) is everything there is to check, on every system, in one run. The
+  pull request starts it; `node .github/scripts/remote-check.mjs --ci` follows it to its end. A change
+  is merged on one run that is green as a whole, on the commit to be merged
+  ([verification](verification.md#ci-everything-in-one-run)).
 - **Publish** once for the whole approved change after testing and merge
   ([releases.md](releases.md)).
 - **Each time you start a build or a CI run, tell the owner the GitHub bill so far.** The helper
@@ -121,14 +124,14 @@ Get-ChildItem $target -Recurse -Depth 2 -Directory -Filter .fingerprint |
 Start with an isolated local preview. Use the development app for behavior a fixture cannot
 reproduce. Give the owner a way to try the finished change before any remote run.
 
-- **The UI:** the browser fixtures first (`check:*` scripts, `?preview=` modes). They need no
-  native window and touch no data. Each surface has its own check, in Chromium and WebKit, both
+- **The UI:** the browser fixtures first (`pnpm --filter @ghost/desktop checks <name>`, `?preview=`
+  modes). They need no native window and touch no data. Each surface has its own check, in Chromium and WebKit, both
   appearances, with an accessibility audit: a project's heading, page, variables and settings
   `check-project.mjs` (`?preview=project`, `composer-variables`, `header-labels`); Software
   Factory `check-factory.mjs` (`?preview=factory`); accounts, usage and the limit card
-  `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3`;
-  the tour `check-tour.mjs`. A new surface gets a check of its own and a step in one of the
-  browser groups of `.github/workflows/ci.yml`, or CI never runs it.
+  `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3|4`;
+  the tour `check-tour.mjs`. A new surface gets a check of its own and a line in `CHECKS`
+  (`apps/desktop/scripts/browser-checks.mjs`), which is what CI, Check and the nights run.
 - **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
   `patience` (`apps/desktop/scripts/patience.mjs`): on CI it waits half a minute for anything,
@@ -256,7 +259,7 @@ its switch, and stops in a chat wait for a chat. Controls that a particular chat
 are passed over and left out of the count.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
-`node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) takes the tour against
+`node apps/desktop/scripts/check-tour.mjs` takes the tour against
 `?preview=tour` as a person would, in both engines. Every stop is flown in both appearances: the
 ring on its control, the ghost and the card off the box that is part of, the scene playing. Every
 step a card asks for is done on the real control, with nothing sent and no agent started. What was

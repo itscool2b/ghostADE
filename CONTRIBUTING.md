@@ -21,8 +21,9 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The hosted CI is started by hand, not by a push, so a pull request shows no test results of its
-own. Say in the description what you ran and what you saw.
+A pull request to `main` runs all of CI, which takes about twenty minutes; the first one from a new
+contributor waits until the maintainer lets it start. Say in the description what you ran and what
+you saw. [docs/verification.md](docs/verification.md) says what runs where.
 
 - **Add a line to `CHANGELOG.md` if you change the app.** The changelog lists changes to the app
   only, not the website, docs, tests or tooling: newest first under the day it merges in US

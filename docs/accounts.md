@@ -153,7 +153,7 @@ Checked by `cargo test -p ghost-desktop ghost_account` (what is read from the si
 may be opened, what is checked before it is sent), `cargo test -p ghost-remote` (the relay's
 side against a relay made in the test: one that does not count hears nothing, one that does is
 shown the list and every socket's connection, one that requires an account is said so), and
-`pnpm --filter @ghost/desktop check:settings` (the page in both appearances against fixtures:
+`pnpm --filter @ghost/desktop checks settings-3` (the page in both appearances against fixtures:
 signed out, signing in with a wrong and a right code, the plan with room, full and over, the
 upgrade dialog, a payment arriving, a failed payment, five computers, deleting, signing out).
 

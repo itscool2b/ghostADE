@@ -262,14 +262,16 @@ test("a check that hangs is ended, with what it started, and has failed", async 
 });
 
 test("the table learns the middle of what passed, and forgets checks that are gone", () => {
-  const run = (key, ...tries) => ({ key, tries });
+  const run = (key, ...tries) => ({ key, on: "linux", tries });
   assert.deepEqual(
     learned({ "tour:webkit": 10, "gone:webkit": 5, "plan:webkit": 7 }, [
       run("tour:webkit", { seconds: 90 }),
       run("tour:webkit", { seconds: 70 }),
       run("tour:webkit", { seconds: 300 }),
       run("tour:chromium", { seconds: 900, code: 1, error: "late" }, { seconds: 80 }),
+      // The table is in Linux's seconds, and a Mac takes three times as many.
+      { ...run("chat-1:webkit", { seconds: 600 }), on: "mac" },
     ]),
-    { "plan:webkit": 7, "tour:chromium": 80, "tour:webkit": 90 },
+    { "chat-1:webkit": 200, "plan:webkit": 7, "tour:chromium": 80, "tour:webkit": 90 },
   );
 });

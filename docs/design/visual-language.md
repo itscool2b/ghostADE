@@ -446,7 +446,7 @@ Reduced motion, from the system or from Settings > Appearance, removes movement 
 
 1. `pnpm check`, which includes the style gate, then `pnpm build`.
 2. Look at it: `node apps/desktop/scripts/shots.mjs --label <name>` pictures every preview surface into `target/shots/<name>` (`--themes`, `--palette <id>`, `--only`), and `diff-shots.mjs <a> <b>` sets two runs against each other. Take the second run twice to learn what differs between any two.
-3. The checks for what was touched: `check:chat`, `check:setup`, `check:tour`, `check:settings` and `check:customization` in `apps/desktop`, `check-layout.mjs` in both engines, both appearances and both window sizes (`--glass worst` for the worst material behind the sidebar), and `pnpm --filter @ghost/web test:browser` for the site, which asks the page for the rulings on its look too (`tests/look.mjs`).
+3. The checks for what was touched, by name: `pnpm --filter @ghost/desktop checks tour "settings-*" "layout-*"` (`--list` has them all). The layout ones cover both engines, both appearances and both window sizes (`check-layout.mjs --glass worst` for the worst material behind the sidebar); `"site-*"` are the website's, and ask the page for the rulings on its look too (`tests/look.mjs`).
 4. The website from 320 to 3840 wide, on phones lying down and on low laptop windows too, in Chromium, WebKit and Firefox, without JavaScript and under reduced motion.
 5. Previews take `&glass=acrylic` and `&backdrop=worst` to imitate the window's material. A browser fixture never proves the native window: check materials, menus and title controls on Windows and macOS themselves, and say which of the two a result is.
 

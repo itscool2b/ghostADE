@@ -1,22 +1,122 @@
-# Deliberate Windows, macOS and Linux verification
+# Verifying a change on Windows, macOS and Linux
 
-CI is manual. Routine commits do not dispatch checks. Reserve the planned integration runs and
-the final run for a coherent source checkpoint, then rerun affected gates when fixing failures.
-Linux runs the same Rust, binding and smoke checks on Ubuntu 22.04, the release packages' build
-system, with Xvfb as its display. WSL agent hosts stay unavailable.
+Three steps, and each is the reason the next one is short:
 
-There is no separate encrypted-storage run any more: Ghost's accounts, their SQLCipher store
-and the vendored OpenSSL build were removed on 16 November 2026, so the default workspace build is
-the whole product and Windows needs no Perl.
+1. **At your desk**: what the change touches ([developing in Ghost](developing-in-ghost.md)).
+2. **[Check](#check-one-question-one-system)**: one question, on the one system that can answer it.
+3. **[CI](#ci-everything-in-one-run)**: everything, in one run, on the commit to be merged.
+
+## CI: everything in one run
+
+`.github/workflows/ci.yml` always runs all there is to check. It has no inputs and no path filters:
+no part can be left out, and none asked for alone. A pull request to `main` starts it, and each push
+to that pull request ends the run before and starts another, so push when the work is finished. A
+branch or a tag gets the same run by hand:
+
+```sh
+node .github/scripts/remote-check.mjs --ci                 # this branch, or its pull request's run
+node .github/scripts/remote-check.mjs --ci --ref <tag>     # a tag deploys no preview of the website
+```
+
+It follows the run to its end: a line for each finished job, the first errors of what failed, what
+passed only on its second try, and the month's GitHub bill.
+
+**A change is merged on one run that is green as a whole, on the commit to be merged.** The run's last
+job, "everything passed", says so. Greens gathered from several runs, or from a run and a few Checks,
+do not add up to it: between them the code moved.
+
+- A job that **failed** is read and cured, first with a Check of that one thing, then with a push.
+- A job that **GitHub dropped** (no machine for it, or a machine that died: it has no failed step) is
+  asked for again in the same run, which keeps everything that passed: `gh run rerun <run> --failed`.
+  The command above does it by itself, at most three times.
+- iPhone, installers, Hermes, the harnesses and Godot have workflows of their own. Each runs once,
+  when the change touches it.
+
+### What runs where
+
+| Job | Machines | What it does |
+|---|---|---|
+| static checks | Linux | Lint, the style gate, types, unit tests, formatting, the workflows and their scripts |
+| website and relay runtimes | Linux | The built Worker, the relay in the Workers runtime, verified downloads |
+| browser | 8 Linux | Every browser check of the app and the site, but for what the Macs take |
+| browser on a Mac | 3 Mac | Chats and the site in Apple's own WebKit |
+| rust tests | Windows, macOS, Linux | `cargo test --workspace`, the generated bindings, a real install of every one-click agent, the spikes |
+| clippy and the app | Windows, macOS, Linux | Clippy, the app built with its frontend, its smoke runs, Windows' WebDriver suite |
+
+- **Twenty jobs, five of them on Macs, is the most a run may have.** That is how many GitHub runs at once
+  for an account on its free plan. Until 27 December 2026 a run had 21 Mac jobs, and a cap of two at a
+  time on the browser ones: a full run took two to three hours, nearly all of it waiting for itself. A
+  larger plan or a paid service would buy more of the same machines, which nothing waits for now.
+- **A Mac does what only a Mac can**: its own build of Ghost, and in its own WebKit the chats, whose
+  scrolling and keys go by the system, and the site, which has to be right in Safari. The rest of
+  WebKit runs on Linux, three times as fast, and [once a night on Macs](#the-nights).
+- **Macs are Intel's** (`macos-26-intel`). The arm64 ones are half as fast again, but GitHub dropped one
+  in five of their jobs, and none on Intel.
+- `node --test .github/scripts/acceptance-gates.test.mjs`, one of the static checks, holds the workflow
+  to all of this.
+
+### The browser checks
+
+`apps/desktop/scripts/browser-checks.mjs` lists every browser check of the app and the site, and is the
+one way to run them, at a desk, in Check and in CI:
+
+```sh
+pnpm --filter @ghost/desktop checks tour settings-1:webkit "layout-*"
+pnpm --filter @ghost/desktop checks --list
+```
+
+- **A new check needs one line in `CHECKS`.** No workflow names one.
+- Machines share them out by the seconds each takes (`browser-checks.json`), the longest first, so
+  every machine ends at about the same time. A check nobody has timed counts as a minute. After a
+  batch that adds or slows some, take the times of a green run:
+  `gh run download <run> --pattern "browser-*" --dir target/ci-times`, then
+  `pnpm --filter @ghost/desktop checks --learn ../../target/ci-times`.
+- Every machine runs two at once, each beside a preview server of its own.
+- A failed check shows its whole log in the job, and its first error on the run's page. Logs, seconds
+  and what it saw are the run's `browser-<system>-<n>` artifact.
+
+### A flaky check is a fault
+
+On CI a check that fails runs once more after the others. If it passes then, its job stays green and the
+run's page says "`<check>` is flaky" with the error it had. That keeps one bad minute of a machine from
+costing a whole run. It does not excuse the check: **cure it before the next merge**, in the check or
+in the app. More than once it was the app: a page that jumped, an Escape that reached the agent, a
+picture that came late. `node .github/scripts/remote-check.mjs --browser "<check>"` runs it alone.
+
+### The nights
+
+`.github/workflows/nightly-mac.yml` runs on Macs, at 08:11 UTC, the WebKit checks that pull requests run
+on Linux, when `main` has changed since the last green night. A red night opens the issue labelled
+`nightly-mac`, or adds to it, and a green one closes it.
+
+### Caches
+
+GitHub keeps 10 GB for a repository and throws out what was used longest ago. Copies saved by branches
+and tags once pushed out `main`'s own builds, and the next Publish built everything again.
+
+- `.github/workflows/rust-cache.yml` is the only one that saves Rust's builds for CI and Check, and only on
+  `main`: after a change of dependencies, every morning, for a new Rust misses them all, and by hand. Its
+  last job deletes what other branches and tags left.
+- Every other workflow reads them, and one that saves its own does so on `main` only.
+- pnpm's packages are not cached. On a Mac fetching the copy took longer than installing without it,
+  and elsewhere it saved five seconds.
+- A pull request that changes `Cargo.lock` builds what changed without them, so its Rust jobs take
+  longer.
+
+## Check: one question, one system
+
+`.github/workflows/check.yml`, started by `node .github/scripts/remote-check.mjs`, runs what one change needs
+while it is made: one crate's tests, a smoke run on Windows, one browser check on a Mac.
+[Heavy work runs on GitHub](developing-in-ghost.md#heavy-work-runs-on-github) has its options. Different
+questions about one branch run side by side; the same one asked again ends the one before. It never
+stands in for a part of CI.
 
 ## Checkpoint performance comparisons
 
-Set `checkpoint_benchmarks: true` when manually dispatching `CI` to run the checkpoint
-comparisons on Windows and macOS (the default baseline predates the Linux port, so Linux has no
-comparison). This mode skips the app/UI jobs and has its own
-concurrency group, so it can run alongside normal final verification. It does not replace that
-verification. The baseline ref, synthetic fixture sizes, and number of unchanged samples are
-explicit workflow inputs.
+`.github/workflows/checkpoint-benchmarks.yml`, started by hand, compares checkpoint capture and prompt
+latency with an earlier commit's on Windows and macOS (the default baseline predates the Linux port, so
+Linux has no comparison). It is a measurement and replaces no check. The baseline, the synthetic
+fixture sizes and the number of unchanged samples are its inputs.
 
 The runner builds both revisions from source and gives them identical benchmark fixtures. Both
 read the same checkout for the workspace comparison; baseline sources and evidence remain outside
@@ -31,44 +131,37 @@ timings. Distinguish hosted-runner measurements from measurements on a user's co
 substitute a successful compile or a partial run for a completed comparison. See
 [checkpoint capture](checkpoint-capture.md) for local fixture commands and storage guarantees.
 
-## Recovering generated bindings
+## Generated bindings
 
-The `CI` workflow's optional `refresh_bindings` boolean defaults to `false`.
+`apps/desktop/src/bindings.ts` is written by the workspace's tests. CI generates it on Windows, macOS
+and Linux, and a system whose file differs from what is committed fails and keeps its own as the
+`bindings-<OS>` artifact; Check keeps `generated-bindings`. Commit that file as it is, never types
+written by hand or copied in part. Output that differs between systems is fixed in Rust.
 
-- Normal runs generate TypeScript bindings independently on Windows, macOS and Linux and fail if the
-  result differs from the committed `apps/desktop/src/bindings.ts`.
-- An explicit refresh first compiles the real desktop Rust library on macOS and runs its
-  `export_bindings` test. Frontend checks wait for that job, download its exact output, and use it
-  for lint, typechecking and browser tests. A failed exporter prevents these frontend checks.
-- Windows still exports independently. The parity job compares its bytes with the macOS bootstrap
-  output. Platform-dependent output fails this gate and must be fixed in Rust before integration.
-- Download `bindings-bootstrap-<full commit SHA>` from that run. Review and commit its exact
-  `bindings.ts` at the generated path. Do not reconstruct types manually or copy partial sections.
-  Confirm the artifact belongs to the source revision being integrated.
-- Final verification must use `refresh_bindings: false` after that commit. A refresh run does not
-  prove that the repository contains current bindings and is not the final drift gate.
-
-Independent exports are also retained as `bindings-Windows-<SHA>` and `bindings-macOS-<SHA>`.
-The script publishes output only after observing a passing exporter test, including when a normal
-run then detects drift. Compiler failure, zero selected tests or an untracked output path fail
-without publishing an artifact. Generated artifacts expire after seven days.
+`.github/scripts/export-bindings.sh` keeps a file only after a passing exporter test. Compiler failure, no selected test or an
+untracked output path fail without one.
 
 ## Native smoke coverage
 
-Both native Rust jobs build the app with its frontend embedded and run the existing stream and
-chat smoke scenarios. Chat smoke quits with a running demo turn, checks cleanup, reopens its owned
-profile and verifies stored history and resume. These scenarios use the mock agent and refuse real
-agent smoke under CI. macOS uses an ad-hoc development signature; this does not verify notarization.
-Stdout evidence is retained as `native-smoke-<OS>-<SHA>`. No real agent credentials are needed.
+Every system builds the app with its frontend embedded and runs the stream and chat smoke scenarios.
+Chat smoke quits with a running demo turn, checks cleanup, reopens its owned profile and verifies stored
+history and resume. These scenarios use the mock agent and refuse real agent smoke under CI. macOS uses
+an ad-hoc development signature; this does not verify notarization. Linux has Xvfb for a display, on
+Ubuntu 22.04, the release packages' build system. Stdout evidence is retained as
+`native-smoke-<OS>-<SHA>`. No real agent credentials are needed.
 
-Chromium and WebKit additionally exercise the Orbit transcript and setup fixtures. Browser checks
-do not replace native acceptance for titlebar/materials, notification activation, terminal sign-in,
-window suspension, packaging or macOS visible-window power measurements. A native runner that cannot
-present a webview must fail its smoke, rather than silently skip that acceptance gate.
+Browser checks do not replace native acceptance for titlebar and materials, notification activation,
+terminal sign-in, window suspension, packaging or macOS visible-window power measurements. A native
+runner that cannot present a webview must fail its smoke, rather than silently skip that gate.
+
+There is no separate encrypted-storage run: Ghost's accounts, their SQLCipher store and the vendored
+OpenSSL build were removed on 16 November 2026, so the default workspace build is the whole product and
+Windows needs no Perl.
 
 ## Local script checks
 
-`bash .github/scripts/test-export-bindings.sh` verifies exporter success, drift, refresh, zero tests,
-compiler failure, untracked output and invalid mode using fake tools in an owned temporary directory.
-It needs no compiler, network or credentials. The existing workflow pin checks run through
-`bash .github/scripts/lint-workflows.sh`; CI also applies ShellCheck and the existing script suite.
+`bash .github/scripts/test.sh` tests the CI scripts against fakes, without the network.
+`bash .github/scripts/test-export-bindings.sh` verifies exporter success, drift, zero tests, compiler
+failure, untracked output and invalid mode; it needs no compiler and no credentials.
+`bash .github/scripts/lint-workflows.sh` checks how the workflows and their actions are pinned. CI also
+applies ShellCheck.

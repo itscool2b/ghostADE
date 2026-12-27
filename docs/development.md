@@ -137,10 +137,10 @@ pnpm --filter @ghost/desktop tauri build --debug --no-bundle
 bash .github/scripts/run-smoke.sh target/debug/ghost
 ```
 
-`.github/workflows/ci.yml` includes Rust and native smoke checks on Windows/macOS, the Windows
-PowerShell suites, frontend tests, compiled Rust Worker tests, and Chromium/WebKit browser gates.
-`.github/workflows/build.yml` is an
-explicit unsigned Windows/macOS installer qualification workflow. Neither a commit message nor a
+`.github/workflows/ci.yml` runs all of it and more on every pull request to `main`: Rust and native
+smoke checks on Windows, macOS and Linux, the Windows PowerShell suites, frontend tests, compiled Rust
+Worker tests, and the browser checks in Chromium, WebKit and Firefox ([verification.md](verification.md)).
+`.github/workflows/build.yml` is an explicit unsigned installer qualification workflow. Neither a commit message nor a
 tag publishes a release. Signing, hardware acceptance and distribution follow [docs/releases.md](releases.md).
 
 - Biome is the only linter and formatter outside Rust (there is no ESLint or Prettier): `pnpm lint`

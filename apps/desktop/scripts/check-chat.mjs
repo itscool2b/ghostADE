@@ -1977,10 +1977,10 @@ const settled = (page) =>
       .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
   );
 
-// `[--server URL] [--engines chromium,webkit] [--part 1|2|3]`: CI runs each engine and each part as
-// a step of its own, so that no step nears its deadline on GitHub's slower Macs. Part 1 is how a chat
-// opens, moves and finds; part 2 is every state of a chat, read for its accessibility; part 3 works
-// through what is in one. Without `--part`, all three run.
+// `[--server URL] [--engines chromium,webkit] [--part 1|2|3]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Part 1 is how a chat opens,
+// moves and finds; part 2 is every state of a chat, read for its accessibility; part 3 works through
+// what is in one. Without `--part`, all three run.
 const { values } = parseArgs({
   options: {
     server: { type: "string" },

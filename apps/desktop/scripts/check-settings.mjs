@@ -35,11 +35,10 @@ const settled = (page) =>
   );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: CI runs each engine in a job of its
-// own and each part as a step of its own, so that no step nears its deadline, even on a runner
-// twice as slow as another (GitHub's Intel Macs differ that much). Parts 2 and 4 are the themes in
-// light and in dark, two fifths of the whole and longer with every theme added; part 3 is Remote
-// access, a fifth; part 1 is everything else. Without `--part`, all four run.
+// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Parts 2 and 4 are the themes
+// in light and in dark, longer with every theme added; part 3 is Remote access and Software Factory;
+// part 1 is everything else. Without `--part`, all four run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { engines: { type: "string", default: engineList() }, part: { type: "string" } },

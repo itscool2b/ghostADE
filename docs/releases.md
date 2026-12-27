@@ -313,20 +313,8 @@ bash .github/scripts/export-bindings.sh check target/final-bindings
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm --filter @ghost/desktop check:chat
-pnpm --filter @ghost/desktop check:settings
-pnpm --filter @ghost/desktop check:setup
-pnpm --filter @ghost/desktop check:fixtures
-pnpm --filter @ghost/desktop exec node scripts/check-setup-actions.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-sidebar-footer.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-chat-auth.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-plugin-library.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-folder-resolution.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-repository-publication.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-workspace-removal.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-agent-installations.mjs
+pnpm --filter @ghost/desktop checks        # every browser check of the app and the site
 pnpm --filter @ghost/web test:release
-pnpm --filter @ghost/web test:browser
 pnpm --filter @ghost/desktop tauri build --debug --no-bundle
 ```
 
@@ -348,13 +336,13 @@ prove vendor compatibility, packaged installation or independent external WebDri
 its result JSON and logs. The settings browser gate also runs Git reviews, setup, profile
 controls, explicit steering and missing-transcript recovery in Chromium and WebKit. Those use synthetic commands and do not replace native acceptance.
 
-The final CI keeps each browser gate bounded and checks that every desktop acceptance script is
-reachable directly or through an aggregator. Leave `refresh_bindings` off for the final gate after
-committing exact generated output. The unsigned Build workflow separately refuses stale bindings
-before compiling the frontend and does not request updater signing material.
+CI's full run holds each browser check to a limit of its own and proves that every acceptance script of
+the app and the site is in its list ([verification](verification.md)). The unsigned Build workflow
+separately refuses stale bindings before compiling the frontend and does not request updater signing
+material.
 
-The same Windows Rust job then runs an independent external WebDriver check against its embedded
-debug app, using the built-in mock agent and an isolated disposable profile. It pins `tauri-driver`
+The Windows job that builds the app then runs an independent external WebDriver check against that
+embedded debug app, using the built-in mock agent and an isolated disposable profile. It pins `tauri-driver`
 2.1.0 and downloads Microsoft Edge Driver for the installed WebView2 runtime, validates its Microsoft
 signature and version, and records the version/hash evidence. Ambiguous or missing runtimes fail
 qualification instead of installing or updating browser software. The test performs real external

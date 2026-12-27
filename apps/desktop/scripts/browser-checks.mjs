@@ -377,12 +377,19 @@ async function resultsIn(folder) {
   return (await Promise.all(read)).flat();
 }
 
-/** The table by what runs measured: the middle of each job's passed tries, the others as they were. */
+/**
+ * The table by what runs measured: the middle of each job's passed tries, the others as they were. It
+ * is in Linux's seconds, so a Mac's count for that much less.
+ */
 export function learned(seconds, results) {
   const seen = new Map();
-  for (const { key, tries } of results)
+  for (const { key, on, tries } of results)
     for (const { seconds, code } of tries)
-      if (code === undefined) seen.set(key, [...(seen.get(key) ?? []), seconds]);
+      if (code === undefined)
+        seen.set(key, [
+          ...(seen.get(key) ?? []),
+          Math.round(on === "mac" ? seconds / MAC : seconds),
+        ]);
   const known = new Set(jobsOf(CHECKS).map((job) => job.key));
   const all = { ...seconds };
   for (const [key, times] of seen)
@@ -476,7 +483,8 @@ async function main() {
   console.log(`${mine.jobs.length} checks in ${lanes} ${lanes === 1 ? "lane" : "lanes"}`);
   const slower = process.platform === "darwin" ? MAC : 1;
   const results = await runAll(mine.jobs, { lanes, tries, slower, lane, ready, keep });
-  await writeFile(join(out, "results.json"), `${JSON.stringify(results, null, 1)}\n`);
+  const told = results.map(({ key, ...rest }) => ({ key, on: system, ...rest }));
+  await writeFile(join(out, "results.json"), `${JSON.stringify(told, null, 1)}\n`);
   const title = `Browser checks ${values.shard} on ${system}`;
   if (process.env.GITHUB_STEP_SUMMARY)
     await appendFile(process.env.GITHUB_STEP_SUMMARY, summary(title, results));

@@ -368,7 +368,7 @@ Limits, said plainly:
   iPhones: `simctl`'s and AXe's answers, the outline from AXe's tree, the picture stream, the
   person's gestures and typing, and a Mac being needed.
 - `cargo test -p ghost-core mobile_service`: the grant, its token, the switch, the tool list.
-- `node apps/desktop/scripts/check-device.mjs` (in the fixture suite): every state of the pane,
+- `node apps/desktop/scripts/check-device.mjs`: every state of the pane,
   its input, the phone's question and Settings > Mobile, in two browser engines and both
   appearances, with axe. There is no device there; the screen's drawing is measured against a
   made-up stream (see "Measuring the pane").
