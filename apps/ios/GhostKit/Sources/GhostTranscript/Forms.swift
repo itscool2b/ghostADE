@@ -42,6 +42,30 @@ public struct UiField: Sendable, Hashable, Identifiable {
         guard case .array(let all) = json else { return [] }
         return all.compactMap { try? $0.decode(UiField.self) }
     }
+
+    /// All of a form's fields, to be filled in. Nil where one of them cannot be read here, or is of a kind this
+    /// copy does not know: the computer would refuse whatever was sent for it.
+    public static func whole(_ json: JSONValue) -> [UiField]? {
+        guard case .array(let all) = json else { return nil }
+        let kinds = ["text", "number", "boolean", "choice"]
+        guard all.allSatisfy({ kinds.contains($0["kind"]?["type"]?.string ?? "") }) else { return nil }
+        let fields = fields(json)
+        return fields.count == all.count ? fields : nil
+    }
+
+    /// Whether the keyboard answers it: words and numbers, not what is chosen.
+    public var isWritten: Bool {
+        switch kind {
+        case .text(let format, _, _, _): format != .date && format != .dateTime
+        case .number: true
+        case .boolean, .choice: false
+        }
+    }
+
+    /// Whether it holds several lines. One line cannot: it would run them into one, and send that.
+    public var hasLines: Bool {
+        if case .text(_, _, _, let text?) = kind { text.units.contains(0x0A) } else { false }
+    }
 }
 
 extension UiField: Codable {
@@ -173,13 +197,31 @@ public struct UiFieldValue: Sendable, Hashable {
 public enum FieldDraft: Sendable, Hashable {
     case text(String)
     case flag(Bool?)
-    case choices([Int])
+    /// `before` is what is chosen without the words that chose "Other": see `changeField`.
+    case choices([Int], before: [Int]? = nil)
 }
 
 /// `2026-11-05T08:30:00.000Z` as a `datetime-local` input shows it, in local time.
 public func localDateTime(_ iso: String, timeZone: TimeZone = .current) -> String {
     let time = JSDate.parse(iso, timeZone: timeZone)
-    if time.isNaN { return "" }
+    return time.isNaN ? "" : localText(time, timeZone)
+}
+
+/// The day a calendar shows, or the day and the time, as a field holds what was chosen: "2026-11-20", and
+/// "2026-11-05T03:30". In the wire's own calendar and digits, whatever the phone's are.
+public func fieldText(_ moment: Date, time: Bool, timeZone: TimeZone = .current) -> String {
+    let text = localText((moment.timeIntervalSince1970 * 1000).rounded(.down), timeZone)
+    return time ? text : String(text.prefix(10))
+}
+
+/// The moment such a text names, for a calendar to show it; nil for one that names none. A day is told by its
+/// noon: every day has one, in every time zone.
+public func fieldMoment(_ text: String, timeZone: TimeZone = .current) -> Date? {
+    let time = JSDate.parse(isDate(text.units) ? text + "T12:00" : text, timeZone: timeZone)
+    return time.isNaN ? nil : Date(timeIntervalSince1970: time / 1000)
+}
+
+private func localText(_ time: Double, _ timeZone: TimeZone) -> String {
     let (year, month, day, hour, minute) = JSDate.localParts(time, timeZone: timeZone)
     func pad(_ value: Int64) -> String { value < 10 && value >= 0 ? "0\(value)" : String(value) }
     return "\(year)-\(pad(month))-\(pad(day))T\(pad(hour)):\(pad(minute))"
@@ -307,12 +349,14 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
     func none(_ error: String? = nil) -> FieldAnswer { FieldAnswer(value: nil, error: error) }
     func some(_ value: UiValue) -> FieldAnswer { FieldAnswer(value: UiFieldValue(id: field.id, value: value), error: nil) }
     switch field.kind {
-    case .text(let format, let minLength, let maxLength, _):
+    case .text(let format, let minLength, let maxLength, let its):
         guard case .text(let raw) = draft, !JS.trim(raw.units).isEmpty else {
             return none(field.required ? "\(name) is required." : nil)
         }
-        // A datetime-local input has no zone or seconds: it is sent as the moment it names.
-        let text = format == .dateTime ? isoMoment(raw, timeZone: timeZone) : raw
+        // A datetime-local input has no zone or seconds: it is sent as the moment it names, and the server's own,
+        // left as it was, to the second.
+        let moment = if let its, raw.same(as: localDateTime(its, timeZone: timeZone)) { its } else { raw }
+        let text = format == .dateTime ? isoMoment(moment, timeZone: timeZone) : raw
         let length = text.unicodeScalars.count
         if let minLength, length < minLength { return none("\(name) needs at least \(minLength) characters.") }
         if let maxLength, length > maxLength { return none("\(name) takes at most \(maxLength) characters.") }
@@ -340,12 +384,12 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
         }
         return some(.boolean(value))
     case .choice(_, let multiple, let minItems, let maxItems, _):
-        let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
+        let selected: [Int] = if case .choices(let picked, _) = draft { picked } else { [] }
         if !multiple {
             if selected.isEmpty { return none(field.required ? "Choose one\(forIt)." : nil) }
             return some(.choices([selected[0]]))
         }
-        if selected.isEmpty && !field.required && minItems == nil { return none() }
+        if selected.isEmpty && !field.required { return none() }
         if let minItems, selected.count < minItems { return none("Choose at least \(minItems)\(forIt).") }
         if let maxItems, selected.count > maxItems { return none("Choose at most \(maxItems)\(forIt).") }
         return some(.choices(selected))
@@ -406,36 +450,39 @@ func ownAnswer(_ fields: [UiField], _ id: String) -> OwnAnswer? {
 
 /// A choice field after the person picks `index`: one choice replaces another, many toggle.
 public func pickChoice(_ field: UiField, _ draft: FieldDraft?, _ index: Int) -> FieldDraft {
-    let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
+    let selected: [Int] = if case .choices(let picked, _) = draft { picked } else { [] }
     guard case .choice(let options, true, _, _, _) = field.kind else { return .choices([index]) }
     return .choices(toggled(options, selected, index))
 }
 
 /// The form once the person changed one field of it. Words written as an answer of one's own choose
 /// "Other": where the agent made a choice for a start both would be sent, and one of them lost. Once "Other"
-/// is not chosen any more none are left there, and once they are gone it is not chosen: one choice goes back
-/// to the agent's.
+/// is not chosen any more none are left there. Once they are gone it is not chosen either, unless the person
+/// chose it: what they or the agent had chosen until then stands again.
 public func changeField(
     _ fields: [UiField], _ drafts: OrderedMap<FieldDraft>, _ id: String, _ draft: FieldDraft
 ) -> OrderedMap<FieldDraft> {
     var changed = drafts
     changed[id] = draft
-    guard let pair = ownAnswer(fields, id) else { return changed }
-    let group = pair.group, chosen = changed[group.id]
-    var stands = false, multiple = false
-    if case .choices(let selected)? = chosen { stands = selected.contains(pair.other) }
-    if case .choice(_, let several, _, _, _) = group.kind { multiple = several }
-    if id.same(as: group.id) {
-        if !stands { changed[pair.own.id] = .text("") }
+    guard let pair = ownAnswer(fields, id), case .choices(let chosen, let before)? = changed[pair.group.id] else {
         return changed
     }
-    func isWritten(_ one: FieldDraft?) -> Bool {
-        if case .text(let text)? = one { !JS.trim(text.units).isEmpty } else { false }
+    let group = pair.group, stands = chosen.contains(pair.other)
+    if id.same(as: group.id) {
+        if !stands {
+            changed[pair.own.id] = .text("")
+        } else if case .choices(_, .some)? = drafts[id] {
+            // The words still hold it there, beside what else is chosen now.
+            changed[id] = .choices(chosen, before: chosen.filter { $0 != pair.other })
+        }
+        return changed
     }
-    let written = isWritten(draft)
-    if written ? stands : !stands || !isWritten(drafts[id]) { return changed }
-    let start = written || multiple ? nil : initialDrafts([group])[group.id]
-    changed[group.id] = start ?? pickChoice(group, chosen, pair.other)
+    let written = if case .text(let text) = draft { !JS.trim(text.units).isEmpty } else { false }
+    if written, !stands, case .choices(let picked, _) = pickChoice(group, .choices(chosen), pair.other) {
+        changed[group.id] = .choices(picked, before: chosen)
+    } else if !written, stands, let before {
+        changed[group.id] = .choices(before)
+    }
     return changed
 }
 
@@ -457,14 +504,17 @@ extension UiFieldValue: Codable {
 }
 
 extension FieldDraft: Codable {
-    enum CodingKeys: String, CodingKey { case kind, text, value, selected }
+    enum CodingKeys: String, CodingKey { case kind, text, value, selected, before }
 
-    /// `{ kind: "text", text }`, `{ kind: "flag", value }` or `{ kind: "choices", selected }`.
+    /// `{ kind: "text", text }`, `{ kind: "flag", value }` or `{ kind: "choices", selected, before? }`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
         case "flag": self = .flag(try container.decodeIfPresent(Bool.self, forKey: .value))
-        case "choices": self = .choices(try container.decodeIfPresent([Int].self, forKey: .selected) ?? [])
+        case "choices":
+            self = .choices(
+                try container.decodeIfPresent([Int].self, forKey: .selected) ?? [],
+                before: try container.decodeIfPresent([Int].self, forKey: .before))
         default: self = .text(try container.decodeIfPresent(String.self, forKey: .text) ?? "")
         }
     }
@@ -478,9 +528,10 @@ extension FieldDraft: Codable {
         case .flag(let value):
             try container.encode("flag", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case .choices(let selected):
+        case .choices(let selected, let before):
             try container.encode("choices", forKey: .kind)
             try container.encode(selected, forKey: .selected)
+            try container.encodeIfPresent(before, forKey: .before)
         }
     }
 }

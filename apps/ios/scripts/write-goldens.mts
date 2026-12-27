@@ -1018,6 +1018,8 @@ function transcriptTestCases(): void {
       title: "Ask",
       raw_input: { _auracode_truncated: true, bytes: 40_000, preview },
     } as Record<string, unknown>);
+  const lengthy = (id: string, preview: string) => begun(id, preview, "AskUserQuestion");
+  const WHICH = '{"questions":[{"question":"Which?","options":[';
   const long = `Which of these? ${"\u00e9".repeat(1100)}`;
   const cut = card("q", `${long.slice(0, 1000)}\u2026`);
   transcriptCase("scenario/carded-question", `${CARDED}: on its way, there, and answered`, [
@@ -1034,13 +1036,47 @@ function transcriptTestCases(): void {
     ...steps(asks("a", "Which?"), card("q", "Which?"), ev.turnEnded("t1", "cancelled")),
     // One whose input is not here, and one whose input was too long to keep, which says how it begins.
     ...steps(asks("a"), card("q", "Which?"), done("a")),
-    ...steps(
-      ...[
-        asks("b"),
-        begun("a", '{"questions":[{"question":"Which?","options":[', "AskUserQuestion"),
-      ],
-      ...[card("q", "Which?"), done("a"), done("b")],
+    ...steps(asks("b"), lengthy("a", WHICH), card("q", "Which?"), done("a"), done("b")),
+    // It is as sure of its card as one that was kept whole, wherever its words stand in it.
+    ...['"Which" one?', "Caf\u00e9 \\ \n\u{1f600}?", ""].flatMap((words) =>
+      [words, "Why?"].flatMap((first) =>
+        steps(
+          ...[asks("a", words), failed("a")],
+          lengthy(
+            "b",
+            `{"questions":[{"header":"question","question":${JSON.stringify(first)},"opt`,
+          ),
+          ...[card("q", words), shut("q"), failed("b")],
+        ),
+      ),
     ),
+    // It comes after a card that has its call, and gets the next.
+    ...[[], [card("q2", "Which?")]].flatMap((then) =>
+      steps(
+        ...[asks("b", "Where?"), card("q1", "Where?"), done("b"), lengthy("a", WHICH)],
+        ...[...then, done("a")],
+      ),
+    ),
+    // Claude's call comes before its card, whatever it holds.
+    ...steps(lengthy("a", '{"html":"<b>Which?</b>'), card("q", "Which?"), done("a")),
+    // Its first question can be what was too long: its beginning tells then, or nothing does.
+    ...[
+      `{"questions":[{"question":"Which?\\n${"\u00e9".repeat(400)}`,
+      '{"questions":[{"question":"Which?\\"',
+      '{"questions":[{"question":"Which?\\',
+      '{"questions":[{"question":',
+      '{"questions":[{"question":null,"options":[',
+      '{"questions":[{"question":null},{"question":"Which?"}',
+      '{"questions":[{"question": "Why?","options":[',
+      '{"questions":[{"header":"\\"question\\":\\"Why?\\"","options":[',
+      '{"questions":[{"question":"Why?"},{"question":"Which?"}',
+    ].flatMap((preview) => [
+      ...steps(
+        ...[asks("b"), lengthy("a", preview), card("q", `Which?\n${"\u00e9".repeat(900)}`)],
+        ...[done("a"), done("b")],
+      ),
+      ...steps(lengthy("a", preview), card("q", "Why?"), done("a")),
+    ]),
     // One the core cut for its card, among others that begin otherwise or say just that.
     ...[[], [shut("q")], [yes("q")]].flatMap((over) =>
       steps(
@@ -1191,7 +1227,7 @@ function transcriptTestCases(): void {
 
   // Oh My Pi's call holds its form as a page, and it asks before it says the call.
   const PAGED =
-    "transcript.test.ts: knows Oh My Pi's call to ask by the page of its form, before its card and after";
+    "transcript.test.ts: knows Oh My Pi's call to ask by the page of its form, which it says after its card";
   const page = (words: string) => `<form><fieldset><legend>${words}</legend></fieldset></form>`;
   const theirs = (id: string, raw_input: unknown, tool_name = "ask") =>
     ev.toolCall(id, { tool_name, title: "Ask", raw_input } as Record<string, unknown>);
@@ -1220,6 +1256,10 @@ function transcriptTestCases(): void {
         ...steps(its, own("a")),
         ...steps(its, own("a"), done("a")),
         ...steps(own("a"), its, failed("a")),
+        // A form it refused itself ends well and had no card: the next card is not its.
+        ...[[], [done("a")], [shut("q"), failed("a")]].flatMap((over) =>
+          steps(own("b"), done("b"), its, own("a"), ...over),
+        ),
       ],
     ),
     // What is not of its form stands beside it: a server's, a yes or no, its plan, an extension's.
@@ -1256,10 +1296,20 @@ function transcriptTestCases(): void {
     ...[[], [yes("q")], [shut("q")]].flatMap((over) =>
       steps(card("q", "Which?"), ...over, own("a"), failed("a")),
     ),
-    // A call has one card: the next is that of a call whose page nobody can read.
+    // A call has one card, also one whose page nobody can read.
     ...steps(
       ...[begun("x", '{"html":"<style>'), card("q1", "Which?"), own("a"), card("q2", "Which?")],
       ...[done("a"), done("x")],
+    ),
+    ...[[], [card("q2", "Which?")]].flatMap((second) =>
+      steps(
+        ...[card("q1", "Which?"), own("a"), done("a"), ...second],
+        ...[begun("x", '{"html":"<style>'), done("x")],
+      ),
+    ),
+    ...steps(
+      ...[card("q1", "Where?"), card("q2", "When?"), own("a", page("Where?"))],
+      ...[own("b", page("When?")), done("a"), done("b")],
     ),
     // A page's call has the card before it, whatever else could have it.
     ...steps(own("a"), card("q", "Which?"), own("b"), done("a"), done("b")),
@@ -1291,6 +1341,14 @@ function transcriptTestCases(): void {
       steps(card("q", "Which?"), theirs("a", { questions: [{ id: "db", question }] }), done("a")),
     ),
     ...steps(card("q"), theirs("a", { questions: [] }), done("a")),
+    // It may have said it before its card, also where the list was too long to keep.
+    ...[theirs("a", { questions: [{ id: "db", question: "Which?" }] }), begun("a", WHICH)].flatMap(
+      (call) =>
+        ["Which?", "Why?"].flatMap((words) => [
+          ...steps(call, card("q", words), done("a")),
+          ...steps(card("q", words), call, done("a")),
+        ]),
+    ),
     // A long page is only its beginning: another card's words may stand further down.
     ...[`{"html":"${page("Which?")}`, '{"html":"<style>p { color: red }', '{"questions":['].flatMap(
       (preview) => steps(card("q", "Which?"), begun("a", preview), done("a")),
@@ -1315,6 +1373,7 @@ function transcriptTestCases(): void {
     ]),
     // Only what the core cut says so: this is the whole of one.
     ...steps(theirs("a", { _auracode_truncated: "yes", html: page("Which?") }), done("a")),
+    ...steps(card("q", "Which?"), own("a", '"question":"Why?" Which?'), done("a")),
   ]);
 
   // Each of these in a turn of its own: what a page says, and how a card begins.
@@ -4795,6 +4854,7 @@ function questionsCalls(): void {
     ...[empty, { selected: [], text: "More" }, { selected: [0, 2], text: "More" }],
     ...[
       { selected: [1], text: "" },
+      { selected: [1], text: "More" },
       { selected: [3, 0, 1], text: "" },
       { selected: [7, 1], text: "" },
     ],
@@ -4938,8 +4998,12 @@ function formsCalls(): void {
   };
   const one = [choiceOf(false, [0], "Postgres", "SQLite", "Other"), own, text("why", false)];
   changes(one, typed("M"), typed("My"), typed(""), typed(" "), typed("My"), chosen(1), chosen(2));
-  changes(one, chosen(1), typed("My"), typed(""));
+  // Without its words what stood there is back: the agent's choice, the person's own, or "Other" itself.
+  changes(one, chosen(1), typed("M"), typed("My"), typed(""));
+  changes(one, typed("My"), chosen(1), typed("No"), typed(" "));
   changes(one, chosen(2), typed(" "), typed(""), chosen());
+  changes(one, chosen(2), typed("My"), typed(""));
+  changes(one, typed("My"), chosen(2), typed(""));
   changes(one, typed("So", "why"), typed("My"), typed("", "why"), typed("My", "nobody"));
   const lower = [own, choiceOf(false, [], "A", "other")];
   changes(lower, typed("My"), typed(""), typed("\u200b"), typed("\u00a0\n"));
@@ -4947,6 +5011,11 @@ function formsCalls(): void {
   changes(several, typed("Garage"), chosen(0, 2, 1), chosen(0), typed("Garage"), typed(""));
   changes(several, chosen(1), typed("Garage"), typed(""));
   changes(several, chosen(3), typed("Garage"), chosen(3), typed("Garage"), chosen());
+  changes(several, typed("Garage"), chosen(0, 2, 1), typed(""));
+  changes(several, typed("Garage"), chosen(2), typed(""));
+  changes(several, chosen(0, 2), typed("Garage"), typed(""));
+  changes(several, chosen(2), typed("Garage"), chosen(2, 1), typed(""));
+  changes(several, chosen(3), typed("Garage"), typed(""));
   const choices = choiceOf(false, [0], "A", "Other");
   const more = { ...own, id: "db__other__" };
   changes([choices, text("db__other", false), more], typed("B", more.id), typed("B"));
@@ -4958,8 +5027,17 @@ function formsCalls(): void {
     [text("db", false), own],
   ])
     changes([first, second], typed("B", second?.id));
-  // Drafts that are not there, and one of another kind than its field.
-  for (const drafts of [[], [["db", typed("words")[1]]], [["db__other", chosen(1)[1]]]])
+  // Drafts that are not there, one of another kind than its field, and words that nothing stands for.
+  for (const drafts of [
+    [],
+    [["db", typed("words")[1]]],
+    [["db__other", chosen(1)[1]]],
+    [chosen(1), typed("Words")],
+    // The words are gone without a word of it, and what was chosen until then is nothing.
+    [["db", { ...chosen(2)[1], before: [0] }]],
+    [["db", { ...chosen(2)[1], before: [] }], typed("Words")],
+    [["db", { ...chosen(1)[1], before: [0] }], typed("Words")],
+  ])
     for (const change of [typed("My"), typed(""), chosen(2), chosen(0)])
       r.call("changeField", forms.changeField, one, new Map(drafts), ...change);
   const noneOf = {
@@ -4970,6 +5048,16 @@ function formsCalls(): void {
     for (const index of [0, 1, 2])
       r.call("pickChoice", forms.pickChoice, noneOf, { kind: "choices", selected }, index);
   zoned("formAnswer", forms.formAnswer, "UTC", [tags], draftsOf([["tags", both]]));
+  // An optional group that nothing is chosen of is left out, whatever its least number.
+  for (const required of [false, true])
+    for (const selected of [[], [1], [1, 2], [0, 1, 2]])
+      zoned(
+        "fieldAnswer",
+        forms.fieldAnswer,
+        "UTC",
+        { ...tags, required, kind: { ...tags.kind, min_items: 2, default: [0, 1] } },
+        { kind: "choices", selected },
+      );
   for (const [format, good, bad] of [
     ["email", "ops@example.com", "ops@example"],
     ["uri", "https://example.com/x", "example.com"],
@@ -5067,6 +5155,18 @@ function formsCalls(): void {
     for (const moment of moments) {
       zoned("fieldAnswer", forms.fieldAnswer, zone, when, { kind: "text", text: moment });
     }
+    // The server's own moment keeps its seconds where it is left alone.
+    for (const its of ["2026-11-05T08:30:15.250Z", "2026-11-01T05:30:59Z", "soon", ""])
+      for (const [format, zoneOfIt] of [
+        ["date_time", zone],
+        ["date_time", "UTC"],
+        [null, zone],
+      ] as const) {
+        const given = text("when", true, { format, default: its });
+        const left = inZone(zoneOfIt, () => forms.localDateTime(its));
+        for (const moment of [left, "2026-11-06T09:00"])
+          zoned("fieldAnswer", forms.fieldAnswer, zone, given, { kind: "text", text: moment });
+      }
   }
   const number = (extra: Record<string, unknown> = {}) => ({
     id: "n",

@@ -1,3 +1,4 @@
+import Foundation
 public import GhostWire
 
 // The transcript as the screen shows it (`transcript.ts`, from `hasProcess` on), as plain data.
@@ -82,10 +83,11 @@ private struct Asking {
     let id: String
     let failed: Bool
     let words: Units?
-    /// Oh My Pi writes its form as a page.
+    /// The form that Oh My Pi writes, or the beginning of an input that was too long to keep.
     let page: Units?
-    /// The input was too long to keep: the page is its beginning.
     let cut: Bool
+    /// It is said once its card was answered: so is Oh My Pi's, with a form.
+    let after: Bool
 
     /// nil where it is no such call. The name of Claude's tool is its own. "ask" is Oh My Pi's, and may be
     /// anybody's, a server's or an extension's: its input tells, a page since version 19 and a list of
@@ -99,10 +101,12 @@ private struct Asking {
         page = input?[cut ? "preview" : "html"]?.string?.units
         var questions: [JSONValue]?
         if case .array(let listed)? = input?["questions"] { questions = listed }
-        words = questions?.first?["question"]?.string?.units
-        let begins = [#"{"html":"#, #"{"questions":"#]
-        let own = cut ? begins.contains { JS.startsWith(page ?? [], $0.units) } : page != nil || questions != nil
+        let form = JS.startsWith(page ?? [], #"{"html":"#.units)
+        let own = cut ? form || JS.startsWith(page ?? [], #"{"questions":"#.units) : page != nil || questions != nil
         guard claudes || own else { return nil }
+        // A list that is cut says its first question all the same, unless that is what was too long.
+        words = questions?.first?["question"]?.string?.units ?? (cut ? keptQuestion(page ?? []) : nil)
+        after = !claudes && page != nil && (!cut || form)
     }
 
     /// How well it fits a card: 0 where that is another's.
@@ -118,6 +122,24 @@ private struct Asking {
         if let page, holds(page, first) { return 2 }
         return page == nil || cut ? 1 : 0
     }
+}
+
+/// The first question that a list of them holds whole, where the list was cut
+/// (`/"question":("(?:[^"\\]|\\.)*")/`).
+private func keptQuestion(_ json: Units) -> Units? {
+    let key = #""question":"#.units
+    var at = JS.indexOf(json, key, from: 0)
+    while at >= 0 {
+        let from = at + key.count
+        var end = from + 1
+        while end < json.count, json[end] != 0x22 { end += json[end] == 0x5C ? 2 : 1 }
+        if from < json.count, json[from] == 0x22, end < json.count {
+            let list = "[\(String(units: Units(json[from...end])))]"
+            return (try? JSONDecoder().decode([String].self, from: Data(list.utf8)))?.first?.units
+        }
+        at = JS.indexOf(json, key, from: at + 1)
+    }
+    return nil
 }
 
 /// The letters and digits of a text (`[\p{L}\p{N}]`): a page writes the rest of it in many ways.
@@ -243,7 +265,8 @@ private func takeBest<One>(_ all: inout [One], _ fit: (One) -> Int) -> One? {
 /// A question does not name its call, so what they ask tells which it is: of two at once each has
 /// its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An agent
 /// asks again where its first try was refused, so the newest call is it. Claude says its call and then
-/// asks; Oh My Pi, with a page, asks and then says its call.
+/// asks. Oh My Pi's form asks and then says its call, so a card that comes after a call of its own is
+/// another's: that call never had one, and ended well all the same.
 private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
     var carded = ExactSet()
     var calls: [Asking] = []
@@ -266,9 +289,9 @@ private func cardedCalls(_ items: some Sequence<Item>) -> ExactSet {
         calls.removeAll { $0.at == call.at }
         carded.insert(call.id)
     }
-    for call in calls where call.page != nil { lookBack(call) }
+    for call in calls where call.after { lookBack(call) }
     for card in cards {
-        guard let call = takeBest(&calls, { $0.at < card.at ? $0.fits(card) : 0 }) else { continue }
+        guard let call = takeBest(&calls, { !$0.after && $0.at < card.at ? $0.fits(card) : 0 }) else { continue }
         cards.removeAll { $0.at == card.at }
         carded.insert(call.id)
     }
