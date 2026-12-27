@@ -32,7 +32,7 @@ import { stepText, switchAgent, switchLaterGoes, switchWhen } from "../../lib/ch
 import { newestTurnKey, shownTasks, taskDisplay, tasksByToolCall } from "../../lib/chat/tasks";
 import { hasProcess, hasTurns, lastErrorKey } from "../../lib/chat/transcript";
 import type { Transport } from "../../lib/chat/transport";
-import { TurnEscape } from "../../lib/chat/turnEscape";
+import { turnEscape } from "../../lib/chat/turnEscape";
 import { chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
@@ -370,10 +370,8 @@ export function ChatView({
   const browserToggle = useRef<(() => void) | null>(null);
   const deviceToggle = useRef<(() => void) | null>(null);
   const gameToggle = useRef<(() => void) | null>(null);
-  const [turnEscape] = useState(() => new TurnEscape());
   useEffect(() => {
     if (!active) return;
-    const onPress = (event: KeyboardEvent): void => turnEscape.pressed(event);
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -453,15 +451,11 @@ export function ChatView({
         return;
       }
       // A press with a dialog open is the dialog's, and holds back the one straight after it.
-      if (!document.querySelector("dialog[open]") && turnEscape.stops(event)) void store.escape();
+      if (!document.querySelector("dialog[open]") && turnEscape.free(event)) void store.escape();
     };
-    window.addEventListener("keydown", onPress, true);
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onPress, true);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [store, active, terminals, chatId, turnEscape]);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [store, active, terminals, chatId]);
 
   useEffect(() => {
     if (changesOpen) clearSide("changes");

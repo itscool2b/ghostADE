@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { askAgain, letBe } from "./askAgain";
+import { turnEscape } from "./chat/turnEscape";
 import type { StreamSnapshot, StreamStore } from "./session";
 import {
   edgeKey,
@@ -85,7 +86,10 @@ export function useModeEscape(
       if (!event.repeat) latest.current();
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      turnEscape.left();
+    };
   }, [pane, on]);
 }
 

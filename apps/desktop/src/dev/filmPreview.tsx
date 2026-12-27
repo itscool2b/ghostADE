@@ -628,6 +628,9 @@ function day() {
         );
       },
       send: unavailable,
+      interrupt: async () => {
+        browser.controls.stops.push("interrupt");
+      },
       chatCreate: unavailable,
       start: unavailable,
     }),

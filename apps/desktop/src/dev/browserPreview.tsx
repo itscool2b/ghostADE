@@ -6,7 +6,8 @@
  * and the note behave as in the app. Its "screenshots" are drawn from the frame's boxes and text on
  * a canvas.
  *
- * `&running=1`: the agent is working, so a key that reaches it can be seen to.
+ * `&running=1`: the agent is working, so a key that reaches it can be seen to. `&late`: Annotate
+ * begins and ends as late as in the app, or as long as `window.lateAnswers` holds it (`late.ts`).
  *
  * `window.browserFixture` drives it: `pick(selector, add)`, `agent(label, opened)`, `emit(event)`,
  * and records `placements`, `sent`, `pastes`, `outside`, `focused` and `stops`.
@@ -46,6 +47,7 @@ import {
 } from "../lib/chat/testing";
 import type { ChatImagesApi } from "../lib/chatImages";
 import type { ComposerTransport } from "../lib/composer";
+import { due, LATE } from "./late";
 import { withPreviewContext } from "./previewContext";
 
 interface FixtureControls {
@@ -494,6 +496,7 @@ export class FixtureBrowser implements BrowserApi {
     accent = "Highlight",
     ink = "Canvas",
   ): Promise<boolean> {
+    if (LATE) await due();
     const view = this.#frames.get(tabId)?.contentWindow as PageWindow | null | undefined;
     view?.__auraBrowser?.annotate(on, { accent, ink });
     this.controls.annotate.push({ tab: tabId, on });

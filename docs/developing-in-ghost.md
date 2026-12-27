@@ -470,7 +470,7 @@ Before a change that people can see is merged:
     in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`), which
     works wherever the keyboard is, and what may stop the turn is decided in one place
     (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
-    it. The keyboard goes to a web page only through what the person does in Ghost's own window,
+    it, counted from when what it closed was seen to be gone. The keyboard goes to a web page only through what the person does in Ghost's own window,
     never because the page asks, and never while they type in the chat. A page of the browser is a
     window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
     the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from never

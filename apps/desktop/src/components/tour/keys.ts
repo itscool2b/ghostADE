@@ -7,7 +7,7 @@
  * by one stop, and not through a whole chapter.
  */
 import { useEffect, useRef } from "react";
-import { TurnEscape } from "../../lib/chat/turnEscape";
+import { turnEscape } from "../../lib/chat/turnEscape";
 import { composing } from "../../lib/composing";
 
 export interface TourKeys {
@@ -25,8 +25,6 @@ export function useTourKeys(keys: TourKeys): void {
   const latest = useRef(keys);
   latest.current = keys;
   useEffect(() => {
-    const escapes = new TurnEscape();
-    const pressed = (event: KeyboardEvent) => escapes.pressed(event);
     const answer = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -34,7 +32,7 @@ export function useTourKeys(keys: TourKeys): void {
       const { leave, next, back } = latest.current;
       if (event.key === "Escape") {
         if (document.querySelector(OPEN) || (!ours && target?.closest(FIELDS))) return;
-        if (!escapes.stops(event)) return;
+        if (!turnEscape.free(event)) return;
         event.preventDefault();
         leave();
         return;
@@ -52,11 +50,7 @@ export function useTourKeys(keys: TourKeys): void {
       if (!event.repeat) go();
     };
     // On the document, so before the window's own listeners: the chat's Escape is one of them.
-    window.addEventListener("keydown", pressed, true);
     document.addEventListener("keydown", answer);
-    return () => {
-      window.removeEventListener("keydown", pressed, true);
-      document.removeEventListener("keydown", answer);
-    };
+    return () => document.removeEventListener("keydown", answer);
   }, []);
 }

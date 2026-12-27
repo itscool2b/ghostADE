@@ -155,6 +155,80 @@ async function checkPickerKeys(browser) {
   }
 }
 
+/** Writes down when what `gone` describes came about, and when Escape was pressed last. */
+const watchPresses = (page, gone) =>
+  page.evaluate((gone) => {
+    window.presses = { gone: 0, at: 0 };
+    let is = document.querySelector(gone) !== null;
+    new MutationObserver(() => {
+      const was = is;
+      is = document.querySelector(gone) !== null;
+      if (is && !was) window.presses.gone = performance.now();
+    }).observe(document, { attributes: true, childList: true, subtree: true });
+    const press = (event) => {
+      if (event.key === "Escape") window.presses.at = event.timeStamp;
+    };
+    window.addEventListener("keydown", press, true);
+  }, gone);
+
+/** Whether the last press came so soon after that that it is still about the one before it. */
+const straightAfter = (page) => page.evaluate(() => window.presses.at - window.presses.gone < 350);
+
+/** The window does nothing at all for `ms` once Escape is pressed. */
+const standStill = (page, ms) =>
+  page.evaluate((ms) => {
+    const stand = (event) => {
+      if (event.key !== "Escape") return;
+      window.removeEventListener("keydown", stand, true);
+      const until = performance.now() + ms;
+      while (performance.now() < until);
+    };
+    window.addEventListener("keydown", stand, true);
+  }, ms);
+
+/**
+ * Settings hides the chat, which therefore never hears the press that closes it: until 27 December
+ * 2026 the second of two quick ones stopped the agent.
+ */
+async function checkSettingsEscape(browser, url, engine) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+  });
+  patience(page);
+  try {
+    await page.goto(`${url}/?preview=film`);
+    const message = page.getByTestId("composer-input");
+    const settings = page.locator(".settings-main");
+    const stops = () => page.evaluate(() => [...window.browserFixture.stops]);
+    // A chat whose agent is at work.
+    await page.locator("[data-test-chat-id]", { hasText: "Trim the silences" }).click();
+    await page.getByTestId("composer-stop").waitFor();
+    await watchPresses(page, ".app-view:not([hidden])");
+    for (let turn = 0; ; turn += 1) {
+      await page.getByTestId("sidebar-settings").click();
+      await settings.waitFor();
+      await page.keyboard.press("Escape");
+      await settings.waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+      if (await straightAfter(page)) break;
+      assert.ok(turn < 5, `${engine}: this computer never pressed Escape twice in Settings`);
+      await page.evaluate(() => window.browserFixture.stops.splice(0));
+    }
+    assert.deepEqual(
+      await stops(),
+      [],
+      `${engine}: the second Escape in Settings reached the agent`,
+    );
+    // A press of its own still stops the turn.
+    await page.waitForTimeout(600);
+    await message.press("Escape");
+    assert.deepEqual(await stops(), ["interrupt"], `${engine}: Escape in the chat stops the turn`);
+  } finally {
+    await page.close();
+  }
+}
+
 /**
  * Annotate's keys with an agent at work (owner, 23 December 2026: Escape "actually just exits the
  * agent"): wherever the keyboard is, Escape closes the note, then leaves Annotate, one step a press,
@@ -167,7 +241,7 @@ async function checkAnnotateKeys(browser, url, engine) {
   });
   patience(page);
   try {
-    await page.goto(`${url}/?preview=browser&running=1`);
+    await page.goto(`${url}/?preview=browser&running=1&late`);
     await until(() => frameShown(page), "The browser is ready for Annotate");
     const toggle = page.getByTestId("browser-annotate");
     const message = page.getByTestId("composer-input");
@@ -198,6 +272,27 @@ async function checkAnnotateKeys(browser, url, engine) {
         () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
       );
 
+    // People press it twice: the second finds nothing to leave, and must not find the agent. That is
+    // counted from when Annotate was seen to be off. Where this computer itself took so long over
+    // the second that it is one of its own, both are asked again.
+    await watchPresses(page, '[data-testid="browser-annotate"][aria-pressed="false"]');
+    const twice = async (place, go, leave) => {
+      for (let turn = 0; ; turn += 1) {
+        await start();
+        await go();
+        await leave();
+        await state(false, `after Escape ${place}`);
+        await page.keyboard.press("Escape");
+        if (await straightAfter(page)) break;
+        assert.ok(turn < 5, `${engine}: this computer never pressed Escape twice ${place}`);
+        await page.evaluate(() => window.browserFixture.stops.splice(0));
+      }
+      assert.deepEqual(
+        await stops(),
+        [],
+        `${engine}: the second Escape ${place} reached the agent`,
+      );
+    };
     // Escape with the keyboard in the page, on the button, in the message box, and nowhere.
     const places = {
       "in the page": () => {},
@@ -205,14 +300,23 @@ async function checkAnnotateKeys(browser, url, engine) {
       "in the message box": () => message.click(),
       nowhere: release,
     };
-    for (const [place, go] of Object.entries(places)) {
-      await start();
-      await go();
-      await page.keyboard.press("Escape");
-      await state(false, `after Escape ${place}`);
-      // People press it twice: the second finds nothing to leave, and must not find the agent.
-      await page.keyboard.press("Escape");
-    }
+    const press = () => page.keyboard.press("Escape");
+    for (const [place, go] of Object.entries(places)) await twice(place, go, press);
+    // Whoever sees nothing happen presses again: on a window that stands still over the first press,
+    // and where the page takes its time to end Annotate.
+    await twice("on a window that stood still", places["in the message box"], async () => {
+      await standStill(page, 600);
+      await press();
+    });
+    const held = async () => {
+      await message.click();
+      await page.evaluate(() => window.lateAnswers.hold());
+    };
+    await twice("where Annotate ends late", held, async () => {
+      await press();
+      await page.waitForTimeout(600);
+      await page.evaluate(() => window.lateAnswers.release());
+    });
 
     // The note first, then Annotate, from the note's field, its buttons and the held page.
     const inNote = {
@@ -508,6 +612,7 @@ export async function checkBrowser(browser, url, out, engine) {
   await checkPickerKeys(browser);
   await checkAnnotateMode(browser, url);
   await checkAnnotateKeys(browser, url, engine);
+  await checkSettingsEscape(browser, url, engine);
   for (const theme of ["light", "dark"]) {
     const label = `${engine} ${theme}`;
     const context = await browser.newContext({
