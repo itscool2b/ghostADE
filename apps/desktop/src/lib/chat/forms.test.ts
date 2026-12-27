@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { UiField } from "../../bindings";
-import { acceptsFormat, formAnswer, initialDrafts, localDateTime, pickChoice } from "./forms";
+import {
+  acceptsFormat,
+  fieldAnswer,
+  formAnswer,
+  initialDrafts,
+  localDateTime,
+  pickChoice,
+  steppedNumber,
+  typedNumber,
+} from "./forms";
 
 const text = (
   id: string,
@@ -49,6 +58,49 @@ describe("MCP forms", () => {
         { id: "count", value: { type: "number", number: 2 } },
       ],
     });
+  });
+
+  it("reads a comma where it can part only the decimals", () => {
+    const read = (typed: string) => [typedNumber(typed, false), typedNumber(typed, true)];
+    expect(read(" 1,5 ")).toEqual([1.5, 1.5]);
+    expect(read("-0,25")).toEqual([-0.25, -0.25]);
+    expect(read("0,125")).toEqual([0.125, 0.125]);
+    expect(read("1.5")).toEqual([1.5, 1.5]);
+    // Fifteen hundred, or one and a half: only one of them is whole.
+    expect(read("1,500")).toEqual([Number.NaN, 1500]);
+    expect(read("12,345,678")).toEqual([Number.NaN, 12_345_678]);
+    for (const typed of ["", " ", "1,5,0", "1.500,5", "ten", "1 000"])
+      expect(read(typed), typed).toEqual([Number.NaN, Number.NaN]);
+  });
+
+  it("says how to write a number whose comma can mean two", () => {
+    const kind = { type: "number", integer: false, minimum: null, maximum: null, default: null };
+    const field = (label: string) =>
+      ({ id: "rate", label, description: null, required: true, kind }) as UiField;
+    const said = (label: string, text: string) =>
+      fieldAnswer(field(label), { kind: "text", text }).error;
+    expect(said("Rate", "1,500")).toBe("Write Rate without a comma.");
+    expect(said("How much?", "1,500")).toBe("Write it without a comma.");
+    expect(said("Rate", "1,5,0")).toBe("Rate must be a number.");
+    const read = fieldAnswer(field("Rate"), { kind: "text", text: "1,5" });
+    expect(read.value).toEqual({ id: "rate", value: { type: "number", number: 1.5 } });
+  });
+
+  it("takes an arrow key for one more or one less, within the bounds", () => {
+    const kind = (integer: boolean, minimum: number | null, maximum: number | null) =>
+      ({ type: "number", integer, minimum, maximum, default: null }) as const;
+    const free = kind(false, null, null);
+    expect(steppedNumber(free, "2.2", -1)).toBe("1.2");
+    expect(steppedNumber(free, "0,1", 1)).toBe("1.1");
+    expect(steppedNumber(free, "", 1)).toBe("1");
+    expect(steppedNumber(free, "ten", 1)).toBe("ten");
+    const whole = kind(true, 1, 3);
+    expect(steppedNumber(whole, "1.5", 1)).toBe("2");
+    expect(steppedNumber(whole, "2.5", -1)).toBe("2");
+    expect(steppedNumber(whole, "3", 1)).toBe("3");
+    expect(steppedNumber(whole, "1", -1)).toBe("1");
+    expect(steppedNumber(whole, "", -1)).toBe("1");
+    expect(steppedNumber(whole, "9", 1)).toBe("3");
   });
 
   it("says what is wrong of a name by it, and of a question by This", () => {

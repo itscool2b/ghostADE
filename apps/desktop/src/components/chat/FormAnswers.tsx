@@ -1,4 +1,11 @@
-import { type ChangeEvent, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { UiAnswer, UiField } from "../../bindings";
 import { seen } from "../../lib/chat/asked";
 import {
@@ -7,6 +14,8 @@ import {
   formAnswer,
   initialDrafts,
   pickChoice,
+  steppedNumber,
+  typedNumber,
 } from "../../lib/chat/forms";
 import { safeHref } from "../../lib/markdown";
 
@@ -128,6 +137,34 @@ export function FormAnswers({
   );
 }
 
+/**
+ * A number is typed into a field of text: a browser's own number field drops the comma of "1,5",
+ * which makes 15 of it, and a wheel over it changes the number instead of scrolling the chat. Its
+ * arrow keys and what it tells a screen reader are kept.
+ */
+function numberField(
+  kind: Extract<UiField["kind"], { type: "number" }>,
+  typed: string,
+  onTyped: (text: string) => void,
+) {
+  const number = typedNumber(typed, kind.integer);
+  return {
+    type: "text",
+    role: "spinbutton",
+    inputMode: kind.integer ? "numeric" : "decimal",
+    autoComplete: "off",
+    "aria-valuenow": Number.isFinite(number) ? number : undefined,
+    "aria-valuemin": kind.minimum ?? undefined,
+    "aria-valuemax": kind.maximum ?? undefined,
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      onTyped(steppedNumber(kind, typed, event.key === "ArrowUp" ? 1 : -1));
+    },
+  } as const;
+}
+
 function Field({
   id,
   field,
@@ -200,12 +237,9 @@ function Field({
               <input
                 {...written}
                 className="g-input"
-                type={
-                  kind.type === "number" ? "number" : kind.format ? INPUT_TYPE[kind.format] : "text"
-                }
-                step={kind.type === "number" ? (kind.integer ? 1 : "any") : undefined}
-                min={kind.type === "number" ? (kind.minimum ?? undefined) : undefined}
-                max={kind.type === "number" ? (kind.maximum ?? undefined) : undefined}
+                {...(kind.type === "number"
+                  ? numberField(kind, written.value, (text) => onChange({ kind: "text", text }))
+                  : { type: kind.format ? INPUT_TYPE[kind.format] : "text" })}
               />
             )}
           </label>

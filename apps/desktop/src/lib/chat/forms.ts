@@ -83,6 +83,37 @@ const FORMAT_WORDS: Record<UiTextFormat, string> = {
   date_time: "a date and time",
 };
 
+/** One comma or more where they part the thousands, as in "1,500". */
+const THOUSANDS = /^[+-]?[1-9]\d{0,2}(,\d{3})+$/;
+
+/**
+ * The number that was typed, or `NaN`. A comma parts the decimals where it can mean nothing else:
+ * half the world writes them so, and many a phone's number pad has no point. "1,500" can be two
+ * numbers, but only one of them is whole.
+ */
+export function typedNumber(typed: string, whole: boolean): number {
+  const text = typed.trim();
+  if (text === "") return Number.NaN;
+  if (THOUSANDS.test(text)) return whole ? Number(text.replaceAll(",", "")) : Number.NaN;
+  return Number(text.replace(",", "."));
+}
+
+/** What an arrow key makes of a number field: one more or one less, within its bounds. */
+export function steppedNumber(
+  kind: Extract<UiField["kind"], { type: "number" }>,
+  typed: string,
+  by: 1 | -1,
+): string {
+  const from = typed.trim() === "" ? 0 : typedNumber(typed, kind.integer);
+  if (!Number.isFinite(from)) return typed;
+  // From 1.5 up to 2 and down to 1, where only whole ones count.
+  const next = kind.integer ? (by > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1) : from + by;
+  const least = kind.minimum ?? Number.NEGATIVE_INFINITY;
+  const most = kind.maximum ?? Number.POSITIVE_INFINITY;
+  // Fifteen digits are what a number holds: 2.2 less 1 is 1.2, not 1.2000000000000002.
+  return String(Number(Math.min(Math.max(next, least), most).toPrecision(15)));
+}
+
 /** A field's answer, or why it cannot be sent. An empty optional field sends nothing. */
 export function fieldAnswer(
   field: UiField,
@@ -113,8 +144,13 @@ export function fieldAnswer(
     case "number": {
       const raw = draft?.kind === "text" ? draft.text.trim() : "";
       if (raw === "") return none(field.required ? `${name} is required.` : null);
-      const number = Number(raw);
-      if (!Number.isFinite(number)) return none(`${name} must be a number.`);
+      const number = typedNumber(raw, kind.integer);
+      if (!Number.isFinite(number))
+        return none(
+          THOUSANDS.test(raw)
+            ? `Write ${question ? "it" : field.label} without a comma.`
+            : `${name} must be a number.`,
+        );
       if (kind.integer && !Number.isInteger(number)) return none(`${name} must be a whole number.`);
       if (kind.minimum !== null && number < kind.minimum)
         return none(`${name} must be at least ${kind.minimum}.`);

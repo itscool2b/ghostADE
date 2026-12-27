@@ -699,6 +699,23 @@ async function questionsIn(theme, browser, url, out, engine) {
     await form.getByRole("button", { name: "Submit", exact: true }).click();
     await form.getByText("Email must be an email address.", { exact: true }).waitFor();
     await fieldInput("email").fill("ops@example.com");
+    // A number stays as it was typed. The browser's own field made 15 of "1,5", and a wheel over it
+    // changed the number instead of scrolling the chat.
+    const replicas = form.getByRole("spinbutton", { name: "Replicas" });
+    await replicas.fill("1,5");
+    await form.getByRole("button", { name: "Submit", exact: true }).click();
+    await form.getByText("Replicas must be a whole number.", { exact: true }).waitFor();
+    assert.equal(await replicas.inputValue(), "1,5");
+    const stepped = [];
+    for (const key of ["ArrowUp", "ArrowUp", "ArrowDown"]) {
+      await replicas.press(key);
+      stepped.push(await replicas.inputValue());
+    }
+    assert.deepEqual(stepped, ["2", "3", "2"], "the arrow keys of a number");
+    await replicas.hover();
+    await page.mouse.wheel(0, 120);
+    await settled(page);
+    assert.equal(await replicas.inputValue(), "2", "a wheel over a number changed it");
     await form.getByRole("checkbox", { name: "Email me when it is live" }).check();
     await form.getByRole("checkbox", { name: "Tracing", exact: true }).check();
     await settled(page);
