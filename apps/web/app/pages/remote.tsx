@@ -8,6 +8,7 @@ import {
   Wordmark,
 } from "@ghost/ui/graphite";
 import {
+  type ChangeEvent,
   type FormEvent,
   memo,
   type ReactNode,
@@ -20,9 +21,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import type {
   SessionStatus,
   UiAnswer,
+  UiField,
   UiPrompt,
   UiQuestion,
   WorkspaceChat,
@@ -37,8 +40,16 @@ import {
   asked,
   askedContent,
   askedParts,
+  askedPrompt,
   seen,
 } from "../../../desktop/src/lib/chat/asked";
+import {
+  type FieldDraft,
+  type FormDrafts,
+  formAnswer,
+  initialDrafts,
+  pickChoice,
+} from "../../../desktop/src/lib/chat/forms";
 import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
 import { permissionResolutionLabel, settledQuestion } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
@@ -1210,7 +1221,8 @@ function ChatBody({
   const [below, setBelow] = useState(false);
   /** Whether there is a way back to the newest words to offer: it does not change on the way. */
   const tell = useCallback((node: HTMLElement) => {
-    if (opening.current === null) setBelow(!pinned.current && toEnd(node) >= 80);
+    if (opening.current === null)
+      setBelow(!pinned.current && toEnd(node) >= 80 && !answering(node));
   }, []);
   /** Reads off the view whether the reader is at the newest words. */
   const look = useCallback(
@@ -1298,7 +1310,8 @@ function ChatBody({
       anchor.current = null;
       return;
     }
-    if (pinned.current) node.scrollTop = node.scrollHeight;
+    // Nobody's field goes away under their fingers as an agent writes on.
+    if (pinned.current && !fieldIn(node)) node.scrollTop = node.scrollHeight;
     if (!chat.loadingEarlier) tell(node);
   });
   // The keyboard opening makes the transcript shorter: a reader at the newest words stays there.
@@ -1306,19 +1319,28 @@ function ChatBody({
     const node = scroller.current;
     if (!node) return;
     const watch = new ResizeObserver(() => {
-      const covered = (settled.current?.view ?? 0) - node.clientHeight;
+      const before = settled.current?.view ?? 0;
+      const covered = before - node.clientHeight;
       settled.current = { view: node.clientHeight, content: node.scrollHeight };
       // What was opened is closed as the keyboard comes: the end is back where it was, under it.
       if (held.current && opening.current === null && toEnd(node) - covered < AT_END) {
         held.current = false;
         pinned.current = true;
       }
-      if (pinned.current) {
+      const field = fieldIn(node, before);
+      if (pinned.current && !field) {
         node.scrollTop = node.scrollHeight;
         tell(node);
+        return;
       }
-      // What was folded may have brought the end to the reader, with nothing that scrolled.
-      else look(node);
+      // Only a keyboard moves what is being filled in: into the view, and at the end with what is
+      // under it.
+      if (field && covered > 0) {
+        const to = pinned.current ? node.scrollHeight : node.scrollTop;
+        node.scrollTop = withField(field, node, to);
+      }
+      // The end may have come to the reader, or gone from them, with nothing that scrolled.
+      look(node);
     });
     watch.observe(node);
     if (node.firstElementChild) watch.observe(node.firstElementChild);
@@ -1478,6 +1500,47 @@ const AT_END = 2.5;
 const placeOf = (part: Element, node: Element): number =>
   part.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
 
+/**
+ * Whether what they are to fill in is in the view. It is often taller than that, and who is in the
+ * middle of it is not further up: there is no way back to offer, over the fields.
+ */
+function answering(node: Element): boolean {
+  const view = node.getBoundingClientRect();
+  return Array.from(node.getElementsByClassName("remote-card-form")).some((form) => {
+    const { top, bottom } = form.getBoundingClientRect();
+    return top < view.bottom && bottom > view.top;
+  });
+}
+
+/** The field that is being filled in, while any of it is in the view, or was when that was `view` high. */
+function fieldIn(node: Element, view = 0): Element | null {
+  const field = document.activeElement;
+  if (!field?.matches(":is(input, textarea):enabled") || !node.contains(field)) return null;
+  const top = placeOf(field, node) - node.scrollTop;
+  const seen = top < Math.max(view, node.clientHeight) && top + field.clientHeight > 0;
+  return seen ? field : null;
+}
+
+/**
+ * Where the view goes on its way to `top` for a field to be in it, with its question and what is
+ * said about it where there is room for them. A keyboard leaves less than half of a phone, and a
+ * form is often taller than that.
+ */
+function withField(field: Element, node: Element, top: number): number {
+  // The first of several choices stands right under what they answer.
+  const part = field.closest(".remote-choice:not(:first-child), [data-field]") ?? field;
+  let to = top;
+  for (const [box, room] of [
+    [part, 12],
+    [field, 2],
+  ] as const) {
+    const from = placeOf(box, node) - room;
+    const end = from + box.getBoundingClientRect().height + 2 * room - node.clientHeight;
+    to = Math.min(from, Math.max(end, to));
+  }
+  return to;
+}
+
 /** The view goes along as everything glides: --g-dur-glide and --g-ease. */
 const GLIDE_MS = 240;
 const glide = bezierEase(0.2, 0, 0, 1);
@@ -1621,7 +1684,10 @@ const Turn = memo(function Turn(props: TurnProps) {
         case "permission":
         case "question": {
           const request = item.request.request_id;
-          const disabled = !ready || pending.has(request);
+          const busy = pending.has(request);
+          const disabled = !ready || busy;
+          // A form can be filled in while the computer is away: only its answers wait.
+          const form = item.kind === "question" && item.request.prompt.type === "form";
           rows.push(
             item.kind === "permission" ? (
               <PermissionCard
@@ -1631,10 +1697,12 @@ const Turn = memo(function Turn(props: TurnProps) {
                 onChoose={(option) => onPermission(request, option)}
               />
             ) : (
-              <fieldset key={item.key} className="remote-request" disabled={disabled}>
+              <fieldset key={item.key} className="remote-request" disabled={form ? busy : disabled}>
                 <QuestionCard
+                  name={`${chatId} ${request}`}
                   prompt={item.request.prompt}
                   resolution={item.resolution}
+                  away={!ready}
                   onAnswer={(answer) => onAnswer(request, answer)}
                 />
               </fieldset>
@@ -1961,16 +2029,27 @@ function PermissionCard({
 
 /** What an agent asks, and once it is answered, one line that opens to each part and its answer. */
 function QuestionCard({
+  name,
   prompt,
   resolution,
+  away,
   onAnswer,
 }: {
+  /** Its chat and request: what a form's fields hold is kept under it. */
+  readonly name: string;
   readonly prompt: UiPrompt;
   readonly resolution: QuestionItem["resolution"];
+  /** No answer can leave now. */
+  readonly away: boolean;
   readonly onAnswer: (answer: UiAnswer | null) => void;
 }) {
   const [text, setText] = useState("");
-  const words = seen(prompt.message);
+  const waits = resolution === null;
+  useEffect(() => {
+    if (!waits) filledIn.delete(name);
+  }, [name, waits]);
+  const shown = askedPrompt(prompt);
+  const words = shown.message;
   if (prompt.type === "notify") return <p className="remote-notice">{words}</p>;
   if (resolution !== null) {
     const { words, title, over, source, address, rows } = settledQuestion(prompt, resolution);
@@ -2012,6 +2091,7 @@ function QuestionCard({
     <button
       type="button"
       className="g-button remote-button remote-quiet"
+      disabled={away}
       onClick={() => onAnswer(null)}
     >
       Dismiss
@@ -2090,7 +2170,17 @@ function QuestionCard({
       {prompt.type === "questions" ? (
         <Questions questions={prompt.questions} onAnswer={onAnswer} dismiss={dismiss} />
       ) : null}
-      {prompt.type === "form" || prompt.type === "link" ? (
+      {shown.type === "form" ? (
+        <FormFields
+          name={name}
+          source={shown.source}
+          fields={shown.fields}
+          away={away}
+          onAnswer={onAnswer}
+          dismiss={dismiss}
+        />
+      ) : null}
+      {prompt.type === "link" ? (
         <>
           <p className="remote-notice">Answer this one on your computer, or dismiss it here.</p>
           <div className="remote-card-actions">{dismiss}</div>
@@ -2101,13 +2191,20 @@ function QuestionCard({
 }
 
 /** What an agent asks: its first paragraph as a heading, and what follows it as text to read. */
-function Paragraphs({ words }: { readonly words: string }) {
+function Paragraphs({
+  words,
+  optional = false,
+}: {
+  readonly words: string;
+  /** It may be left without an answer, and says so. */
+  readonly optional?: boolean;
+}) {
   const [head, rest] = askedParts(words);
-  if (rest === null) return head;
   return (
     <>
       {head}
-      <span className="remote-asked-rest">{rest}</span>
+      {optional ? <span className="remote-optional"> (optional)</span> : null}
+      {rest === null ? null : <span className="remote-asked-rest">{rest}</span>}
     </>
   );
 }
@@ -2189,6 +2286,246 @@ function Questions({
         {dismiss}
       </div>
     </form>
+  );
+}
+
+/**
+ * What was filled in for each form that still waits. Its card is drawn anew as a phone wakes or its
+ * chat opens again, and an answer may not get through. In this tab alone, as a message's draft.
+ */
+const filledIn = new Map<string, FormDrafts>();
+
+const FIELD_TYPE = {
+  email: "email",
+  uri: "url",
+  date: "date",
+  date_time: "datetime-local",
+} as const;
+
+/** A long text opens this tall, and scrolls: the answers under it stay in reach. */
+const MOST_LINES = 8;
+
+/**
+ * A whole form, an MCP server's or an agent's own, as the desktop asks it (FormAnswers.tsx): each
+ * field as its kind is answered. Its mistakes stand at their fields once an answer was tried.
+ */
+function FormFields({
+  name,
+  source,
+  fields,
+  away,
+  onAnswer,
+  dismiss,
+}: {
+  readonly name: string;
+  readonly source: string | null;
+  readonly fields: readonly UiField[];
+  readonly away: boolean;
+  readonly onAnswer: (answer: UiAnswer) => void;
+  readonly dismiss: ReactNode;
+}) {
+  const ids = useId();
+  const [drafts, setDrafts] = useState<FormDrafts>(
+    () => filledIn.get(name) ?? initialDrafts(fields),
+  );
+  useEffect(() => {
+    filledIn.set(name, drafts);
+  }, [name, drafts]);
+  const [tried, setTried] = useState(false);
+  const { answer, errors } = formAnswer(fields, drafts);
+  const bring = (field: Element) => {
+    const view = field.closest(".remote-transcript");
+    if (view) view.scrollTop = withField(field, view, view.scrollTop);
+  };
+  return (
+    <form
+      className="remote-card-form remote-form"
+      noValidate
+      // Tab, or the arrow over a phone's keyboard, brings a field into the view without its question.
+      onFocus={({ target }) => {
+        if (target.matches(":focus-visible")) bring(target);
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (answer !== null) {
+          onAnswer(answer);
+          return;
+        }
+        // Every mistake is said, and the first of them is gone to, with its question.
+        const form = event.currentTarget;
+        flushSync(() => setTried(true));
+        const first = fields.findIndex((field) => errors.has(field.id));
+        const field = form
+          .querySelectorAll("[data-field]")
+          [first]?.querySelector<HTMLElement>("input, textarea");
+        if (!field) return;
+        field.focus({ preventScroll: true });
+        bring(field);
+      }}
+    >
+      {source ? <p className="remote-notice">From the {source} MCP server.</p> : null}
+      {fields.map((field, at) => (
+        <FormField
+          key={field.id}
+          id={`${ids}-${at}`}
+          field={field}
+          draft={drafts.get(field.id)}
+          error={tried ? errors.get(field.id) : undefined}
+          onChange={(draft) => setDrafts((all) => new Map(all).set(field.id, draft))}
+        />
+      ))}
+      <div className="remote-card-actions">
+        <button type="submit" className="g-button g-button-primary remote-button" disabled={away}>
+          Answer
+        </button>
+        <button
+          type="button"
+          className="g-button remote-button remote-quiet"
+          disabled={away}
+          onClick={() => onAnswer({ type: "form", accept: false, values: [] })}
+        >
+          Decline
+        </button>
+        {dismiss}
+      </div>
+    </form>
+  );
+}
+
+function FormField({
+  id,
+  field,
+  draft,
+  error,
+  onChange,
+}: {
+  readonly id: string;
+  readonly field: UiField;
+  readonly draft: FieldDraft | undefined;
+  readonly error: string | undefined;
+  readonly onChange: (draft: FieldDraft) => void;
+}) {
+  const { kind, label, description, required } = field;
+  const about =
+    [description ? `${id}-note` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") ||
+    undefined;
+  const wrong = error ? (
+    <p id={`${id}-error`} className="remote-error" role="alert">
+      {error}
+    </p>
+  ) : null;
+  const after = (
+    <>
+      {description ? (
+        <p id={`${id}-note`} className="remote-notice">
+          {description}
+        </p>
+      ) : null}
+      {wrong}
+    </>
+  );
+  if (kind.type === "boolean")
+    return (
+      <div className="remote-field" data-field="">
+        <label className="remote-choice">
+          <input
+            type="checkbox"
+            checked={draft?.kind === "flag" && draft.value === true}
+            aria-labelledby={`${id}-name`}
+            aria-describedby={about}
+            onChange={(event) => onChange({ kind: "flag", value: event.currentTarget.checked })}
+          />
+          {/* A box can always be left unticked, so it says nothing of being optional. */}
+          <span>
+            <strong id={`${id}-name`}>
+              <Paragraphs words={label} />
+            </strong>
+            {description ? <span id={`${id}-note`}>{description}</span> : null}
+          </span>
+        </label>
+        {wrong}
+      </div>
+    );
+  if (kind.type === "choice") {
+    const picked = draft?.kind === "choices" ? draft.selected : [];
+    return (
+      <fieldset data-field="" aria-describedby={about}>
+        <legend>
+          <Paragraphs words={label} optional={!required} />
+        </legend>
+        <div className="remote-field">
+          <div className="g-choices">
+            {kind.options.map((option, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
+              <label key={index} className="remote-choice">
+                <input
+                  type={kind.multiple ? "checkbox" : "radio"}
+                  name={id}
+                  checked={picked.includes(index)}
+                  onChange={() => onChange(pickChoice(field, draft, index))}
+                />
+                <span>
+                  <strong>{option}</strong>
+                </span>
+              </label>
+            ))}
+          </div>
+          {after}
+        </div>
+      </fieldset>
+    );
+  }
+  const written = {
+    id,
+    value: draft?.kind === "text" ? draft.text : "",
+    required,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": about,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange({ kind: "text", text: event.currentTarget.value }),
+  };
+  // A line cannot hold a text of several: it would run them into one, and send that.
+  const lines = kind.type === "text" ? (kind.default?.split("\n").length ?? 1) : 1;
+  return (
+    <div className="remote-field" data-field="">
+      <label htmlFor={id}>
+        <Paragraphs words={label} optional={!required} />
+      </label>
+      {kind.type === "number" ? (
+        // Typed as text, as in the window, but no spin button: an iPhone's screen reader would not
+        // say that it can be typed in. A phone's number pad has no minus: it comes where none is
+        // needed.
+        <input
+          {...written}
+          className="g-input"
+          type="text"
+          inputMode={
+            kind.minimum === null || kind.minimum < 0
+              ? undefined
+              : kind.integer
+                ? "numeric"
+                : "decimal"
+          }
+          autoComplete="off"
+        />
+      ) : lines > 1 ? (
+        <textarea
+          {...written}
+          className="g-textarea"
+          rows={Math.min(Math.max(lines, 3), MOST_LINES)}
+          maxLength={kind.max_length ?? undefined}
+        />
+      ) : (
+        <input
+          {...written}
+          className="g-input"
+          type={kind.format ? FIELD_TYPE[kind.format] : "text"}
+          autoComplete={kind.format === "email" ? "email" : undefined}
+          maxLength={kind.max_length ?? undefined}
+        />
+      )}
+      {after}
+    </div>
   );
 }
 

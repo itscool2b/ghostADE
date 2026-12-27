@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
+import AxeBuilder from "@axe-core/playwright";
 import { chromium, firefox, webkit } from "playwright";
 import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
 import { CHOICES, REQUESTS } from "../../desktop/src/dev/requests.ts";
@@ -53,6 +54,18 @@ async function dot(page, x, y) {
   const [, red, green, blue] = inflateSync(Buffer.concat(parts));
   return `rgb(${red}, ${green}, ${blue})`;
 }
+
+/**
+ * Until what moves has come to rest. What runs for good, as a spinner does, is not waited for, nor
+ * is what stands in a closed part: Firefox never ends that.
+ */
+const atRest = (page) =>
+  page.waitForFunction(() =>
+    document.getAnimations().every(({ playState, effect }) => {
+      const goesOn = effect.getTiming().iterations === Infinity;
+      return playState !== "running" || goesOn || !effect.target.checkVisibility();
+    }),
+  );
 
 /**
  * What an iPhone's Safari shows behind its bars. It looks for a fixed box at the middle of the
@@ -127,11 +140,7 @@ async function inspect(browser, name, theme, appearance) {
   );
   const shot = async (state) => {
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForFunction(() =>
-      document
-        .getAnimations()
-        .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-    );
+    await atRest(page);
     await page.screenshot({
       path: join(out, `${name}-${theme}-${appearance}-${state}.png`),
       animations: "disabled",
@@ -645,11 +654,15 @@ async function longWords(browser, name) {
       ["chat-questions", ".remote-settled > p:not([class])", ".remote-answered-over"],
       ["chat-questions", ".remote-choice strong", ".remote-choice span span"],
       ["chat-questions&ask=confirm", ".remote-card-title", ".remote-asked-rest"],
+      ["chat-questions&ask=form", ".remote-form label[for]", ".remote-form legend"],
+      ["chat-questions&ask=form", ".remote-form .remote-notice", ".remote-form strong"],
+      ["chat-questions&ask=form", ".remote-form .remote-error"],
       ["chat-asking&ask=script", ".remote-card-title", ".remote-asked dd", ".remote-asked dt"],
       ["chat-asking", ".remote-card-actions .g-button"],
       ["chat-error", ".remote-failure strong"],
     ]) {
       await page.goto(`${base}remote?fixture&view=${view}`, { timeout: 45_000 });
+      if (view.endsWith("=form")) await page.getByRole("button", { name: "Answer" }).click();
       for (const place of places) await page.locator(place).first().waitFor({ state: "attached" });
       const wide = await page.evaluate(async (places) => {
         for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
@@ -831,6 +844,444 @@ async function keepsItsEnd(browser, name) {
     await atItsEnd("the keyboard comes as the chat opens");
   } catch (error) {
     await page.screenshot({ path: join(out, `${name}-keeps-its-end.png`) });
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+/** By touch on the smallest phone and on one on its side, with a keyboard this high; and by keys. */
+const FORMS = [
+  { width: 320, height: 568, covered: 260, theme: "aura", appearance: "light" },
+  { width: 667, height: 375, covered: 210, theme: "aura", appearance: "dark" },
+  { width: 390, height: 844, covered: 0, theme: "claude", appearance: "dark" },
+];
+
+/**
+ * A whole form, as the computer asks it. A field is what its kind asks for, and stands in the view
+ * with its question and what is said about it. Its mistakes are told there once an answer was tried,
+ * and what is sent is what was filled in. That is not lost when the agent goes on, an answer does
+ * not get through, the computer is away or the chat is left for another.
+ */
+async function fillsInForm(browser, name, { width, height, covered, theme, appearance }) {
+  const hook =
+    "Which address should it call once the preview is live and every one of its checks has passed?";
+  const words = "The preview is up.\nIt goes away on Friday.\n\nSay so if you need it longer.";
+  const text = (id, text) => ({ id, value: { type: "text", text } });
+  const number = (id, number) => ({ id, value: { type: "number", number } });
+  const choices = (id, selected) => ({ id, value: { type: "choices", selected } });
+  const plan = [
+    "Take out what can wait.",
+    "Add what is missing.",
+    "Its order is the order of the work.",
+    "",
+    "An empty line parts two days.",
+    "The last one is short.",
+  ].join("\n");
+  const asks = (id, label, description, kind) => ({
+    id,
+    label,
+    description,
+    required: false,
+    kind,
+  });
+  const any = { min_length: null, max_length: null, min_items: null, max_items: null };
+  /** Characters nobody would see, lines that end, and a question and a text taller than the view. */
+  const odd = {
+    type: "form",
+    message: "Say\u202e it",
+    source: "de\u202eploy",
+    fields: [
+      asks("one", "Which\u202e one", "Any\u202e will do.\nOr both.", {
+        ...any,
+        type: "choice",
+        multiple: true,
+        options: ["This\u202e one"],
+        default: [],
+      }),
+      asks("two", `The plan\n\n${plan}`, null, {
+        ...any,
+        type: "text",
+        format: null,
+        default: Array.from({ length: 30 }, (_, line) => `Step ${line + 1}`).join("\n"),
+      }),
+    ],
+  };
+  const at = `${name} ${width}x${height}`;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    hasTouch: true,
+    reducedMotion: "reduce",
+    colorScheme: appearance,
+    timezoneId: "America/New_York",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const transcript = page.locator(".remote-transcript");
+  const form = page.locator(".remote-form");
+  const field = (label) => form.getByLabel(label, { exact: true });
+  const button = (label) => page.getByRole("button", { name: label, exact: true });
+  const message = page.getByRole("textbox", { name: "Message" });
+  const open = async (ask) => {
+    const look = `theme=${theme}&appearance=${appearance}`;
+    await page.goto(`${base}remote?fixture&view=chat-questions&ask=${ask}&${look}`, {
+      timeout: 45_000,
+    });
+    await page.locator(".remote-card-form").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await atRest(page);
+  };
+  const drawn = () =>
+    page.evaluate(async () => {
+      for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame);
+    });
+  /** The visible area plays the keyboard. */
+  const keyboard = async (high) => {
+    await page.evaluate((high) => {
+      const area = window.visualViewport;
+      const left = innerHeight - high;
+      Object.defineProperty(area, "height", { configurable: true, get: () => left });
+      area.dispatchEvent(new Event("resize"));
+    }, high);
+    await drawn();
+  };
+  /** By touch, and the keyboard comes; or by the keys, where nothing does. */
+  const into = async (one) => {
+    if (covered) await one.tap();
+    else await one.focus();
+    await keyboard(covered);
+  };
+  /** Never with the mouse: under load Firefox once left a row pressed, as if it were still held. */
+  const press = (one, key = "Space") => (covered ? one.tap() : one.press(key));
+  const answer = () => press(button("Answer"), "Enter");
+  /**
+   * What has the focus is in the view, with its question and what is said about it. A keyboard can
+   * leave less room than all of that wants: then the field is.
+   */
+  const inFocus = async (label, what) => {
+    await drawn();
+    const [named, out] = await page.evaluate(() => {
+      const node = document.activeElement;
+      const part = node.closest(".remote-choice:not(:first-child), [data-field]") ?? node;
+      const view = document.querySelector(".remote-transcript").getBoundingClientRect();
+      const box = part.getBoundingClientRect();
+      const { top, bottom } = box.height > view.height ? node.getBoundingClientRect() : box;
+      return [
+        (node.labels?.[0] ?? node).textContent,
+        Math.max(0, Math.round(view.top - top), Math.round(bottom - view.bottom)),
+      ];
+    });
+    assert.deepEqual([named, out], [label, 0], `${at}: ${what} is out of the view`);
+  };
+  const write = async (label, written) => {
+    await into(field(label));
+    await inFocus(label, "what is filled in");
+    assert.equal(await message.isVisible(), !covered, `${at}: the message box takes the room`);
+    assert.equal(await button("Latest").count(), 0, `${at}: a button lies over ${label}`);
+    await field(label).fill("");
+    await page.keyboard.type(written);
+    await keyboard(0);
+    assert.equal(await message.isVisible(), true, `${at}: the message box does not come back`);
+  };
+  /** Firefox shows what was typed a moment later, and would go back up for it. */
+  const typeLine = async (written) => {
+    await page.keyboard.type(written);
+    await drawn();
+    await page.keyboard.press("Enter");
+  };
+  const topOf = (one) => one.evaluate((node) => Math.round(node.getBoundingClientRect().top));
+  const sent = () => page.evaluate(() => window.remoteFixture.answers);
+  const wrong = () => form.locator(".remote-error").allTextContents();
+  const held = () =>
+    form
+      .locator("input, textarea")
+      .evaluateAll((all) =>
+        all.map((one) => (/radio|checkbox/.test(one.type) ? one.checked : one.value)),
+      );
+  const refused = page.getByText("This is a fixture: no computer is connected.");
+  const passes = async (what) => {
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .include(".remote-card")
+      .analyze();
+    const found = violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)]);
+    assert.deepEqual(found, [], `${at}: ${what}`);
+  };
+  try {
+    await open("form");
+    const [source] = await form.locator(":scope > .remote-notice").allTextContents();
+    assert.equal(source, "From the deploy MCP server.");
+    const made = await form.locator("[data-field]").evaluateAll((parts) =>
+      parts.map((part) => {
+        const inputs = [...part.querySelectorAll("input, textarea")];
+        const [first] = inputs;
+        const chosen = inputs.map((one) => (one.checked ? "x" : "-")).join("");
+        const about = [part, first].map((one) => one.getAttribute("aria-describedby") ?? "");
+        return [
+          part.querySelector("label[for], legend, strong").textContent,
+          first.getAttribute("type") ?? first.localName,
+          /radio|checkbox/.test(first.type) ? chosen : first.value,
+          [first.inputMode, first.getAttribute("autocomplete")].filter(Boolean).join(),
+          document.getElementById(about.join(""))?.textContent ?? "",
+        ];
+      }),
+    );
+    assert.deepEqual(made, [
+      ["Project name", "text", "", "", "Lowercase letters and dashes."],
+      ["Region", "radio", "---", "", ""],
+      ["Copies (optional)", "text", "2", "numeric,off", ""],
+      ["Memory in GB (optional)", "text", "", "decimal,off", ""],
+      // The numbers of an iPhone's keyboard have no minus.
+      ["Hours from UTC (optional)", "text", "", "off", ""],
+      ["Email me when it is live", "checkbox", "-", "", "One message, and no more."],
+      ["Email (optional)", "email", "", "email", ""],
+      [`${hook} (optional)`, "url", "", "", ""],
+      ["Take it down on (optional)", "date", "", "", ""],
+      ["Publish at (optional)", "datetime-local", "2026-11-05T03:30", "", ""],
+      ["What should it watch?", "checkbox", "x--", "", "One or two."],
+      ["Words for the team", "textarea", words, "", ""],
+    ]);
+    const drawing = await page.evaluate(() => {
+      const all = (which) => [...document.querySelectorAll(which)];
+      const high = (one) => one.getBoundingClientRect().height;
+      const size = (one) => Number.parseFloat(getComputedStyle(one).fontSize);
+      const long = document.querySelector(".remote-form textarea");
+      return {
+        low: all(".remote-form :is(input.g-input, .remote-choice, button)")
+          .filter((one) => Math.round(high(one)) < 44)
+          .map((one) => one.outerHTML),
+        // A phone zooms into a field whose words are any smaller.
+        small: all(".remote-form :is(.g-input, .g-textarea)").filter((one) => size(one) < 16)
+          .length,
+        wide: all("html, .remote-card, .remote-card :not(input)")
+          .filter((one) => one.scrollWidth > one.clientWidth && one.clientWidth > 0)
+          .map((one) => one.outerHTML),
+        unread: long.scrollHeight - long.clientHeight,
+        // Boxes and dots stand beside their words, and those one under the other.
+        marks: all(".remote-form .remote-choice").map((row) => {
+          const [mark, said] = ["input", "strong"].map((which) =>
+            row.querySelector(which).getClientRects().item(0),
+          );
+          return [said.left - mark.left, mark.top + mark.height / 2 - said.top - said.height / 2]
+            .map(Math.round)
+            .join();
+        }),
+      };
+    });
+    assert.deepEqual(
+      drawing,
+      { low: [], small: 0, wide: [], unread: 0, marks: Array(7).fill("28,0") },
+      at,
+    );
+    await passes("a form");
+
+    await answer();
+    assert.deepEqual(await wrong(), ["Project name is required.", "Choose one for Region."]);
+    await inFocus("Project name", "the first mistake");
+    assert.deepEqual(
+      await field("Project name").evaluate((one) => [
+        one.getAttribute("aria-invalid"),
+        ...one
+          .getAttribute("aria-describedby")
+          .split(" ")
+          .map((id) => document.getElementById(id).textContent),
+      ]),
+      ["true", "Lowercase letters and dashes.", "Project name is required."],
+    );
+    await passes("a form with mistakes");
+
+    // What is picked stays under the finger, also where a browser gives it no focus.
+    await field("Tokyo").scrollIntoViewIfNeeded();
+    await drawn();
+    const tokyo = await topOf(field("Tokyo"));
+    await press(field("Tokyo"));
+    await drawn();
+    assert.deepEqual(await wrong(), ["Project name is required."]);
+    assert.equal(await topOf(field("Tokyo")), tokyo, `${at}: a choice moves as it is made`);
+    // The key that ends a line sends a form as its button does: both go to the next mistake.
+    await press(field("Errors"));
+    await into(field("Project name"));
+    await typeLine("preview-1");
+    assert.deepEqual(await wrong(), ["Choose at least 1."]);
+    await inFocus("Errors", "the next mistake");
+    await keyboard(0);
+    await answer();
+    await inFocus("Errors", "the mistake that is left");
+    await press(field("Errors"));
+    assert.deepEqual(await wrong(), []);
+    for (const [label, written, says] of [
+      ["Copies (optional)", "9", "Copies must be at most 5."],
+      ["Memory in GB (optional)", "1,500", "Write Memory in GB without a comma."],
+      ["Email (optional)", "nobody", "Email must be an email address."],
+    ]) {
+      await write(label, written);
+      assert.deepEqual(await wrong(), [says]);
+      await field(label).fill("");
+    }
+    await write("Copies (optional)", "3");
+    await write("Memory in GB (optional)", "1,5");
+    await write("Hours from UTC (optional)", "-5");
+    await press(field("Email me when it is live"));
+    await write("Email (optional)", "team@example.com");
+    await write(`${hook} (optional)`, "https://example.com/hook");
+    await field("Take it down on (optional)").fill("2026-11-20");
+    await press(field("Visits"));
+
+    if (!covered) {
+      // Tab brings what it goes to with its question, also from past the view's edge.
+      const past = await field("Hours from UTC (optional)").evaluate((one) => {
+        one.focus();
+        const view = one.closest(".remote-transcript");
+        const top = () => one.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        view.scrollTop += top();
+        return Math.round(top());
+      });
+      assert.equal(past, 0, `${at}: the field before it is in the view`);
+      await page.keyboard.press("Shift+Tab");
+      await inFocus("Memory in GB (optional)", "what Tab went to");
+      // What has the focus is marked in the theme's own colour, not in the website's.
+      for (const [one, line] of [
+        [field("Copies (optional)"), "1px"],
+        [field("Ireland"), "2px"],
+        [button("Decline"), "2px"],
+      ]) {
+        await one.focus();
+        await drawn();
+        const [mark, own] = await one.evaluate((node) => {
+          const probe = node.parentElement.appendChild(document.createElement("i"));
+          probe.style.color = "var(--g-focus)";
+          const { color } = getComputedStyle(probe);
+          probe.remove();
+          const { outlineWidth, outlineStyle, outlineColor } = getComputedStyle(node);
+          return [`${outlineWidth} ${outlineStyle} ${outlineColor}`, color];
+        });
+        assert.equal(mark, `${line} solid ${own}`, `${at}: the focus`);
+      }
+    }
+
+    // The agent goes on: what is being filled in stays where it is.
+    const last = field("Words for the team");
+    await into(last);
+    const before = await topOf(last);
+    await page.evaluate(() => window.remoteFixture.says("Still reading the logs."));
+    await page.getByText("Still reading the logs.").waitFor();
+    await inFocus("Words for the team", "what was there before");
+    assert.equal(await topOf(last), before, `${at}: a field moves as the agent goes on`);
+    await last.evaluate((one) => one.setSelectionRange(one.value.length, one.value.length));
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Thanks.");
+    await keyboard(0);
+
+    const filled = await held();
+    await answer();
+    await refused.waitFor();
+    assert.deepEqual(await sent(), [
+      {
+        request: "q1",
+        answer: {
+          type: "form",
+          accept: true,
+          values: [
+            text("name", "preview-1"),
+            choices("region", [2]),
+            number("copies", 3),
+            number("memory", 1.5),
+            number("offset", -5),
+            { id: "tell", value: { type: "boolean", value: true } },
+            text("mail", "team@example.com"),
+            text("hook", "https://example.com/hook"),
+            text("until", "2026-11-20"),
+            text("at", "2026-11-05T08:30:00.000Z"),
+            choices("watch", [0, 2]),
+            text("words", `${words}\nThanks.`),
+          ],
+        },
+      },
+    ]);
+    assert.deepEqual(await held(), filled, `${at}: an answer did not get through`);
+    await press(button("All chats"), "Enter");
+    await form.waitFor({ state: "detached" });
+    await press(page.getByRole("button", { name: /Ship the frame pacing fix/ }), "Enter");
+    await form.waitFor();
+    assert.deepEqual(await held(), filled, `${at}: the chat was left`);
+
+    // While the computer is away only the answers wait.
+    const away = async (is) => {
+      await page.evaluate((is) => window.remoteFixture.away(is), is);
+      await drawn();
+      return form
+        .locator(".remote-card-actions button")
+        .evaluateAll((all) => all.map((one) => [one.textContent, one.disabled]));
+    };
+    const all = (is) => ["Answer", "Decline", "Dismiss"].map((label) => [label, is]);
+    assert.deepEqual(await away(true), all(true), `${at}: the computer is away`);
+    await write("Copies (optional)", "4");
+    assert.deepEqual(await away(false), all(false), `${at}: the computer is back`);
+    if (covered) {
+      // Further up, past the form, there is a way back.
+      await transcript.evaluate((view) => view.scrollTo(0, 0));
+      await button("Latest").waitFor();
+    }
+    await page.evaluate(() => {
+      const { answers, settles } = window.remoteFixture;
+      settles("q1", answers[0].answer);
+    });
+    await form.waitFor({ state: "detached" });
+    assert.match(
+      await page.locator(".remote-settled > summary").last().textContent(),
+      /^You answered: preview-1 · Tokyo · 3 · 1.5 · -5 · Yes · /,
+    );
+
+    await open("own-form");
+    assert.equal(await form.getByText("MCP server").count(), 0, "an agent's own form");
+    // A mistake is in the view with its field the first time it is told as well.
+    await field("Anything else?").fill("");
+    await into(field("Project name"));
+    await typeLine("orbit");
+    assert.deepEqual(await wrong(), ["This is required."]);
+    await inFocus("Anything else?", "a mistake told for the first time");
+    await keyboard(0);
+    await press(button("Decline"), "Enter");
+    await refused.waitFor();
+    await press(button("Dismiss"), "Enter");
+    await page.waitForFunction(() => window.remoteFixture.answers.length === 2);
+    assert.deepEqual(await sent(), [
+      { request: "q1", answer: { type: "form", accept: false, values: [] } },
+      { request: "q1", answer: null },
+    ]);
+    // Whatever an agent wrote is read in its lines, with the characters nobody would see.
+    await page.evaluate((odd) => {
+      window.remoteFixture.settles("q1", null);
+      window.remoteFixture.asks(odd);
+    }, odd);
+    await page.getByText("Say<U+202E> it").waitFor();
+    assert.deepEqual(
+      await page
+        .locator(".remote-card")
+        .locator(".remote-card-title, .remote-notice, legend, strong")
+        .evaluateAll((all) => all.map((one) => one.innerText)),
+      [
+        "Say<U+202E> it",
+        "From the de<U+202E>ploy MCP server.",
+        "Which<U+202E> one (optional)",
+        "This<U+202E> one",
+        "Any<U+202E> will do.\nOr both.",
+      ],
+    );
+    // However much a question says, and its field holds, the field is in the view.
+    await into(form.locator("textarea"));
+    await inFocus(`The plan (optional)${plan}`, "a long text");
+
+    // One's own answer at the chat's end comes with the button that sends it.
+    await open("");
+    await into(page.getByRole("textbox", { name: /^Another answer to:/ }));
+    const under = await transcript.evaluate((view) => {
+      const [send] = view.querySelectorAll(".remote-card-form button[type=submit]");
+      return Math.round(send.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom);
+    });
+    assert.ok(under <= 0, `${at}: the button is ${under}px under the keyboard`);
+  } catch (error) {
+    await page.screenshot({ path: join(out, `${name}-form-${width}.png`) });
     throw error;
   } finally {
     await context.close();
@@ -1029,6 +1480,10 @@ try {
       [`${name} shows a whole request`, () => asksWhole(browsers[index], name)],
       [`${name} breaks long words`, () => longWords(browsers[index], name)],
       [`${name} keeps its end`, () => keepsItsEnd(browsers[index], name)],
+      ...FORMS.map((phone) => [
+        `${name} fills in a form at ${phone.width}x${phone.height}`,
+        () => fillsInForm(browsers[index], name, phone),
+      ]),
       [`${name} opens in its look`, () => opensInLook(browsers[index], name)],
     ]);
     // Each has a window of its own. On CI's Macs, with four cores, sixteen at once were too many: a

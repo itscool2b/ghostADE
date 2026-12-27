@@ -52,6 +52,8 @@ body:has(.remote) {
 }
 
 .remote {
+  /* The site's ring (base.css) in the theme's own colour. */
+  --s-focus: var(--g-focus);
   --remote-safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
   --remote-column: min(720px, 100vw - 2 * var(--remote-safe));
   --remote-pad: 16px;
@@ -115,6 +117,12 @@ body:has(.remote) {
 .remote :is(.remote-icon, .remote-chat-row, .remote-latest, .remote-asked-more):focus-visible {
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
+}
+
+/* A field in focus is the one crisp line it is everywhere in Ghost (graphite.css), not a ring. */
+.remote :is(.g-input, .g-select, .g-textarea):focus-visible {
+  outline: 1px solid var(--g-focus);
+  outline-offset: -1px;
 }
 
 /* Bold is as heavy as on the desktop: the browser's own is heavier than any word of the app's. */
@@ -1179,11 +1187,39 @@ p.remote-settled > svg,
   gap: 12px;
 }
 
+/* The fields of a form stand further from each other than from what belongs to them. */
+.remote-form {
+  gap: 20px;
+}
+
+/* Whose form it is belongs to its title. */
+.remote-form > .remote-notice {
+  margin-top: -8px;
+}
+
 /* 16px, as the message box: a phone zooms into a field set any smaller. */
-.remote-card-form .g-input {
-  height: var(--remote-press);
+.remote-card-form :is(.g-input, .g-textarea) {
   border-radius: var(--g-radius-14);
   font-size: 16px;
+}
+
+.remote-card-form .g-input {
+  height: var(--remote-press);
+}
+
+/* As much of a long text as leaves room above a keyboard. It scrolls. */
+.remote-card-form .g-textarea {
+  max-height: calc(var(--remote-height, 100dvh) / 3);
+  line-height: 22px;
+}
+
+/* Safari on a phone draws a date as a button of its own width, its words in the middle. */
+.remote-card-form .g-input:is([type="date"], [type="datetime-local"]) {
+  appearance: none;
+}
+
+.remote-card-form .g-input::-webkit-date-and-time-value {
+  text-align: start;
 }
 
 .remote-card-form fieldset {
@@ -1197,10 +1233,25 @@ p.remote-settled > svg,
 .remote-card-form legend {
   margin-bottom: 4px;
   padding: 0;
+}
+
+.remote-form legend {
+  margin-bottom: 8px;
+}
+
+.remote-card-form :is(legend, label[for]) {
   font-size: var(--remote-text);
   font-weight: var(--g-weight-medium);
+}
+
+.remote-card-form :is(legend, label[for], .remote-notice) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.remote-optional {
+  color: var(--g-fg-3);
+  font-weight: var(--g-weight-regular);
 }
 
 /* What follows a question's first paragraph (a plan, a file) is text to read, not a heading. */
@@ -1210,7 +1261,7 @@ p.remote-settled > svg,
   font-weight: var(--g-weight-regular);
 }
 
-:is(.remote-card-title, .remote-card-form legend) > .remote-asked-rest {
+:is(.remote-card-title, .remote-card-form legend, .remote-card-form label) > .remote-asked-rest {
   font-size: var(--remote-text);
   line-height: var(--remote-leading);
 }
@@ -1220,11 +1271,12 @@ p.remote-settled > svg,
   margin-bottom: 8px;
 }
 
+/* As high as a finger with one line in it. */
 .remote-choice {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 11px 12px;
   border-radius: var(--g-radius-14);
   background-color: var(--g-glass-control);
 }
@@ -1234,8 +1286,12 @@ p.remote-settled > svg,
   box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
+/* As large as an iPhone draws it, in the middle of its first line. Each browser has a size and a
+   distance of its own, and another for a box than for a dot. */
 .remote-choice input {
-  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  margin: 3px 2px 0;
   accent-color: var(--g-accent-line);
 }
 
@@ -1291,6 +1347,13 @@ p.remote-settled > svg,
   max-width: var(--remote-column);
   margin: 0 auto;
   padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+}
+
+/* What is filled in up in the chat needs the room: on a phone on its side there is no other. */
+:root[data-remote-keyboard]
+  .remote-chat-screen:has(.remote-transcript :is(input, textarea):focus)
+  .remote-composer {
+  display: none;
 }
 
 .remote-composer-box {

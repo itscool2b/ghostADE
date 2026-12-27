@@ -63,8 +63,10 @@ iPhone simulators of iOS 26 and 27 ("macOS" in
 
 `test:release` builds the site with an invented release and checks the download page made from it.
 `tests/remote-ui.mjs` works the remote page in Chromium and WebKit, or in the engines you name, in
-several themes, on a development server of its own. CI runs it with the desktop's fixtures on macOS,
-and in Firefox on Linux.
+several themes, on a development server of its own. It fills in a whole form on three phones, by touch
+and by the keys; what happens on the computer meanwhile it plays through `window.remoteFixture`, which
+`app/remote/fixture.ts` puts there. CI runs it with the desktop's fixtures on macOS, and in Firefox on
+Linux.
 
 React Router 7.18.5 supports TypeScript through version 6 in its peer contract, so this package pins
 TypeScript 6.0.3 locally. The desktop/workspace compiler remains unchanged. The website uses the

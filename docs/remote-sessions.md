@@ -40,6 +40,9 @@ including in the tray.
      in a Claude chat. Choose an account and confirm **Switch account**. The change applies only
      to this chat. Work held by a usage limit may resume. Sign-in and token storage stay on the
      computer. Each new pairing starts with this permission off.
+   - In a browser, fill in a form that an MCP server or an agent asks with as you would in the app:
+     its mistakes are told at their fields. What you filled in stays in the tab until the form is
+     answered, also when an answer does not get through or you open another chat.
    - Add a photo from the composer or the new chat sheet. A browser also accepts pasted images.
      Tap a thumbnail to open a larger preview of a photo stored in the chat.
    - Switch computers from the computer menu. Unsent chat drafts stay in memory with their
