@@ -492,19 +492,20 @@ async function pressedLineStays(context, engine) {
       if (calm || mode === "diff") continue;
       // A slow computer is busy with it, or with something else on the way: the list still goes
       // along to its end, and glides there once there is something to see.
-      for (const [when, after] of [
-        ["as it is pressed", 0],
-        ["on the way", 180],
-      ]) {
-        await page.evaluate((after) => {
+      for (const when of ["as it is pressed", "on the way"]) {
+        await page.evaluate((onTheWay) => {
           const busy = () => {
             const until = performance.now() + 700;
             while (performance.now() < until);
           };
-          addEventListener("click", () => (after ? setTimeout(busy, after) : busy()), {
-            once: true,
-          });
-        }, after);
+          // Between two frames, once one that was painted has shown the line on its way.
+          const goes = () => {
+            const [first, ...later] = window.__stands;
+            if (later.some(({ line }) => Math.abs(line - first.line) > 1)) setTimeout(busy);
+            else requestAnimationFrame(goes);
+          };
+          addEventListener("click", onTheWay ? goes : busy, { once: true });
+        }, when === "on the way");
         const late = await film(line);
         const places = new Set(late.map(({ line }) => Math.round(line)));
         assert.equal(way(late).went, up.went, what(`${part}, busy ${when}, goes another way`));
