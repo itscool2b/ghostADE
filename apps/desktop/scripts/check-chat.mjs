@@ -244,11 +244,27 @@ async function rowsMakeRoom(page) {
     await rowsGoAlong(page, () => page.getByRole("button", { name, exact: true }).click(), name);
 }
 
+/** Before the page's own scripts: what a ResizeObserver tells can wait, as it does for a frame. */
+function sizesMayWait() {
+  const Observer = window.ResizeObserver;
+  window.__sizes = null;
+  window.ResizeObserver = class extends Observer {
+    constructor(tell) {
+      super((...told) => {
+        if (window.__sizes) window.__sizes.push(() => tell(...told));
+        else tell(...told);
+      });
+    }
+  };
+}
+
 /**
- * In the page: from the fourth frame after the next press on, no frame is given for 600 ms, and the
- * page's timeline stands still as it does between two frames. Timers run on.
+ * In the page: after the next press no frame is given for 600 ms, as on a computer that stands
+ * still, and timers run on. "on its way" that is from the fourth frame on, and the page's timeline
+ * stands still as well, as it does between two frames. "at its end" it is once nothing glides any
+ * more, and what the rows have grown by since the fourth frame is not told yet.
  */
-function framesComeLate() {
+function framesComeLate(when) {
   const { requestAnimationFrame: ask, cancelAnimationFrame: take } = window;
   const held = new Map();
   let holds = false;
@@ -269,15 +285,40 @@ function framesComeLate() {
     Object.assign(window, { requestAnimationFrame: ask, cancelAnimationFrame: take });
     holds = false;
     for (const callback of held.values()) ask(callback);
-    window.__framesHeld = false;
+    // The rows are measured after all of them.
+    ask(() => {
+      const sizes = window.__sizes ?? [];
+      window.__sizes = null;
+      for (const tell of sizes) tell();
+      window.__framesHeld = false;
+    });
   };
   const stop = () => {
     const now = document.timeline.currentTime;
-    Object.defineProperty(document.timeline, "currentTime", { configurable: true, get: () => now });
+    if (when === "on its way")
+      Object.defineProperty(document.timeline, "currentTime", {
+        configurable: true,
+        get: () => now,
+      });
     holds = true;
     setTimeout(goOn, 600);
   };
-  const after = (frames) => ask(() => (frames > 1 ? after(frames - 1) : stop()));
+  const glides = () => document.querySelector('[data-testid="transcript"] [data-reveal]') !== null;
+  const over = new MutationObserver(() => {
+    if (glides()) return;
+    over.disconnect();
+    stop();
+  });
+  const fourth = () => {
+    if (when === "on its way") return stop();
+    window.__sizes = [];
+    over.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["data-reveal"],
+    });
+  };
+  const after = (frames) => ask(() => (frames > 1 ? after(frames - 1) : fourth()));
   addEventListener("click", () => after(4), { once: true, capture: true });
 }
 
@@ -313,6 +354,7 @@ async function pressedLineStays(context, engine) {
       });
     };
   };
+  await page.addInitScript(sizesMayWait);
   await page.addInitScript({ content: painted(reading) });
   const log = page.getByTestId("transcript");
   const end = async () => {
@@ -328,12 +370,9 @@ async function pressedLineStays(context, engine) {
     const pane = await page.locator(".chat-transcript-shell").boundingBox();
     return (line - pane.y) / pane.height;
   };
-  /**
-   * With `late` its frames are held back from the fourth after the press on, for as long as it takes
-   * all the timers to come before the next one, as they may on a computer that stood still.
-   */
-  const film = async (line, late = false) => {
-    if (late) await page.evaluate(framesComeLate);
+  /** With `late` its frames are held back for a while (framesComeLate). */
+  const film = async (line, late = null) => {
+    if (late) await page.evaluate(framesComeLate, late);
     const box = await line.boundingBox();
     const from = await line.evaluate(
       (node) => node.closest("[data-row-key]").getBoundingClientRect().top,
@@ -347,6 +386,7 @@ async function pressedLineStays(context, engine) {
     if (late) await page.waitForFunction(() => window.__framesHeld === false);
     // It has come to rest by then, for the list as well (REST_MS in VirtualRows.tsx).
     await page.waitForTimeout(600);
+    await rests(page);
     const stands = await page.evaluate(() => [...window.__stands]);
     assert.ok(stands.length > 5, "the line that was pressed is gone");
     return [{ line: from }, ...stands];
@@ -471,11 +511,13 @@ async function pressedLineStays(context, engine) {
         assert.ok(places.size > 2, what(`${part}, busy ${when}, jumps: ${[...places]}`));
         await film(line);
       }
-      // Until 27 December 2026 the timer that says "it is open" could come before the last step, and
-      // the list stood wherever the stop had caught it.
-      const held = way(await film(line, true));
-      assert.equal(held.went, up.went, what(`${part} stops on the way when its frames come late`));
-      await film(line);
+      // Until 27 December 2026 the timer that says "it is open" could come before the last step, or
+      // before the rows that came into view had their height: the list stood wherever that was.
+      for (const when of ["on its way", "at its end"]) {
+        const held = way(await film(line, when));
+        assert.equal(held.went, up.went, what(`${part} stops short when its frames wait ${when}`));
+        await film(line);
+      }
     }
     if (calm) continue;
 

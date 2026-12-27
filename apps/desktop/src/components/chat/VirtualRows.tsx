@@ -79,8 +79,15 @@ const GLIDES_OPEN = '[data-reveal="open"] > .chat-reveal';
 const GLIDE_MS = 240;
 const glide = bezierEase(0.2, 0, 0, 1);
 
-/** What was pressed has come to rest so long after the first frame that shows it. */
-const REST_MS = 450;
+/**
+ * What was pressed has come to rest so long after the first frame that shows it, and once the list
+ * has kept its height for some frames: a row that came into view on the way has its own only a frame
+ * later, which a computer that stood still gives long after that time. An agent that writes on lets
+ * it keep none, so it is asked no more than so many times.
+ */
+const REST_MS = 400;
+const REST_FRAMES = 3;
+const MOST_FRAMES = 12;
 
 /** How long a new row keeps its arrival mark: longer than its 240ms fade, so no render cuts it. */
 const ARRIVAL_MS = 400;
@@ -531,13 +538,25 @@ export function VirtualRows({
     };
     opening.current = pressed;
     stick.current?.hold();
+    let total = 0;
+    let still = 0;
+    let frames = 0;
     const look = () => {
+      if (opening.current !== pressed) return;
       const busy = control.isConnected && control.matches(":disabled");
       // After a long stop the timers may all come before the next frame, and the list stands
       // wherever the stop has caught it.
       const goes = openingFrame.current !== 0 || element.querySelector(GLIDES_OPEN) !== null;
-      if (busy || goes) openingTimer.current = setTimeout(look, 100);
-      else opened();
+      if (busy || goes) {
+        openingTimer.current = setTimeout(look, 100);
+        return;
+      }
+      const now = virtual.getTotalSize();
+      still = now === total ? still + 1 : 0;
+      total = now;
+      frames += 1;
+      if (still >= REST_FRAMES || frames >= MOST_FRAMES) opened();
+      else requestAnimationFrame(look);
     };
     // A slow computer keeps that frame waiting, and all that opens with it.
     requestAnimationFrame(() => {
