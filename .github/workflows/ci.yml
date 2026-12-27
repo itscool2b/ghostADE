@@ -356,7 +356,8 @@ jobs:
       # which here would have run past a step's 15: it runs in parts. The second is the themes,
       # two fifths of the whole. On 11 December the first took 14 of its 15 minutes in WebKit on a
       # runner twice as slow as the one before (7.5 minutes, same checks): Remote access, a fifth of
-      # the whole, is a third part of its own.
+      # the whole, is a third part of its own. On 26 December the themes, eight to thirteen minutes in
+      # WebKit until then, ran past 15 on a slow one: each appearance is a part.
       - name: Check settings and explicit update controls in Chromium
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-chromium' }}
         timeout-minutes: 15
@@ -367,10 +368,15 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:settings --engines chromium --part 3
 
-      - name: Check every theme in Chromium
+      - name: Check every theme in light in Chromium
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-chromium' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:settings --engines chromium --part 2
+
+      - name: Check every theme in dark in Chromium
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-chromium' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:settings --engines chromium --part 4
 
       - name: Check settings and explicit update controls in WebKit
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-webkit' }}
@@ -382,10 +388,15 @@ jobs:
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:settings --engines webkit --part 3
 
-      - name: Check every theme in WebKit
+      - name: Check every theme in light in WebKit
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-webkit' }}
         timeout-minutes: 15
         run: pnpm --filter @ghost/desktop check:settings --engines webkit --part 2
+
+      - name: Check every theme in dark in WebKit
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.group == 'settings-webkit' }}
+        timeout-minutes: 15
+        run: pnpm --filter @ghost/desktop check:settings --engines webkit --part 4
 
       # Fourteen checks in two engines took 16 minutes on GitHub's Macs by November 2026, past one
       # step's 15: the suite runs in parts. By 30 November the second of two parts alone ran past 15

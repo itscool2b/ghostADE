@@ -36,17 +36,17 @@ const settled = (page) =>
   );
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// `[server URL] [--engines chromium,webkit] [--part 1|2|3]`: CI runs each engine in a job of its
+// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: CI runs each engine in a job of its
 // own and each part as a step of its own, so that no step nears its deadline, even on a runner
-// twice as slow as another (GitHub's Intel Macs differ that much). Part 2 is the themes, two
-// fifths of the whole and longer with every theme added; part 3 is Remote access, a fifth; part 1
-// is everything else. Without `--part`, all three run.
+// twice as slow as another (GitHub's Intel Macs differ that much). Parts 2 and 4 are the themes in
+// light and in dark, two fifths of the whole and longer with every theme added; part 3 is Remote
+// access, a fifth; part 1 is everything else. Without `--part`, all four run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { engines: { type: "string", default: "chromium,webkit" }, part: { type: "string" } },
 });
-if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
-  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
+if (values.part !== undefined && !["1", "2", "3", "4"].includes(values.part))
+  throw new Error(`--part is 1, 2, 3 or 4, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
 const launchers = Object.entries({ chromium, webkit }).filter(([engine]) =>
   values.engines.split(",").includes(engine),
@@ -186,7 +186,12 @@ async function checkPages(page, engine) {
   assert.equal(await sizes.getByRole("radio", { name: "Comfortable" }).isChecked(), true);
   await sizes.getByRole("radio", { name: "Compact", exact: true }).check();
   await page.waitForFunction(() => window.settingsFixture.textSize() === "compact");
-  await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "yes"));
+  // The disk answers once all three are chosen. A first save that already says Comfortable is no
+  // sign that the last has ended: on a slow Mac the next one met the failure further down.
+  const saves = () =>
+    page.evaluate(() => window.settingsFixture.calls().filter((call) => call === "save").length);
+  const before = await saves();
+  await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "held"));
   await sizes.getByRole("radio", { name: "Comfortable", exact: true }).check();
   assert.equal(await sizeAttribute(), "comfortable", "Comfortable applies before its save ends");
   // WebKit does not focus a radio it clicks, as Safari does not; arrow keys start from focus.
@@ -201,10 +206,17 @@ async function checkPages(page, engine) {
     "focus stays on the text size while it saves",
   );
   await page.keyboard.press("ArrowRight");
-  await page.waitForFunction(() => window.settingsFixture.textSize() === "comfortable");
-  await settled(page);
   assert.equal(await sizeAttribute(), "comfortable");
+  assert.equal(await textSize(), "compact", "nothing is saved while the disk is slow");
   await page.evaluate(() => sessionStorage.removeItem("settings-slow-save"));
+  // Two saves for three choices: the first, and the latest of what was chosen meanwhile.
+  await page.waitForFunction(
+    (count) => window.settingsFixture.calls().filter((call) => call === "save").length === count,
+    before + 2,
+  );
+  await settled(page);
+  assert.equal(await textSize(), "comfortable");
+  assert.equal(await sizeAttribute(), "comfortable");
   await page.evaluate(() => sessionStorage.setItem("settings-fail-save", "yes"));
   await sizes.getByRole("radio", { name: "Compact", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "Preferences could not be saved" }).waitFor();
@@ -461,9 +473,15 @@ try {
         await timed("Software Factory", () => checkFactorySettings(browser, url, out, engine));
         console.log(`${engine}: Remote access and Software Factory passed`);
       }
-      if (runs("2")) {
-        await timed("themes", () => checkThemes(browser, url, out, engine));
-        console.log(`${engine}: every theme in both appearances passed`);
+      for (const [part, appearance] of [
+        ["2", "light"],
+        ["4", "dark"],
+      ]) {
+        if (!runs(part)) continue;
+        await timed(`themes in ${appearance}`, () =>
+          checkThemes(browser, url, out, engine, appearance),
+        );
+        console.log(`${engine}: every theme in ${appearance} passed`);
       }
       console.log(`${engine}: seconds: ${seconds.join(", ")}`);
     } finally {
