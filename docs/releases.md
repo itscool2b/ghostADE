@@ -327,8 +327,8 @@ vendor account:
 bash .github/scripts/run-smoke.sh target/debug/ghost all
 # Windows, from the existing Git Bash runner
 bash .github/scripts/run-smoke.sh target/debug/ghost.exe all
-# Linux, on a virtual display when there is no desktop session
-xvfb-run -a -s "-screen 0 1440x900x24" bash .github/scripts/run-smoke.sh target/debug/ghost all
+# Linux, on a display and a session bus of its own when there is no desktop session
+xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- bash .github/scripts/run-smoke.sh target/debug/ghost all
 ```
 
 The native harness covers real webview, IPC, actor, transcript, restart and quit paths. It does not
