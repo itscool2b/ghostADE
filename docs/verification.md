@@ -19,7 +19,9 @@ node .github/scripts/remote-check.mjs --ci --ref <tag>     # a tag deploys no pr
 ```
 
 It follows the run to its end: a line for each finished job, the first errors of what failed, what
-passed only on its second try, and the month's GitHub bill.
+passed only on its second try, and the month's GitHub bill. A run takes 18 to 28 minutes, by how fast a
+Mac GitHub gives it, and 44 when `main` has no build of the Rust dependencies to start from (measured on
+27 December 2026).
 
 **A change is merged on one run that is green as a whole, on the commit to be merged.** The run's last
 job, "everything passed", says so. Greens gathered from several runs, or from a run and a few Checks,
@@ -94,6 +96,8 @@ A check that holds on a machine of any speed is written so:
   (`window.lateAnswers`, `src/dev/late.ts`), or while the page's clock stands (`page.clock`).
 - It audits through `scripts/audit.mjs`, which lets the page come to rest first. What fades in has
   another contrast on its way.
+- It takes the page's clock through `scripts/clock.mjs`, in a browser context of its own. Playwright gives
+  the clock to the whole context, and whatever opens there later is drawn by a timer and not by the screen.
 
 ### The nights
 
