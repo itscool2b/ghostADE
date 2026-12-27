@@ -791,8 +791,19 @@ interface Asked {
   /** The form that Oh My Pi writes, or the beginning of an input that was too long to keep. */
   readonly page: string | null;
   readonly cut: boolean;
-  /** It is said once its card was answered: so is Oh My Pi's, with a form. */
-  readonly after: boolean;
+  /** It is Oh My Pi's, with a form of its own. */
+  readonly form: boolean;
+  /** It says at its end that this form was never shown. */
+  readonly unshown: boolean;
+}
+
+/** The words of a JSON string, as an agent wrote it; `null` where it is none. */
+function unquoted(json: string | undefined): string | null {
+  try {
+    return json === undefined ? null : JSON.parse(json);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -800,7 +811,7 @@ interface Asked {
  * Claude's tool is its own. "ask" is Oh My Pi's, and may be anybody's, a server's or an extension's:
  * its input tells, a page since version 19 and a list of questions before.
  */
-function askedBy({ toolName, rawInput }: ToolItem): Asked | null {
+function askedBy({ toolName, rawInput, content }: ToolItem): Asked | null {
   if (toolName !== "AskUserQuestion" && toolName !== "ask") return null;
   const cut = inputOf(rawInput, "_auracode_truncated") === true;
   const page = inputOf(rawInput, cut ? "preview" : "html");
@@ -813,11 +824,17 @@ function askedBy({ toolName, rawInput }: ToolItem): Asked | null {
   const first = Array.isArray(questions) ? inputOf(questions[0], "question") : null;
   // A list that is cut says its first question all the same, unless that is what was too long.
   const kept = cut ? /"question":("(?:[^"\\]|\\.)*")/.exec(text ?? "")?.[1] : undefined;
+  const form = toolName === "ask" && text !== null && (!cut || text.startsWith('{"html":'));
+  // What a form gave stands in its result as JSON, from the start of a line, and what was closed
+  // says so. Anything else is why it was refused.
+  const [said] = content;
+  const shown = said?.type !== "text" || /^\{|cancel|interrupt/m.test(said.text);
   return {
-    words: typeof first === "string" ? first : kept === undefined ? null : JSON.parse(kept),
+    words: typeof first === "string" ? first : unquoted(kept),
     page: text,
     cut,
-    after: toolName === "ask" && text !== null && (!cut || text.startsWith('{"html":')),
+    form,
+    unshown: form && !shown,
   };
 }
 
@@ -849,17 +866,19 @@ function holds(page: string, words: string): boolean {
 interface Call extends Asked {
   readonly at: number;
   readonly id: string;
+  readonly over: boolean;
   readonly failed: boolean;
 }
 interface Card {
   readonly at: number;
   readonly first: string;
+  readonly waits: boolean;
   /** It was closed without an answer. */
   readonly closed: boolean;
 }
 
 /** How well a call fits a card: 0 where it is another's. */
-function fits({ words, page, cut, failed }: Call, { first, closed }: Card): number {
+function fits({ words, page, cut, failed, unshown }: Call, { first, closed }: Card): number {
   // Nothing fails of what was answered, nor while the card waits: that call has had no card.
   if (failed && !closed) return 0;
   if (words !== null) {
@@ -868,7 +887,8 @@ function fits({ words, page, cut, failed }: Call, { first, closed }: Card): numb
     return first.endsWith("…") && words.startsWith(first.slice(0, -1)) ? 2 : 0;
   }
   if (page !== null && holds(page, first)) return 2;
-  return page === null || cut ? 1 : 0;
+  // Where it was cut the words may stand further down.
+  return page === null || (cut && !unshown) ? 1 : 0;
 }
 
 /** The first words of a card that a call can have asked for; `null` where it is nobody's call. */
@@ -887,11 +907,10 @@ function firstOf(prompt: UiPrompt): string | null {
   }
 }
 
-/** Takes the newest of those that fit best out of them; nothing where none does. */
-function takeBest<T>(all: T[], fit: (one: T) => number): T | undefined {
+/** The newest of those that fit best; nothing where none does. */
+function bestOf<T>(all: readonly T[], fit: (one: T) => number): T | undefined {
   const best = Math.max(0, ...all.map(fit));
-  const at = best === 0 ? -1 : all.findLastIndex((one) => fit(one) === best);
-  return at < 0 ? undefined : all.splice(at, 1)[0];
+  return best === 0 ? undefined : all.findLast((one) => fit(one) === best);
 }
 
 /**
@@ -901,8 +920,8 @@ function takeBest<T>(all: T[], fit: (one: T) => number): T | undefined {
  * A question does not name its call, so what they ask tells which it is: of two at once each has
  * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
  * agent asks again where its first try was refused, so the newest call is it. Claude says its call
- * and then asks. Oh My Pi's form asks and then says its call, so a card that comes after a call of
- * its own is another's: that call never had one, and ended well all the same.
+ * and then asks. Oh My Pi's form asks and then says its call, unless other calls of the same message
+ * come first: it says all of them at once, and runs them in turn.
  */
 function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   const carded = new Set<string>();
@@ -911,33 +930,47 @@ function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
   items.forEach((item, at) => {
     if (item.kind === "tool") {
       const asked = askedBy(item);
-      if (asked !== null)
-        calls.push({ ...asked, at, id: item.id, failed: item.status === "failed" });
+      const failed = item.status === "failed";
+      const over = failed || item.status === "completed";
+      if (asked !== null) calls.push({ ...asked, at, id: item.id, over, failed });
     }
     if (item.kind === "question") {
       const first = firstOf(item.request.prompt);
-      if (first !== null) cards.push({ at, first, closed: item.resolution?.answer === null });
+      const waits = item.resolution === null;
+      if (first !== null)
+        cards.push({ at, first, waits, closed: item.resolution?.answer === null });
     }
     if (item.kind === "permission" && item.request.tool_call_id !== null)
       carded.add(item.request.tool_call_id);
   });
-  /** Gives a call the card that stood there when it was said. */
-  const lookBack = (call: Call) => {
-    if (!takeBest(cards, (card) => (card.at < call.at ? fits(call, card) : 0))) return;
+  const pair = (call: Call | undefined, card: Card | undefined) => {
+    if (call === undefined || card === undefined) return;
     calls.splice(calls.indexOf(call), 1);
-    carded.add(call.id);
-  };
-  // First, for it may have tried a list of questions before, as it asked until version 19.
-  calls.filter(({ after }) => after).forEach(lookBack);
-  for (const card of [...cards]) {
-    const call = takeBest(calls, (call) =>
-      !call.after && call.at < card.at ? fits(call, card) : 0,
-    );
-    if (call === undefined) continue;
     cards.splice(cards.indexOf(card), 1);
     carded.add(call.id);
-  }
-  [...calls].forEach(lookBack);
+  };
+  /** Gives a call the card that stood there when it was said. */
+  const lookBack = (call: Call, fit: typeof fits) =>
+    pair(
+      call,
+      bestOf(cards, (card) => (card.at < call.at ? fit(call, card) : 0)),
+    );
+  // Forms first, for it may have tried a list of questions before, as it asked until version 19.
+  const forms = calls.filter(({ form, unshown }) => form && !unshown);
+  // None is over while its card waits, and none runs on once that has its answer.
+  const inStep = (call: Call, card: Card) => (call.over === card.waits ? 0 : fits(call, card));
+  for (const call of forms) lookBack(call, inStep);
+  for (const card of [...cards])
+    pair(
+      bestOf(calls, (call) => (forms.includes(call) ? inStep(call, card) : 0)),
+      card,
+    );
+  for (const card of [...cards])
+    pair(
+      bestOf(calls, (call) => (!call.form && call.at < card.at ? fits(call, card) : 0)),
+      card,
+    );
+  for (const call of [...calls]) lookBack(call, fits);
   return carded;
 }
 

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { GhostEvent, PermissionOption, ResolvedBy, Value } from "../../bindings";
+import type { GhostEvent, PermissionOption, ResolvedBy, ToolStatus, Value } from "../../bindings";
 import { compactHistory, ev, numbered } from "./testing";
 import {
   applyEntries,
@@ -725,6 +725,19 @@ describe("what a tool's status mark shows", () => {
     const endless = lengthy("a", `{"questions":[{"question":"Which?\\n${"é".repeat(400)}`);
     const whole = card("q", `Which?\n${"é".repeat(900)}`);
     expect(steps(true, asks("b"), endless, whole, done("a"), done("b"))).toEqual(["b", "question"]);
+    // Whatever it says at its end is no word on its card.
+    const told = "Your questions have been answered.";
+    const answered = ev.toolUpdate("a", {
+      status: "completed",
+      content: [{ type: "text", text: told, truncated: null }],
+    });
+    const far = lengthy("a", `{"questions":[{"header":"DB","question":"${"é".repeat(400)}`);
+    expect(steps(true, far, whole, ev.questionResolved("q", null), answered)).toEqual(["question"]);
+    // What an agent writes there itself need not be JSON.
+    for (const forged of ["\\q", "\n", "\\u12"])
+      expect(
+        steps(true, lengthy("a", `{"questions":[{"question":"${forged}","`), done("a")),
+      ).toEqual(["a"]);
   });
 
   it("knows Oh My Pi's call to ask by the page of its form, which it says after its card", () => {
@@ -872,6 +885,99 @@ describe("what a tool's status mark shows", () => {
     }
     const theirs = long('{"text":"<b>Which?</b>');
     expect(steps(true, card("q", one("Which?")), theirs, done("a"))).toEqual(["question", "a"]);
+  });
+
+  it("knows Oh My Pi's call to ask where other calls of its message come first", () => {
+    const page = (words: string) => `<form><fieldset><legend>${words}</legend></fieldset></form>`;
+    const whole = (id: string, words = "Which?") =>
+      ev.toolCall(id, { tool_name: "ask", raw_input: { html: page(words) } });
+    /** Its page was too long to keep, and its words stand further down. */
+    const cut = (id: string) =>
+      ev.toolCall(id, {
+        tool_name: "ask",
+        raw_input: { _auracode_truncated: true, bytes: 40_000, preview: '{"html":"<style>' },
+      });
+    const card = (id: string, message = "Which?") =>
+      ({ ...ev.question(id), prompt: { type: "input", message, placeholder: null } }) as GhostEvent;
+    const read = ev.toolCall("read", { tool_name: "read", raw_input: { path: "a.ts" } });
+    const ends = (id: string, status: ToolStatus, text: string) =>
+      ev.toolUpdate(id, { status, content: [{ type: "text", text, truncated: null }] });
+    // What it returns says what became of its form.
+    const done = (id: string) => ends(id, "completed", 'User answers:\n{\n  "db": "pg"\n}');
+    const cancelled = (id: string) => ends(id, "failed", "Ask tool was cancelled by the user");
+    const left = (id: string) => ends(id, "failed", "Ask interrupted by message");
+    const refusals = [
+      (id: string) => ends(id, "completed", "Error: the form names {db} twice."),
+      (id: string) => ends(id, "failed", "ACP client failed the formDialog elicitation"),
+    ];
+    const yes = (id: string) => ev.questionResolved(id, { type: "input", text: "Postgres" });
+    const no = (id: string) => ev.questionResolved(id, null);
+    /** The steps while the turn runs, which a chat that is opened again shows the same. */
+    const seen = (...events: GhostEvent[]) => {
+      const now = steps(true, ...events);
+      const rows = numbered(
+        [ev.turnStarted("t"), ...events, ev.turnEnded("t")].map((event) => ["t", event] as const),
+      );
+      const again = renderTranscript(applyEntries(emptyTranscript(), compactHistory(rows)), true);
+      const opened = again.flatMap(({ items }) =>
+        items.flatMap((item) => (item.kind === "tool" ? [item.id] : [item.kind])),
+      );
+      return { now, opened };
+    };
+    const both = (list: string[]) => ({ now: list, opened: list });
+
+    for (const own of [whole, cut]) {
+      // All calls of a message are said at once: its card comes when those before it are done.
+      const asked = [read, own("a"), ev.toolUpdate("read", { status: "completed" }), card("q")];
+      expect(steps(true, ...asked)).toEqual(["read", "question"]);
+      expect(steps(true, ...asked, yes("q"))).toEqual(["read", "question"]);
+      for (const over of [
+        [yes("q"), done("a")],
+        [no("q"), cancelled("a")],
+        [no("q"), left("a")],
+      ]) {
+        expect(seen(...asked, ...over)).toEqual(both(["read", "question"]));
+        for (const refused of refusals) {
+          // What it asks next, and may not, is a step of its own. It takes no card, nor does it
+          // while it runs.
+          const next = [...asked, ...over, own("b")];
+          expect(steps(true, ...next)).toEqual(["read", "question"]);
+          expect(seen(...next, refused("b"))).toEqual(both(["read", "question", "b"]));
+        }
+      }
+
+      // The first of two asks before its call, the second after.
+      const two = [card("q1"), own("a"), own("b"), yes("q1"), done("a"), card("q2")];
+      expect(steps(true, ...two)).toEqual(["question", "question"]);
+      expect(seen(...two, yes("q2"), done("b"))).toEqual(both(["question", "question"]));
+      // Dismissed, and asked once more in the same words: each stands with its own card.
+      const once = [card("q1"), no("q1"), own("a"), cancelled("a")];
+      const more = [card("q2"), yes("q2"), own("b"), done("b")];
+      expect(seen(...once, ...more)).toEqual(both(["question", "question"]));
+
+      for (const refused of refusals) {
+        // One that was refused, and the next has its card: it is a step before that is answered, and
+        // when it is, though its call is still to come.
+        const tried = [own("a"), refused("a"), card("q")];
+        expect(steps(true, ...tried)).toEqual(["a", "question"]);
+        for (const over of [yes("q"), no("q")])
+          expect(seen(...tried, over)).toEqual(both(["a", "question"]));
+        // Refused first of its message, with one after it that is shown.
+        const second = [own("a"), own("b"), refused("a"), card("q")];
+        expect(steps(true, ...second)).toEqual(["a", "question"]);
+        expect(seen(...second, yes("q"), done("b"))).toEqual(both(["a", "question"]));
+        // And one that was refused after a card of something else.
+        const other = [card("q", "Approve the plan?"), yes("q"), own("a"), refused("a")];
+        expect(seen(...other)).toEqual(both(["question", "a"]));
+      }
+    }
+    // Two that ask of one message each have their own.
+    const pair = [read, whole("a"), whole("b", "Where?"), card("q1"), yes("q1"), done("a")];
+    expect(steps(true, ...pair)).toEqual(["read", "question"]);
+    expect(steps(true, ...pair, card("q2", "Where?"))).toEqual(["read", "question", "question"]);
+    // It may say all this in other words one day: its page tells then, as far as it can.
+    const otherwise = (id: string) => ends(id, "completed", "Postgres");
+    expect(seen(card("q"), yes("q"), whole("a"), otherwise("a"))).toEqual(both(["question"]));
   });
 
   it("draws no step for the plan it shows, and one for any other call", () => {
