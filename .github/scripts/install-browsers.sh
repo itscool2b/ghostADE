@@ -21,6 +21,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 package=$1
 shift
 
+# Playwright installs packages of the system's on Linux only, and there as root.
+as_root() {
+  command -v apt-get >/dev/null && sudo -n true 2>/dev/null
+}
+
 # Ends a try with all it started. Playwright installs the system's packages through sudo, which runs
 # them as root in a session of their own: a signal to the try's process group does not reach them. On
 # 28 December 2026 apt went on after its try was over and kept its lock, and the two tries after it
@@ -28,11 +33,11 @@ shift
 end_try() { # <its first process>
   local as groups group limit
   as=(command)
-  if sudo -n true 2>/dev/null; then as=(sudo -n); fi
+  if as_root; then as=(sudo -n); fi
   let_dpkg_finish
   # The groups of everything below it. Read before anything is ended, since what has lost its parent
-  # is no longer found there.
-  groups="$(ps -A -o pid= -o ppid= -o pgid= | awk -v first="$1" '
+  # is no longer found there. Git Bash's ps cannot tell: on Windows it is the try's own group.
+  groups="$(ps -A -o pid= -o ppid= -o pgid= 2>/dev/null | awk -v first="$1" '
     { parent[$1] = $2; group[$1] = $3 }
     END {
       below[first] = 1
@@ -43,7 +48,7 @@ end_try() { # <its first process>
         }
       } while (more)
       for (pid in below) if (pid in group) print group[pid]
-    }' | sort -u)"
+    }' | sort -u)" || groups=$1
   for group in $groups; do "${as[@]}" kill -KILL -- "-$group" 2>/dev/null || true; done
   wait "$1" || true
   limit=$((SECONDS + 20))
@@ -58,6 +63,7 @@ end_try() { # <its first process>
 # is cut short in it can only be installed anew.
 let_dpkg_finish() {
   local limit=$((SECONDS + 120))
+  command -v dpkg >/dev/null || return 0
   while [ "$SECONDS" -lt "$limit" ] && pgrep -x dpkg >/dev/null; do sleep 0.2; done
 }
 
@@ -67,7 +73,7 @@ let_dpkg_finish() {
 # it from installing anything else, until dpkg has finished it and apt has added what it needs.
 settle_apt() { # <the number of that try>
   local mirrors=${APT_MIRRORS:-/etc/apt/apt-mirrors.txt}
-  command -v apt-get >/dev/null && sudo -n true 2>/dev/null || return 0
+  as_root || return 0
   [ ! -f "$mirrors" ] || sudo -n sed -i.was "s/priority:$1\$/priority:1$1/" "$mirrors" || true
   sudo -n dpkg --configure -a || true
   sudo -n apt-get install --fix-broken --no-install-recommends -y || true

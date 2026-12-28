@@ -1393,6 +1393,19 @@ EOF
     "$(sort -t: -k3n "$APT_MIRRORS" | cut -f 1 | tr '\n' ' ')" "the order of the mirrors"
 }
 
+# As in Git Bash on Windows, where a try is one group and nothing more is known of it.
+test_browsers_a_stuck_try_is_ended_where_ps_cannot_tell_what_it_started() {
+  fake_pnpm 1 stuck
+  sed -i.was '/^set -m$/d' "$tmp/bin/pnpm"
+  printf '#!/usr/bin/env bash\necho "ps: unknown option -- A" >&2\nexit 1\n' >"$tmp/bin/ps"
+  chmod +x "$tmp/bin/ps" "$tmp/bin/pnpm"
+  run install-browsers.sh @ghost/web firefox
+  assert_status 0
+  refute_out "unknown option"
+  assert_eq 2 "$(tries)" "the number of tries"
+  if kill -0 "$(cat "$tmp/tries.child")" 2>/dev/null; then fail "a stuck download goes on"; fi
+}
+
 test_browsers_are_given_up_after_three_tries() {
   fake_pnpm 9 failed
   run install-browsers.sh @ghost/web firefox
