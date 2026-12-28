@@ -4575,10 +4575,6 @@ ul.chat-user-memory-changed {
   }
 }
 
-.chat-force-stop {
-  --g-button-h: var(--g-control);
-}
-
 /*
  * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the disc,
  * both 24px and 2px in.

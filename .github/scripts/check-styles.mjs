@@ -39,7 +39,8 @@
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
  * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
- * browser leaves out silently, and on what Windows' high contrast leaves unsaid, which draws neither
+ * browser leaves out silently, on what a container's height takes off the page with display: none,
+ * whose entrances then play again in every layout, and on what Windows' high contrast leaves unsaid, which draws neither
  * our shadows nor our fills: a part that takes its focus ring away and gives it none, an edge that
  * is only a shadow, a choice that is only a fill, a mark filled with an ink, a tone that has no shape
  * and words on a fill that keep no ink of their own.
@@ -993,6 +994,33 @@ export function lintUnreached(css, file) {
   );
 }
 
+/** An at-rule that asks how high its container is. */
+const BY_HEIGHT =
+  /^@container\b.*(?<![\w-])(?:(?:min-|max-)?(?:height|block-size)|aspect-ratio|orientation)\b/is;
+
+/**
+ * What a container's height takes off the page. Chromium lays a column out twice, first with no height
+ * of its own, so for a moment in every layout each such rule applies: what display: none hides then
+ * loses its box and gets it back, and every entrance in it plays again. The empty chat's drawing
+ * started over with each dictated word that way (owner, 28 December 2026: it "just keeps spamming
+ * itself"), and with it the marks of the chats at work in the folded sidebar. What keeps a box plays on.
+ */
+export function lintReplayed(css, file) {
+  const text = stripComments(css);
+  return blocksOf(text)
+    .filter(({ prelude }) => BY_HEIGHT.test(prelude))
+    .flatMap(({ open, close }) =>
+      [...text.slice(open, close).matchAll(/(?<=[{;]\s*)display\s*:\s*none\b/gi)].map(
+        ({ 0: declaration, index }) => ({
+          file,
+          line: text.slice(0, open + index).split("\n").length,
+          declaration,
+          problem: "a container's height takes this off the page, so its entrances play again",
+        }),
+      ),
+    );
+}
+
 /*
  * A ring taken away that high contrast misses. Windows' high contrast draws neither fills nor
  * shadows, so there only an outline shows whoever goes by the keyboard where they are. A part whose
@@ -1370,6 +1398,9 @@ export const lintWideIn = (root) => [
 ];
 
 /** What reaches nothing, in the app, the shared primitives and the website. */
+export const lintReplayedIn = (root) =>
+  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintReplayed);
+
 export const lintUnreachedIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintUnreached);
 
@@ -1684,6 +1715,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.error(
         `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, and end a fade in 1% of its own colour (docs/developing-in-ghost.md, "Older engines").`,
+      );
+      process.exitCode = 1;
+    }
+    const replayed = lintReplayedIn(root);
+    if (replayed.length === 0) {
+      console.log("Nothing a container's height hides plays its entrance again.");
+    } else {
+      for (const { file, line, declaration, problem } of replayed) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${replayed.length} part(s) start over whenever anything beside them changes. Leave them a box: position: absolute; height: 0; overflow: hidden; visibility: hidden (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }

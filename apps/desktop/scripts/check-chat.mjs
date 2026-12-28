@@ -2975,8 +2975,16 @@ async function fileLinks(page, theme) {
   assert.equal(await answer.getByRole("button", { name: /1\.2\.3/ }).count(), 0);
   const opens = () => page.evaluate(() => window.fileOpens ?? []);
   const note = page.getByTestId("file-note");
+  // What it says floats over the chat: the message box and the words above it stay where they are.
+  const places = async () => [
+    await answer.boundingBox(),
+    await page.locator(".chat-composer").boundingBox(),
+  ];
+  await links.nth(0).hover();
+  const before = await places();
   await links.nth(0).click();
   await note.getByText("Opened src/components/Sidebar.tsx in Cursor.", { exact: true }).waitFor();
+  assert.deepEqual(await places(), before, "the note about a file moved the chat");
   assert.equal(
     await links.nth(0).getAttribute("title"),
     "Open src/components/Sidebar.tsx, line 18, in Cursor",

@@ -4017,7 +4017,7 @@ details.setup-install-review[open] > summary::before {
     .chat-diff,
     .chat-diff-comment,
     .chat-diff-comment-editor,
-    .chat-dock > :is(.chat-tasks, .chat-queue-list),
+    .chat-dock > :is(.chat-tasks, .chat-queue-list, .chat-said),
     .chat-find,
     .chat-handoff,
     .chat-held,

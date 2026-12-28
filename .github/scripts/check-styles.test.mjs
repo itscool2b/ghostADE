@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   lintAsking,
+  lintReplayed,
   lintRingless,
   lintSent,
   lintStylesheet,
@@ -118,6 +119,34 @@ test("a pseudo-element stands outside the brackets the browser would drop it fro
     .row:has(> .menu)::before { opacity: 0; }
     :root[data-turn]::view-transition-old(root) { animation: none; }
     @supports selector(:is(::before)) { .row { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("what a container's height hides keeps a box, or its entrances play again", () => {
+  const replayed = (css) =>
+    lintReplayed(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    replayed(`
+    @container transcript (height < 267px) { .drawing { display: none; } }
+    @container (width > 400px) and (min-height: 20px) { .row { color: red; display:none } }
+    @container rail (orientation: landscape) { @media print { .row > b { display: none; } } }`),
+    [
+      [2, "display: none"],
+      [3, "display:none"],
+      [4, "display: none"],
+    ],
+  );
+  assert.deepEqual(
+    replayed(`
+    /* @container (height < 9px) { .row { display: none; } } is only written about here. */
+    @container transcript (width < 267px) { .drawing { display: none; } }
+    @container line-height-box (width < 267px) { .drawing { display: none; } }
+    @media (height < 700px) { .drawing { display: none; } }
+    @container transcript (height < 267px) {
+      .drawing { position: absolute; height: 0; overflow: hidden; visibility: hidden; }
+      .row { display: grid; }
+    }`),
     [],
   );
 });

@@ -268,6 +268,8 @@ ${value}`
   /** What stands at the row's end: Send, Stop in its place, or Stop beside Send and its other way. */
   const ends =
     !working && status !== "cancelling" ? "send" : empty ? "stop" : `both ${status} ${steerable}`;
+  /** Stop takes Send's place where it stands. Only what comes beside them makes the row move. */
+  const room = ends.startsWith("both") ? ends : "one";
   const row = useRef<HTMLDivElement>(null);
 
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
@@ -457,7 +459,7 @@ ${value}`
           />
         ) : null}
       </div>
-      <MakeRoom list={row} parts={ROW_PARTS} order={ends} still={dictation?.open} />
+      <MakeRoom list={row} parts={ROW_PARTS} order={room} still={dictation?.open} />
       <Kept className="chat-composer-controls" list={row} away={dictation?.open ?? false}>
         {contextApi || canvas || variables ? (
           <AddMenu

@@ -1,11 +1,11 @@
 /**
  * The whole window over two chats whose agents do only what they are told (`?preview=calm`): one
- * nothing was ever sent to, and one with a few finished turns. `window.calm` says what the core
- * says of them: the agent stops, starts, is ready, is being stopped; the window lost its place and
- * joins the chat again, or is refused at first; a message waits for the agent; a turn begins, goes on
- * and ends. Settings opens over
- * the chats from its own row. Nothing changes by itself, so whatever moves was moved by the one
- * thing that was said (scripts/check-calm.mjs). No native command runs.
+ * nothing was ever sent to, and one with a few finished turns, the first of them on an older page.
+ * `window.calm` says what the core says of them: the agent stops, starts, is ready, is being
+ * stopped; the window lost its place and joins the chat again, or is refused at first; a message
+ * waits for the agent; a turn begins, goes on and ends. Settings opens over the chats from its own
+ * row. Nothing changes by itself, so whatever moves was moved by the one thing that was said
+ * (scripts/check-calm.mjs). No native command runs.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +15,7 @@ import type {
   ChatSummary,
   EventBatch,
   GhostEvent,
+  HistoryPage,
   ProjectSummary,
   SessionStatus,
   WorkspaceSnapshot,
@@ -22,6 +23,7 @@ import type {
 import { ChatsScreen } from "../components/chat/ChatsScreen";
 import { Kept } from "../components/Kept";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
+import type { ChangesTransport } from "../lib/changes";
 import { AppStore } from "../lib/chat/appStore";
 import {
   attachResult,
@@ -140,6 +142,8 @@ class Core {
   readonly summary: ChatSummary;
   readonly #events: EventEntry[] = [];
   readonly #views = new Map<string, { frame: (batch: EventBatch) => void; ended: () => void }>();
+  /** Where its newest page begins; what is older is asked for. */
+  readonly #first: number;
   #turn: string | null = null;
   #turns = 0;
   #waits = false;
@@ -149,6 +153,12 @@ class Core {
   constructor(summary: ChatSummary, told: readonly (readonly [string, GhostEvent])[]) {
     this.summary = summary;
     this.#events = told.map(([turnId, event], seq) => ({ seq, turnId, event }));
+    this.#first = Math.max(
+      0,
+      told.findIndex(
+        ([, event]) => event.type === "turn_started" && event.turn_id !== told[0]?.[0],
+      ),
+    );
   }
 
   say(events: readonly GhostEvent[]): void {
@@ -206,7 +216,7 @@ class Core {
       ...attachResult(
         this.summary.id,
         this.#events.length,
-        historyPage(this.summary.id, items(this.#events.filter(isStored))),
+        this.#page(this.#first, Number.POSITIVE_INFINITY),
         {
           chat: structuredClone(this.summary),
           session: sessionInfo({ status: this.summary.status }),
@@ -215,6 +225,18 @@ class Core {
       ),
       subscription_id: id,
     };
+  }
+
+  #page(from: number, before: number): HistoryPage {
+    const rows = this.#events.filter((entry) => entry.seq >= from && entry.seq < before);
+    return historyPage(this.summary.id, items(rows.filter(isStored)), {
+      has_more: from > 0,
+      before_seq: from > 0 ? from : null,
+    });
+  }
+
+  async history(before: number): Promise<HistoryPage> {
+    return this.#page(0, before);
   }
 
   detach(subscription: string): void {
@@ -290,6 +312,7 @@ function window_() {
         ],
       }),
     attach: (id, receive, ended) => cores[id as Chat].attach(receive, ended),
+    history: (id, before) => cores[id as Chat].history(before),
     detach: async (subscription) => {
       for (const core of every) core.detach(subscription);
     },
@@ -300,6 +323,15 @@ function window_() {
     forceStop: async () => {},
   });
   const transport = withPreviewContext(base);
+  // A folder takes a moment to read, and every read brings new objects.
+  const read = transport.changes.snapshot;
+  Object.assign(transport.changes, {
+    snapshot: async (chat, turn) => {
+      await new Promise((done) => setTimeout(done, 120));
+      const found = structuredClone(await read(chat, turn));
+      return chat === "calm-empty" ? { ...found, files: [] } : found;
+    },
+  } satisfies Partial<ChangesTransport>);
   const api: WorkspaceApi = {
     snapshot: async () => snapshot(),
     createProject: unavailable,

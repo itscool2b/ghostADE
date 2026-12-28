@@ -142,6 +142,11 @@ async function walk(context, url, chat, out, engine) {
   await page.getByTestId("composer-input").waitFor();
   if (chat === "calm-empty") await page.getByText("Nothing here yet.").waitFor();
   else await page.getByText("says it in four sentences").waitFor();
+  if (chat === "calm-full") {
+    // Read back to its first turn: what a reader loaded stays, however often the chat is joined.
+    await page.getByTestId("load-earlier").click();
+    await page.getByText("Why is the checkout total a cent off?").waitFor();
+  }
   await page.evaluate(watcher, [SAYS, LIVES]);
   // Its entrances play once, as it opens; then the page is at rest.
   await page.mouse.move(700, 240);
@@ -206,6 +211,20 @@ async function walk(context, url, chat, out, engine) {
   assert.deepEqual(back, [], `${engine}, ${chat}: back from Settings`);
   await page.screenshot({ path: resolve(out, `${engine}-${chat}.png`) });
 
+  // The Changes pane reads the folder again at every change of the agent's status. What it shows
+  // stays while it does: its drawing in one chat, its files and an open one in the other.
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  if (chat === "calm-empty") await page.getByText("No file changes since").waitFor();
+  else await page.getByRole("table", { name: "File line changes" }).waitFor();
+  await page.evaluate(() => window.rested());
+  const again = `() => document.querySelector('[aria-label="Refresh changes"]').click()`;
+  await calmly("its changes are read again", again, { ms: 600 });
+  await calmly("its agent starts beside its changes", status("starting"), { ms: 600 });
+  await calmly("and is ready beside them", status("ready"), { ms: 600 });
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await page.locator(".changes-panel").waitFor({ state: "detached" });
+  await page.evaluate(() => window.rested());
+
   // A turn: what is new comes once, and what was there stays what it is.
   const grows = { grows: true };
   const line = () =>
@@ -252,7 +271,19 @@ async function walk(context, url, chat, out, engine) {
   }
 
   // The row under the message: what joins Send makes room for itself, and nothing jumps.
-  await page.evaluate((chat) => window.calm.turn(chat, "begin"), chat);
+  // Stop takes Send's place where that stood.
+  const slid = await page.evaluate(async (chat) => {
+    const found = new Set();
+    window.calm.turn(chat, "begin");
+    for (let frame = 0; frame < 20; frame += 1) {
+      await new Promise(requestAnimationFrame);
+      for (const animation of document.getAnimations())
+        if (animation.id === "room" && animation.effect.target.closest(".chat-composer"))
+          found.add(window.named(animation));
+    }
+    return [...found];
+  }, chat);
+  assert.deepEqual(slid, [], `${engine}: Stop comes in Send's place`);
   await page.getByTestId("composer-stop").waitFor();
   await page.waitForTimeout(400);
   await page.getByTestId("composer-input").evaluate((box) => box.focus());
@@ -274,6 +305,20 @@ async function walk(context, url, chat, out, engine) {
       }),
   );
   assert.ok((await glides).length > 1, `${engine}: the row's controls make room for Send`);
+
+  // Folded, the sidebar keeps a mark for each chat at work, and as many as its height holds. One
+  // that changes leaves the others turning as they were.
+  if (chat === "calm-full") {
+    await page.getByTestId("composer-input").fill("");
+    await page.evaluate(() => window.calm.status("calm-empty", "running"));
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await page.locator(".chat-rail .g-loader").nth(1).waitFor();
+    await page.evaluate(() => window.rested());
+    await calmly("a chat beside it is being stopped", status("cancelling"), {
+      also: [".chat-rail > li:last-child *"],
+      grows: true,
+    });
+  }
   assert.deepEqual(errors, [], `${engine}, ${chat}`);
   await page.close();
 }
