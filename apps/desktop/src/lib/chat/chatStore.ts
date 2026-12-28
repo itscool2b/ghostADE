@@ -23,7 +23,9 @@ import type {
   UsageInfo,
 } from "../../bindings";
 import { errorMessage } from "../errors";
-import { CommandError } from "../ipc";
+import { CommandError, IPC_REJECTED } from "../ipc";
+import { keep } from "../same";
+import { pageEntries, rejoin, reuseTranscript } from "./rejoin";
 import {
   applyEntries,
   compactToolUpdates,
@@ -40,8 +42,9 @@ import type { Transport } from "./transport";
  * **Joining** (spec 6.8): the view's channel buffers frames while `chat_attach` runs; the answer
  * brings the snapshot, the newest history page and `next_seq`. The page is applied, then the
  * buffered frames from `next_seq` on, then live frames. A frame that starts past the expected seq,
- * or the channel ending, means frames were lost: the store detaches, drops its state and attaches
- * again. A failed attach is retried when the storage status changes and on Retry.
+ * or the channel ending, means frames were lost: the store detaches and attaches again, and the
+ * answer adds to what is on screen only what is new (rejoin.ts). A refused attach is tried again by
+ * itself after a growing pause, when the storage status changes, and on Retry.
  *
  * **Everything else**: the queue and the header follow the live frames; cards and questions
  * disable their buttons while an answer is on its way, and a `request_not_pending` answer closes
@@ -80,6 +83,11 @@ export interface ChatState {
   readonly phase: ChatPhase;
   /** Why the last attach failed. */
   readonly attachError: string | null;
+  /**
+   * After a failed attach: Ghost tries again by itself, or the person has just asked it to.
+   * `null`: trying again would not help.
+   */
+  readonly trying: "itself" | "asked" | null;
   readonly chat: ChatSummary | null;
   readonly session: SessionInfo | null;
   readonly openTurnId: string | null;
@@ -166,6 +174,9 @@ export const LISTS_WAIT_MS = 150;
 /** A change answered with lists that do not show it yet stays shown at most this long. */
 export const OPTION_HOLD_MS = 1500;
 
+/** A chat that could not be joined is tried again after a second, then after twice as long, at most this. */
+export const REFUSED_MAX_MS = 15_000;
+
 export interface ChatStoreOptions {
   /** Wall clock for queued prompts' times. */
   readonly now?: () => number;
@@ -195,6 +206,7 @@ function initialState(chatId: string): ChatState {
     chatId,
     phase: "attaching",
     attachError: null,
+    trying: null,
     chat: null,
     session: null,
     openTurnId: null,
@@ -351,6 +363,8 @@ export class ChatStore {
   #endedWhileAttaching = false;
   /** Joins that lost their subscription again before any live frame arrived. */
   #quickRejoins = 0;
+  /** Joins in a row that were refused. */
+  #refusals = 0;
   #rejoinTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(chatId: string, transport: Transport, options: ChatStoreOptions = {}) {
@@ -395,10 +409,11 @@ export class ChatStore {
     }
   }
 
-  /** Detaches, drops the view's state and attaches again: Retry, or a storage change. */
+  /** Detaches and attaches again: Retry, or a snapshot that says what the frames cannot. */
   async reattach(): Promise<void> {
     if (this.#closed) return;
     this.#quickRejoins = 0;
+    if (this.#state.phase === "failed") this.#set({ ...this.#state, trying: "asked" });
     await this.#rejoin();
   }
 
@@ -433,12 +448,34 @@ export class ChatStore {
     }
     this.#generation += 1;
     this.#set({ ...this.#state, phase: "attaching" });
+    this.#rejoinIn(Math.min(250 * 2 ** (attempt - 2), 5000));
+  }
+
+  /**
+   * The chat could not be joined. What may pass by itself (saving that takes long, a full disk) is
+   * tried again by itself, after a growing pause. A chat that is on screen loses nothing while it
+   * waits, so it says so only once trying again did not help.
+   */
+  #refused(error: unknown): void {
+    const attempt = this.#refusals;
+    this.#refusals += 1;
+    const again = mayPass(error);
+    if (!again || attempt > 0 || this.#state.chat === null)
+      this.#set({
+        ...this.#state,
+        phase: "failed",
+        attachError: errorMessage(error),
+        trying: again ? "itself" : null,
+      });
+    if (again) this.#rejoinIn(Math.min(1000 * 2 ** attempt, REFUSED_MAX_MS));
+  }
+
+  #rejoinIn(ms: number): void {
     if (this.#rejoinTimer !== null) clearTimeout(this.#rejoinTimer);
-    const delay = Math.min(250 * 2 ** (attempt - 2), 5000);
     this.#rejoinTimer = setTimeout(() => {
       this.#rejoinTimer = null;
       void this.#rejoin();
-    }, delay);
+    }, ms);
   }
 
   /** The storage status changed: a failed attach retries; a page with unsaved rows re-attaches. */
@@ -446,8 +483,8 @@ export class ChatStore {
     const previous = this.#state.storage;
     if (previous !== null && sameStorage(previous, status)) return;
     this.#set({ ...this.#state, storage: status });
-    if (this.#state.phase === "failed") {
-      void this.reattach();
+    if (this.#refusals > 0) {
+      void this.#rejoin();
     } else if (this.#state.unsavedFrom !== null && status.state.state === "ok") {
       void this.reattach();
     }
@@ -465,12 +502,13 @@ export class ChatStore {
     for (const timer of this.#heldOptions.values()) clearTimeout(timer);
     this.#heldOptions.clear();
     this.#optionRequests.clear();
+    // A chat that says it could not be opened says so until it is.
+    const refused = this.#state.phase === "failed";
     this.#set({
       ...this.#state,
-      phase: "attaching",
-      attachError: null,
+      phase: refused ? "failed" : "attaching",
       controlSaving: null,
-      optionsSaving: new Map(),
+      optionsSaving: keep(this.#state.optionsSaving, new Map()),
     });
     // A chat that joins again keeps its lists in view and asks for new ones once it is back.
     const opening = this.#state.chat === null;
@@ -487,7 +525,7 @@ export class ChatStore {
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#attaching = false;
-      this.#set({ ...this.#state, phase: "failed", attachError: errorMessage(error) });
+      this.#refused(error);
       return;
     }
     if (generation !== this.#generation || this.#closed) {
@@ -496,6 +534,7 @@ export class ChatStore {
       return;
     }
     this.#subscriptionId = attached.subscription_id;
+    this.#refusals = 0;
     if (lists !== null) {
       await atMost(lists, LISTS_WAIT_MS);
       // Closed or joined again meanwhile: whoever did that has dropped this subscription.
@@ -518,49 +557,69 @@ export class ChatStore {
     if (switching) await refreshed;
   }
 
+  /** The first time everything here is new. Joining again, what says the same stays as it is. */
   #applyAttach(attached: ChatAttach): void {
     const { snapshot, history } = attached;
-    const before = this.#state.chat?.agent_id ?? snapshot.chat.agent_id;
-    this.#cut = history.cut_turn_id;
-    this.#beforeSeq = history.before_seq;
-    this.#entries = pageEntries(history);
-    if (history.unsaved_from !== null) {
-      this.#entries.push({ seq: history.unsaved_from, gap: true });
+    const state = this.#state;
+    const before = state.chat?.agent_id ?? snapshot.chat.agent_id;
+    const newest = state.transcript.segments.at(-1);
+    const { entries, added, older } = rejoin(
+      this.#entries,
+      newest?.end === null ? newest.turnId : null,
+      history,
+      snapshot.open_turn_id,
+    );
+    if (!older) {
+      this.#cut = history.cut_turn_id;
+      this.#beforeSeq = history.before_seq;
     }
+    this.#entries = [...entries];
     this.#expectedSeq = attached.next_seq;
     this.#snapshotTasks = snapshot.tasks ?? [];
     this.#attachedEntries = this.#entries.length;
     this.#interruptAsked = false;
     this.#authRefreshed = snapshot.session.status === "auth_required";
     this.#queuedSinceUpdate = new Set();
+    const loading = older && state.loadingEarlier;
     this.#set({
-      ...this.#state,
+      ...state,
       phase: "live",
       attachError: null,
-      chat: snapshot.chat,
-      lists: before === snapshot.chat.agent_id ? this.#state.lists : null,
-      session: snapshot.session,
+      trying: null,
+      chat: keep(state.chat, snapshot.chat),
+      lists: before === snapshot.chat.agent_id ? state.lists : null,
+      session: keep(state.session, snapshot.session),
       openTurnId: snapshot.open_turn_id,
-      queue: snapshot.queue,
-      sending: snapshot.session.sending ?? null,
-      usage: snapshot.usage,
-      limits: snapshot.limits,
-      lastError: snapshot.last_error,
-      auth: snapshot.auth,
-      storage: snapshot.storage,
-      transcript: withTasks(
-        applyEntries(emptyTranscript(this.#cut), this.#entries),
-        this.#snapshotTasks,
+      queue: keep(state.queue, snapshot.queue),
+      sending: keep(state.sending, snapshot.session.sending ?? null),
+      usage: keep(state.usage, snapshot.usage),
+      limits: keep(state.limits, snapshot.limits),
+      lastError: keep(state.lastError, snapshot.last_error),
+      auth: keep(state.auth, snapshot.auth),
+      storage: keep(state.storage, snapshot.storage),
+      transcript: reuseTranscript(
+        state.transcript,
+        withTasks(
+          added === null
+            ? applyEntries(emptyTranscript(this.#cut), this.#entries)
+            : applyEntries(state.transcript, added),
+          this.#snapshotTasks,
+        ),
       ),
-      liveTasks: new Set(this.#snapshotTasks.map((task) => task.task_id)),
-      turnAgents: withTurnAgents(new Map(), history),
-      hasMore: history.has_more,
+      liveTasks: keep(state.liveTasks, new Set(this.#snapshotTasks.map((task) => task.task_id))),
+      turnAgents: keep(
+        state.turnAgents,
+        withTurnAgents(older ? state.turnAgents : new Map(), history),
+      ),
+      hasMore: older ? state.hasMore : history.has_more,
       loadingEarlier: false,
       earlierError: null,
-      skipped: history.skipped,
+      skipped: older ? state.skipped : history.skipped,
       unsavedFrom: history.unsaved_from,
-      requests: new Map(),
+      requests: keep(state.requests, new Map()),
     });
+    // The pages they were waiting for were asked of the chat as it was joined before.
+    if (loading) void this.loadEarlier();
   }
 
   #onFrame(generation: number, frame: EventBatch): void {
@@ -1053,7 +1112,8 @@ export class ChatStore {
     if (this.#state.steeringPending) return false;
     if (
       this.#closed ||
-      this.#state.phase !== "live" ||
+      // While the chat joins again, the turn on screen is still the one they mean: the core checks.
+      this.#state.phase === "failed" ||
       this.#state.session?.status !== "running" ||
       this.#state.openTurnId !== expectedTurnId ||
       !this.#state.lists?.capabilities?.steer ||
@@ -1413,8 +1473,13 @@ export class ChatStore {
   }
 }
 
-function pageEntries(page: HistoryPage): Entry[] {
-  return page.items.map((item) => ({ seq: item.seq, turnId: item.turn_id, event: item.event }));
+/** Whether a chat that could not be joined may be joined a little later. */
+function mayPass(error: unknown): boolean {
+  return (
+    !isCode(error, "chat_not_found") &&
+    !isCode(error, "shutting_down") &&
+    !isCode(error, IPC_REJECTED)
+  );
 }
 
 /** Settles with `work`, which never fails, or after `ms` when it takes longer. */

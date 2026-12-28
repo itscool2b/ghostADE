@@ -213,20 +213,29 @@ export function Transcript({
       : null;
   // A message on its way (its folder checkpoint saving) shows as sent, with "Sending" under it.
   const sending = state.sending;
-  const pendingLabel =
-    sending !== null
-      ? "Sending"
-      : tailTurn !== null
-        ? null
+  /** Words of theirs wait for the agent. Held ones wait for the person. */
+  const wordsWait = state.queue.some((row) => !row.held);
+  // Nothing was sent here yet. Whatever the agent does meanwhile (it starts as soon as a chat is
+  // opened, it stops, it wants a sign-in) the header or a card says, and the page stays as it is.
+  const untouched = segments.length === 0 && sending === null && !wordsWait && status !== "running";
+  const line = useStatusLine(
+    untouched || (tailTurn !== null && sending === null)
+      ? null
+      : sending !== null
+        ? "Sending"
         : activity === "waiting"
           ? "Waiting on you"
-          : status === "starting"
-            ? "Starting session"
-            : status === "cancelling" || status === "stopping"
-              ? "Stopping"
-              : status === "running"
-                ? "Working"
-                : null;
+          : status === "running"
+            ? "Working"
+            : status === "starting" && wordsWait
+              ? "Starting session"
+              : null,
+  );
+  /** A status line stood at the end as the chat was last drawn. */
+  const stood = useRef(false);
+  useLayoutEffect(() => {
+    stood.current = line !== null;
+  }, [line]);
   const rows: TranscriptRow[] = [];
   let focusedGroupKey: string | null = null;
   let focusedGroupPhase = "";
@@ -487,6 +496,8 @@ export function Transcript({
         key: JSON.stringify([segment.key, "footer"]),
         estimate: 44,
         prompt,
+        // The working line takes over from the status line: the words change, and nothing fades.
+        arrive: !(segment === tailTurn && stood.current),
         content: (
           <TurnView
             segment={segment}
@@ -533,31 +544,23 @@ export function Transcript({
         </div>
       ),
     });
-  if (pendingLabel)
+  // One line whose words change, under one key: a line for each word would leave and come again.
+  if (line !== null)
     rows.push({
-      key: `now:${last?.key ?? "new"}:${pendingLabel}`,
+      key: "now",
       estimate: 28,
       content: (
-        <NowRow
-          key={`${last?.key ?? "new"}:${pendingLabel}`}
-          agentId={chatAgentId}
-          agentName={chatAgentName}
-          label={pendingLabel}
-          activity={activity}
-          delay={
-            pendingLabel === "Working" &&
-            (last?.items.some((item) => item.kind !== "user") ?? false)
-          }
-        />
+        <NowLine agentId={chatAgentId} agentName={chatAgentName} label={line} state={activity} />
       ),
     });
-  const empty = segments.length === 0 && state.phase === "live" && pendingLabel === null;
+  // Joined once, it stays through every status and through joining again.
+  const empty = untouched && state.session !== null;
   if (empty)
     rows.push({
       key: "empty",
       estimate: 200,
       content: (
-        <div className="chat-empty" data-boil-host="">
+        <div className="chat-empty">
           <ChatDrawing />
           <p className="chat-centered">Nothing here yet. Send a message to start.</p>
         </div>
@@ -737,26 +740,22 @@ export function Transcript({
   );
 }
 
-/** Gaps shorter than 1.2 seconds remain quiet; a new turn and requests show immediately. */
-function NowRow({
-  agentId,
-  agentName,
-  label,
-  activity,
-  delay,
-}: {
-  readonly agentId: string;
-  readonly agentName: string;
-  readonly label: string;
-  readonly activity: ReturnType<typeof chatActivity>;
-  readonly delay: boolean;
-}) {
-  const [visible, setVisible] = useState(!delay);
+/** A gap between two turns this short stays quiet. */
+const QUIET_GAP_MS = 1200;
+
+/**
+ * What the status line says now, if there is one. "Working" outside a turn is mostly the moment
+ * between two of them, so on its own it comes only after a while; a line that stands there already
+ * changes its words at once.
+ */
+function useStatusLine(label: string | null): string | null {
+  const [stands, setStands] = useState(false);
+  const quiet = label === "Working" && !stands;
+  if (!quiet && stands !== (label !== null)) setStands(label !== null);
   useEffect(() => {
-    if (!delay) return;
-    const timeout = setTimeout(() => setVisible(true), 1200);
-    return () => clearTimeout(timeout);
-  }, [delay]);
-  if (!visible) return null;
-  return <NowLine agentId={agentId} agentName={agentName} label={label} state={activity} />;
+    if (!quiet) return;
+    const timer = setTimeout(() => setStands(true), QUIET_GAP_MS);
+    return () => clearTimeout(timer);
+  }, [quiet]);
+  return quiet ? null : label;
 }

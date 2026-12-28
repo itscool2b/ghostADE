@@ -172,6 +172,211 @@ describe("joining a chat (the join protocol)", () => {
     expect(store.getSnapshot().phase).toBe("live");
   });
 
+  it("joining again leaves what is on screen as it was, the pages loaded since included", async () => {
+    const older = items(
+      numbered([
+        ["t0", ev.turnStarted("t0")],
+        ["t0", ev.message("t0.m1", "older")],
+        ["t0", ev.turnEnded("t0")],
+      ]),
+    );
+    const fake = new FakeTransport({
+      history: () => Promise.resolve(historyPage(CHAT, older, { before_seq: 0 })),
+    });
+    const newest = historyPage(
+      CHAT,
+      items(
+        numbered(
+          [
+            ["t1", ev.turnStarted("t1")],
+            ["t1", ev.message("t1.m1", "hel")],
+          ],
+          3,
+        ),
+      ),
+      { before_seq: 3, has_more: true },
+    );
+    const session = sessionInfo({ status: "running" });
+    const store = await opened(fake, newest, 5, { open_turn_id: "t1", session });
+    await store.loadEarlier();
+    fake.lastAttach().onFrame(frame(CHAT, 5, [ev.message("t1.m1", "lo")]));
+    const before = store.getSnapshot();
+
+    fake.lastAttach().onEnd();
+    await settled();
+    expect(store.getSnapshot().phase).toBe("attaching");
+    expect(store.getSnapshot().transcript).toBe(before.transcript);
+    // The page is as small as at the first opening, and holds what the frames brought.
+    const again = {
+      ...newest,
+      items: [...newest.items, ...items(numbered([["t1", ev.message("t1.m1", "lo")]], 5))],
+    };
+    fake
+      .lastAttach()
+      .resolve(attachResult(CHAT, 6, again, { open_turn_id: "t1", session: { ...session } }));
+    await settled();
+    const after = store.getSnapshot();
+    expect(after.phase).toBe("live");
+    for (const part of ["transcript", "session", "queue", "turnAgents", "liveTasks"] as const)
+      expect(after[part], part).toBe(before[part]);
+    expect(after.hasMore).toBe(false);
+    // The next frame goes on from there, and an older page is not asked for twice.
+    fake.lastAttach().onFrame(frame(CHAT, 6, [ev.message("t1.m1", "!")]));
+    expect(messageText(store, "t1.m1")).toBe("hello!");
+    expect(messageText(store, "t0.m1")).toBe("older");
+  });
+
+  it("joining again brings what was missed, whole, also of a turn that ended meanwhile", async () => {
+    const fake = new FakeTransport();
+    const told: Parameters<typeof numbered>[0] = [
+      ["t1", ev.turnStarted("t1")],
+      ["t1", ev.message("t1.m1", "One")],
+      ["t1", ev.turnEnded("t1")],
+      ["t2", ev.turnStarted("t2")],
+      ["t2", ev.message("t2.m1", "Tw")],
+    ];
+    const store = await opened(fake, historyPage(CHAT, items(numbered(told))), 5, {
+      open_turn_id: "t2",
+    });
+    const before = store.getSnapshot().transcript;
+    fake.lastAttach().onEnd();
+    await settled();
+    // Merged, the message's one row stands at its first piece, before what the chat had last seen.
+    const merged = numbered([...told.slice(0, 4), ["t2", ev.message("t2.m1", "Two and more")]]);
+    merged.push({ seq: 9, turnId: "t2", event: ev.turnEnded("t2") });
+    fake.lastAttach().resolve(attachResult(CHAT, 10, historyPage(CHAT, items(merged))));
+    await settled();
+    expect(messageText(store, "t2.m1")).toBe("Two and more");
+    const { transcript } = store.getSnapshot();
+    expect(transcript.segments.map((segment) => segment.end !== null)).toEqual([true, true]);
+    // The first turn is what it was, and is not drawn again.
+    expect(transcript.segments[0]).toBe(before.segments[0]);
+    expect(transcript.items.get("message:t1.m1")).toBe(before.items.get("message:t1.m1"));
+  });
+
+  it("goes on loading the older pages it was asked for when the chat joins again", async () => {
+    let answer: (page: HistoryPage) => void = () => {};
+    const fake = new FakeTransport({
+      history: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const newest = historyPage(CHAT, items(numbered([[null, ev.notice("new")]], 1)), {
+      before_seq: 1,
+      has_more: true,
+    });
+    const store = await opened(fake, newest, 2);
+    void store.loadEarlier();
+    fake.lastAttach().onEnd();
+    await settled();
+    fake.lastAttach().resolve(attachResult(CHAT, 2, newest));
+    await settled();
+    expect(store.getSnapshot().loadingEarlier).toBe(true);
+    expect(fake.callsOf("history")).toHaveLength(2);
+    answer(historyPage(CHAT, items(numbered([[null, ev.notice("old")]])), { before_seq: 0 }));
+    await settled();
+    expect(store.getSnapshot().loadingEarlier).toBe(false);
+    expect([...store.getSnapshot().transcript.items.keys()]).toEqual(["notice:0", "notice:1"]);
+  });
+
+  it("tries a refused attach again by itself, ever more slowly, and says so until it helps", async () => {
+    vi.useFakeTimers();
+    try {
+      let refuses = 4;
+      const fake = new FakeTransport({
+        attach: (chatId) => {
+          if (refuses === 0)
+            return Promise.resolve(attachResult(chatId, 0, historyPage(chatId, [])));
+          refuses -= 1;
+          return Promise.reject(new CommandError("storage_unavailable", `Not yet ${refuses}.`));
+        },
+      });
+      const store = new ChatStore(CHAT, fake);
+      const phases: string[] = [];
+      store.subscribe(() => phases.push(store.getSnapshot().phase));
+      await store.open();
+      expect(store.getSnapshot()).toMatchObject({
+        phase: "failed",
+        attachError: "Not yet 3.",
+        trying: "itself",
+      });
+      phases.length = 0;
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fake.callsOf("attach")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fake.callsOf("attach")).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fake.callsOf("attach")).toHaveLength(3);
+      // Asked for by hand it is tried at once, and says that it is.
+      const asked = store.reattach();
+      expect(store.getSnapshot()).toMatchObject({ phase: "failed", trying: "asked" });
+      await asked;
+      expect(store.getSnapshot()).toMatchObject({ phase: "failed", trying: "itself" });
+      // The page of a chat that could not be opened stands still until it can.
+      expect(new Set(phases)).toEqual(new Set(["failed"]));
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(store.getSnapshot()).toMatchObject({ phase: "live", attachError: null, trying: null });
+      expect(fake.callsOf("attach")).toHaveLength(5);
+      store.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a chat on screen says nothing about a join that helps on the second try", async () => {
+    vi.useFakeTimers();
+    try {
+      let refuses = 0;
+      const fake = new FakeTransport({
+        attach: (chatId) => {
+          if (refuses === 0)
+            return Promise.resolve(attachResult(chatId, 0, historyPage(chatId, [])));
+          refuses -= 1;
+          return Promise.reject(new CommandError("storage_unavailable", "Saving takes long."));
+        },
+      });
+      const store = new ChatStore(CHAT, fake);
+      await store.open();
+      const phases: string[] = [];
+      store.subscribe(() => phases.push(store.getSnapshot().phase));
+      refuses = 1;
+      await store.reattach();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.getSnapshot().phase).toBe("live");
+      expect(phases).not.toContain("failed");
+      refuses = 2;
+      await store.reattach();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.getSnapshot()).toMatchObject({
+        phase: "failed",
+        attachError: "Saving takes long.",
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(store.getSnapshot().phase).toBe("live");
+      store.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask again for a chat that is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = new FakeTransport({
+        attach: () => Promise.reject(new CommandError("chat_not_found", "There is no such chat.")),
+      });
+      const store = new ChatStore(CHAT, fake);
+      await store.open();
+      expect(store.getSnapshot()).toMatchObject({ phase: "failed", trying: null });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fake.callsOf("attach")).toHaveLength(1);
+      store.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("backs off when joins keep losing their subscription", async () => {
     vi.useFakeTimers();
     try {

@@ -1226,6 +1226,64 @@ describe("turns and the transcript", () => {
     expect(html.indexOf("Load earlier")).toBeLessThan(html.indexOf("Earlier part of this turn"));
   });
 
+  it("keeps an empty chat as it is whatever its agent does, until words are on their way", async () => {
+    const draw = async (snapshot: Parameters<typeof stateWith>[1]) =>
+      renderToStaticMarkup(
+        <Transcript
+          state={await stateWith(historyPage("c1", []), snapshot)}
+          live={true}
+          actions={ACTIONS}
+          onLoadEarlier={noop}
+        />,
+      );
+    const queued = (held: boolean) => [
+      { prompt_id: "p1", preview: "First", held, created_at: 1, origin: "person" as const },
+    ];
+    const still = await draw({ session: sessionInfo({ status: "stopped" }) });
+    expect(still).toContain("Nothing here yet. Send a message to start.");
+    for (const status of [
+      "starting",
+      "ready",
+      "cancelling",
+      "stopping",
+      "failed",
+      "auth_required",
+    ] as const)
+      expect(await draw({ session: sessionInfo({ status }) }), status).toBe(still);
+    // A message that waits for the person changes nothing either.
+    expect(await draw({ session: sessionInfo({ status: "stopped" }), queue: queued(true) })).toBe(
+      still,
+    );
+    const waiting = await draw({
+      session: sessionInfo({ status: "starting" }),
+      queue: queued(false),
+    });
+    expect(waiting).not.toContain("Nothing here yet");
+    expect(waiting).toContain("<span>Starting session</span>");
+  });
+
+  it("says nothing at the end of a chat whose agent only starts or stops", async () => {
+    const page = historyPage(
+      "c1",
+      items(
+        numbered([
+          ["t1", ev.turnStarted("t1")],
+          ["t1", ev.message("t1.m1", "Done.")],
+          ["t1", ev.turnEnded("t1")],
+        ]),
+      ),
+    );
+    for (const status of ["starting", "ready", "cancelling", "stopping", "running"] as const) {
+      const state = await stateWith(page, { session: sessionInfo({ status }) });
+      expect(
+        renderToStaticMarkup(
+          <Transcript state={state} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+        ),
+        status,
+      ).not.toContain('class="chat-now"');
+    }
+  });
+
   it("shows an attachment-only sending message without inventing a text preview", async () => {
     const state = await stateWith(historyPage("c1", []), {
       session: sessionInfo({

@@ -22,7 +22,7 @@ import type {
 } from "../../bindings";
 import { modelText, takesAccounts } from "../../lib/agentAccounts";
 import { browserPanels } from "../../lib/browser";
-import { ChatStore } from "../../lib/chat/chatStore";
+import { type ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { FileLinkContext, type FileLinks, FileResolver } from "../../lib/chat/fileLinks";
 import { takeFirstMessage } from "../../lib/chat/firstMessage";
 import { errorActions } from "../../lib/chat/present";
@@ -98,6 +98,11 @@ const noVersion = () => 0;
 
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
+
+/** Why the chat could not be opened, and whether anybody has to do something about it. */
+function refusal({ attachError, trying }: ChatState): string {
+  return trying === null ? (attachError ?? "") : `${attachError} Ghost keeps trying.`;
+}
 
 /**
  * One open chat: its store joins the chat when the view mounts, if it was not joined ahead of it
@@ -1498,11 +1503,11 @@ export function ChatView({
         data-test-phase={state.phase}
       >
         {state.phase === "failed" ? (
-          <div className="g-empty chat-refused" data-boil-host="">
+          <div className="g-empty chat-refused">
             <ChatDrawing />
             <strong className="g-empty-title">This chat could not be opened</strong>
             <p role="alert" data-testid="chat-attach-error">
-              {state.attachError}
+              {refusal(state)}
             </p>
             <TypingAgain
               chat={chatId}
@@ -1510,7 +1515,7 @@ export function ChatView({
               data-testid="chat-reattach"
               onClick={() => void store.reattach()}
             >
-              Retry
+              {state.trying === "asked" ? "Trying again…" : "Retry"}
             </TypingAgain>
           </div>
         ) : (
@@ -1736,7 +1741,7 @@ export function ChatView({
               {state.phase === "failed" ? (
                 <div className="chat-banner" data-level="error">
                   <span role="alert" data-testid="chat-attach-error">
-                    {state.attachError}
+                    {refusal(state)}
                   </span>
                   <button
                     type="button"
@@ -1744,7 +1749,7 @@ export function ChatView({
                     data-testid="chat-reattach"
                     onClick={() => void store.reattach()}
                   >
-                    Retry
+                    {state.trying === "asked" ? "Trying again…" : "Retry"}
                   </button>
                 </div>
               ) : null}
@@ -2081,7 +2086,7 @@ export function ChatView({
                         }}
                         onRedirect={
                           coordinator &&
-                          state.phase === "live" &&
+                          state.phase !== "failed" &&
                           status === "running" &&
                           state.openTurnId &&
                           !state.queue.length &&
@@ -2092,7 +2097,7 @@ export function ChatView({
                             : undefined
                         }
                         onSteer={
-                          state.phase === "live" &&
+                          state.phase !== "failed" &&
                           status === "running" &&
                           state.lists?.capabilities?.steer &&
                           transport.composer?.steer &&
