@@ -15,29 +15,89 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// Waits for a process to end, then opens an app. `$1` is the process, `$2` how often to look for
-/// it, `$3` the program that opens apps and `$4` the app; the rest is what the app is started with.
-/// The words given to `open` are those of Tauri's restart: a new copy, not brought forward, since
-/// Ghost shows its own window. Launch Services can refuse for a moment, so it is asked again.
+/// Waits for a process to end, then opens an app. Its words are [`Reopening`]'s, in this order.
+///
+/// - A copy that has not ended after all its looks hangs. Two buttons in the Dock are better than
+///   no Ghost, so the app opens beside it. A copy that hangs early still answers for Ghost, and the
+///   new one hands over to it and ends (the single-instance plugin), so the app opens once more
+///   when that copy has gone: without `-n`, which leaves one that runs by then alone.
+/// - An app that cannot be opened is started by the one program it has inside, as Tauri's restart
+///   does. `exec`, since what a shell starts in the background is deaf to Ctrl+C, and so would be
+///   every terminal in Ghost.
 const WAIT_AND_OPEN: &str = r#"
-gone=$1 looks=$2 open=$3 app=$4
-shift 4
-while [ "$looks" -gt 0 ] && kill -0 "$gone" 2> /dev/null; do
+gone=$1 looks=$2 pauses=$3 open=$4 behind=$5 app=$6
+shift 6
+there() { kill -0 "$gone" 2> /dev/null; }
+opens() {
+    for pause in $pauses; do
+        "$open" $new $behind "$app" --args "$@" && return
+        sleep "$pause"
+    done
+    return 1
+}
+
+while there && [ "$looks" -gt 0 ]; do
     sleep 0.05
     looks=$((looks - 1))
 done
-for pause in 1 2 4; do
-    "$open" -n -g "$app" --args "$@" && exit
-    sleep "$pause"
+new=-n
+if there; then
+    opens "$@"
+    while there; do sleep 1; done
+    new=
+fi
+opens "$@" && exit
+for program in "$app"/Contents/MacOS/*; do
+    exec "$program" "$@"
 done
-"$open" -n -g "$app" --args "$@"
 "#;
 
-/// A minute. The longest a copy takes to end is under half of that: an emulator that is asked to
-/// save its state and does not (`shutdown` in ghost-devices' manager.rs). One that is still there
-/// after it is not waited for any longer: two buttons in the Dock are better than no Ghost.
-#[cfg(target_os = "macos")]
-const LOOKS: u32 = 1200;
+/// What [`WAIT_AND_OPEN`] is told.
+struct Reopening<'a> {
+    /// The process of the copy that ends.
+    gone: u32,
+    /// How often to look for it, twenty times a second, before the app opens beside it.
+    looks: u32,
+    /// Launch Services can refuse for a moment. The seconds to wait after each time it does, and
+    /// so how often it is asked.
+    pauses: &'a str,
+    /// The program that opens apps.
+    open: &'a Path,
+    /// Whether the app stays behind what is in front.
+    behind: bool,
+    app: &'a Path,
+    /// What the app is started with.
+    arguments: &'a [OsString],
+}
+
+impl Reopening<'_> {
+    fn command(&self) -> Command {
+        use std::os::unix::process::CommandExt;
+
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", WAIT_AND_OPEN, "ghost-reopen"])
+            .args([&self.gone.to_string(), &self.looks.to_string(), self.pauses])
+            .arg(self.open)
+            .arg(if self.behind { "-g" } else { "" })
+            .arg(self.app)
+            .args(self.arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+        command
+    }
+}
+
+/// The app `program` is inside, on whichever disk it is.
+fn app_of(program: &Path) -> Option<&Path> {
+    program
+        .parent()
+        .filter(|folder| folder.ends_with("Contents/MacOS"))?
+        .ancestors()
+        .nth(2)
+}
 
 /// Opens the app this program belongs to, with the arguments this copy was started with, as soon as
 /// this process has ended. The caller ends it. After an error nothing waits, and nothing opens.
@@ -45,35 +105,27 @@ const LOOKS: u32 = 1200;
 pub fn once_gone(app: &tauri::AppHandle) -> std::io::Result<()> {
     use tauri::Manager;
 
-    let bundle = crate::uninstall::app_bundle()
+    let program = std::env::current_exe()?;
+    let bundle = app_of(&program)
         .ok_or_else(|| std::io::Error::other("Ghost does not run from an installed app"))?;
     let arguments: Vec<OsString> = app.env().args_os.into_iter().skip(1).collect();
-    let mut wait = waiting(
-        std::process::id(),
-        LOOKS,
-        Path::new("/usr/bin/open"),
-        &bundle,
-        &arguments,
-    );
+    // It comes back where it was: in front, unless the person went on to something else meanwhile.
+    let front = app
+        .get_webview_window(crate::window::MAIN_WINDOW)
+        .is_none_or(|window| window.is_focused().unwrap_or(true));
+    let mut wait = Reopening {
+        gone: std::process::id(),
+        // A minute. The longest a copy takes to end is under half of that: an emulator that is
+        // asked to save its state and does not (`shutdown` in ghost-devices' manager.rs).
+        looks: 1200,
+        pauses: "1 2 4 0",
+        open: Path::new("/usr/bin/open"),
+        behind: !front,
+        app: bundle,
+        arguments: &arguments,
+    }
+    .command();
     ghost_process::spawn_command(&mut wait).map(drop)
-}
-
-/// The command that waits for `process`, looking for it `looks` times at most, and then has `open`
-/// open `app`.
-fn waiting(process: u32, looks: u32, open: &Path, app: &Path, arguments: &[OsString]) -> Command {
-    use std::os::unix::process::CommandExt;
-
-    let mut command = Command::new("/bin/sh");
-    command
-        .args(["-c", WAIT_AND_OPEN, "ghost-reopen"])
-        .args([process.to_string(), looks.to_string()])
-        .args([open, app])
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    command
 }
 
 #[cfg(test)]
@@ -86,34 +138,73 @@ mod tests {
 
     use super::*;
 
-    /// A program in place of `open`, which writes what it was asked into `asked`, one word a line,
+    /// A program at `place` that writes the words it is given into the file it returns, one a line,
     /// and does as `then` says.
-    fn opener(folder: &Path, then: &str) -> (PathBuf, PathBuf) {
-        let (open, asked) = (folder.join("open"), folder.join("asked"));
+    fn program(place: PathBuf, then: &str) -> (PathBuf, PathBuf) {
+        let heard = place.with_extension("heard");
         let script = format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n{then}\n",
-            asked.display()
+            heard.display()
         );
-        fs::write(&open, script).unwrap();
-        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
-        (open, asked)
+        fs::write(&place, script).unwrap();
+        fs::set_permissions(&place, fs::Permissions::from_mode(0o755)).unwrap();
+        (place, heard)
+    }
+
+    fn reopening<'a>(gone: u32, open: &'a Path, app: &'a Path) -> Reopening<'a> {
+        Reopening {
+            gone,
+            looks: 600,
+            pauses: "0.1 0.1 0.1 0",
+            open,
+            behind: false,
+            app,
+            arguments: &[],
+        }
+    }
+
+    fn start(reopening: &Reopening) -> Child {
+        ghost_process::spawn_command(&mut reopening.command()).unwrap()
     }
 
     fn running() -> Child {
         ghost_process::spawn_command(Command::new("/bin/sleep").arg("60")).unwrap()
     }
 
-    /// Whether what waits ends well within ten seconds. One that does not is stopped.
-    fn ends(mut wait: Child) -> bool {
-        for _ in 0..200 {
-            if let Some(status) = wait.try_wait().unwrap() {
-                return status.success();
+    fn end(mut copy: Child) {
+        copy.kill().unwrap();
+        copy.wait().unwrap();
+    }
+
+    /// The process of a copy that has ended.
+    fn ended() -> u32 {
+        let copy = running();
+        let gone = copy.id();
+        end(copy);
+        gone
+    }
+
+    /// Whether `true` within ten seconds.
+    fn soon(mut holds: impl FnMut() -> bool) -> bool {
+        (0..200).any(|_| {
+            holds() || {
+                std::thread::sleep(Duration::from_millis(50));
+                false
             }
-            std::thread::sleep(Duration::from_millis(50));
+        })
+    }
+
+    /// Whether what waits ends well. One that does not end is stopped.
+    fn ends(mut wait: Child) -> bool {
+        let over = soon(|| wait.try_wait().unwrap().is_some());
+        if !over {
+            wait.kill().unwrap();
         }
-        wait.kill().unwrap();
-        wait.wait().unwrap();
-        false
+        wait.wait().unwrap().success() && over
+    }
+
+    fn words(heard: &Path) -> String {
+        fs::read_to_string(heard).unwrap_or_default()
     }
 
     /// The process group `process` is in.
@@ -129,12 +220,13 @@ mod tests {
     #[test]
     fn the_app_opens_only_when_the_copy_before_it_has_ended() {
         let folder = tempfile::tempdir().unwrap();
-        let (open, asked) = opener(folder.path(), "exit 0");
-        let mut before = running();
-        let arguments = ["--background".into(), "one \"word\" with $HOME".into()];
+        let (open, asked) = program(folder.path().join("open"), "exit 0");
         let app = Path::new("/Applications/Ghost One.app");
-        let mut wait = waiting(before.id(), 600, &open, app, &arguments);
-        let wait = ghost_process::spawn_command(&mut wait).unwrap();
+        let before = running();
+        let wait = start(&Reopening {
+            arguments: &["--background".into(), "one \"word\" with $HOME".into()],
+            ..reopening(before.id(), &open, app)
+        });
 
         // A copy that opened at sign-in is a launch agent's, and launchd ends the agent's whole group
         // with it.
@@ -142,31 +234,49 @@ mod tests {
         std::thread::sleep(Duration::from_millis(700));
         assert!(!asked.exists(), "it opened beside the copy still running");
 
-        before.kill().unwrap();
-        before.wait().unwrap();
+        end(before);
         assert!(ends(wait), "it did not open");
         assert_eq!(
-            fs::read_to_string(&asked).unwrap(),
-            "-n\n-g\n/Applications/Ghost One.app\n--args\n--background\none \"word\" with $HOME\n"
+            words(&asked),
+            "-n\n/Applications/Ghost One.app\n--args\n--background\none \"word\" with $HOME\n"
         );
     }
 
     #[test]
-    fn a_copy_that_does_not_end_is_not_waited_for_without_end() {
+    fn it_stays_behind_what_the_person_went_on_to() {
         let folder = tempfile::tempdir().unwrap();
-        let (open, asked) = opener(folder.path(), "exit 0");
-        let mut before = running();
+        let (open, asked) = program(folder.path().join("open"), "exit 0");
         let app = Path::new("/Applications/Ghost.app");
-        let mut wait = waiting(before.id(), 3, &open, app, &[]);
-        let ended = ends(ghost_process::spawn_command(&mut wait).unwrap());
-        let still = before.try_wait().unwrap().is_none();
-        before.kill().unwrap();
-        before.wait().unwrap();
-        assert!(ended, "it waits on");
-        assert!(still, "the copy it waited for had ended");
+        assert!(ends(start(&Reopening {
+            behind: true,
+            ..reopening(ended(), &open, app)
+        })));
+        assert_eq!(words(&asked), "-n\n-g\n/Applications/Ghost.app\n--args\n");
+    }
+
+    #[test]
+    fn a_copy_that_hangs_gets_one_beside_it_and_one_after_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, asked) = program(folder.path().join("open"), "exit 0");
+        let app = Path::new("/Applications/Ghost.app");
+        let mut before = running();
+        let mut wait = start(&Reopening {
+            looks: 3,
+            ..reopening(before.id(), &open, app)
+        });
+        let beside = "-n\n/Applications/Ghost.app\n--args\n";
+        assert!(soon(|| words(&asked) == beside), "none beside it");
+        assert!(before.try_wait().unwrap().is_none(), "it had ended");
+        // It looks once a second from here on.
+        std::thread::sleep(Duration::from_millis(1300));
+        assert!(wait.try_wait().unwrap().is_none(), "it waits no longer");
+        assert_eq!(words(&asked), beside, "more than one beside it");
+
+        end(before);
+        assert!(ends(wait), "none after it");
         assert_eq!(
-            fs::read_to_string(&asked).unwrap(),
-            "-n\n-g\n/Applications/Ghost.app\n--args\n"
+            words(&asked),
+            format!("{beside}/Applications/Ghost.app\n--args\n")
         );
     }
 
@@ -174,17 +284,47 @@ mod tests {
     fn a_refusal_is_asked_again() {
         let folder = tempfile::tempdir().unwrap();
         // Refuses once: the file it leaves behind tells the second time from the first.
-        let (open, asked) = opener(
-            folder.path(),
+        let (open, asked) = program(
+            folder.path().join("open"),
             "[ -e \"$0.refused\" ] && exit 0\ntouch \"$0.refused\"\nexit 1",
         );
         let app = Path::new("/Applications/Ghost.app");
-        // Nothing to look for: it opens at once.
-        let mut wait = waiting(std::process::id(), 0, &open, app, &[]);
-        assert!(ends(ghost_process::spawn_command(&mut wait).unwrap()));
+        assert!(ends(start(&reopening(ended(), &open, app))));
         assert_eq!(
-            fs::read_to_string(&asked).unwrap(),
-            "-n\n-g\n/Applications/Ghost.app\n--args\n".repeat(2)
+            words(&asked),
+            "-n\n/Applications/Ghost.app\n--args\n".repeat(2)
         );
+    }
+
+    #[test]
+    fn an_app_that_cannot_be_opened_is_started_by_its_program() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, asked) = program(folder.path().join("open"), "exit 1");
+        let app = folder.path().join("Ghost One.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        let (_, started) = program(app.join("Contents/MacOS/ghost"), "exit 0");
+        assert!(ends(start(&Reopening {
+            arguments: &["--background".into(), "one word".into()],
+            ..reopening(ended(), &open, &app)
+        })));
+        assert_eq!(
+            words(&asked).matches("--args").count(),
+            4,
+            "asked too little"
+        );
+        assert_eq!(words(&started), "--background\none word\n");
+    }
+
+    #[test]
+    fn the_app_is_found_on_every_disk() {
+        for app in ["/Applications/Ghost.app", "/Volumes/Work/My Apps/Ghost.app"] {
+            let program = Path::new(app).join("Contents/MacOS/ghost");
+            assert_eq!(app_of(&program), Some(Path::new(app)));
+        }
+        assert_eq!(
+            app_of(Path::new("/Users/me/ghost/target/debug/ghost")),
+            None
+        );
+        assert_eq!(app_of(Path::new("/ghost")), None);
     }
 }
