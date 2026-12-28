@@ -535,8 +535,9 @@ fn move_to_trash(_bundle: &Path) -> Result<(), String> {
     )
 }
 
-/// The app bundle Settings can move to the Trash: the `.app` this executable runs from, unless it
-/// runs from a disk image or a translocated copy, which cannot be trashed in place.
+/// The `.app` this executable runs from, unless it runs from a disk image or a translocated copy.
+/// Settings can move it to the Trash, which works in place only, and an update opens it again
+/// (reopen.rs).
 pub fn app_bundle() -> Option<PathBuf> {
     if !cfg!(target_os = "macos") {
         return None;

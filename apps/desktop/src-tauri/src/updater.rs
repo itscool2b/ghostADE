@@ -923,7 +923,19 @@ async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
     // install verifies the package again. On Windows it exits after launching NSIS. macOS returns,
     // and so does Linux once the AppImage is replaced or pkexec has installed the deb or rpm.
     match tauri::async_runtime::spawn_blocking(move || pending.update.install(bytes)).await {
-        Ok(Ok(())) => app.restart(),
+        Ok(Ok(())) => {
+            // On a Mac the new version opens once this copy is gone, or the Dock has two of them.
+            #[cfg(target_os = "macos")]
+            match crate::reopen::once_gone(&app) {
+                Ok(()) => {
+                    app.exit(0);
+                    // As in Tauri's restart, what this holds stays held until the process ends.
+                    return std::future::pending().await;
+                }
+                Err(error) => tracing::warn!(%error, "opening the new version beside this one"),
+            }
+            app.restart()
+        }
         _ => {
             if let Some(dir) = &data_dir {
                 clear_restart(dir);

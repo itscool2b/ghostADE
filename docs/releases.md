@@ -209,9 +209,10 @@ build, an old preview build) report `disabled` and say to install from the downl
   and says so, while a Git change or an agent's own update runs. Windows exits into the installer;
   macOS and Linux restart. On Linux an AppImage replaces its own file and a deb or rpm installs
   through `pkexec`.
-- **The new version opens its window.** The installer on Windows and Tauri's restart elsewhere
-  start the new version with the old one's arguments, so a copy that opened at sign-in
-  (`--background`) came back hidden in the tray after every update and had to be opened by hand.
+- **The new version opens its window.** The installer on Windows, `reopen.rs` on a Mac and
+  Tauri's restart on Linux start the new version with the old one's arguments, so a copy that opened
+  at sign-in (`--background`) came back hidden in the tray after every update and had to be opened by
+  hand.
   Just before it installs, the app leaves `update-restart.json` in its data folder (when and from
   which version); the next start reads it once, removes it, and shows its window even in the
   background when the note is under fifteen minutes old. A failed installation takes the note
@@ -229,7 +230,20 @@ build, an old preview build) report `disabled` and say to install from the downl
   pins and its list follow by themselves. Two places of it keep a picture of their own and are left
   alone: Windows 10's search, until the next sign-in (it shows an empty one when that is deleted),
   and Windows 11's Recommended, which lists an app added in the last days and changes only with a
-  new shortcut. A Mac's Dock and menu bar show the new one by themselves.
+  new shortcut.
+- **A Mac keeps one Ghost in the Dock.** Tauri's restart opens the new version first and ends the
+  old one after it. For that moment two copies run, and the Dock gives the second a button of its
+  own among the recent apps. Somebody who keeps Ghost in the Dock had two after every update: the
+  kept one, without its dot, and another that took every later start and was still there after
+  signing in again (measured on macOS 15 and 26, 28 December 2026; how the app's files are replaced
+  makes no difference). Since 0.30.2 Ghost ends first. A few lines of shell that outlive it wait for
+  that, a minute at most, and then open the new version (`src-tauri/src/reopen.rs`). The update
+  to 0.30.2 is still opened by the version before it, so it can leave a second button once more. That
+  one goes by itself when three other apps have taken its place among the recent ones.
+- **A button in the Dock keeps its picture** until it is pressed to open Ghost, so somebody who comes
+  from 0.29 or earlier and keeps Ghost there sees the old icon on that button until then. Dating the
+  app anew, telling Launch Services or the Dock, and starting the Dock again change nothing (macOS
+  15, the same day), and somebody's Dock is not Ghost's to edit, so it is left alone.
 - **What's new opens after an update** (owner, 30 November 2026): the window shows a card of the
   changes the person has not seen, from `CHANGELOG.md` as the build carries it
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is
