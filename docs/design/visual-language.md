@@ -261,7 +261,7 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 
 The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `Modal` (the frame of a dialog: its title and close button, a body that scrolls, its answers held at the foot), `useWhole` and `Awaited` (a part says that it waits for its first answers, and the page, dialog or surface it is in is drawn once it has them, after 150ms at the latest), `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
 
-No surface blurs what is behind it. No box larger than 40% of the window casts a soft shadow, since a window painted by the processor paints it again with every change inside. No filled layer covers the whole window but a dialog's scrim. `check-layout.mjs` holds all three.
+No surface blurs what is behind it. No box larger than 40% of the window casts a soft shadow, since a window painted by the processor paints it again with every change inside. No filled layer covers the whole window but a dialog's scrim. `check-layout.mjs` holds all three. A box that scrolls or clips keeps room for the shadow of what stands in it (`.ui-toasts`), or the shadow ends at a straight edge and round corners stand on grey ones.
 
 ## Themes
 
