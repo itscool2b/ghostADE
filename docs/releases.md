@@ -245,8 +245,10 @@ build, an old preview build) report `disabled` and say to install from the downl
 - **On a Mac Ghost comes back where it was.** Tauri's restart opens the new version in the
   background (`open -g`). On macOS 26 its window came back behind the other app's, and on macOS 15 on
   top but without the system's focus, so what somebody typed next did not reach it (measured the same
-  day). Since 0.30.2 it comes back in front, ready to type in. Where the person went on to another app
-  while it installed, it opens behind that one. On Windows and Linux it comes back in front already.
+  day). Since 0.30.2 it comes back in front, ready to type in. Somebody who went on to another app
+  while it installed keeps typing there: Ghost opens with `-g` then. Only an app with a place in the
+  Dock counts as one. A locked screen and macOS' question for a password stand in front of everything
+  too, and what comes after those is Ghost again. On Windows and Linux it comes back in front already.
 - **A button in the Dock keeps its picture** until it is pressed to open Ghost, so somebody who comes
   from 0.29 or earlier and keeps Ghost there sees the old icon on that button until then. Dating the
   app anew, telling Launch Services or the Dock, and starting the Dock again change nothing (macOS
