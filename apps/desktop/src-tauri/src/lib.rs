@@ -46,6 +46,8 @@ pub mod general_preferences;
 pub mod ghost_account;
 pub mod git_commands;
 pub mod glass;
+#[cfg(windows)]
+pub mod icons;
 pub mod instructions_commands;
 pub mod integrity;
 pub mod launch;

@@ -469,6 +469,25 @@ export function wideAfterHas(selector) {
 }
 
 /**
+ * The selectors in a list that ask the page itself what it holds to style something else, as
+ * `:root:has(.menu) .card` does. The question then hangs over the whole page: whatever changes anywhere
+ * on it has the browser style the something else again, and with it what is beside. Two such rules had
+ * every word of a streamed answer style half as much again (December 2026). What changes says so
+ * itself, in an attribute. What the page asks for its own sake passes: `body:has(> .page)`.
+ */
+export function asksPage(selector) {
+  return splitTop(selector).filter((one) =>
+    compoundsOf(one)
+      .slice(0, -1)
+      .some(
+        (compound) =>
+          /^(?::(?:is|where)\()?(?::root|html|body|main)(?![\w-])/.test(compound) &&
+          compound.includes(":has("),
+      ),
+  );
+}
+
+/**
  * The selectors in a list that give the root a selection or a highlight of its own, as a bare
  * `::selection` does. Chromium then styles the whole page as a view transition begins, and again as
  * it ends: the window stood still for them before it turned to another look (December 2026).
@@ -940,6 +959,16 @@ function lintSelectors(css, file, judge) {
     );
 }
 
+/** The rules of one stylesheet that ask the page what it holds to style something else. */
+export function lintAsking(css, file) {
+  return lintSelectors(css, file, (list) =>
+    asksPage(list).map((selector) => [
+      selector,
+      "a :has() on the page itself that styles something else",
+    ]),
+  );
+}
+
 /** The rules of one stylesheet that have Chromium style the whole page for something small. */
 export function lintWide(css, file) {
   return lintSelectors(css, file, (list) => [
@@ -1331,9 +1360,14 @@ const sheetsIn = (root, folders) =>
 const lintRulesIn = (root, folders, lint) =>
   sheetsIn(root, folders).flatMap(({ css, file }) => lint(css, file));
 
-/** What styles the whole page for a part, in the desktop app and the shared primitives. */
-export const lintWideIn = (root) =>
-  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src"], lintWide);
+/**
+ * What styles far more than what changed: the whole page for a part, in the desktop app and the shared
+ * primitives, and there and on the website what is asked of the page itself.
+ */
+export const lintWideIn = (root) => [
+  ...lintRulesIn(root, ["apps/desktop/src", "packages/ui/src"], lintWide),
+  ...lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintAsking),
+];
 
 /** What reaches nothing, in the app, the shared primitives and the website. */
 export const lintUnreachedIn = (root) =>
@@ -1585,13 +1619,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const wide = lintWideIn(root);
     if (wide.length === 0) {
-      console.log("No rule of the app or the shared primitives styles the whole page for a part.");
+      console.log("No rule styles the page again for a part of it.");
     } else {
       for (const { file, line, declaration, problem } of wide) {
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${wide.length} rule(s) have Chromium style the whole page for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
+        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
       );
       process.exitCode = 1;
     }

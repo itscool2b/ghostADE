@@ -69,6 +69,13 @@ if ($oldName -ne $newName) {
 }
 foreach ($file in $data) { Expect (Test-Path $file) "the data is untouched: $file" }
 
+# The installer's last step runs the new program once, to have Windows read its icon anew, and waits
+# for it. A program that stayed open then would keep the installer open with it.
+$run = Start-Process -FilePath (Join-Path $newFolder $binary) -ArgumentList '--icons-changed' -PassThru
+$ended = $run.WaitForExit(30000)
+if (-not $ended) { $run.Kill() }
+Expect $ended 'the program run for its icon ends by itself'
+
 # The installed program itself lists what belongs to it, the data kept under both earlier names
 # included. `--dry-run` deletes nothing.
 $listing = Join-Path $work 'cleanup.txt'

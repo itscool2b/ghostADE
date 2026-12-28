@@ -62,6 +62,32 @@ const TOPIC_ICONS = {
 /** Read out, and seen: over a browser page its picture stands in while one of these is open. */
 const over = { [OVER_BROWSER]: "" };
 
+/** What is open in the sidebar: a panel at its foot, or the menu of a project. */
+const OPEN_BESIDE = ".chat-popover[open], .row-menu-trigger[aria-expanded=true]";
+
+/**
+ * Says on `tour` that something is open in the sidebar. It opens where the card over the ghost
+ * stands, and lies under the tour. The sidebar is asked as it changes: a `:has()` that looked for it
+ * would have the page styled again with every word of an answer, for as long as the card stands there.
+ */
+function useMakesWay(tour: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const sidebar = document.querySelector(".chat-sidebar");
+    if (!sidebar) return;
+    const look = () => {
+      tour.current?.toggleAttribute("data-makes-way", sidebar.querySelector(OPEN_BESIDE) !== null);
+    };
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(sidebar, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["open", "aria-expanded"],
+    });
+    return () => observer.disconnect();
+  }, [tour]);
+}
+
 /** Where the ghost comes from when setup did not say: large and high, as on the start screen. */
 const aloft = (): Pose => ({ x: innerWidth / 2, y: innerHeight * 0.28, size: 96 });
 
@@ -94,6 +120,7 @@ export function Tour({
   readonly onTake: (topic?: TourTopic) => void;
   readonly onDecline: () => void;
 }) {
+  const tour = useRef<HTMLDivElement>(null);
   const light = useRef<SVGSVGElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const ghost = useRef<GhostHandle>(null);
@@ -118,9 +145,10 @@ export function Tour({
     setStage(made);
     return () => made.dispose();
   }, [from]);
+  useMakesWay(tour);
   return (
     // It can hold the keyboard itself, which it does while the ghost is in the air (Flight.tsx).
-    <div className="tour" tabIndex={-1} data-phase={state.phase} data-testid="tour">
+    <div ref={tour} className="tour" tabIndex={-1} data-phase={state.phase} data-testid="tour">
       <svg ref={light} className="tour-light" aria-hidden="true" focusable="false">
         <clipPath id="tour-round-face">
           <path className="tour-round-face" clipRule="evenodd" />

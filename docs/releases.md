@@ -219,6 +219,17 @@ build, an old preview build) report `disabled` and say to install from the downl
   background also opens its window when something other than Explorer started it (Explorer starts
   the `Run` key's entries at sign-in; an installer starts the new version itself), which covers the
   update to 0.17.0 that 0.16.1, from before the note, installs.
+- **Windows shows the new version's icon.** It keeps a program's icon by the path of its file, and
+  an update keeps the path: after the one to 0.30.0 the taskbar showed the icon from before it until
+  the next sign-in, and the desktop's shortcut for longer. Since 0.30.1 the installer's last step
+  (`src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`) runs the new Ghost with
+  `--icons-changed`: it tells Windows that icons changed, and that the shortcut behind a pinned
+  taskbar button did, which keeps the old picture otherwise, and exits (`src-tauri/src/icons.rs`).
+  The installer is a 32-bit program, and from one the first notice changes nothing. Start's
+  pins and its list follow by themselves. Two places of it keep a picture of their own and are left
+  alone: Windows 10's search, until the next sign-in (it shows an empty one when that is deleted),
+  and Windows 11's Recommended, which lists an app added in the last days and changes only with a
+  new shortcut. A Mac's Dock and menu bar show the new one by themselves.
 - **What's new opens after an update** (owner, 30 November 2026): the window shows a card of the
   changes the person has not seen, from `CHANGELOG.md` as the build carries it
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is

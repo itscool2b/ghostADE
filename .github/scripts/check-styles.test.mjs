@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  lintAsking,
   lintRingless,
   lintSent,
   lintStylesheet,
@@ -64,6 +65,33 @@ test("what follows a :has() names a class, for every :has() on the page restyles
     .row:has(.menu) :is(.time, .mark) { opacity: 0; }
     .row:has(.menu)::before { opacity: 0; }
     @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("the page itself is not asked what it holds to style something else", () => {
+  const asking = (css) =>
+    lintAsking(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    asking(`
+    :root:has(.row-menu, .side .panel[open]) .tour-home { visibility: hidden; }
+    main:has(.btn) + .footer, .page .footer { margin: 0; }
+    :is(html, body):has(.remote) > .bar { color: var(--g-fg-1); }
+    body[data-open]:has(.menu) .card::after { opacity: 0; }`),
+    [
+      [2, ":root:has(.row-menu, .side .panel[open]) .tour-home"],
+      [3, "main:has(.btn) + .footer"],
+      [4, ":is(html, body):has(.remote) > .bar"],
+      [5, "body[data-open]:has(.menu) .card::after"],
+    ],
+  );
+  assert.deepEqual(
+    asking(`
+    body:has(> .page) { overflow: hidden; }
+    :is(html, body):has(.remote) { overflow: hidden; }
+    :root[data-turn] .card:has(.menu) .time { opacity: 0; }
+    .main:has(.menu) .card, .html-view:has(.menu) .card { opacity: 0; }
+    .tour[data-away] .tour-home { visibility: hidden; }`),
     [],
   );
 });
