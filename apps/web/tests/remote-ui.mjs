@@ -758,6 +758,11 @@ async function keepsItsEnd(browser, name) {
     await page.waitForTimeout(500);
     return page.evaluate(() => window.__way.map(Math.round));
   };
+  /** By touch: a busy Firefox now and then loses a press of the mouse that comes after one. */
+  const say = async () => {
+    await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
+    await page.getByRole("button", { name: "Send" }).tap();
+  };
   try {
     for (const atOnce of [false, true]) {
       const how = atOnce
@@ -801,8 +806,7 @@ async function keepsItsEnd(browser, name) {
     await atItsEnd("as it opens");
     await press(work);
     assert.ok((await view()).left > 80, `${name}: what was opened is not in view`);
-    await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
-    await page.getByRole("button", { name: "Send" }).click();
+    await say();
     await atItsEnd("a message sent from under an open part");
     await page.goto(`${base}remote?fixture&view=chat-answered`, { timeout: 45_000 });
     await work.waitFor();
@@ -810,8 +814,7 @@ async function keepsItsEnd(browser, name) {
     await atItsEnd("the keyboard comes");
     await page.locator(".remote-transcript").evaluate((node) => node.scrollTo(0, 0));
     await page.getByRole("button", { name: "Latest" }).waitFor();
-    await page.getByRole("textbox", { name: "Message" }).fill("One more thing.");
-    await page.getByRole("button", { name: "Send" }).click();
+    await say();
     await atItsEnd("a message sent from further up");
 
     // Further up: the view stays, and "Latest" says that there is more, until a fold brings the end.
