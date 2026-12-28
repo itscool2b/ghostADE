@@ -81,6 +81,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+    use std::process::Child;
     use std::time::Duration;
 
     use super::*;
@@ -98,8 +99,31 @@ mod tests {
         (open, asked)
     }
 
-    fn running() -> std::process::Child {
+    fn running() -> Child {
         ghost_process::spawn_command(Command::new("/bin/sleep").arg("60")).unwrap()
+    }
+
+    /// Whether what waits ends well within ten seconds. One that does not is stopped.
+    fn ends(mut wait: Child) -> bool {
+        for _ in 0..200 {
+            if let Some(status) = wait.try_wait().unwrap() {
+                return status.success();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        wait.kill().unwrap();
+        wait.wait().unwrap();
+        false
+    }
+
+    /// The process group `process` is in.
+    fn group(process: u32) -> String {
+        let mut ps = Command::new("/bin/ps");
+        ps.args(["-o", "pgid=", "-p", &process.to_string()])
+            .stdout(Stdio::piped());
+        let told = ghost_process::spawn_command(&mut ps).unwrap();
+        let told = told.wait_with_output().unwrap().stdout;
+        String::from_utf8(told).unwrap().trim().to_owned()
     }
 
     #[test]
@@ -110,14 +134,17 @@ mod tests {
         let arguments = ["--background".into(), "one \"word\" with $HOME".into()];
         let app = Path::new("/Applications/Ghost One.app");
         let mut wait = waiting(before.id(), 600, &open, app, &arguments);
-        let mut wait = ghost_process::spawn_command(&mut wait).unwrap();
+        let wait = ghost_process::spawn_command(&mut wait).unwrap();
 
+        // A copy that opened at sign-in is a launch agent's, and launchd ends the agent's whole group
+        // with it.
+        assert_eq!(group(wait.id()), wait.id().to_string(), "not in its own");
         std::thread::sleep(Duration::from_millis(700));
         assert!(!asked.exists(), "it opened beside the copy still running");
 
         before.kill().unwrap();
         before.wait().unwrap();
-        assert!(wait.wait().unwrap().success());
+        assert!(ends(wait), "it did not open");
         assert_eq!(
             fs::read_to_string(&asked).unwrap(),
             "-n\n-g\n/Applications/Ghost One.app\n--args\n--background\none \"word\" with $HOME\n"
@@ -131,11 +158,11 @@ mod tests {
         let mut before = running();
         let app = Path::new("/Applications/Ghost.app");
         let mut wait = waiting(before.id(), 3, &open, app, &[]);
-        let ended = ghost_process::spawn_command(&mut wait).unwrap().wait();
+        let ended = ends(ghost_process::spawn_command(&mut wait).unwrap());
         let still = before.try_wait().unwrap().is_none();
         before.kill().unwrap();
         before.wait().unwrap();
-        assert!(ended.unwrap().success());
+        assert!(ended, "it waits on");
         assert!(still, "the copy it waited for had ended");
         assert_eq!(
             fs::read_to_string(&asked).unwrap(),
@@ -154,8 +181,7 @@ mod tests {
         let app = Path::new("/Applications/Ghost.app");
         // Nothing to look for: it opens at once.
         let mut wait = waiting(std::process::id(), 0, &open, app, &[]);
-        let ended = ghost_process::spawn_command(&mut wait).unwrap().wait();
-        assert!(ended.unwrap().success());
+        assert!(ends(ghost_process::spawn_command(&mut wait).unwrap()));
         assert_eq!(
             fs::read_to_string(&asked).unwrap(),
             "-n\n-g\n/Applications/Ghost.app\n--args\n".repeat(2)
