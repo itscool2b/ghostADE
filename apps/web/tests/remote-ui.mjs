@@ -39,11 +39,13 @@ const base = `http://${host}:${port}/`;
 // fixture its own process, like the desktop suite, and stop only that process on exit.
 const require = createRequire(import.meta.url);
 const vite = join(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-const server = spawn(process.execPath, [vite, "--host", host, "--port", port, "--strictPort"], {
-  cwd: web,
-  windowsHide: true,
-  stdio: ["ignore", "inherit", "inherit"],
-});
+const serve = () =>
+  spawn(process.execPath, [vite, "--host", host, "--port", port, "--strictPort"], {
+    cwd: web,
+    windowsHide: true,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+let server = serve();
 
 /**
  * The colour of one dot of a page's picture, as its styles write one. On a busy computer WebKit now
@@ -1487,8 +1489,13 @@ async function small(browser, name) {
 
 try {
   const deadline = Date.now() + 45_000;
-  for (;;) {
-    if (server.exitCode !== null) throw new Error("The paired browser server stopped");
+  for (let starts = 1; ; ) {
+    // Two that start in the same moment trip over the types React Router writes here, on Windows.
+    if (server.exitCode !== null) {
+      if (starts === 3) throw new Error("The paired browser server stopped");
+      starts += 1;
+      server = serve();
+    }
     try {
       if ((await fetch(base, { signal: AbortSignal.timeout(5000) })).ok) break;
     } catch {
