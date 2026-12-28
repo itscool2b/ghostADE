@@ -10,8 +10,9 @@ const MISSED = "Importing a module script failed.";
  * - WebKit's notice above, which Playwright takes for a page error. The rows of a chat are placed in
  *   the very step that measured them (VirtualRows.tsx), and a row that comes in then is told of a
  *   frame later, though it has been measured by then. The standard asks for that notice.
- * - A module the development server did not hand over. Under load it refuses one of a page's hundreds
- *   now and then. That is no fault of the page, and a check that needs the part waits for it in vain.
+ * - A module that never came, most often because the check went on to the next page while this one
+ *   still loaded. That is no fault of the page. A check that needs the part waits for it in vain, and
+ *   its log names the file (patience.mjs).
  */
 export function uncaught(page, errors) {
   let refused = false;

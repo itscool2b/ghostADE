@@ -210,7 +210,10 @@ const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 /** The first error a log tells, on one line, or else the last thing it says. */
 export function firstError(log) {
   const lines = log.replace(COLOURS, "").split(/\r?\n/);
-  const told = (line) => /\b(?:[A-Z]\w*)?Error\b[^:]*: \S/.test(line) && !/^\s+at /.test(line);
+  // Playwright's own, left uncaught, begin with what was asked: "locator.click: Timeout …".
+  const told = (line) =>
+    /\b(?:[A-Z]\w*)?Error\b[^:]*: \S|^[a-z]+(?:[A-Z][a-z]+)*\.\w+: \S/.test(line) &&
+    !/^\s+at /.test(line);
   const at = lines.findIndex(told);
   if (at < 0)
     return (lines.findLast((line) => line.trim()) ?? "It said nothing.").trim().slice(0, 400);

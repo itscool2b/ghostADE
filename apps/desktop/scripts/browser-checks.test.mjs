@@ -1,5 +1,6 @@
 /** The browser checks' runner without a browser: node --test scripts/browser-checks.test.mjs */
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,7 @@ import {
   share,
   summary,
 } from "./browser-checks.mjs";
+import { patience } from "./patience.mjs";
 
 const scripts = fileURLToPath(new URL(".", import.meta.url));
 const tests = fileURLToPath(new URL("../../web/tests/", import.meta.url));
@@ -200,6 +202,25 @@ test("the first error is told on one line, with what an assertion compares", () 
     firstError(`${String.fromCharCode(27)}[31mTimeoutError: page.goto: Timeout 30000ms exceeded.`),
     "TimeoutError: page.goto: Timeout 30000ms exceeded.",
   );
+  assert.equal(
+    firstError(
+      [
+        "chromium: panes come in from their edge, and the chat makes room for them",
+        "node:internal/modules/run_main:107",
+        "",
+        "locator.click: Timeout 12000ms exceeded.",
+        "Call log:",
+        "  - waiting for getByRole('button', { name: 'Get started' })",
+        "",
+        "    at barsMoveNothing (C:\\work\\check-panes.mjs:371:62) {",
+        "  name: 'TimeoutError'",
+        "}",
+        "",
+        "Node.js v24.15.0",
+      ].join("\n"),
+    ),
+    "locator.click: Timeout 12000ms exceeded. Call log: - waiting for getByRole('button', { name: 'Get started' })",
+  );
   assert.equal(firstError("one\n2 part(s) of the tour failed\n\n"), "2 part(s) of the tour failed");
   assert.equal(firstError(""), "It said nothing.");
 });
@@ -209,6 +230,33 @@ test("what GitHub shows on the run's page keeps to its own line and field", () =
     annotation("error", "tour:webkit, twice", "100% off\nand more"),
     "::error title=tour%3Awebkit%2C twice::100%25 off%0Aand more",
   );
+});
+
+test("a check's log names a file of its page that never came, and none that was given up", (t) => {
+  const said = [];
+  t.mock.method(console, "log", (line) => said.push(line));
+  const page = Object.assign(new EventEmitter(), {
+    setDefaultTimeout() {},
+    setDefaultNavigationTimeout() {},
+  });
+  patience(page);
+  const fails = (url, errorText) =>
+    page.emit("requestfailed", { url: () => url, failure: () => errorText && { errorText } });
+  const module = "http://127.0.0.1:1450/src/App.tsx";
+  fails(module, "net::ERR_ABORTED");
+  fails(module, "Load request cancelled");
+  fails(module, "NS_BINDING_ABORTED");
+  fails("https://onghost.dev/legal.json", "net::ERR_FAILED");
+  fails("https://onghost.dev/legal.json", "net::ERR_NAME_NOT_RESOLVED");
+  assert.deepEqual(said, []);
+  fails(module, "net::ERR_NO_BUFFER_SPACE");
+  fails(module);
+  assert.deepEqual(said, [
+    `Error: ${module} never came: net::ERR_NO_BUFFER_SPACE`,
+    `Error: ${module} never came: it is not said why`,
+  ]);
+  // It is what the runner tells of the check, before the wait that ended in vain.
+  assert.equal(firstError(`${said[0]}\nlocator.click: Timeout 12000ms exceeded.`), said[0]);
 });
 
 /** A job that is a line of JavaScript. */

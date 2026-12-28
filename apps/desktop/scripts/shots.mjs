@@ -17,7 +17,7 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { chromium } from "./engines.mjs";
 
 const args = process.argv.slice(2);
 const checking = args.includes("--check");

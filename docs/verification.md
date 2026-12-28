@@ -77,8 +77,11 @@ pnpm --filter @ghost/desktop checks --list
   `gh run download <run> --pattern "browser-*" --dir target/ci-times`, then
   `pnpm --filter @ghost/desktop checks --learn ../../target/ci-times`.
 - Every machine runs two at once, each beside a preview server of its own.
-- A failed check shows its whole log in the job, and its first error on the run's page. Logs, seconds
-  and what it saw are the run's `browser-<system>-<n>` artifact.
+- A check takes its browsers from `scripts/engines.mjs`, never from Playwright itself. They start there
+  with what each system needs, so that a check finds the same on all of them.
+- A failed check shows its whole log in the job, and its first error on the run's page. A file of a
+  page that never came is an error there too. Logs, seconds and what it saw are the run's
+  `browser-<system>-<n>` artifact.
 
 ### A flaky check is a fault
 

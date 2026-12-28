@@ -10,8 +10,12 @@
  *   that fits everywhere else breaks there, and it says that it is on Linux, where the app offers
  *   other things. There it starts without the first and says Windows. Playwright's WebKit says that
  *   it is on a Mac wherever it runs, which is what it stands for.
+ * - On Windows Chromium picks the port of every connection itself, at random, and Windows refuses
+ *   about one in 12000 of those (`net::ERR_NO_BUFFER_SPACE`). Where Windows picks the port it refuses
+ *   none. A page of a check is hundreds of files over six connections, so one page in 2000 was short
+ *   of a file and stayed blank. It starts there with the ports left to Windows.
  */
-import { firefox, chromium as linuxChromium, webkit } from "playwright";
+import { firefox, chromium as plainChromium, webkit } from "playwright";
 
 const ENGINES = ["chromium", "webkit"];
 
@@ -31,21 +35,31 @@ export function engineList(asked = process.env.CHECK_ENGINES) {
 const WINDOWS =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
 
-/** Chromium's own launcher, or on Linux one that starts it as it is on Windows. */
-export function asOnWindows(engine, platform = process.platform) {
-  if (platform !== "linux") return engine;
+/**
+ * What Chromium starts with on a system. It takes the last of two lists of features alone, so what
+ * Playwright turns on is in this one again. Its own choice of ports is on only from a version of
+ * Windows that does not exist.
+ */
+const SWITCHES = {
+  linux: ["--font-render-hinting=none", `--user-agent=${WINDOWS}`],
+  win32: [
+    "--enable-features=CDPScreenshotNewSurface,TcpPortRandomizationWin:TcpPortRandomizationWinVersionMinimum/1000",
+  ],
+};
+
+/** Chromium's own launcher, or one that starts it with what its system needs. */
+export function fitted(engine, platform = process.platform) {
+  const switches = SWITCHES[platform];
+  if (!switches) return engine;
   return Object.create(engine, {
     launch: {
       value: (options = {}) =>
-        engine.launch({
-          ...options,
-          args: ["--font-render-hinting=none", `--user-agent=${WINDOWS}`, ...(options.args ?? [])],
-        }),
+        engine.launch({ ...options, args: [...switches, ...(options.args ?? [])] }),
     },
   });
 }
 
-const chromium = asOnWindows(linuxChromium);
+const chromium = fitted(plainChromium);
 
 export { chromium, firefox, webkit };
 
